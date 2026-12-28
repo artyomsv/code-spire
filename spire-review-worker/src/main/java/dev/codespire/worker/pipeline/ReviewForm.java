@@ -15,7 +15,8 @@ final class ReviewForm {
 
     static final String KEY = "REVIEW_FORM";
 
-    enum Form { WITH_COMMENTS, BODY_ONLY }
+    /** {@code WITH_FIRST_COMMENTS}: the others follow one by one ({@link CommentLimit}). */
+    enum Form { WITH_COMMENTS, WITH_FIRST_COMMENTS, BODY_ONLY }
 
     private final CommentIdempotencyStore idempotency;
     private final PostComments command;
@@ -39,7 +40,19 @@ final class ReviewForm {
         if (comments.isEmpty() || !held.inlineThreads().isEmpty()) {
             return false;
         }
-        return !is(Form.WITH_COMMENTS);
+        return !is(Form.WITH_COMMENTS) && !is(Form.WITH_FIRST_COMMENTS);
+    }
+
+    /** The comments the review was sent with, as far as it is known. */
+    List<InlineComment> sent(Comments comments) {
+        if (is(Form.WITH_COMMENTS)) {
+            return comments.all();
+        }
+        return is(Form.WITH_FIRST_COMMENTS) ? comments.first() : List.of();
+    }
+
+    /** The comments a run still has to post, and those of them that go with its review. */
+    record Comments(List<InlineComment> all, List<InlineComment> first) {
     }
 
     /** Whether the review was sent in this form; false for both forms when none was kept. */

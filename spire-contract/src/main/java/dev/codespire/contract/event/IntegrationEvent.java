@@ -480,15 +480,19 @@ public sealed interface IntegrationEvent {
      * @param llmKeyId           the pool id of the API key a failed {@code generate} was sent with, not a secret, so
      *                           that key is checked and not the one the round uses by now; null for any other phase and
      *                           from an older worker
+     * @param runToken           the token of the run whose posting failed ({@code PostComments.runToken}); null for any
+     *                           other phase and from an older worker
+     * @param retryAfterSeconds  how long the forge that refused the review asked to wait; null when it did not
      */
     record ReviewFailed(String reviewId, String commit, String phase, String error,
-                        boolean retryable, int attempt, boolean credentialRejected, String llmKeyId)
+                        boolean retryable, int attempt, boolean credentialRejected, String llmKeyId,
+                        String runToken, Integer retryAfterSeconds)
             implements IntegrationEvent {
 
         /** Every failure that is not about an API key. */
         public ReviewFailed(String reviewId, String commit, String phase, String error,
                             boolean retryable, int attempt, boolean credentialRejected) {
-            this(reviewId, commit, phase, error, retryable, attempt, credentialRejected, null);
+            this(reviewId, commit, phase, error, retryable, attempt, credentialRejected, null, null, null);
         }
 
         /** Call sites and in-flight records from before the credential signal existed. */
@@ -498,7 +502,14 @@ public sealed interface IntegrationEvent {
         }
 
         public ReviewFailed withLlmKeyId(String keyId) {
-            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected, keyId);
+            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected, keyId,
+                    runToken, retryAfterSeconds);
+        }
+
+        /** The posting run and the forge's own wait; every other component is carried. */
+        public ReviewFailed withPosting(String token, Integer waitSeconds) {
+            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected, llmKeyId,
+                    token, waitSeconds);
         }
     }
 

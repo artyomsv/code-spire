@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.pipeline;
 
 import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
+import dev.codespire.contract.event.ReviewFailurePhase;
 import dev.codespire.orchestrator.policy.ReviewPolicy;
 import dev.codespire.orchestrator.review.restart.ReviewRestart;
 import dev.codespire.orchestrator.review.restart.ReviewRestarts;
@@ -21,10 +22,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Which failures {@link ResultSaga} offers for an automatic restart (V139), and when: before the review ends. */
 class ResultSagaRestartTest {
 
-    private final HarnessSagaProjection projection = new HarnessSagaProjection();
+    private static final String CURRENT_TOKEN = "TEST-current-token";
+
+    private final HarnessSagaProjection projection = new HarnessSagaProjection() {
+        /** The run that posts now; the real read opens a database. */
+        @Override
+        public Optional<String> runTokenOf(String reviewId) {
+            return Optional.of(CURRENT_TOKEN);
+        }
+    };
     private final List<RecordCommand> recorded = new ArrayList<>();
     /** The commits whose failure was offered for a restart. */
     private final List<String> offered = new ArrayList<>();
+    /** How long each offered restart has to wait at least. */
+    private final List<Duration> waits = new ArrayList<>();
     /** What was recorded on the aggregate, and shown as failed, when the restart was scheduled. */
     private final List<Integer> recordedWhenOffered = new ArrayList<>();
 
@@ -54,6 +65,30 @@ class ResultSagaRestartTest {
 
         assertTrue(offered.isEmpty(), offered.toString());
         assertEquals(List.of(2), projection.retries);
+    }
+
+    /** A restart inside the time the forge asked for would be refused again, after a new paid review. */
+    @Test
+    void aRefusedReviewIsOfferedARestartNotBeforeTheForgeTakesItAgain() {
+        saga(1).on(refused(CURRENT_TOKEN));
+
+        assertEquals(List.of(Duration.ofHours(1)), waits);
+        assertEquals(1, recorded.size());
+    }
+
+    /** The restarted round is on the same head, so only the token tells the refusal of the round before it apart. */
+    @Test
+    void aRefusalOfAnEarlierRunEndsNothing() {
+        saga(1).on(refused("TEST-earlier-token"));
+
+        assertTrue(offered.isEmpty(), offered.toString());
+        assertTrue(recorded.isEmpty(), recorded.toString());
+        assertTrue(projection.terminalFailures.isEmpty(), projection.terminalFailures.toString());
+    }
+
+    private static ReviewFailed refused(String runToken) {
+        return new ReviewFailed(REVIEW_ID, COMMIT, ReviewFailurePhase.POST_REFUSED, "TEST-limit", true, 1)
+                .withPosting(runToken, 3600);
     }
 
     private static ReviewFailed failure(boolean retryable) {
@@ -93,8 +128,9 @@ class ResultSagaRestartTest {
     private ReviewRestarts scheduling() {
         return new ReviewRestarts() {
             @Override
-            public Optional<ReviewRestart> schedule(String reviewId, String commit) {
+            public Optional<ReviewRestart> schedule(String reviewId, String commit, Duration atLeast) {
                 offered.add(commit);
+                waits.add(atLeast);
                 recordedWhenOffered.add(recorded.size() + projection.terminalFailures.size());
                 return Optional.of(new ReviewRestart(new ReviewRestart.Failure(reviewId, commit, 1), 1, Instant.EPOCH,
                         Instant.EPOCH, ReviewRestart.State.SCHEDULED));

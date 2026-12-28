@@ -537,11 +537,11 @@ public class ResultSaga {
             case IntegrationEvent.AgentsPlanned e -> agentResults.planned(e);
             case IntegrationEvent.AgentReviewGenerated e -> agentResults.answered(e);
             case IntegrationEvent.FindingsMerged e -> agentResults.merged(e); // verified once, then posted
-            case ReviewFailed e -> ifCurrentRun(e.reviewId(), e.commit(), "ReviewFailed",
-                    () -> {
-                        onReviewFailed(e, FailureOutlook.of(e));
-                        checkKey(e); // last, so nothing here can hide the failure
-                    });
+            case ReviewFailed e when EarlierRunPosts.isEarlier(projection, e) -> { } // it says so in the log
+            case ReviewFailed e -> ifCurrentRun(e.reviewId(), e.commit(), "ReviewFailed", () -> {
+                onReviewFailed(e, FailureOutlook.of(e));
+                checkKey(e); // last, so nothing here can hide the failure
+            });
             default -> LOG.debugf("No result reaction for %s", event.getClass().getSimpleName());
         }
     }

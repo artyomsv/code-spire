@@ -21,7 +21,7 @@ class ReviewRestartsTest extends RestartFakes {
 
     @Test
     void theFirstFailureIsRestartOneAfterOneInterval() {
-        ReviewRestart scheduled = restarts().schedule(REVIEW_ID, HEAD).orElseThrow();
+        ReviewRestart scheduled = schedule(HEAD).orElseThrow();
         assertEquals(restart(1, 1, State.SCHEDULED), scheduled);
         assertEquals(scheduled, store.row);
         assertEquals(List.of("ReviewRestartScheduled"), history);
@@ -34,7 +34,7 @@ class ReviewRestartsTest extends RestartFakes {
             store.row = restart(1, 1, State.STARTED);
             state = reviewing(HEAD, 2, trigger);
             now = NOW.plus(Duration.ofMinutes(20));
-            ReviewRestart next = restarts().schedule(REVIEW_ID, HEAD).orElseThrow();
+            ReviewRestart next = schedule(HEAD).orElseThrow();
             assertEquals(2, next.number(), trigger);
             assertEquals(NOW, next.since(), trigger);
             assertEquals(now.plus(Duration.ofMinutes(15)), next.dueAt(), trigger);
@@ -45,18 +45,18 @@ class ReviewRestartsTest extends RestartFakes {
     void aPushOrAReRunStartsANewSeries() {
         store.row = restart(1, 3, State.STARTED);
         state = reviewing(HEAD, 2, "rerun");
-        assertEquals(1, restarts().schedule(REVIEW_ID, HEAD).orElseThrow().number());
+        assertEquals(1, schedule(HEAD).orElseThrow().number());
 
         store.row = restart(1, 3, State.STARTED);
         state = reviewing(NEXT_HEAD, 2, RestartReview.TRIGGER);
-        assertEquals(1, restarts().schedule(REVIEW_ID, NEXT_HEAD).orElseThrow().number(), "another head");
+        assertEquals(1, schedule(NEXT_HEAD).orElseThrow().number(), "another head");
     }
 
     @Test
     void pastTheMaximumTheSeriesEnds() {
         store.row = restart(3, 3, State.STARTED);
         state = reviewing(HEAD, 4, RestartReview.TRIGGER);
-        assertTrue(restarts().schedule(REVIEW_ID, HEAD).isEmpty());
+        assertTrue(schedule(HEAD).isEmpty());
         assertEquals(State.ENDED, store.row.state());
         assertEquals(EndReason.MAXIMUM, store.reason);
         assertEquals(4, store.row.round(), "the page reads the ended row of the round that failed");
@@ -67,37 +67,37 @@ class ReviewRestartsTest extends RestartFakes {
         store.row = restart(1, 1, State.STARTED);
         state = reviewing(HEAD, 2, RestartReview.TRIGGER);
         now = NOW.plus(Duration.ofHours(24)).minus(Duration.ofMinutes(15));
-        assertTrue(restarts().schedule(REVIEW_ID, HEAD).isPresent(), "due exactly at the window's end");
+        assertTrue(schedule(HEAD).isPresent(), "due exactly at the window's end");
 
         store.row = restart(1, 1, State.STARTED);
         now = now.plusSeconds(1);
-        assertTrue(restarts().schedule(REVIEW_ID, HEAD).isEmpty());
+        assertTrue(schedule(HEAD).isEmpty());
         assertEquals(EndReason.WINDOW, store.reason);
     }
 
     @Test
     void nothingIsScheduledWhileSwitchedOffOrUnreadable() {
         values = Optional.of(new AutomaticRestart(true, false, 15, 24, 3));
-        assertTrue(restarts().schedule(REVIEW_ID, HEAD).isEmpty());
+        assertTrue(schedule(HEAD).isEmpty());
         values = Optional.empty();
-        assertTrue(restarts().schedule(REVIEW_ID, HEAD).isEmpty());
+        assertTrue(schedule(HEAD).isEmpty());
         assertNull(store.row);
     }
 
     @Test
     void onlyTheRoundInProgressOnThatHeadIsScheduled() {
-        assertTrue(restarts().schedule(REVIEW_ID, NEXT_HEAD).isEmpty(), "another head");
+        assertTrue(schedule(NEXT_HEAD).isEmpty(), "another head");
         state = failed(HEAD, 1);
-        assertTrue(restarts().schedule(REVIEW_ID, HEAD).isEmpty(), "already ended");
+        assertTrue(schedule(HEAD).isEmpty(), "already ended");
         assertNull(store.row);
     }
 
     /** A crash after the row and before the aggregate's end redelivers the failure: the same restart, not the next one. */
     @Test
     void aRedeliveredFailureKeepsItsRestart() {
-        ReviewRestart first = restarts().schedule(REVIEW_ID, HEAD).orElseThrow();
+        ReviewRestart first = schedule(HEAD).orElseThrow();
         now = NOW.plusSeconds(60);
-        assertEquals(Optional.of(first), restarts().schedule(REVIEW_ID, HEAD));
+        assertEquals(Optional.of(first), schedule(HEAD));
         assertEquals(first, store.row);
     }
 
@@ -105,7 +105,7 @@ class ReviewRestartsTest extends RestartFakes {
     @Test
     void aStoreFailureIsNeverThrown() {
         store.failure = new IllegalStateException("TEST-unreachable");
-        assertTrue(restarts().schedule(REVIEW_ID, HEAD).isEmpty());
+        assertTrue(schedule(HEAD).isEmpty());
     }
 
     @Test
@@ -116,6 +116,52 @@ class ReviewRestartsTest extends RestartFakes {
         store.row = restart(1, 1, State.SCHEDULED);
         assertTrue(restarts().cancel(REVIEW_ID));
         assertEquals(EndReason.CANCELLED, store.reason);
+    }
+
+    /** A forge that asks for a longer wait than the interval gets it; a shorter one changes nothing. */
+    @Test
+    void aRestartWaitsAtLeastAsLongAsTheForgeAsks() {
+        assertEquals(NOW.plus(Duration.ofHours(1)),
+                restarts().schedule(REVIEW_ID, HEAD, Duration.ofHours(1)).orElseThrow().dueAt());
+        assertEquals(NOW.plus(Duration.ofHours(1)), store.row.dueAt());
+
+        store.row = null;
+        assertEquals(NOW.plus(Duration.ofMinutes(15)),
+                restarts().schedule(REVIEW_ID, HEAD, Duration.ofMinutes(1)).orElseThrow().dueAt());
+    }
+
+    /** A review that ended before the correction: its last round gets the restart it never had, once. */
+    @Test
+    void anEndedRoundWithoutARestartGetsOne() {
+        state = failed(HEAD, 6);
+        assertTrue(restarts().scheduleEndedRound(REVIEW_ID));
+        assertEquals(restart(6, 1, State.SCHEDULED), store.row);
+
+        store.row = restart(6, 1, State.ENDED);
+        assertFalse(restarts().scheduleEndedRound(REVIEW_ID), "a person cancelled it, or it is over");
+        assertEquals(State.ENDED, store.row.state());
+    }
+
+    /** The failed round was itself a restart: the maximum still counts the ones before it. */
+    @Test
+    void anEndedRoundOfASeriesKeepsItsCount() {
+        store.row = restart(3, 3, State.STARTED);
+        state = endedRestart(HEAD, 4);
+        assertFalse(restarts().scheduleEndedRound(REVIEW_ID));
+        assertEquals(EndReason.MAXIMUM, store.reason);
+    }
+
+    @Test
+    void anEndedRoundIsNotScheduledWhileSwitchedOffOrInProgress() {
+        assertFalse(restarts().scheduleEndedRound(REVIEW_ID), "in progress");
+        state = failed(HEAD, 6);
+        values = Optional.of(new AutomaticRestart(true, false, 15, 24, 3));
+        assertFalse(restarts().scheduleEndedRound(REVIEW_ID), "switched off");
+        assertNull(store.row);
+    }
+
+    private Optional<ReviewRestart> schedule(String head) {
+        return restarts().schedule(REVIEW_ID, head, Duration.ZERO);
     }
 
     private ReviewRestarts restarts() {

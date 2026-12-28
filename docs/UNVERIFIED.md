@@ -33,6 +33,14 @@ evidence would settle it**.
 
 ---
 
+## Large reviews and refused posts (2026-12-28)
+
+Built, not live-proven (artyomsv/code-spire#721). Fakes prove the limit of 50 comments, that the others follow one by one with a
+thread each, how a refusal is classified, the wait and the dropped late refusal. The steps from the refusal to a new round are
+proven apart, never in one run. That the number of comments was the cause is an assumption: 101 were refused on every try and 69
+were taken. To settle it, a review with more than 50 findings must be posted on GitHub. `RefusedPostUpgrade` is proven over
+errors with GitHub's words as the client writes them; no failed review of a deployment was started again by it.
+
 ## The work item page, one step at a time (2026-12-28)
 
 Built, not live-proven. Seen in a browser on 2026-12-28 with the saved texts of one real item and a stand-in server, at 1920, 1100

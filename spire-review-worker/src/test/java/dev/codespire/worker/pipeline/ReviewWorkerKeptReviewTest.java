@@ -143,7 +143,7 @@ class ReviewWorkerKeptReviewTest {
         sink.failInlineTimes = 1;
         sink.inlineFailure = new GitHubApiException(502, "POST", "/comments", "TEST-private answer");
         sink.bodyFailure = new GitHubApiException(502, "PUT", "/reviews", "TEST-private answer");
-        try (LogCapture log = LogCapture.of(NativeReviewPost.class)) {
+        try (LogCapture log = LogCapture.of(SingleComments.class)) {
             fx.postOneFinding(sink);
             assertTrue(log.lines().stream().anyMatch(line -> line.contains("Inline post failed")), log.lines().toString());
             assertTrue(log.lines().stream().noneMatch(line -> line.contains("TEST-private")), log.lines().toString());

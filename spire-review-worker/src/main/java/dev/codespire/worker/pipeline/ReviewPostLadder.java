@@ -6,6 +6,7 @@ import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.contract.scm.PostedReview;
 import dev.codespire.contract.scm.ReviewSubmission;
 import dev.codespire.contract.scm.ReviewSubmission.InlineComment;
+import dev.codespire.contract.scm.ScmApiException;
 import dev.codespire.worker.adapters.LlmTimeoutBudget;
 import org.jboss.logging.Logger;
 
@@ -52,14 +53,18 @@ final class ReviewPostLadder {
      * review is found without reading comments it never had. A confirmed review whose comments are not all listed yet is
      * looked at again in the same way.
      *
+     * @param full the form of a review with these comments
      * @return null when the forge has no native review
      */
-    NativeReviewPost.Posted post(List<InlineComment> fullComments) {
+    NativeReviewPost.Posted post(List<InlineComment> fullComments, ReviewForm.Form full) {
+        if (!fullComments.isEmpty()) {
+            form.posting(full);
+        }
         try {
             return climb(fullComments);
         } catch (RuntimeException failure) {
             if (!UncertainPost.mayBeSaved(WorkerFailures.unwrap(failure))) {
-                throw failure;
+                throw isRateLimited(failure) ? new ReviewPostRefused(failure) : failure;
             }
             PostedReview found = uncertain.settle(failure, new UncertainPost.Search(command.reviewId(), comments, () ->
                     sink.findReview(command.repo(), command.prId(), command.commit(), submissions.submission(posting, comments))));
@@ -67,11 +72,12 @@ final class ReviewPostLadder {
         }
     }
 
+    private static boolean isRateLimited(RuntimeException failure) {
+        return WorkerFailures.unwrap(failure) instanceof ScmApiException refusal && refusal.isRateLimited();
+    }
+
     private NativeReviewPost.Posted climb(List<InlineComment> fullComments) {
         comments = fullComments;
-        if (!comments.isEmpty()) {
-            form.posting(ReviewForm.Form.WITH_COMMENTS);
-        }
         for (int attempt = 1; attempt <= MAX_POST_ATTEMPTS; attempt++) {
             try {
                 Optional<PostedReview> posted = sink.postReview(command.repo(), command.prId(), command.commit(),

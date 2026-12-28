@@ -5892,3 +5892,25 @@ There is no new GitHub request.
 
 **Upgrading.** V198 only adds a table, and you have nothing to do. A row appears at the first successful periodic read of a GitHub pull
 request whose item delivers, waits for review or lands. An item that ends before such a read has no row: its page shows the number, the link and what the item recorded.
+
+## 2026-12-28 — A large review is posted, and a refused one starts again (artyomsv/code-spire#721)
+
+GitHub refused a review with 101 comments ten times in 45 minutes ("secondary rate limit ... content creation") and took one with 69. The review ended as failed, nothing started
+it again, and its work item stayed at `review_failed`. One review now takes at most 50 comments (`CommentLimit`), the most severe first. The others follow one by one
+(`SingleComments`), so each finding keeps its own thread. After 4 minutes no more comments start, and the body names what is left.
+
+A review that the forge still refuses for a limit on the last try ends with the phase `post-refused`, and the automatic restart covers it, not before the time the forge asked for.
+Every other posting failure keeps `post-comments` and waits for a person, because the review may be on the forge. A restart is a new round and pays for a new review.
+
+Worth remembering:
+
+- **The pull request that repairs the reviewer is reviewed by the old one.** The larger repair was in a pull request whose own review was refused.
+- **More tries do not help against a request that is too large.** All ten sent the same one.
+- **A list in the body is not a delivery.** The first version named the findings over the limit there. They had no thread, the dashboard called them not posted, and a long list would be cut.
+- **A migration cannot read an encrypted error.** The first version restarted each failed post, also one that may be on the forge. The check at the start of the orchestrator reads the error first.
+- **A new round on the same commit needs more than the commit to be told apart.** `ReviewFailed` now carries the run token, as `CommentsPosted` does.
+
+**Upgrading.** Update the review worker together with the orchestrator; an old worker sends the same large review again. At its start the orchestrator schedules one restart for each review that
+used up its tries on such a refusal in the last 7 days and has no restart yet. It follows Settings → General, "Automatic restart", and the sweep drops a closed pull request, a newer commit and an
+archived review. Each restart is a paid review. If you set `SPIRE_KAFKA_ACK_MAX_AGE_MS` of the review worker yourself, it must be above 1020000 now (780000 before), or the review worker refuses
+to start. That is new only when `SPIRE_LLM_TIMEOUT_SECONDS` is below 360; the defaults are fine. `RefusedPostUpgrade` is for one release.
