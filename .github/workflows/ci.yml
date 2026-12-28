@@ -41,7 +41,7 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref || 'master' }}
         run: |
-          node --test tools/migrations/
+          node --test tools/migrations/test/*.test.mjs # files, not the folder: the runner has Node 24
           git fetch --no-tags --depth=1 origin "refs/heads/$BASE_REF"
           node tools/migrations/order.mjs check --base FETCH_HEAD --head HEAD
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
