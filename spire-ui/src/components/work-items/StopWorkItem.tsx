@@ -35,6 +35,7 @@ export default function StopWorkItem({ item, disabled, started, changed }: Props
   });
 
   return <>
+    <details className="stop-fold"><summary>Stop this work item</summary>
     <SettingField label="Stop note" inputId={input} scope="work item" hint="Required. The reason for stopping is recorded with your identity in Full history.">
       <textarea id={input} required disabled={disabled || !!confirmation} value={note}
         aria-describedby={!note.trim() ? hint : undefined} onChange={event => setNote(event.target.value)} />
@@ -45,7 +46,7 @@ export default function StopWorkItem({ item, disabled, started, changed }: Props
         aria-describedby={!note.trim() ? hint : undefined} onClick={() => setConfirmation({ item, note: note.trim() })}>
         Stop work item
       </button>
-    </div>
+    </div></details>
     {confirmation && <ConfirmDialog title="Stop this work item?" confirmLabel="Confirm stop" busyLabel="Stopping…" danger
       message={<>
         <p>Work on {confirmation.item.issueKey} (revision {confirmation.item.revision}) will stop.

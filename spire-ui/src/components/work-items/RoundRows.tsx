@@ -1,16 +1,19 @@
 import { useId, useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
-import { formatEventTime } from '../../format';
+import { Check, ChevronDown, ChevronRight, CircleSlash, Clock3, GitMerge, UserRound, X } from 'lucide-react';
+import { formatShortTime } from '../../format';
 import { RunLink } from './BuildRuns';
+import SoftPill from './SoftPill';
 import { CostAmounts } from './WorkItemCost';
 import { costsOf, runIdsOf, totalTime } from './runGroups';
 import { useOpenRows } from './useOpenRows';
+import type { DeliveredPush } from './workItemDetailTypes';
 import type { WorkItemRun } from './workItemTypes';
 import type { ReviewFixView } from './workPreparationApi';
-import { isConflict, isReplaced, nounOf, plural, remainingOf, resultOf, whyEnded } from './roundWords';
+import { isConflict, isReplaced, notFixed, nounOf, plural, pushOf, remainingOf, resultOf, targetsOf, whyEnded } from './roundWords';
 
 const SHOWN = 6;
-const COLUMNS = ['Round', 'Had to fix', 'Result', 'Commit', 'When', 'Time', 'Cost', 'Run'];
+const COLUMNS = 8;
+const ICONS = new Map([['fixing', Clock3], ['done', Check], ['handed', UserRound], ['ended', CircleSlash], ['ci_failed', X], ['conflicted', GitMerge]]);
 
 const short = (sha: string) => sha.slice(0, 7);
 
@@ -19,8 +22,7 @@ function RoundDetail({ round, isLaterRound }: { round: ReviewFixView; isLaterRou
   const why = whyEnded(round);
   const noun = nounOf(round);
   return <>
-    <p className="factory-note">from <code>{short(round.reviewedHead)}</code>{round.fixedHead && <> to <code>{short(round.fixedHead)}</code></>}
-      {round.verification && <> · verify {round.verification.toLowerCase()}</>}</p>
+    {round.verification && <p className="factory-note">Verify: {round.verification.toLowerCase()}</p>}
     {why && <p className="factory-note">{why}</p>}
     {isLaterRound && <p className="factory-note">A later round replaced this one.</p>}
     <ul className="round-targets" aria-label={`Targets of round ${round.round}`}>{round.targets.map(target => <li key={target.number}>
@@ -35,52 +37,65 @@ function RoundDetail({ round, isLaterRound }: { round: ReviewFixView; isLaterRou
   </>;
 }
 
+function RoundResult({ round, push }: { round: ReviewFixView; push?: DeliveredPush }) {
+  const { label, tone } = resultOf(round, push);
+  const Icon = round.superseded ? CircleSlash : ICONS.get(round.state);
+  // What the fixer left says more than how many the next review still held.
+  const rest = notFixed(round) ?? (round.state === 'ci_failed' ? null : remainingOf(round));
+  return <>
+    <SoftPill tone={tone} icon={Icon && <Icon size={12} aria-hidden="true" />}>{label}</SoftPill>
+    {rest && <div className="round-rest">{rest}</div>}
+  </>;
+}
+
 interface RowProps {
   round: ReviewFixView;
   /** The item's runs; those of the round are found by their IDs. */
   runs: WorkItemRun[];
+  /** What the item's history says this round pushed. */
+  push?: DeliveredPush;
   isLaterRound: boolean;
   isOpen: boolean;
   toggle: () => void;
 }
 
-function RoundRow({ round, runs, isLaterRound, isOpen, toggle }: RowProps) {
+function RoundRow({ round, runs, push, isLaterRound, isOpen, toggle }: RowProps) {
   const id = useId();
   const Chevron = isOpen ? ChevronDown : ChevronRight;
-  const remaining = remainingOf(round);
   const ids = runIdsOf(round);
   const own = runs.filter(run => ids.includes(run.runId));
-  // A run that the page does not know yet would make the sum too small.
-  const isKnown = own.length > 0 && own.length === ids.length;
+  // A run that the page does not know yet would make the sum too small, and an older server names the last run only.
+  const isKnown = round.runIds !== undefined && own.length > 0 && own.length === ids.length;
+  const pushed = round.fixedHead ?? push?.head;
   return <>
-    <tr>
-      <th scope="row"><button type="button" className="row-toggle" aria-expanded={isOpen} aria-controls={id} onClick={toggle}>
-        <Chevron size={14} aria-hidden="true" /> Round {round.round}</button></th>
-      <td className="nowrap">{plural(round.targets.length, nounOf(round))}</td>
-      <td>{resultOf(round)}{remaining && <div className="prov-sub">{remaining}</div>}</td>
-      <td>{round.fixedHead ? <code>{short(round.fixedHead)}</code> : '—'}</td>
-      <td className="nowrap">{formatEventTime(round.createdAt)}</td>
-      <td className="nowrap">{isKnown ? totalTime(own) : '—'}</td>
-      <td>{isKnown ? <CostAmounts costs={costsOf(own)} /> : '—'}</td>
-      <td className="nowrap">{ids.length === 0 ? '—' : ids.map(runId => <div key={runId}><RunLink runId={runId} /></div>)}</td>
+    <tr className={round.state === 'fixing' && !round.superseded ? 'is-now' : undefined}>
+      <th scope="row"><button type="button" className="row-toggle" aria-label={`Round ${round.round}`} aria-expanded={isOpen} aria-controls={id} onClick={toggle}>
+        {round.round} <Chevron size={14} aria-hidden="true" /></button></th>
+      <td>{targetsOf(round) || '—'}</td>
+      <td><RoundResult round={round} push={push} /></td>
+      <td className="nowrap"><code>{short(round.reviewedHead)}</code>{pushed && <> → <code>{short(pushed)}</code></>}</td>
+      <td className="nowrap dim">{formatShortTime(round.createdAt)}</td>
+      <td className="num dim">{isKnown ? totalTime(own) : '—'}</td>
+      <td className="num">{isKnown ? <CostAmounts costs={costsOf(own)} isShort /> : '—'}</td>
+      <td className="nowrap">{ids.map((runId, index) => <div key={runId}><RunLink runId={runId} text={index === 0 ? 'Run' : `Run ${index + 1}`} /></div>)}</td>
     </tr>
-    <tr id={id} hidden={!isOpen}><td colSpan={COLUMNS.length}><RoundDetail round={round} isLaterRound={isLaterRound} /></td></tr>
+    <tr id={id} hidden={!isOpen}><td colSpan={COLUMNS}><RoundDetail round={round} isLaterRound={isLaterRound} /></td></tr>
   </>;
 }
 
 /** The repair rounds of this attempt, the newest first. The server sends the oldest first. */
-export default function RoundRows({ rounds, runs }: { rounds: ReviewFixView[]; runs: WorkItemRun[] }) {
+export default function RoundRows({ rounds, runs, pushes }: { rounds: ReviewFixView[]; runs: WorkItemRun[]; pushes?: DeliveredPush[] | null }) {
   const [isWhole, setWhole] = useState(false);
   const newestFirst = rounds.map((round, index) => ({ round, isLaterRound: isReplaced(round, rounds.slice(index + 1)) })).reverse();
   const { open, setRow, reach } = useOpenRows(SHOWN);
   const shown = isWhole ? newestFirst : newestFirst.slice(0, reach(newestFirst.map(({ round }) => round.id)));
   const hidden = rounds.length - shown.length;
   return <>
-    <div className="prov-scroll"><table className="prov-table run-table" aria-label="Review fix rounds">
-      <thead><tr>{COLUMNS.map(name => <th key={name}>{name}</th>)}</tr></thead>
-      <tbody>{shown.map(({ round, isLaterRound }) => <RoundRow key={round.id} round={round} isLaterRound={isLaterRound} runs={runs}
+    <div className="prov-scroll"><table className="step-table" aria-label="Review fix rounds">
+      <thead><tr><th>Round</th><th>Had to fix</th><th>Result</th><th>Commit</th><th>Started</th><th className="num">Time</th><th className="num">Cost</th><th><span className="sr-only">Run</span></th></tr></thead>
+      <tbody>{shown.map(({ round, isLaterRound }) => <RoundRow key={round.id} round={round} isLaterRound={isLaterRound} runs={runs} push={pushOf(round, pushes)}
         isOpen={open.has(round.id)} toggle={() => setRow(round.id, !open.has(round.id))} />)}</tbody>
     </table></div>
-    {hidden > 0 && <button type="button" className="btn-ghost sm" onClick={() => setWhole(true)}>Show {hidden} earlier {hidden === 1 ? 'round' : 'rounds'}</button>}
+    {hidden > 0 && <button type="button" className="work-btn" onClick={() => setWhole(true)}>Show {hidden} earlier {hidden === 1 ? 'round' : 'rounds'}</button>}
   </>;
 }

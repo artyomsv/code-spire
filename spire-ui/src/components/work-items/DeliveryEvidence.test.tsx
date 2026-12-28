@@ -5,12 +5,12 @@ import DeliveryEvidence from './DeliveryEvidence';
 import * as preparationApi from './workPreparationApi';
 import type { DeliveredPush, PullRequestState } from './workItemDetailTypes';
 import { queryWrapper } from '../../test/queryWrapper';
-import { AllSteps, type StepItem } from '../../test/workItemSteps';
+import { AllSteps, BARE_ITEM, type StepItem } from '../../test/workItemSteps';
 
 afterEach(cleanup);
 
 type Item = StepItem;
-const base: Item = { id: 'TEST-item', generation: 2, phase: 'deliver', workflowStatus: 'active', reason: 'phase_started', effectiveModes: { DELIVER: 'draft_pr' },
+const base: Item = { ...BARE_ITEM, id: 'TEST-item', generation: 2, phase: 'deliver', workflowStatus: 'active', reason: 'phase_started', effectiveModes: { DELIVER: 'draft_pr' },
   profile: null, appliedLabels: [], ignoredLabels: [], people: [], gate: null, events: [] };
 const WAIT = 'The build store that has this build gives no answer. Delivery goes on when it answers.';
 const itemWith = (generation: number, deliveryReason: string | null): Item => ({ ...base,

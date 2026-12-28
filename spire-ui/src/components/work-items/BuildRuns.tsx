@@ -1,58 +1,70 @@
-import { useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { Check, TriangleAlert, X } from 'lucide-react';
 import { Link } from 'react-router';
-import { runCost } from '../../costDisplay';
-import { formatEventTime } from '../../format';
+import { runCost, shortened } from '../../costDisplay';
+import { formatShortTime } from '../../format';
 import CostText from '../CostText';
-import { runDuration, shortRunId } from '../Runs';
+import { runDuration } from '../Runs';
+import Fold from './Fold';
+import SoftPill, { type PillTone } from './SoftPill';
 import { CostAmounts } from './WorkItemCost';
-import { costsOf, runState, timesOf, type RunGroup, type RunRow } from './runGroups';
+import { plural } from './roundWords';
+import { costsOf, runName, timesOf, totalTime, type RunGroup, type RunRow } from './runGroups';
 
-/** A run by the end of its ID, which is the part that differs; the whole ID is the tooltip. */
-export function RunLink({ runId }: { runId: string }) {
-  return <Link className="mono" title={runId} to={`/runs/${encodeURIComponent(runId)}`}>{shortRunId(runId)}</Link>;
+const ICONS: Partial<Record<PillTone, typeof Check>> = { good: Check, crit: X, warn: TriangleAlert };
+
+interface LinkProps {
+  runId: string;
+  /** Said in place of the short ID. */
+  text?: string;
 }
 
-function Run({ row: { run, type, purpose } }: { row: RunRow }) {
-  const state = runState(run.status);
+/** A run by the part of its ID that differs; the whole ID is the tooltip. */
+export function RunLink({ runId, text }: LinkProps) {
+  return <Link className={text ? undefined : 'mono'} title={runId} to={`/runs/${encodeURIComponent(runId)}`}>{text ?? runName(runId)}</Link>;
+}
+
+function Outcome({ row: { run, outcome } }: { row: RunRow }) {
+  if (!outcome) return <>—</>;
+  const Icon = ICONS[outcome.tone];
+  return <>
+    <SoftPill tone={outcome.tone} icon={Icon && <Icon size={12} aria-hidden="true" />}>{outcome.label}</SoftPill>
+    {run.failure && <div className="prov-sub">{run.failure}</div>}
+  </>;
+}
+
+function Run({ row }: { row: RunRow }) {
+  const { run, type, purpose } = row;
+  const known = run.listCost?.millicents ?? run.cost.millicents ?? 0;
   return <tr>
-    <td className="nowrap"><RunLink runId={run.runId} /></td>
+    <td><RunLink runId={run.runId} /></td>
     <td className="nowrap">{type}</td>
-    <td>{purpose || '—'}</td>
-    <td>{state ? <span className={`pill ${state.pill}`}><span className="glyph" aria-hidden="true"></span>{state.label}</span> : '—'}
-      {run.failure && <div className="prov-sub">{run.failure}</div>}</td>
-    <td className="nowrap">{formatEventTime(run.startedAt ?? undefined) || '—'}</td>
-    <td className="nowrap">{runDuration(timesOf(run))}</td>
-    <td className="cell-r"><CostText cost={runCost(run.cost, run.listCost)} /></td>
+    <td className="purpose">{purpose || '—'}</td>
+    <td><Outcome row={row} /></td>
+    <td className="nowrap dim">{formatShortTime(run.startedAt ?? undefined) || '—'}</td>
+    <td className="num dim" title={runDuration(timesOf(run))}>{totalTime([run])}</td>
+    <td className="num"><CostText cost={shortened(runCost(run.cost, run.listCost), known)} /></td>
   </tr>;
 }
 
-function Group({ group, isOpen, toggle }: { group: RunGroup; isOpen: boolean; toggle: () => void }) {
-  const Chevron = isOpen ? ChevronDown : ChevronRight;
-  return <tbody>
-    <tr className="run-group">
-      <th colSpan={6} scope="rowgroup"><button type="button" className="row-toggle" aria-expanded={isOpen} onClick={toggle}>
-        <Chevron size={14} aria-hidden="true" /> {group.title} <span className="count">{group.rows.length}</span>
-      </button></th>
-      <td className="cell-r"><CostAmounts costs={costsOf(group.rows.map(row => row.run))} /></td>
-    </tr>
-    {isOpen && group.rows.map(row => <Run key={row.run.runId} row={row} />)}
-  </tbody>;
+/** How many runs, and that they all passed when they did. */
+function noteOf({ id, rows }: RunGroup, repairs: string | null): string {
+  const isPassed = id === 'steps' && rows.every(row => row.outcome?.label === 'Passed');
+  return [`${plural(rows.length, 'run')}${isPassed ? ', all passed' : ''}`, id === 'repairs' && repairs].filter(Boolean).join(' · ');
 }
 
-/** Every run of the item with what it was for, how it ended and what it cost. The first group is open, and stays open when a group appears above it. */
-export default function BuildRuns({ groups }: { groups: RunGroup[] }) {
-  const [open, setOpen] = useState<Partial<Record<RunGroup['id'], boolean>>>({});
-  const first = groups[0];
-  if (!first) return null;
-  if (open[first.id] === undefined) setOpen({ ...open, [first.id]: true });
-  return <div className="prov-scroll">
-    <table className="prov-table run-table" aria-label="Runs">
-      <thead><tr><th>Run</th><th>Type</th><th>For</th><th>Status</th><th>Started</th><th>Time</th><th className="cell-r">Cost</th></tr></thead>
-      {groups.map(group => {
-        const isOpen = open[group.id] ?? false;
-        return <Group key={group.id} group={group} isOpen={isOpen} toggle={() => setOpen({ ...open, [group.id]: !isOpen })} />;
-      })}
-    </table>
-  </div>;
+interface Props {
+  groups: RunGroup[];
+  /** How many repairs of the item's limit are used; null when it is not known. */
+  repairs?: string | null;
+}
+
+/** Every run of the item with what it was for, how it ended and what it cost. The first group starts open. */
+export default function BuildRuns({ groups, repairs = null }: Props) {
+  return <>{groups.map((group, index) => <Fold key={group.id} title={group.title} note={noteOf(group, repairs)} isOpen={index === 0} isFlush
+    end={<CostAmounts costs={costsOf(group.rows.map(row => row.run))} isShort />}>
+    <div className="prov-scroll"><table className="step-table" aria-label={group.title}>
+      <thead><tr><th>Run</th><th>Type</th><th>For</th><th>Status</th><th>Started</th><th className="num">Time</th><th className="num">Cost</th></tr></thead>
+      <tbody>{group.rows.map(row => <Run key={row.run.runId} row={row} />)}</tbody>
+    </table></div>
+  </Fold>)}</>;
 }

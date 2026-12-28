@@ -5866,6 +5866,15 @@ stack. `everyWord` and `FactoryDocument` hold the answers, each with a test. Not
 It was still not enough: `src/**/*.ts` lost its stars and `__init__` its underscores, found before the release. Each repaired mark
 leaves the next one, so a decision now opens on the stored text and draws it on request.
 
+### The page did not look as designed
+
+The three pull requests delivered the content of the mockups and not their look, and nobody put the two beside each other before a merge. The operator did, after the release of 0.9.0, and
+saw it at once. PR artyomsv/code-spire#796 makes the frame and the steps from Picked up to Verify and Review look as designed; the Deliver step follows in its own pull request.
+The mockups are kept as pictures in `docs/superpowers/specs/work-item-page/`, and each difference that stays has a row with its reason in the plan
+(docs/superpowers/plans/2026-12-28-work-item-page-as-designed.md).
+
+- **Compare pictures, not lists.** Each part was present, so a check of the content passed. Put a picture of the mockup and one of the page with the same real data side by side before a merge.
+
 ### The runs, the findings and the repair rounds
 
 The second pull request. The Build step has one table for every run of the item (`BuildRuns`, grouped by `groupRuns`), and Run history is gone. The findings are lines

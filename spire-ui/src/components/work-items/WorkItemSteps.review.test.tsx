@@ -2,7 +2,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { queryWrapper } from '../../test/queryWrapper';
-import { AllSteps, step, type StepItem } from '../../test/workItemSteps';
+import { AllSteps, BARE_ITEM, step, type StepItem } from '../../test/workItemSteps';
 import type { WorkExecution } from './workPreparationApi';
 import * as reviewApi from './workReviewApi';
 
@@ -16,7 +16,7 @@ const execution: WorkExecution = { runId: 'TEST-run', build: { workItemId: 'TEST
   head: 'b'.repeat(40), verificationAttempt: null, pullRequest, reviewId: 'review::TEST-owner/TEST-repo#901' };
 
 function show(overrides: Partial<Item>) {
-  const item: Item = { id: 'TEST-item', generation: 1, phase: 'review', workflowStatus: 'active', reason: 'phase_started', effectiveModes: {}, profile: null,
+  const item: Item = { ...BARE_ITEM, id: 'TEST-item', generation: 1, phase: 'review', workflowStatus: 'active', reason: 'phase_started', effectiveModes: {}, profile: null,
     appliedLabels: [], ignoredLabels: [], people: [], builds: [], gate: null, events: [], ...overrides };
   render(<MemoryRouter><AllSteps item={item} /></MemoryRouter>, { wrapper: queryWrapper() });
 }

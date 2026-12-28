@@ -55,9 +55,9 @@ it('gives the two numbers first, then a group for each', async () => {
   show();
   const newest = await screen.findByRole('region', { name: 'Newest review' });
   expect(newest).toHaveTextContent('Changes requested · round 1');
-  expect(newest).toHaveTextContent('22 block approval (Major and above)');
-  expect(newest).toHaveTextContent('47 do not block');
-  expect(['Blocks approval', 'Does not block', 'Suggestions', 'Nits'].map(name => [group(name).querySelector('.count')?.textContent, group(name).open]))
+  expect(newest).toHaveTextContent('22 findings block approvalMajor and above');
+  expect(newest).toHaveTextContent('47 do not block5 warnings, 30 suggestions, 12 nits');
+  expect(['Blocks approval', 'Does not block', 'Suggestions', 'Nits'].map(name => [group(name).querySelector('.soft-pill')?.textContent, group(name).open]))
     .toEqual([['22', true], ['5', false], ['30', false], ['12', false]]);
   const list = within(screen.getByRole('list', { name: 'Blocks approval' }));
   expect(list.getAllByRole('listitem')).toHaveLength(8);
@@ -95,7 +95,7 @@ it('tells fixed, still open, declined and not posted findings apart', async () =
   const open = await screen.findByRole('list', { name: 'Blocks approval' });
   expect(within(open).getAllByRole('listitem')).toHaveLength(1);
   expect(open).toHaveTextContent('still open');
-  expect(group('Closed').querySelector('.count')).toHaveTextContent('2');
+  expect(group('Closed').querySelector('.soft-pill')).toHaveTextContent('2');
   expect(screen.getByText('TEST repaired').closest('details')).toHaveTextContent('fixed');
   expect(screen.getByText('TEST not wanted').closest('details')).toHaveTextContent('declined');
   expect(group('Not posted')).toHaveTextContent('These findings do not block and have no comment.');
@@ -112,8 +112,8 @@ it('links only web addresses, and shows markup in a finding as text', async () =
 });
 
 it.each([
-  ['reviewing', false, 'A review is running. Findings may be from the review before it'],
-  ['waiting_for_checks', false, 'The next review waits for the checks.'],
+  ['reviewing', false, 'This list is from round 1. A review is running. Then the list changes.'],
+  ['waiting_for_checks', false, 'The next review starts when CI passes.'],
   ['failed', false, 'The newest review has no posted result: Attention. Findings may come from this attempt or an earlier review.'],
   ['completed', true, 'findings may be missing'],
 ] as const)('says when the list is not whole or not the newest (%s)', async (status, degraded, words) => {
@@ -204,7 +204,7 @@ it('follows a re-review without a reload', async () => {
 
   expect(await screen.findByText('No open findings.')).toBeInTheDocument();
   expect(screen.getByRole('region', { name: 'Newest review' })).toHaveTextContent('Approved · round 2');
-  expect(group('Closed').querySelector('.count')).toHaveTextContent('1');
+  expect(group('Closed').querySelector('.soft-pill')).toHaveTextContent('1');
 });
 
 it('opens the pull request from the page heading once there is one', async () => {
@@ -213,16 +213,16 @@ it('opens the pull request from the page heading once there is one', async () =>
   answer(null);
   const page = () => render(<MemoryRouter initialEntries={['/work-items/TEST-item']}><Routes>
     <Route path="/work-items/:id" element={<WorkItemDetail />} /></Routes></MemoryRouter>, { wrapper: queryWrapper() });
-  const heading = () => screen.getByRole('link', { name: 'Open ticket in tracker' }).closest('div')!;
+  const heading = () => screen.getByRole('link', { name: 'Ticket' }).closest('div')!;
 
   vi.spyOn(api, 'getWorkItem').mockResolvedValue({ ...detail, pullRequest: null });
   const before = page();
   await screen.findByText('TEST-title');
-  expect(screen.queryByRole('link', { name: 'Open pull request' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Pull request' })).toBeNull();
   before.unmount();
 
   vi.spyOn(api, 'getWorkItem').mockResolvedValue({ ...detail, pullRequest });
   page();
   await screen.findByText('TEST-title');
-  expect(within(heading()).getByRole('link', { name: 'Open pull request' })).toHaveAttribute('href', PULL);
+  expect(within(heading()).getByRole('link', { name: 'Pull request' })).toHaveAttribute('href', PULL);
 });

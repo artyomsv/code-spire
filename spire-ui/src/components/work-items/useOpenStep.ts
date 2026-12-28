@@ -1,7 +1,9 @@
 import { useSearchParams } from 'react-router';
+import type { WorkItemDetail } from '../../api';
 import { JOURNEY, journeyCells, type JourneyPhase, type WorkItemRow } from './workJourney';
 
-export type SteppedItem = Pick<WorkItemRow, 'phase' | 'workflowStatus' | 'effectiveModes' | 'queue' | 'preparing'>;
+export type SteppedItem = Pick<WorkItemRow, 'phase' | 'workflowStatus' | 'effectiveModes' | 'queue' | 'preparing'>
+  & Partial<Pick<WorkItemDetail, 'generation' | 'events' | 'progress'>>;
 
 export interface OpenStep {
   open: JourneyPhase;

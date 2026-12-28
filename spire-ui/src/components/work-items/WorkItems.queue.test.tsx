@@ -92,8 +92,8 @@ it('says the same where the item stands, with what to check', async () => {
   const box = await screen.findByRole('region', { name: 'Where it stands' });
   expect(box).toHaveClass('editing');
   const step = within(box);
-  // The status and the reason both say it.
-  expect(step.getAllByText('Waiting for a run worker, 2nd of 5')).toHaveLength(2);
+  expect(step.getByText('The work waits for its turn')).toBeInTheDocument();
+  expect(step.getByText('Waiting for a run worker, 2nd of 5')).toBeInTheDocument();
   expect(step.getByText(/Check that a run worker is running/)).toBeInTheDocument();
   expect(step.queryByText('This phase has started.')).toBeNull();
 });

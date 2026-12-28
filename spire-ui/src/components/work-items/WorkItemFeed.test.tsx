@@ -18,6 +18,6 @@ it('coalesces notices during the first read without exposing the obsolete decisi
   expect(reads).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole('button', { name: /Review the plan decision|Stop work item/ })).toBeNull();
   await act(async () => follow.resolve({ ...detail(), workflowStatus: 'stopped', reason: 'gate_rejected' }));
-  expect(await screen.findByText('Stopped')).toBeInTheDocument();
+  expect(await screen.findByText('The work stopped')).toBeInTheDocument();
   expect(reads).toHaveBeenCalledTimes(2);
 });

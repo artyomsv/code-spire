@@ -1,3 +1,4 @@
+import { Check } from 'lucide-react';
 import StepSummaryView, { recordedNothing } from './StepSummaryView';
 import type { StepRow } from './workPreparationApi';
 
@@ -17,9 +18,10 @@ function Row({ row, isWaiting }: { row: StepRow; isWaiting: boolean }) {
   const summary = row.summary && !recordedNothing(row.summary) ? row.summary : null;
   const isMissing = row.summaryState === 'summary_missing' || (row.summary !== null && summary === null);
   const line = <>
+    {state === 'passed' ? <Check className="step-tick" size={15} aria-hidden="true" /> : <span className="step-tick" />}
     <span className="step-row-title">{row.index + 1}. {row.title}</span>
     {row.head && <code>{row.head.slice(0, 7)}</code>}
-    <span className={`step-state ${state}`}>{state}</span>
+    <span className={state === 'passed' ? 'sr-only' : `step-state ${state}`}>{state}</span>
   </>;
   if (summary) return <li><details className="step-row"><summary>{line}</summary><StepSummaryView summary={summary} /></details></li>;
   return <li><div className="step-row">{line}</div>{isMissing && <p className="factory-note">No decisions recorded</p>}</li>;
