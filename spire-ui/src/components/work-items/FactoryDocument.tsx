@@ -62,7 +62,8 @@ interface DocumentProps {
 /**
  * A text the factory wrote, drawn as a document. It is model output from a ticket anyone could write, so it is Markdown
  * and nothing else: raw HTML stays text (no `rehype-raw`), links open http and https only, and no image is ever loaded.
- * What Markdown would leave out is drawn too ({@link everyWord}).
+ * Whole parts that Markdown would leave out are drawn too ({@link everyWord}), but not each mark: a decision opens on the
+ * stored text ({@link SourceToggle}).
  */
 export default function FactoryDocument({ text, isDecision = false }: DocumentProps) {
   return <div className="md doc">{drawn(text, isDecision)}</div>;
@@ -72,14 +73,17 @@ interface SourceProps {
   text: string;
   /** Names the text for assistive technology, in both forms. */
   label: string;
+  /** The text is being approved, so the stored text comes first: Markdown takes characters such as * _ \ for marks. */
+  isDecision?: boolean;
   children: ReactNode;
 }
 
 /** The text as drawn by `children`, or exactly as it is stored: an approval binds the digest of the stored text. */
-export function SourceToggle({ text, label, children }: SourceProps) {
-  const [isSource, setIsSource] = useState(false);
+export function SourceToggle({ text, label, isDecision = false, children }: SourceProps) {
+  const [isSource, setIsSource] = useState(isDecision);
   return <div className="doc-frame">
     <button type="button" className="btn-ghost sm" onClick={() => setIsSource(!isSource)}>{isSource ? 'Show formatted' : 'Show source'}</button>
+    {isDecision && !isSource && <p className="prov-note">The formatted text can leave out marks such as * _ and \. Choose Show source to see the stored text.</p>}
     {isSource ? <pre className="doc-source" aria-label={label}>{text}</pre> : <div role="group" aria-label={label}>{children}</div>}
   </div>;
 }
