@@ -1,10 +1,20 @@
 package dev.codespire.orchestrator.work;
 
 import com.github.tomakehurst.wiremock.http.Fault;
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
+import dev.codespire.contract.port.PullRequestLander.FailedCheck;
+import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
+import dev.codespire.orchestrator.settings.AutomaticRestart;
+import dev.codespire.orchestrator.settings.AutomaticRestartSettings;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
+import jakarta.inject.Inject;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -12,6 +22,15 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user = "TEST-review-fix-admin", roles = "spire-admin")
 class WorkCheckRerunIT extends WorkReviewChecksFixture {
+    @Inject WorkCheckReruns reruns;
+    @Inject AutomaticRestartSettings restarts;
+
+    @AfterEach void restartsAsInstalled() throws Exception {
+        execute("DELETE FROM app_setting WHERE key=?", AutomaticRestartSettings.KEY);
+    }
+
+    private void skippedReviewsStay() { restarts.set(new AutomaticRestart(false, true, 15, 24, 3)); }
+
     private String again() { return "/repos/" + scope + "/actions/runs/1/rerun-failed-jobs"; }
 
     private void sent(int times) { forge.verify(times, postRequestedFor(urlEqualTo(again()))); }
@@ -31,7 +50,7 @@ class WorkCheckRerunIT extends WorkReviewChecksFixture {
                 {"id":11,"run_id":1,"run_attempt":1,"head_sha":"%s","status":"completed","conclusion":"failure"}
                 """.formatted(HEAD))));
         forge.stubFor(get(urlEqualTo(repo + "/actions/runs/1")).willReturn(okJson("""
-                {"id":1,"status":"%s"}
+                {"id":1,"run_attempt":1,"status":"%s","conclusion":"failure"}
                 """.formatted(status))));
         forge.stubFor(post(urlEqualTo(again())).willReturn(aResponse().withStatus(201).withBody("{}")));
         return id;
@@ -91,6 +110,71 @@ class WorkCheckRerunIT extends WorkReviewChecksFixture {
         handedAtReview(id, "review_fix_checks_rerun_refused", HEAD);
         sent(1);
         assertTrue(fixResource.get(id).stoppable());
+        assertTrue(WorkReviewRecheckHistory.candidate(store.load(id)), "a Recheck treats it as checks without a batch");
+    }
+
+    @Test void anAccountThatMayNotReadTheJobsIsNamedToo() throws Exception {
+        String id = failedDownload();
+        forge.stubFor(get(urlEqualTo("/repos/" + scope + "/actions/jobs/11")).willReturn(aResponse().withStatus(403)));
+        observer.advance(id);
+        handedAtReview(id, "review_fix_checks_rerun_refused", HEAD);
+        sent(0);
+    }
+
+    @Test void nothingRunsAgainWhileSkippedReviewsDoNotRestart() throws Exception {
+        String id = failedDownload();
+        skippedReviewsStay();
+        observer.advance(id);
+        handedAtReview(id, "review_fix_checks_unlocated", HEAD);
+        sent(0);
+    }
+
+    @Test void greenChecksThatStartNoReviewGoToAPerson() throws Exception {
+        String id = failedDownload();
+        observer.advance(id);
+        theForgeHadTimeToAnswer(id);
+        checkRuns(HEAD, """
+                {"id":12,"name":"TEST-types","status":"completed","conclusion":"success","app":{"slug":"github-actions"},
+                 "details_url":"https://example.invalid/actions/runs/1/job/12"}""");
+        observer.advance(id);
+        runsAgain(id);
+        skippedReviewsStay();
+        observer.advance(id);
+        handedAtReview(id, "review_fix_checks_restart_off", HEAD);
+        assertTrue(WorkReviewRecheckHistory.candidate(store.load(id)));
+        sent(1);
+    }
+
+    /** Another worker's try is committed between this worker's reads and its locks. */
+    @ParameterizedTest
+    @EnumSource(value = WorkReviewChecks.Outcome.class, names = {"READY", "UNLOCATED"})
+    void aTryOfAnotherWorkerAnswersThisLookToo(WorkReviewChecks.Outcome outcome) throws Exception {
+        String id = failedDownload();
+        WorkReview late = freshObserver();
+        late.checkRepairs = repairsReading(new WorkReviewChecks() {
+            @Override Evidence read(WorkItemEvent item, List<FailedCheck> red, CheckScope scope) {
+                observer.advance(id);
+                return outcome == Outcome.UNLOCATED ? new Evidence(outcome) : new Evidence(outcome, List.of(
+                        new WorkReviewFixPrompt.Target(1, "check:1", "BLOCKER", "TEST-types", "TEST-place", null, true)));
+            }
+        });
+        late.advance(id);
+        runsAgain(id);
+        sent(1);
+        assertEquals(1, count("SELECT count(*) FROM work_check_rerun WHERE work_item_id=?", id));
+        assertTrue(fixResource.get(id).rounds().isEmpty());
+    }
+
+    @Test void aLateAnswerBelongsToItsOwnTry() throws Exception {
+        String id = failedDownload();
+        WorkItemEvent item = store.load(id);
+        for (int number = 1; number <= 2; number++) {
+            executeWith("INSERT INTO work_check_rerun(attempt_id,try,work_item_id,head_commit,state) VALUES (?,?,?,?,'asked')",
+                    item.progress().attemptId(), number, id, HEAD);
+        }
+        reruns.start(item, List.of("1"), 1);
+        assertEquals(1, count("SELECT count(*) FROM work_check_rerun WHERE work_item_id=? AND try=1 AND state='started'", id));
+        assertEquals(1, count("SELECT count(*) FROM work_check_rerun WHERE work_item_id=? AND try=2 AND state='asked'", id));
     }
 
     @Test void aLostAnswerCountsAsATry() throws Exception {
@@ -107,6 +191,11 @@ class WorkCheckRerunIT extends WorkReviewChecksFixture {
         observer.advance(id);
         assertEquals(facts, store.history(id).size());
         sent(0);
+        forge.stubFor(get(urlEqualTo("/repos/" + scope + "/actions/runs/1")).willReturn(okJson("""
+                {"id":1,"run_attempt":1,"status":"completed","conclusion":"failure"}""")));
+        observer.advance(id);
+        runsAgain(id);
+        sent(1);
     }
 
     @Test void aCheckThatNamesAPlaceIsRepairedAndNotRunAgain() throws Exception {

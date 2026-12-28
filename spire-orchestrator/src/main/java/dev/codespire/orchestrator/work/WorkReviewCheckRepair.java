@@ -31,6 +31,7 @@ record WorkReviewCheckRepair(String reviewId, WorkReviewChecks.Evidence evidence
         return switch (evidence.outcome()) {
             case UNLOCATED -> "review_fix_checks_unlocated";
             case RERUN_REFUSED -> "review_fix_checks_rerun_refused";
+            case RESTART_OFF -> "review_fix_checks_restart_off";
             case READY, INSUFFICIENT -> "review_fix_checks_insufficient";
         };
     }

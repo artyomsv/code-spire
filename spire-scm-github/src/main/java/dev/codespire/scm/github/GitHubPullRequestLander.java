@@ -2,6 +2,7 @@ package dev.codespire.scm.github;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.codespire.contract.port.CheckReruns;
 import dev.codespire.contract.port.PullRequestLander;
 import dev.codespire.contract.scm.RepoRef;
 
@@ -175,13 +176,8 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     }
 
     @Override
-    public CheckRerun rerunOf(RepoRef repo, String head, List<FailedCheck> failed) {
-        return new GitHubCheckRerun(client, repo).of(head, failed);
-    }
-
-    @Override
-    public RerunAnswer rerunFailed(RepoRef repo, List<String> runs) {
-        return new GitHubCheckRerun(client, repo).start(runs);
+    public CheckReruns checkReruns() {
+        return new GitHubCheckReruns(client);
     }
 
     @Override
@@ -253,15 +249,8 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     }
 
     private List<String> annotations(RepoRef repo, JsonNode run) {
-        JsonNode rows = client.getIdentityJson(repoPath(repo) + "/check-runs/" + run.path("id").asLong()
-                + "/annotations?per_page=" + GitHubCheckReduction.MAX_ANNOTATIONS);
-        List<String> lines = new ArrayList<>();
-        if (!rows.isArray()) return lines;
-        for (JsonNode row : rows) {
-            lines.add(row.path("path").asText("") + ":" + row.path("start_line").asText("") + ": "
-                    + row.path("message").asText(""));
-        }
-        return lines;
+        return GitHubAnnotationLines.of(client.getIdentityJson(repoPath(repo) + "/check-runs/" + run.path("id").asLong()
+                + "/annotations?per_page=" + GitHubCheckReduction.MAX_ANNOTATIONS));
     }
 
     /** The ref's sha, or null when GitHub says it does not exist. */

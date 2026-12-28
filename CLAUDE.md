@@ -611,7 +611,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
 
 - **Failed checks run again** (artyomsv/code-spire#788, V199; built, not live-proven). Checks of a skipped review that name no place run again before the hand-over
   (`WorkCheckReruns`), at most 2 times for each review attempt, with the FACTORY account (`Actions: Read and write`). Write the row under the item lock and send after
-  the commit; a lost answer counts. Never run a cancelled check again: a person may have cancelled it (docs/CONTRACT.md, "Checks run again first").
+  the commit; a lost answer counts. Never run a cancelled check or run again: a person may have cancelled it. A look that saw other tries than the lock does decides nothing (docs/CONTRACT.md, "Checks run again first").
 
 - **A stuck item tries again by itself** (artyomsv/code-spire#754, ADR-047 and ADR-048 amended 2026-12-26; live-tried up to the start of a repair, land not). `WorkPullRequestWatch` gives the pull
   request it read to `WorkAutomaticRetries`: a new conflict that matters starts one repair, and a review that passed or a land that is clear opens a land gate, without a build. The table of

@@ -14,7 +14,7 @@ final class WorkReviewRecheckHistory {
 
     /** The hand-offs of failed checks that started no batch. */
     private static final Set<String> WITHOUT_BATCH = Set.of("review_fix_checks_insufficient", "review_fix_checks_unlocated",
-            "review_fix_checks_rerun_refused");
+            "review_fix_checks_rerun_refused", "review_fix_checks_restart_off");
 
     private WorkReviewRecheckHistory() {}
 

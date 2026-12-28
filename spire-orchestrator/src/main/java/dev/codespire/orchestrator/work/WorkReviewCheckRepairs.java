@@ -3,9 +3,9 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.lifecycle.ReviewState;
-import dev.codespire.contract.port.PullRequestLander.CheckRerun;
+import dev.codespire.contract.port.CheckReruns.Possible;
+import dev.codespire.contract.port.CheckReruns.State;
 import dev.codespire.contract.port.PullRequestLander.CheckScope;
-import dev.codespire.contract.port.PullRequestLander.RerunState;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
@@ -55,11 +55,11 @@ public class WorkReviewCheckRepairs {
 
     /**
      * What was read before the locks: who and what policy the item acts under, why its checks failed, and the "Wait for"
-     * setting they were read in (null when the gate could not read them at all). {@code rerun} is what to run again before
-     * a hand-over; null when nothing is.
+     * setting they were read in (null when the gate could not read them at all). {@code rerun} is what runs again
+     * before a hand-over, and {@code tries} the tries it was decided on.
      */
     private record Measured(WorkItemTransitions.Observation authority, WorkReviewChecks.Evidence evidence, boolean sameModel,
-                            CheckScope asked, WorkReviewFixRows.Base base, CheckRerun rerun) {}
+                            CheckScope asked, WorkReviewFixRows.Base base, Possible rerun, WorkCheckReruns.Tries tries) {}
 
     /** Reads this service's own rows only, so the review sweep may ask it for every item. */
     boolean repairable(Skip skip) {
@@ -85,7 +85,7 @@ public class WorkReviewCheckRepairs {
         // The round lock owns a separate connection and outlives the item transaction's commit.
         WorkItemTransitions.Outcome outcome = rounds.holding(skip.observed().review(), () -> transitions.underLock(skip.item().workItemId(),
                 (c, history, item) -> still(c, history, decision) ? decide(c, history, decision) : null));
-        if (outcome != null && WorkCheckReruns.RUNNING.equals(outcome.reason())) reruns.start(skip.item(), measured.rerun());
+        if (outcome != null && WorkCheckReruns.RUNNING.equals(outcome.reason())) reruns.start(skip.item(), measured.rerun().runs(), tries.used() + 1);
     }
 
     private record Decision(Skip skip, Measured measured) {}
@@ -104,18 +104,17 @@ public class WorkReviewCheckRepairs {
         WorkReviewFixRows.Base base = verdict.conflicting()
                 ? new WorkReviewFixRows.Base(verdict.merge().baseBranch(), verdict.merge().baseTip()) : null;
         if (evidence == null) return null;
-        CheckRerun rerun = null;
-        if (base == null && evidence.targets().isEmpty() && !verdict.red().isEmpty()) {
-            if (tries.another()) rerun = reruns.possible(item, verdict.red());
-            if (rerun != null && rerun.state() == RerunState.NOT_YET) return null;
-            if (tries.refused()) evidence = new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.RERUN_REFUSED, List.of(), evidence.logs());
-        }
-        return new Measured(authority, evidence, models.sameModel(item), verdict.asked(), base,
-                rerun != null && rerun.state() == RerunState.POSSIBLE ? rerun : null);
+        Possible rerun = base == null && evidence.targets().isEmpty() && !verdict.red().isEmpty()
+                ? reruns.next(item, verdict.red(), tries) : Possible.not(State.IMPOSSIBLE);
+        if (rerun.state() == State.NOT_YET) return null;
+        if (rerun.state() == State.REFUSED)
+            evidence = new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.RERUN_REFUSED, List.of(), evidence.logs());
+        return new Measured(authority, evidence, models.sameModel(item), verdict.asked(), base, rerun, tries);
     }
 
     /**
-     * Null while the checks may still change: one of them runs, all of them pass (the check resolver starts that review)
+     * Null while the checks may still change: one of them runs, all of them pass (the check resolver starts that review,
+     * unless the restart of skipped reviews is off)
      * or this read failed and the next may answer. A gate the reviewer may no longer read, or whose check list is longer
      * than one read, never answers, so the operator hears of it.
      *
@@ -131,6 +130,8 @@ public class WorkReviewCheckRepairs {
         if (verdict.kind() == ChecksVerdict.Kind.RED || conflict && !verdict.red().isEmpty()) {
             return checks.read(skip.item(), verdict.red(), verdict.counts() == null ? null : verdict.counts().scope());
         }
+        if (verdict.kind() == ChecksVerdict.Kind.GREEN && !verdict.conflicting() && !reruns.skippedReviewsRestart())
+            return new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.RESTART_OFF);
         return conflict || verdict.lasting() ? new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.INSUFFICIENT) : null;
     }
 
@@ -150,6 +151,8 @@ public class WorkReviewCheckRepairs {
                 || !transitions.current(c, decision.measured().authority())) return false;
         // Taken before the person's /fix is looked for and held until the batch's row commits.
         WorkReviewFixRows.lock(c, observed.review());
+        // A try of another worker answers this look, a repair included: the checks run now.
+        if (!WorkCheckReruns.of(c, item.progress().attemptId()).equals(decision.measured().tries())) return false;
         return observed.equals(statuses.locked(c, item)) && stillHeld(c, item, decision) && runStands(item, decision.skip());
     }
 
@@ -157,7 +160,7 @@ public class WorkReviewCheckRepairs {
             throws SQLException, IOException {
         String review = decision.skip().observed().review();
         if (!WorkReviewFixRows.manualFixHolds(c, review)) {
-            if (decision.measured().rerun() != null) return runAgain(c, history);
+            if (decision.measured().rerun().state() == State.POSSIBLE) return runAgain(c, history, decision.measured().tries());
             return reviewFixes.checks(c, history, new WorkReviewCheckRepair(review,
                     decision.measured().evidence(), decision.measured().sameModel(), decision.measured().base(), decision.skip().waiting()
                     ? WorkReviewCheckRepair.Cause.CONFLICT_WAIT : WorkReviewCheckRepair.Cause.CHECKS_FAILED));
@@ -166,10 +169,9 @@ public class WorkReviewCheckRepairs {
         return null;
     }
 
-    /** Null when another worker took the try; the next look decides. */
-    private WorkItemTransitions.Outcome runAgain(Connection c, List<EventEnvelope> history) throws SQLException, IOException {
+    private WorkItemTransitions.Outcome runAgain(Connection c, List<EventEnvelope> history, WorkCheckReruns.Tries seen) throws SQLException, IOException {
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
-        if (!reruns.claim(c, item)) return null;
+        reruns.claim(c, item, seen);
         waiting(c, history, WorkCheckReruns.RUNNING);
         return new WorkItemTransitions.Outcome(200, WorkCheckReruns.RUNNING, item);
     }

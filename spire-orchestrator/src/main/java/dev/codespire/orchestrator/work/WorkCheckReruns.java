@@ -1,9 +1,12 @@
 package dev.codespire.orchestrator.work;
 
-import dev.codespire.contract.port.PullRequestLander.CheckRerun;
+import dev.codespire.contract.port.CheckReruns.Answer;
+import dev.codespire.contract.port.CheckReruns.Possible;
+import dev.codespire.contract.port.CheckReruns.State;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
-import dev.codespire.contract.port.PullRequestLander.RerunAnswer;
 import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.orchestrator.settings.AutomaticRestart;
+import dev.codespire.orchestrator.settings.AutomaticRestartSettings;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.Connection;
@@ -12,6 +15,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.jboss.logging.Logger;
@@ -33,10 +37,14 @@ public class WorkCheckReruns {
 
     @Inject DataSource dataSource;
     @Inject WorkLandTargets targets;
+    @Inject AutomaticRestartSettings restarts;
 
-    /** @param used the tries made @param refused whether the forge refused one for good @param fresh whether the newest was asked within {@link #PAUSE} */
-    record Tries(int used, boolean refused, boolean fresh) {
-        boolean another() { return used < TRIES && !refused; }
+    /** @param used the tries made @param refused whether the forge refused a run for good @param fresh whether a run can have started within {@link #PAUSE} */
+    record Tries(int used, boolean refused, boolean fresh) {}
+
+    /** Whether a skipped review starts by itself when its checks turn green (Settings → General). */
+    boolean skippedReviewsRestart() {
+        return restarts.current().filter(AutomaticRestart::skipped).isPresent();
     }
 
     Tries of(UUID attempt) {
@@ -45,9 +53,9 @@ public class WorkCheckReruns {
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 
-    private static Tries of(Connection c, UUID attempt) throws SQLException {
+    static Tries of(Connection c, UUID attempt) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
-                SELECT count(*), COALESCE(bool_or(state='refused'),false),
+                SELECT count(*), COALESCE(bool_or(state IN ('refused','partly_refused')),false),
                        COALESCE(bool_or(state<>'refused' AND asked_at > now() - make_interval(secs => ?)),false)
                   FROM work_check_rerun WHERE attempt_id=?
                 """)) {
@@ -60,44 +68,45 @@ public class WorkCheckReruns {
         }
     }
 
-    /** Asks the forge what it could run again. Throws when it does not answer, so nothing is decided on that. */
-    CheckRerun possible(WorkItemEvent item, List<FailedCheck> red) {
+    /**
+     * What to run again now. Throws when the forge does not answer, so nothing is decided on that. With the restart of
+     * skipped reviews off nothing runs again: green checks would start no review.
+     */
+    Possible next(WorkItemEvent item, List<FailedCheck> red, Tries tries) {
+        if (tries.refused()) return Possible.not(State.REFUSED);
+        if (tries.used() >= TRIES || !skippedReviewsRestart()) return Possible.not(State.IMPOSSIBLE);
         WorkLandTarget target = targets.of(item);
-        return target == null ? CheckRerun.IMPOSSIBLE : target.lander().rerunOf(target.repo(), item.progress().execution().head(), red);
+        return target == null ? Possible.not(State.IMPOSSIBLE)
+                : target.lander().checkReruns().possible(target.repo(), item.progress().execution().head(), red);
     }
 
-    /** One more try, in the caller's transaction under the item lock; false when none is left. */
-    boolean claim(Connection c, WorkItemEvent item) throws SQLException {
-        UUID attempt = item.progress().attemptId();
-        Tries tries = of(c, attempt);
-        if (!tries.another() || tries.fresh()) return false;
+    /** The try after {@code seen}, in the caller's transaction under the item lock, where {@code seen} was compared again. */
+    void claim(Connection c, WorkItemEvent item, Tries seen) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO work_check_rerun(attempt_id,try,work_item_id,head_commit,state) VALUES (?,?,?,?,'asked')")) {
-            ps.setObject(1, attempt);
-            ps.setInt(2, tries.used() + 1);
+            ps.setObject(1, item.progress().attemptId());
+            ps.setInt(2, seen.used() + 1);
             ps.setString(3, item.workItemId());
             ps.setString(4, item.progress().execution().head());
-            return ps.executeUpdate() == 1;
+            ps.executeUpdate();
         }
     }
 
-    /** Sends the claimed try, after its transaction. A lost answer leaves it as asked: it counts, and the next look decides. */
-    void start(WorkItemEvent item, CheckRerun rerun) {
+    /** Sends the claimed try {@code number}, after its transaction. A lost answer leaves it as asked: it counts, and the next look decides. */
+    void start(WorkItemEvent item, List<String> runs, int number) {
         WorkLandTarget target = targets.of(item);
-        RerunAnswer answer = target == null ? RerunAnswer.REFUSED : target.lander().rerunFailed(target.repo(), rerun.runs());
+        Answer answer = target == null ? Answer.REFUSED : target.lander().checkReruns().start(target.repo(), runs);
         LOG.infof("work item %s: no failed check names a place in the code, so %d CI run(s) of %s were asked to run again (%s)",
-                item.workItemId(), rerun.runs().size(), item.progress().execution().head(), answer);
-        if (answer != RerunAnswer.FAILED) record(item.progress().attemptId(), answer == RerunAnswer.STARTED ? "started" : "refused");
+                item.workItemId(), runs.size(), item.progress().execution().head(), answer);
+        if (answer != Answer.FAILED) record(item.progress().attemptId(), number, answer.name().toLowerCase(Locale.ROOT));
     }
 
-    private void record(UUID attempt, String state) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                UPDATE work_check_rerun SET state=? WHERE attempt_id=?
-                   AND try=(SELECT max(try) FROM work_check_rerun WHERE attempt_id=?)
-                """)) {
+    private void record(UUID attempt, int number, String state) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "UPDATE work_check_rerun SET state=? WHERE attempt_id=? AND try=?")) {
             ps.setString(1, state);
             ps.setObject(2, attempt);
-            ps.setObject(3, attempt);
+            ps.setInt(3, number);
             ps.executeUpdate();
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }

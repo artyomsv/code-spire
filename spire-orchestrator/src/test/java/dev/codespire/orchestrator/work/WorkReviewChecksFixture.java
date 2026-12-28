@@ -7,7 +7,6 @@ import dev.codespire.contract.port.EventStore;
 import dev.codespire.contract.review.Finding;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
-import io.quarkus.arc.ClientProxy;
 import jakarta.inject.Inject;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -255,49 +254,7 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
                 """.formatted(bytes.length, Base64.getEncoder().encodeToString(bytes)))));
     }
 
-    /** A restarted observer has empty process caches. Its stores and provider adapters remain real. */
-    WorkReview freshObserver() { return freshObserver(observer); }
+    WorkReview freshObserver() { return FreshReviewObserver.of(observer); }
 
-    static WorkReview freshObserver(WorkReview observer) {
-        var original = ClientProxy.unwrap(observer);
-        var fresh = new WorkReview();
-        fresh.dataSource = original.dataSource;
-        fresh.store = original.store;
-        fresh.transitions = original.transitions;
-        fresh.landTransitions = original.landTransitions;
-        fresh.sources = original.sources;
-        fresh.policies = original.policies;
-        fresh.reviews = original.reviews;
-        fresh.accounts = original.accounts;
-        fresh.clients = original.clients;
-        fresh.requests = original.requests;
-        fresh.continued = original.continued;
-        fresh.reviewFixes = original.reviewFixes;
-        fresh.fixFindings = original.fixFindings;
-        fresh.fixRows = original.fixRows;
-        fresh.rounds = original.rounds;
-        fresh.lifecycle = original.lifecycle;
-        fresh.statuses = original.statuses;
-        fresh.checkRepairs = original.checkRepairs;
-        fresh.checkQueue = original.checkQueue;
-        return fresh;
-    }
-
-    /** The real repairs with another reader of the failed checks. */
-    WorkReviewCheckRepairs repairsReading(WorkReviewChecks checks) {
-        var original = ClientProxy.unwrap(checkRepairs);
-        var repairs = new WorkReviewCheckRepairs();
-        repairs.store = original.store;
-        repairs.transitions = original.transitions;
-        repairs.sources = original.sources;
-        repairs.statuses = original.statuses;
-        repairs.reviewFixes = original.reviewFixes;
-        repairs.models = original.models;
-        repairs.checks = checks;
-        repairs.reruns = original.reruns;
-        repairs.rounds = original.rounds;
-        repairs.lifecycle = original.lifecycle;
-        repairs.gate = original.gate;
-        return repairs;
-    }
+    WorkReviewCheckRepairs repairsReading(WorkReviewChecks checks) { return FreshReviewObserver.reading(checkRepairs, checks); }
 }
