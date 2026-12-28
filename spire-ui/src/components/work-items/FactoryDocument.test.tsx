@@ -56,3 +56,28 @@ it('source is the exact text', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Show formatted' }));
   expect(screen.getByRole('heading', { name: 'TEST-title' })).toBeInTheDocument();
 });
+
+// Markdown draws none of these. A person who approves a text must see every word that the agent is given.
+it.each([
+  ['a link definition', 'TEST\n\n[//]: # (TEST-hidden)', 'TEST-hidden'],
+  ['a footnote nobody refers to', 'TEST\n\n[^x]: TEST-hidden', '[^x]: TEST-hidden'],
+  ['a table cell past the header', '| TEST-a |\n|---|\n| 1 | TEST-hidden |', 'TEST-hidden'],
+])('shows %s', (_, text, words) => {
+  const { container } = render(<FactoryDocument text={text} />);
+  expect(container).toHaveTextContent(words);
+});
+
+it('keeps a link that is defined further down', () => {
+  render(<FactoryDocument text={'See [TEST-doc][a].\n\n[a]: https://example.test/a'} />);
+  expect(screen.getByRole('link', { name: 'TEST-doc' })).toHaveAttribute('href', 'https://example.test/a');
+});
+
+it.each([
+  ['the address of a link', '[https://good.test](https://evil.test "TEST-title")', '(https://evil.test "TEST-title")'],
+  ['an address that is no link', '[TEST](javascript:TEST)', '(javascript:TEST)'],
+  ['the address of an image', '![TEST](https://evil.test/a.png)', '(https://evil.test/a.png)'],
+  ['the first line of a code block', '```sh TEST-hidden\nTEST\n```', 'sh TEST-hidden'],
+])('a decision also shows %s', (_, text, words) => {
+  const { container } = render(<FactoryDocument text={text} isDecision />);
+  expect(container).toHaveTextContent(words);
+});

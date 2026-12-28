@@ -44,7 +44,7 @@ it('folds nothing, and shows a long instruction in full', () => {
   const { container } = render(<PlanView plan={{ ...plan('TEST'), steps }} />);
   expect(container.querySelector('details')).toBeNull();
   expect(screen.queryByRole('tab')).toBeNull();
-  expect(screen.getByLabelText('Step TEST-s1 instruction')).toHaveTextContent('TEST one.Then a. B two.');
+  expect(screen.getByLabelText('Step TEST-s1 instruction')).toHaveTextContent('TEST one. Then a. B two.');
   fireEvent.click(screen.getByRole('button', { name: 'Show source' }));
   expect(screen.getByLabelText('Step TEST-s1 instruction').textContent).toBe(steps[0].instruction);
 });

@@ -39,7 +39,7 @@ const COMPONENTS: Components = {
  * A text the factory wrote, drawn as a document. It is model output from a ticket anyone could write, so it is Markdown
  * and nothing else: raw HTML stays text (no `rehype-raw`), links open http and https only, and no image is ever loaded.
  */
-export default function FactoryDocument({ text }: { text: string }) {
+export default function FactoryDocument({ text }: { text: string; isDecision?: boolean }) {
   return <div className="md doc"><ReactMarkdown remarkPlugins={[remarkGfm]} components={COMPONENTS}>{text}</ReactMarkdown></div>;
 }
 

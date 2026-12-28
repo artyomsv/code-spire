@@ -8,6 +8,7 @@ it.each([
   ['See e.g. the docs', ['See e.g. the docs']],
   ['Is it red? `run` it! 3 tries. (Then stop.) Done', ['Is it red?', '`run` it!', '3 tries. (Then stop.)', 'Done']],
   ['An open ` tick. Then more.', ['An open ` tick.', 'Then more.']],
+  ['Use a name, e.g. `WorkRun`, i.e. Java. Then stop.', ['Use a name, e.g. `WorkRun`, i.e. Java.', 'Then stop.']],
   ['  ', []],
 ])('cuts %j', (text, parts) => expect(sentences(text)).toEqual(parts));
 
