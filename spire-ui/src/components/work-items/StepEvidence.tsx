@@ -26,12 +26,12 @@ const current = (item: StepItem, generation: number | undefined) => generation !
 
 function Intake({ item }: { item: StepItem }) {
   return <>
-    {item.appliedLabels.map(label => {
+    <p>{item.appliedLabels.map(label => {
       const person = item.people?.find(candidate => candidate.providerUserId === label.actorId);
       const source = `${label.actorId}, ${label.origin.toLowerCase().split('_').join(' ')}; profile version ${label.profileVersion}`;
-      return <p key={label.label}>Label <code>{label.label}</code> added by <span title={source}>{person ? actorLabel(person) : 'an unknown person'}</span>.</p>;
+      return <span key={label.label}>Label <code>{label.label}</code> added by <span title={source}>{person ? actorLabel(person) : 'an unknown person'}</span>. </span>;
     })}
-    {item.profile ? <p>Profile <b>{item.profile.name} v{item.profile.version}</b>.</p> : <p>No profile selected.</p>}
+    <span>{item.profile ? <>Profile <b>{item.profile.name} v{item.profile.version}</b>.</> : 'No profile selected.'}</span></p>
     {item.ignoredLabels.map(label => <p key={label.label} className="factory-note"><code>{label.label}</code> ignored: {workReason(label.reason)}</p>)}
   </>;
 }

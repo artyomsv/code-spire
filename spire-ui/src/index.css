@@ -2125,7 +2125,7 @@
   .step-nav { position: relative; display: grid; grid-template-columns: repeat(8, minmax(max-content, 1fr)); gap: 6px; overflow-x: auto; }
   .step-tab {
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-width: 0; height: 72px; padding: 6px 10px; cursor: pointer;
-    border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); font: 600 13px var(--font-sans);
+    border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); font: 600 14px var(--font-sans);
   }
   .step-tab:hover { background: var(--hover); }
   .step-tab[aria-current] { border-color: var(--iris); background: var(--iris-soft); }
@@ -2164,10 +2164,10 @@
   .stop-fold > summary:hover { color: var(--text); }
   .stop-fold[open] > summary { margin-bottom: 10px; }
   .open-step { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
-  .open-step > p { margin: 0; color: var(--text-2); }
+  .open-step > p { margin: 0; }
   .step-head { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; }
   .step-head h3 { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.4; }
-  .step-sum { display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px; margin: 0; font-size: 13px; color: var(--text-2); }
+  .step-sum { display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px; margin: 0; font-size: 14px; color: var(--text-2); }
   .work-reason { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text); font-weight: 560; }
   .work-actions { display: flex; flex-direction: column; gap: 8px; }
   .soft-pill {
@@ -2207,6 +2207,7 @@
   .big-number > span { color: var(--text-2); line-height: 1.5; }
   .big-number small { display: block; font-size: 13px; color: var(--muted); }
   .numbers > .numbers-end { margin-left: auto; }
+  .work-detail .verdict-line { margin: 0; font-size: 13px; color: var(--text-2); }
   div.numbers-end { max-width: 340px; font-size: 13px; color: var(--text-2); }
   .part-head { margin: 4px 0 8px; font-size: 15px; font-weight: 700; }
   /* ---------- a text the factory wrote ----------

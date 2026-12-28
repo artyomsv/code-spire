@@ -42,10 +42,10 @@ it('shows the newest six rounds, then all of them', async () => {
 
 it('says once that the fix and the review use the same model, and in how many rounds', async () => {
   await show(seventeen);
-  expect(screen.getAllByText(/^The fix and the review use the same model/)).toHaveLength(1);
+  expect(screen.getAllByText(/^The fixer and the reviewer use the same model/)).toHaveLength(1);
   cleanup();
   await show([round(1, { sameModel: true }), round(2)]);
-  expect(screen.getByText(/^In 1 of 2 rounds: The fix and the review use the same model/)).toBeInTheDocument();
+  expect(screen.getByText(/^In 1 of 2 rounds: The fixer and the reviewer use the same model/)).toBeInTheDocument();
 });
 
 it('opens a round to its targets', async () => {

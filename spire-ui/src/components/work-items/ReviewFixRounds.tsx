@@ -19,7 +19,7 @@ function SameModel({ rounds }: { rounds: ReviewFixView[] }) {
   if (same === 0) return null;
   const which = same === rounds.length ? '' : `In ${same} of ${rounds.length} rounds: `;
   return <p className="factory-note"><CircleHelp size={14} aria-hidden="true" />{' '}
-    {which}The fix and the review use the same model, so the review may agree with the fix too easily.</p>;
+    {which}The fixer and the reviewer use the same model, so the review can agree with a fix too easily.</p>;
 }
 
 /** What all rounds cost together; nothing while the page does not know every run of them, or the sum would be too small. */

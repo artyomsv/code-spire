@@ -43,7 +43,7 @@ function Unavailable({ item, error }: { item: Item; error: Error }) {
 
 function VerdictLine({ review }: { review: ItemReview }) {
   const url = safeHttpUrl(review.url ?? undefined);
-  return <p>
+  return <p className="verdict-line">
     <strong>{review.verdict ? POSTED_LABEL[review.verdict] : STATUS_LABEL[review.status] ?? review.status}</strong>
     {review.round !== null && <> · round {review.round}</>}
     {url && <> · <a href={url} target="_blank" rel="noreferrer">Open the review</a></>}
@@ -80,7 +80,7 @@ function Review({ review }: { review: ItemReview }) {
     <div className="numbers">
       {open.length > 0 && <FindingCounts review={review} open={open} />}
       {isNothingOpen && <p>No open findings.</p>}
-      <div className="numbers-end"><Standing review={review} /><VerdictLine review={review} /></div>
+      <div className="numbers-end"><Standing review={review} /></div>
     </div>
     {review.unreadable && <p className="prov-error" role="alert">The stored findings of this review cannot be read, so it is not known what is open.</p>}
     <FindingRows label="Blocks approval" tone="crit" findings={open.filter(finding => finding.blocking)} isOpen />
@@ -89,6 +89,7 @@ function Review({ review }: { review: ItemReview }) {
     <FindingRows label="Nits" tone="muted" findings={others.filter(({ sev }) => sev === 'nit')} />
     <FindingRows label="Closed" tone="muted" findings={closed} />
     <FindingRows label="Not posted" tone="muted" findings={kept} note="These findings do not block and have no comment. A later commit may have fixed them." />
+    <VerdictLine review={review} />
   </Fold></section>;
 }
 

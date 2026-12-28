@@ -85,6 +85,11 @@
 | "Set check commands" button at Verify | the page knows the repository, so the way to repair it is one click |
 | A part that the writer put after the criteria keeps the writer's title | the page does not rename a text that a person approved |
 | "Specification and plan" runs as a third group in Build | their cost is part of the total, so they must be in a table |
+| The sentence that the writer put before the criteria, and no note at a title the writer chose | the page shows the whole text and invents nothing about it |
+| A chevron at each repair round, and "Pushed, waits for the review" | a round opens to its targets; the round does not know if CI still runs |
+| The verdict with its two links at the end of Findings | the mock had no way to the review itself |
+| The longer note about cut CI logs | it says which limit was too low and what helps |
+| Green ticks in "Done when" for a step that passed | the same green as its ring |
 | `*` after a cost | a run in it has no known price, so the sum is too small |
 
 ## Order

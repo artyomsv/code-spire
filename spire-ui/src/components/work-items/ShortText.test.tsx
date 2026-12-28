@@ -18,6 +18,18 @@ it.each([['another repository', TICKET, 'TEST-other/TEST-repo#7'], ['a tracker w
   expect(container).toHaveTextContent(text);
 });
 
+it('shows a path by its file name and keeps the whole path as the tooltip', () => {
+  render(<ShortText text="See TEST-a/src/main/File.java:61, because commit_refs_rules fails." />);
+  expect(screen.getByText('File.java:61')).toHaveAttribute('title', 'TEST-a/src/main/File.java:61');
+  expect(screen.getByText('commit_refs_rules').tagName).toBe('CODE');
+});
+
+it.each(['https://forge.example.test/a/b/c.html', 'and/or', 'TEST-a/src/main/', 'read/write/run'])('leaves %s as it is', text => {
+  const { container } = render(<ShortText text={text} />);
+  expect(container.querySelector('code')).toBeNull();
+  expect(container).toHaveTextContent(text);
+});
+
 it('shows markup as text', () => {
   const { container } = render(<ShortText text="<img src=x> `<b>TEST</b>`" />);
   expect(container.querySelector('img, b')).toBeNull();
