@@ -47,6 +47,7 @@ test('the new numbers keep the order of the files, and a later file moves only w
 
 test('two new files with one number are refused', () => {
   assert.match(reasons(orchestrator('V11__a.sql'), orchestrator('V11__b.sql'))[0], /V11 must move too.* V12\./);
+  assert.match(reasons(orchestrator('V14__a.sql'), orchestrator('V14__b.sql'))[0], /V14 must move too.* V15\./);
 });
 
 test('a branch that is behind the base adds nothing, and an unreadable name is refused', () => {
