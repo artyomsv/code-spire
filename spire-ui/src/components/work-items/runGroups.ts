@@ -41,7 +41,7 @@ function stepWords(index: number, steps: StepRow[]): string {
 function placeOf(run: WorkItemRun, { runs, generation, steps, rounds }: RunFacts): { id: RunGroup['id'] } & Omit<RunRow, 'run'> {
   const step = run.stepIndex ?? null;
   // An older server names no attempt, so its runs count as this one's.
-  if (run.generation != null && run.generation < 0) {
+  if (run.generation != null && run.generation < 0 && generation > 0) {
     return { id: 'earlier', type: kindWords(run.kind), purpose: `Attempt ${run.generation}${step === null ? '' : `, step ${step + 1}`}` };
   }
   if (run.kind === 'SPEC' || run.kind === 'PLAN') return { id: 'drafts', type: kindWords(run.kind), purpose: '' };
