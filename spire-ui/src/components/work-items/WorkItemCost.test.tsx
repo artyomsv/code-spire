@@ -148,7 +148,7 @@ it('prices runs across attempts while keeping only current dispatches in the bui
   expectRun('TEST-old', { kind: 'Build', amount: '$21.00', tone: 'orange', title: 'Run cost' });
   expectRun('TEST-retry', { kind: 'Build', amount: '—', tone: 'plain', title: 'Cost not known' });
   expectRun('TEST/build', { kind: 'Build', amount: '$0.49', tone: 'seat', title: 'Included in subscription. API price: $0.490' });
-  const links = screen.getAllByRole('table').flatMap(table => within(table).getAllByRole('link'));
+  const links = screen.getAllByRole('table').flatMap(table => within(table).queryAllByRole('link'));
   expect(links.map(link => link.textContent)).toEqual(['TEST-retry', 'TEST/build', 'TEST-spec', 'TEST-plan', 'TEST-old']);
   // Only the build that the table cannot hold is listed beside it.
   const dispatches = within(screen.getByRole('list', { name: 'Build dispatches' })).getAllByRole('listitem');
