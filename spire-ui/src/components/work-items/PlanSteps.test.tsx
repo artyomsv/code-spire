@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { FakeSocket } from '../../test/fakeSocket';
 import { queryWrapper } from '../../test/queryWrapper';
+import { BARE_ITEM } from '../../test/workItemSteps';
 import DraftArtifact from './DraftArtifact';
 import PlanSteps from './PlanSteps';
 import * as draftApi from './workDraftApi';
@@ -32,7 +33,7 @@ function Feed() {
 }
 function renderPlan() {
   const artifact = { sha256: 'c'.repeat(64), location: { ref: { type: 'GITHUB', origin: 'https://example.test', projectId: 'TEST', issueId: '1' }, issueKey: '1', link: 'https://example.test/1' } };
-  render(<><Feed /><DraftArtifact part="plan" item={{ id: 'TEST-item', generation: 1, workflowStatus: 'active',
+  render(<><Feed /><DraftArtifact part="plan" item={{ ...BARE_ITEM,
     events: [{ sequence: 1, type: 'DRAFT_ARTIFACT_WRITTEN', reason: 'TEST', occurredAt: '1970-01-01T00:00:00Z', generation: 1 }],
     preparation: { specification: artifact, plan: artifact, baseBranch: 'main', baseCommit: 'd'.repeat(40), harness: 'TEST', model: 'TEST', registeredBy: 'TEST', bindingVersion: 6 } }} /></>,
   { wrapper: queryWrapper() });

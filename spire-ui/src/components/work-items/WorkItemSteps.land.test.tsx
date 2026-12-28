@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LandView } from '../../api';
 import { FakeSocket } from '../../test/fakeSocket';
 import { queryWrapper } from '../../test/queryWrapper';
-import { AllSteps, step, type StepItem } from '../../test/workItemSteps';
+import { AllSteps, BARE_ITEM, step, type StepItem } from '../../test/workItemSteps';
 
 afterEach(cleanup);
 beforeEach(() => {
@@ -17,7 +17,7 @@ const MODES = { INTAKE: 'auto', SPEC: 'auto', PLAN: 'approve', BUILD: 'auto', VE
 
 // artyomsv/code-spire#655: a blocked land named no cause.
 function blocksOf(blocks: LandView['blocks']) {
-  const item: Item = { id: 'TEST-item', generation: 1, phase: 'land', workflowStatus: 'awaiting_input', reason: 'land_blocked', effectiveModes: MODES,
+  const item: Item = { ...BARE_ITEM, id: 'TEST-item', generation: 1, phase: 'land', workflowStatus: 'awaiting_input', reason: 'land_blocked', effectiveModes: MODES,
     profile: { id: 'TEST-profile', name: 'TEST-assisted', version: 1 }, appliedLabels: [], ignoredLabels: [], people: [], builds: [], gate: null, events: [],
     land: { state: 'handed', reason: 'land_blocked', message: null, checks: null, method: 'squash', ticketRule: 'comment', branchDeleted: null, note: null,
       attempt: 0, attemptsAllowed: 3, fixInProgress: false, handedOver: true, stoppable: true, blocks } };

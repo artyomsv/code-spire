@@ -2,6 +2,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { FakeSocket } from '../../test/fakeSocket';
 import { queryWrapper } from '../../test/queryWrapper';
+import { BARE_ITEM } from '../../test/workItemSteps';
 import DraftArtifact from './DraftArtifact';
 import { useWorkItemChanges } from './useWorkItemChanges';
 import * as draftApi from './workDraftApi';
@@ -21,7 +22,7 @@ const view = (text: string, comment: DraftComment | null = null): WorkDraftView 
   ticketLink: TICKET,
 });
 const written = (sequence: number) => ({ sequence, type: 'DRAFT_ARTIFACT_WRITTEN', reason: 'TEST-written', occurredAt: '1970-01-01T00:00:00Z', generation: 1 });
-const item = (...sequences: number[]) => ({ id: 'TEST-item', generation: 1, workflowStatus: 'active', events: sequences.map(written) });
+const item = (...sequences: number[]) => ({ ...BARE_ITEM, events: sequences.map(written) });
 
 function Feed() {
   useWorkItemChanges();
