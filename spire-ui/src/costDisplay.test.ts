@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ReviewSummary, SeatCost } from './api';
-import { apiTone, reviewCost, reviewSeatPart, runCost } from './costDisplay';
+import { apiTone, reviewCost, reviewSeatPart, runCost, shortened } from './costDisplay';
 import { reviewSummary } from './test/reviewSummary';
 
 /** A row with a charge: a blank model means none has landed. */
@@ -124,5 +124,12 @@ describe('runCost', () => {
     const cost = runCost({ millicents: 0 }, { millicents: null });
     expect(cost.text).toBe('—');
     expect(cost.title).toMatch(/Included in subscription/);
+  });
+});
+
+describe('shortened', () => {
+  it('shortens the amount and keeps the mark of a partial total', () => {
+    expect(shortened({ text: '$28.361*', title: 'TEST', tone: 'plain' }, 2_836_100)).toEqual({ text: '$28.36*', title: 'TEST', tone: 'plain' });
+    expect(shortened({ text: '—', title: 'TEST', tone: 'plain' }, 0).text).toBe('—');
   });
 });

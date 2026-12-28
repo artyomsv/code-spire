@@ -36,13 +36,6 @@ function headingsOf(lines: string[]): Heading[] {
   });
 }
 
-/** How many items the lists of a text have, without the items inside other items. */
-export function countItems(markdown: string): number {
-  const indents = linesOutsideFences(markdown.split(/\r?\n/))
-    .flatMap(({ line }) => /^([ \t]*)(?:[-*+]|\d+[.)])[ \t]/.exec(line)?.[1].length ?? []);
-  return indents.filter(indent => indent < Math.min(...indents) + 2).length;
-}
-
 /**
  * The level to cut at: the highest one the text uses. One heading alone above all the others is the title of the text,
  * so the level under it is used and the title stays in the introduction.
@@ -66,3 +59,56 @@ export function documentSections(markdown: string): { intro: string; sections: D
     sections: cuts.map((cut, index) => ({ title: cut.title, body: lines.slice(cut.line + 1, cuts[index + 1]?.line).join('\n') })),
   };
 }
+
+/** The first part with this title, in any case. */
+export const sectionNamed = (sections: DocumentSection[], name: string): DocumentSection | undefined =>
+  sections.find(section => section.title.toLowerCase() === name);
+
+export interface ListParts {
+  before: string;
+  items: string[];
+  after: string;
+}
+
+const ITEM = /^([ \t]*)((?:[-*+]|\d+[.)])[ \t]+)(.*)$/;
+
+const isBlank = (line: string | undefined) => line === undefined || line.trim() === '';
+
+/** Where the list that starts at `first` ends: at a line that is not indented and is not only the rest of an item. */
+function endOfList(lines: string[], first: number, starts: ReadonlySet<number>): number {
+  for (let index = first + 1; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (isBlank(line) || starts.has(index) || /^[ \t]{2,}/.test(line)) continue;
+    if (isBlank(lines[index - 1]) || HEADING.test(line) || FENCE.test(line)) return index;
+  }
+  return lines.length;
+}
+
+/** The first list of a text as its items, with the text before and after it. Null for a text without a list. */
+export function listParts(markdown: string): ListParts | null {
+  const lines = markdown.split(/\r?\n/);
+  const marks = linesOutsideFences(lines).flatMap(({ index, line }) => {
+    const item = ITEM.exec(line);
+    return item ? [{ index, indent: item[1].length }] : [];
+  });
+  if (marks.length === 0) return null;
+  // An item inside another one belongs to it.
+  const starts = marks.filter(({ indent }) => indent < marks[0].indent + 2).map(({ index }) => index);
+  const end = endOfList(lines, starts[0], new Set(starts));
+  const own = starts.filter(index => index < end);
+  return {
+    before: lines.slice(0, own[0]).join('\n'),
+    items: own.map((start, position) => {
+      const [first, ...rest] = lines.slice(start, own[position + 1] ?? end);
+      const [, indent, mark, text] = ITEM.exec(first) ?? ['', '', '', first];
+      const inside = new RegExp(`^[ \\t]{1,${indent.length + mark.length}}`);
+      return [text, ...rest.map(line => line.replace(inside, ''))].join('\n').trimEnd();
+    }),
+    after: lines.slice(end).join('\n'),
+  };
+}
+
+const NOTHING = /^\s*(?:[-*+]\s+)?(?:none|n\/a|no open questions)\.?\s*$/i;
+
+/** Whether the writer filled in a part only to say that there is nothing in it. */
+export const saysNothing = (body: string) => body.trim() === '' || NOTHING.test(body);

@@ -1,9 +1,9 @@
 import type { StepItem } from './StepEvidence';
 import BuildRuns, { RunLink } from './BuildRuns';
-import { firstRepairAt, groupRuns } from './runGroups';
 import StepRows from './StepRows';
 import { usePlanRows } from './usePlanRows';
-import { useReviewFixes } from './useReviewFixes';
+import { useRunGroups } from './useRunGroups';
+import { repairsUsed } from './repairsUsed';
 import { queuePlace } from './workQueue';
 import { workReason } from './workReasons';
 
@@ -20,28 +20,27 @@ function Dispatches({ builds }: { builds: Dispatch[] }) {
 
 function BuiltCommit({ item }: { item: StepItem }) {
   const execution = item.progress?.execution;
-  if (!execution || execution.build.generation !== item.generation) return null;
+  // Once it is delivered, the Deliver step says where the commit is.
+  if (!execution || execution.build.generation !== item.generation || execution.pullRequest) return null;
   const standing = item.pushObservedAfterStop ? ' · push confirmed after Stop' : ' · held, not pushed';
-  return <p className="factory-note">Built commit <code>{execution.head}</code>{execution.pullRequest ? '' : standing}</p>;
+  return <p className="factory-note">Built commit <code>{execution.head}</code>{standing}</p>;
 }
 
 /** The Build step: every run of the item, then what the agent decided at each step of the plan. */
 export default function BuildEvidence({ item }: { item: StepItem }) {
   const { rows, problem } = usePlanRows(item);
-  const { data, error } = useReviewFixes(item);
+  const { groups, hasRounds, error } = useRunGroups(item);
   const runs = item.costs?.runs ?? [];
-  const groups = groupRuns({ runs, generation: item.generation, steps: rows, rounds: data?.rounds ?? [],
-    repairsFrom: firstRepairAt(item.events, item.generation) });
   const dispatches = (item.builds ?? []).filter(build => build.generation === item.generation
     && (build.reason !== null || !runs.some(run => run.runId === build.runId)));
   return <>
     {groups.length === 0 && dispatches.length === 0 && <p className="factory-note">No run yet.</p>}
-    {error && <p className="prov-error" role="alert">The repair rounds could not be read{data ? ' again, so they can be old' : ', so a repair does not name its round'}: {error.message}</p>}
-    <BuildRuns groups={groups} />
+    {error && <p className="prov-error" role="alert">The repair rounds could not be read{hasRounds ? ' again, so they can be old' : ', so a repair does not name its round'}: {error.message}</p>}
+    <BuildRuns groups={groups} repairs={repairsUsed(item)} />
     <Dispatches builds={dispatches} />
     <BuiltCommit item={item} />
     {problem && <p className="factory-note">{problem}</p>}
-    {rows.length > 0 && <h4 className="sub-head">What the agent decided</h4>}
-    <StepRows rows={rows} isWaiting={queuePlace(item) !== null} />
+    {rows.length > 0 && <div><h4 className="part-head">What the agent decided</h4><StepRows rows={rows} isWaiting={queuePlace(item) !== null} /></div>}
+    {(item.costs?.seatCost.seatCalls ?? 0) > 0 && <p className="factory-note">Costs in blue are API prices. A subscription seat paid for these runs.</p>}
   </>;
 }

@@ -15,6 +15,11 @@ export function formatCost(millicents: number | null): string {
   return `$${(millicents / 100_000).toFixed(3)}`;
 }
 
+/** A cost to the cent, for a table that a person scans. Less than a cent keeps its digits, or it would read as free. */
+export function formatShortCost(millicents: number): string {
+  return millicents !== 0 && Math.abs(millicents) < 1_000 ? formatCost(millicents) : `$${(millicents / 100_000).toFixed(2)}`;
+}
+
 /**
  * A cost to the last millicent, for a number that a person confirms: `formatCost` shows $20.000 for 2,000,000 and
  * for 2,000,001. The digits come from whole numbers, because a division rounds a very large amount.

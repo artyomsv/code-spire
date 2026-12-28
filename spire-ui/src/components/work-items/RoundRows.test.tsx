@@ -25,9 +25,11 @@ async function show(rounds: ReviewFixView[], runs: WorkItemRun[] = []) {
   vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue({ inProgress: false, handedOver: false, stoppable: false, rounds });
   const costs = { runs, costMillicents: 0, seatCost: { apiCalls: 0, seatCalls: 0, listCostMillicents: 0, unlistedSeatCalls: 0, unpricedApiCalls: 0 } };
   render(<MemoryRouter><ReviewFixRounds item={{ id: 'TEST-item', generation: 1, events: [requested], costs }} /></MemoryRouter>, { wrapper: queryWrapper() });
-  return screen.findByRole('table', { name: 'Review fix rounds' });
+  const table = await screen.findByRole('table', { name: 'Review fix rounds' });
+  document.querySelectorAll<HTMLDetailsElement>('details.fold').forEach(fold => { fold.open = true; });
+  return table;
 }
-const numbers = () => screen.getAllByRole('button', { name: /^Round/ }).map(button => button.textContent?.trim());
+const numbers = () => screen.getAllByRole('button', { name: /^Round/ }).map(button => button.getAttribute('aria-label'));
 const seventeen = Array.from({ length: 17 }, (_, index) => round(index + 1, { sameModel: true }));
 
 it('shows the newest six rounds, then all of them', async () => {
@@ -60,9 +62,26 @@ it('opens a round to its targets', async () => {
 it('takes the time and the cost of a round from its run, and says nothing without one', async () => {
   const table = await show([round(1), round(2)], [run(1)]);
   const [without, , withRun] = Array.from(table.querySelectorAll('tbody tr'));
-  expect(withRun).toHaveTextContent('12m 3s');
+  expect(withRun).toHaveTextContent('12 min');
   expect(withRun).toHaveTextContent('$0.007');
   expect(Array.from(without.querySelectorAll('td')).slice(4, 6).map(cell => cell.textContent)).toEqual(['—', '—']);
+});
+
+it('names the targets that the fixer left', async () => {
+  const table = await show([round(1, { state: 'handed', left: [{ number: 1, reason: 'TEST-reason' }] })]);
+  expect(table).toHaveTextContent('1 of 1 finding not fixed: T1');
+});
+
+it('counts the rounds and adds up their cost only when every run is known', async () => {
+  await show([round(1, { state: 'ci_failed', fixedHead: 'c'.repeat(40) }), round(2, { state: 'handed' })], [run(1), run(2)]);
+  const numbers = document.querySelector('.numbers');
+  expect(numbers).toHaveTextContent('2 repair rounds');
+  expect(numbers).toHaveTextContent('1 ended with failed CI');
+  expect(numbers).toHaveTextContent('1 handed to younothing was pushed');
+  expect(numbers).toHaveTextContent('$0.01');
+  cleanup();
+  await show([round(1), round(2)], [run(1)]);
+  expect(document.querySelector('.numbers')).not.toHaveTextContent('$');
 });
 
 it('keeps the table and the open round when a later read fails', async () => {
@@ -80,9 +99,9 @@ it('keeps the table and the open round when a later read fails', async () => {
 it('adds up the runs of a retried round, and gives no sum while one of them is not known', async () => {
   const retried = round(1, { runIds: ['TEST-run-1', 'TEST-run-2'], runId: 'TEST-run-2' });
   const cells = (table: HTMLElement) => Array.from(within(table).getByRole('button', { name: 'Round 1' }).closest('tr')!.cells).slice(5).map(cell => cell.textContent);
-  expect(cells(await show([retried], [run(1), run(2)]))).toEqual(['24m 6s', '$0.014', 'TEST-run-1TEST-run-2']);
+  expect(cells(await show([retried], [run(1), run(2)]))).toEqual(['24 min', '$0.01', 'RunRun 2']);
   cleanup();
-  expect(cells(await show([retried], [run(2)]))).toEqual(['—', '—', 'TEST-run-1TEST-run-2']);
+  expect(cells(await show([retried], [run(2)]))).toEqual(['—', '—', 'RunRun 2']);
 });
 
 it('keeps an open round in the table when a new round starts', async () => {

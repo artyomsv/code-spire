@@ -21,7 +21,7 @@ const gate: Gate = { id: 'TEST-plan-gate', version: 1, state: 'OPEN', phase: 'pl
   artifact: 'TEST-digest', openedAt: '2026-09-14T00:00:00Z', expiresAt: '2026-09-14T01:00:00Z', resolver: null, channel: null, note: null };
 type Item = StepItem;
 function item(overrides: Partial<Item> = {}): Item {
-  return { id: 'TEST-item', generation: 1, phase: 'plan', workflowStatus: 'waiting_approval', reason: 'approval_required', effectiveModes: ASSISTED,
+  return { id: 'TEST-item', issueKey: '1', trackerUrl: 'https://TEST.example/1', repositoryId: 'TEST-repository', generation: 1, phase: 'plan', workflowStatus: 'waiting_approval', reason: 'approval_required', effectiveModes: ASSISTED,
     profile: { id: 'TEST-profile', name: 'TEST-assisted', version: 1 }, appliedLabels: [], ignoredLabels: [], people: [], builds: [], gate, events: [], ...overrides };
 }
 function show(value: Item) {
@@ -34,19 +34,19 @@ it('says that a decision is open at its step', () => {
 });
 it('says who decides a later step and shows nothing else there', () => {
   show(item());
-  expect(screen.getByRole('region', { name: 'Step 6: Deliver' })).toHaveTextContent('deliver · opens a draft pull request');
-  expect(screen.getByRole('region', { name: 'Step 8: Land' })).toHaveTextContent('land · asks a person');
+  expect(screen.getByRole('region', { name: 'Step 6: Deliver' })).toHaveTextContent('Opens a draft pull request');
+  expect(screen.getByRole('region', { name: 'Step 8: Land' })).toHaveTextContent('You approve this step');
   expect(screen.getByRole('region', { name: 'Step 4: Build' })).toHaveTextContent('Not started');
 });
 it('names the label applier by handle and keeps the id beside it', () => {
   show(item({ appliedLabels: [{ label: 'TEST-assisted', actorId: '900123', origin: 'AUDIT_TRAIL', eventId: 'TEST-event', profileId: 'TEST-profile', profileVersion: 1 }],
     people: [{ providerUserId: '900123', handle: 'TEST-person', displayName: null }] }));
-  expect(step('Picked up').getByText(/added by @TEST-person/)).toHaveTextContent('900123, audit trail');
+  expect(step('Picked up').getByText('@TEST-person')).toHaveAttribute('title', '900123, audit trail; profile version 1');
 });
 it('shows why an ignored ticket never started', () => {
   show(item({ phase: 'intake', workflowStatus: 'not_eligible', reason: 'no_eligible_label', profile: null, gate: null,
     ignoredLabels: [{ label: 'TEST-auto', reason: 'actor_not_allowed', actorId: '900456', origin: 'WEBHOOK' }] }));
-  expect(step('Picked up').getByText('No profile selected')).toBeInTheDocument();
+  expect(step('Picked up').getByText('No profile selected.')).toBeInTheDocument();
   expect(step('Picked up').getByText(/ignored: The person who applied this label is not on the source allowlist/)).toBeInTheDocument();
   expect(screen.getByRole('region', { name: 'Step 1: Picked up' })).toHaveClass('stopped');
 });
@@ -126,7 +126,7 @@ const executionWith = (value: ReturnType<typeof verification>): WorkExecution =>
 it('an unverified result never shows a tick', () => {
   show(item({ phase: 'verify', workflowStatus: 'waiting_approval', reason: 'verify_unverified', gate: null,
     progress: { execution: executionWith(verification('UNVERIFIED', 'tool_missing', null)) } }));
-  expect(step('Verify').getByText('Not checked')).toBeInTheDocument();
+  expect(step('Verify').getAllByText('Not checked').length).toBeGreaterThan(0);
   expect(step('Verify').queryByLabelText('Passed')).toBeNull();
   expect(step('Verify').getByText(/A tool was probably missing/)).toBeInTheDocument();
 });
@@ -222,7 +222,7 @@ it.each(['building', 'verifying'] as const)('does not say that a plan step is %s
   vi.spyOn(preparationApi, 'workSteps').mockResolvedValue({ rows: [row(0, 'passed'), row(1, state), row(2, 'waiting')] });
   show(stepped({ queue: { position: 2, waiting: 3, reason: 'waiting_for_slot' } }));
   const rows = within(await screen.findByRole('list', { name: 'Plan steps' })).getAllByRole('listitem');
-  expect(rows.map(item => item.querySelector('.step-state')?.textContent)).toEqual(['passed', 'queued', 'waiting']);
+  expect(rows.map(item => item.querySelector('.step-state')?.textContent)).toEqual([undefined, 'queued', 'waiting']);
 });
 // The steps are re-read on the item's notice (work_step_summary has an item trigger), no longer whenever it moves.
 it('reads the plan steps once per item', async () => {

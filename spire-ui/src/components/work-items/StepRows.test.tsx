@@ -23,7 +23,7 @@ it("shows each step's state and an expandable summary", () => {
     row({ index: 2, title: 'TEST-step-3', state: 'building', head: null, summaryState: null, summary: null }),
     row({ index: 3, title: 'TEST-step-4', state: 'waiting', head: null, summaryState: null, summary: null }),
   ]} />);
-  const steps = screen.getAllByRole('listitem');
+  const steps = Array.from(screen.getByRole('list', { name: 'Plan steps' }).children) as HTMLElement[];
   expect(steps).toHaveLength(4);
   expect(steps[0]).toHaveTextContent('1. TEST-step-1');
   expect(steps[0]).toHaveTextContent('passed');
@@ -37,7 +37,7 @@ it("shows each step's state and an expandable summary", () => {
   expect(within(steps[0]).getByText('TEST-alternative')).toBeInTheDocument();
   expect(within(steps[0]).getByText('TEST-deviation')).toBeInTheDocument();
   // What was not as planned is what a reader looks for, so it is first.
-  expect(within(steps[0]).getAllByRole('term').map(term => term.textContent)).toEqual(['Not as planned', 'Decided', 'Rejected']);
+  expect(within(steps[0]).getAllByRole('heading').map(heading => heading.textContent)).toEqual(['Not as planned 1', 'Decided 1', 'Rejected 1']);
 });
 
 it('says plainly when a step recorded no decisions', () => {

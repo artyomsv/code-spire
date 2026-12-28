@@ -1,3 +1,4 @@
+import type { WorkItemDetail } from '../../api';
 import type { Cell, JourneyPhase } from './workJourney';
 
 export const STEP_NAMES: Record<JourneyPhase, string> = {
@@ -42,12 +43,28 @@ export function stateWords(cell: Cell): string {
   }
 }
 
-/** Who decides a step that has not started: one short word for the row, and the full words for a screen reader. */
-export function laterMode(cell: Cell): { short: string; long: string } | null {
+/** Who decides a step that has not started; null for one that has. */
+export function laterMode(cell: Cell): string | null {
   switch (cell) {
-    case 'later-off': return { short: 'off', long: 'off' };
-    case 'later-ask': return { short: 'asks', long: 'asks a person' };
-    case 'later-auto': return { short: 'auto', long: 'runs by itself' };
+    case 'later-off': return 'off';
+    case 'later-ask': return 'asks a person';
+    case 'later-auto': return 'runs by itself';
     default: return null;
   }
+}
+
+/** The same beside the title of an open step, where there is room for a sentence. */
+export function laterSummary(mode: string | undefined): string {
+  if (mode === 'approve') return 'You approve this step';
+  const words = modeWords(mode);
+  return words[0].toUpperCase() + words.slice(1);
+}
+
+type CheckedItem = Partial<Pick<WorkItemDetail, 'generation' | 'events' | 'progress'>>;
+
+/** Whether the newest build of this attempt went on although nothing checked it. A tick there would claim a proof that nobody has. */
+export function isUnchecked({ generation, events = [], progress }: CheckedItem): boolean {
+  const execution = progress?.execution;
+  if (execution?.verification && execution.build.generation === generation) return execution.verification.outcome !== 'PASSED';
+  return events.some(event => event.generation === generation && (event.type === 'VERIFY_SKIPPED' || event.type === 'VERIFY_ACCEPTED'));
 }

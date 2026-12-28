@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dollarsToMillicentsPerMillion, formatCost, formatExactCost, millicentsPerMillionToDollars } from './money';
+import { dollarsToMillicentsPerMillion, formatCost, formatExactCost, formatShortCost, millicentsPerMillionToDollars } from './money';
 
 describe('formatCost', () => {
   it('renders an asserted zero as a zero, and only an absent cost as a dash', () => {
@@ -32,5 +32,14 @@ describe('model price conversion', () => {
   it('round-trips cheap pricing ($0.15 / 1M)', () => {
     expect(dollarsToMillicentsPerMillion(0.15)).toBe(15_000);
     expect(millicentsPerMillionToDollars(15_000)).toBe(0.15);
+  });
+});
+
+describe('formatShortCost', () => {
+  it('shows cents, and keeps the digits of less than a cent', () => {
+    expect(formatShortCost(2_836_000)).toBe('$28.36');
+    expect(formatShortCost(0)).toBe('$0.00');
+    // $0.00 would say that it was free.
+    expect(formatShortCost(700)).toBe('$0.007');
   });
 });

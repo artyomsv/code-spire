@@ -1,5 +1,7 @@
+import type { ReactNode } from 'react';
+import { ExternalLink } from 'lucide-react';
 import FactoryDocument, { SourceToggle } from './FactoryDocument';
-import { countItems, documentSections, type DocumentSection } from './documentSections';
+import SpecificationSections from './SpecificationSections';
 import type { DraftComment, WrittenArtifact } from './workDraftApi';
 
 interface Props {
@@ -8,6 +10,8 @@ interface Props {
   ticketLink: string;
   /** The text is being approved: nothing is folded and the order is the writer's, so nobody approves a text they did not see. */
   isDecision?: boolean;
+  /** Who wrote it and at what cost, for a reader. */
+  origin?: ReactNode;
 }
 
 /** Only an address the tracker returned is opened; a bare comment id is not a link. */
@@ -19,46 +23,25 @@ function CommentLine({ comment, ticketLink }: { comment: DraftComment | null; ti
   if (comment.state === 'refused') return <p className="prov-note">The specification was not posted to the ticket.</p>;
   const sent = comment.state === 'sent';
   const href = sent && comment.ref && isAddress(comment.ref) ? comment.ref : ticketLink;
-  return <p className="factory-note"><a href={href} target="_blank" rel="noreferrer">{sent ? 'Posted to the ticket' : 'Being posted to the ticket'}</a></p>;
-}
-
-const isNamed = (section: DocumentSection, name: string) => section.title.toLowerCase() === name;
-
-function OpenSection({ section }: { section: DocumentSection }) {
-  return <section><h4>{section.title}</h4><FactoryDocument text={section.body} /></section>;
-}
-
-function FoldedSection({ section }: { section: DocumentSection }) {
-  const items = countItems(section.body);
-  return <details className="work-more doc-more">
-    <summary>{section.title}{items > 0 && <span className="prov-sub"> · {items}</span>}</summary>
-    <FactoryDocument text={section.body} />
-  </details>;
-}
-
-/** What the work is for first, then what is still open; the rest opens on a click. A text with no Outcome is drawn whole. */
-function Specification({ text }: { text: string }) {
-  const { intro, sections } = documentSections(text);
-  const outcome = sections.find(section => isNamed(section, 'outcome'));
-  if (!outcome) return <FactoryDocument text={text} />;
-  const questions = sections.filter(section => isNamed(section, 'open questions'));
-  const rest = sections.filter(section => section !== outcome && !questions.includes(section));
-  return <div className="doc-sections">
-    {intro.trim() && <FactoryDocument text={intro} />}
-    {[outcome, ...questions].map((section, index) => <OpenSection key={index} section={section} />)}
-    {rest.map((section, index) => <FoldedSection key={index} section={section} />)}
-  </div>;
+  return <p className="factory-note"><a href={href} target="_blank" rel="noreferrer">{sent ? 'Posted to the ticket' : 'Being posted to the ticket'} <ExternalLink size={13} aria-hidden="true" /></a></p>;
 }
 
 /**
  * The specification the factory wrote (M4 slice 3, §6.10). It is model output from a ticket anyone could write, so
  * {@link FactoryDocument} draws it: no HTML, no image from an address, and its source as stored on request.
  */
-export default function SpecificationView({ specification, ticketLink, isDecision = false }: Props) {
-  const { text } = specification;
+export default function SpecificationView({ specification, ticketLink, isDecision = false, origin = 'Written by the factory' }: Props) {
+  const { text, comment } = specification;
+  const digest = <code>{specification.sha256.slice(0, 12)}</code>;
+  const posted = <CommentLine comment={comment} ticketLink={ticketLink} />;
+  if (!isDecision) {
+    return <SourceToggle text={text} label="Specification text" foot={{ start: <p className="doc-origin">{origin}</p>, end: <>{posted}<p>digest {digest}</p></> }}>
+      <SpecificationSections text={text} />
+    </SourceToggle>;
+  }
   return <div>
-    <p className="prov-sub">Specification — written by the factory · digest <code>{specification.sha256.slice(0, 12)}</code></p>
-    <SourceToggle text={text} label="Specification text" isDecision={isDecision}>{isDecision ? <FactoryDocument text={text} isDecision /> : <Specification text={text} />}</SourceToggle>
-    <CommentLine comment={specification.comment} ticketLink={ticketLink} />
+    <p className="prov-sub">Specification — written by the factory · digest {digest}</p>
+    <SourceToggle text={text} label="Specification text" isDecision><FactoryDocument text={text} isDecision /></SourceToggle>
+    {posted}
   </div>;
 }

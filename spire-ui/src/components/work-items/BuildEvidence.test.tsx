@@ -51,13 +51,13 @@ const requested = (type: string) => ({ sequence: 9, type, reason: 'TEST-reason',
 const repaired = (type: string): WorkItemDetail => ({ ...item, phase: 'build', generation: 1, events: [requested(type)],
   costs: { ...costs, runs: [run('TEST-build', '1970-01-01T00:00:00Z'), run('TEST-repair', '1970-01-01T01:00:05Z')] } });
 /** The titles of the groups, each with its count. */
-const groups = () => within(screen.getByRole('table', { name: 'Runs' })).getAllByRole('button').map(button => button.textContent?.trim());
+const groups = () => screen.getAllByRole('table').map(table => `${table.getAttribute('aria-label')} ${table.querySelectorAll('tbody tr').length}`);
 
 it('keeps a repair out of the builds when the rounds cannot be read, and says what is missing', async () => {
   vi.spyOn(preparationApi, 'workReviewFixes').mockRejectedValue(new Error('TEST-failed read'));
   render(page(repaired('REVIEW_FIX_REQUESTED')), { wrapper: queryWrapper() });
   expect(await screen.findByRole('alert')).toHaveTextContent('a repair does not name its round: TEST-failed read');
-  expect(groups()).toEqual(['Builds 1', 'Repairs after the build 1']);
+  expect(groups()).toEqual(['Builds 1', 'Repairs after review 1']);
 });
 
 it('says that the rounds can be old when only the newer read failed', async () => {
@@ -72,7 +72,7 @@ it('says that the rounds can be old when only the newer read failed', async () =
 
 it('counts a land fix of a one-step item as a repair', () => {
   render(page(repaired('LAND_FIX_REQUESTED')), { wrapper: queryWrapper() });
-  expect(groups()).toEqual(['Builds 1', 'Repairs after the build 1']);
+  expect(groups()).toEqual(['Builds 1', 'Repairs after review 1']);
 });
 
 it('leaves the builds alone when only the attempt before was repaired', () => {

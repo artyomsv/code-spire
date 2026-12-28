@@ -81,6 +81,11 @@
 | "Closed" and "Not posted" findings | the mock had none in its data |
 | A merged pull request shows "Merged" and its time in place of "Draft: No" | the mock shows an open one only |
 | Actions, notices and errors in the status panel | the mock had an item that waits for nobody |
+| "Stop this work item" as a closed line in the status panel | the form needs a reason, and it must stay in sight at every step |
+| "Set check commands" button at Verify | the page knows the repository, so the way to repair it is one click |
+| A part that the writer put after the criteria keeps the writer's title | the page does not rename a text that a person approved |
+| "Specification and plan" runs as a third group in Build | their cost is part of the total, so they must be in a table |
+| `*` after a cost | a run in it has no known price, so the sum is too small |
 
 ## Order
 

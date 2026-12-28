@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it } from 'vitest';
 import BuildRuns from './BuildRuns';
@@ -16,7 +16,7 @@ const cells = (runId: string) => Array.from(screen.getByRole('link', { name: run
 it('shows what each run was for, how it ended, how long it took and what it cost', () => {
   show([run('work:TEST-attempt:1'), run('TEST-2', { stepIndex: 1, status: 'failed', failure: 'TEST-the agent stopped [TEST]' })]);
   const [id, type, purpose, status, , time, cost] = cells('TEST-attempt:1');
-  expect([id, type, purpose, status, time, cost]).toEqual(['TEST-attempt:1', 'Build', 'Step 1', 'Succeeded', '12m 3s', '$0.007']);
+  expect([id, type, purpose, status, time, cost]).toEqual(['TEST-attempt:1', 'Build step', 'Step 1', 'Passed', '12 min', '$0.007']);
   const link = screen.getByRole('link', { name: 'TEST-attempt:1' });
   expect(link).toHaveAttribute('href', '/runs/work%3ATEST-attempt%3A1');
   expect(link).toHaveAttribute('title', 'work:TEST-attempt:1');
@@ -33,24 +33,27 @@ it('gives no time to a run that has not ended', () => {
   expect(cells('TEST-running')[5]).toBe('—');
 });
 
+const group = (name: string) => screen.getByRole('table', { name }).closest('details')!;
+
 it('opens the first group only, and gives each group its count and cost', () => {
   show([run('TEST-1'), run('TEST-2', { stepIndex: 1 }), run('TEST-spec', { kind: 'SPEC', stepIndex: null })]);
-  const steps = screen.getByRole('button', { name: 'Plan steps 2' });
-  expect(steps).toHaveAttribute('aria-expanded', 'true');
-  expect(within(steps.closest('tr')!).getByText('$0.014')).toBeInTheDocument();
-  expect(screen.queryByRole('link', { name: 'TEST-spec' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Specification and plan 1' }));
-  expect(screen.getByRole('link', { name: 'TEST-spec' })).toBeInTheDocument();
-  fireEvent.click(steps);
-  expect(screen.queryByRole('link', { name: 'TEST-1' })).toBeNull();
+  expect(group('Plan steps').open).toBe(true);
+  expect(group('Plan steps').querySelector('summary')).toHaveTextContent('Plan steps2 runs, all passed$0.01');
+  expect(group('Specification and plan').open).toBe(false);
+  expect(group('Specification and plan').querySelector('summary')).toHaveTextContent('1 run');
+});
+
+it('says that all passed only when they did', () => {
+  show([run('TEST-1'), run('TEST-2', { stepIndex: 1, status: 'failed' })]);
+  expect(group('Plan steps').querySelector('summary')).not.toHaveTextContent('all passed');
 });
 
 it('keeps the group that a person reads open when the first build appears above it', () => {
   const spec = run('TEST-spec', { kind: 'SPEC', stepIndex: null });
   const { rerender } = show([spec]);
   rerender(page([spec, run('TEST-1')]));
-  expect(screen.getByRole('link', { name: 'TEST-spec' })).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'TEST-1' })).toBeInTheDocument();
+  expect(group('Specification and plan').open).toBe(true);
+  expect(group('Plan steps').open).toBe(true);
 });
 
 it('shows nothing without a run', () => {
