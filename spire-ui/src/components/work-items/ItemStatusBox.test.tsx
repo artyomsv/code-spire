@@ -47,3 +47,13 @@ it('names a conflict, which can keep the checks from starting', async () => {
   expect(box).toHaveTextContent('The pull request conflicts with TEST-base, so its checks may not start.');
   expect(box).not.toHaveTextContent(/CI runs|You do nothing/);
 });
+
+it.each([
+  ['waiting_approval', 'attention', 'user-round'], ['awaiting_input', 'attention', 'user-round'], ['active', 'progress', 'clock-3'],
+  ['failed', 'failed', 'x'], ['completed', 'done', 'check'], ['stopped', 'neutral', 'circle-slash'], ['not_eligible', 'neutral', 'circle-slash'],
+])('draws an item that is %s with the tone %s', (workflowStatus, tone, icon) => {
+  render(<ItemStatusBox item={{ ...detail(), phase: 'build', workflowStatus }} actions={null} />, { wrapper: queryWrapper() });
+  const box = screen.getByRole('region', { name: 'Where it stands' });
+  expect(box).toHaveClass(`attention-box-${tone}`);
+  expect(box.querySelector(`svg.lucide-${icon}`)).not.toBeNull();
+});

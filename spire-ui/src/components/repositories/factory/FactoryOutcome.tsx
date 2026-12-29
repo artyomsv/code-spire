@@ -18,18 +18,32 @@ function blocker(ready: Readiness) {
 
 const joined = (words: string[]) => words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}`;
 
+interface Props {
+  ready: Readiness;
+  sources: WorkSource[];
+  policy: Policy | null;
+  build?: { revision: number };
+}
+
+/** One live region around both answers: a screen reader announces a change inside it, not a region that arrives already filled. */
+export default function FactoryOutcome({ ready, policy, ...setup }: Props) {
+  return <div role="status">{ready.ready && policy ? <ReadyOutcome {...setup} policy={policy} />
+    : <AttentionBox title="Not ready — no ticket can start work" summary={blocker(ready)} />}</div>;
+}
+
+interface ReadyProps extends Pick<Props, 'sources' | 'build'> {
+  policy: Policy;
+}
+
 /**
  * What this setup does, in one sentence, above the parts that make it. Operators could configure every
  * part and still not see how the four combine; the consequence is the thing they came to check.
  */
-export default function FactoryOutcome({ ready, sources, policy, build }: { ready: Readiness; sources: WorkSource[]; policy: Policy | null; build?: { revision: number } }) {
-  if (!ready.ready || !policy) {
-    return <AttentionBox role="status" title="Not ready — no ticket can start work" summary={blocker(ready)} />;
-  }
+function ReadyOutcome({ sources, policy, build }: ReadyProps) {
   const reading = sources.filter(source => source.enabled && source.allowedPeople.length > 0);
   const people = [...new Map(reading.flatMap(source => source.allowedPeople).map(person => [person.providerUserId, person])).values()];
   const places = reading.map(source => `${trackers[source.type]} ${source.type === 'JIRA' ? 'project' : 'issues in'} ${source.scope}`);
-  return <div className="factory-outcome ready" role="status">
+  return <div className="factory-outcome ready">
     <span className="mark"><Check size={14} aria-hidden="true" /></span>
     <div>
       <div className="t">Ready — tickets can start work</div>

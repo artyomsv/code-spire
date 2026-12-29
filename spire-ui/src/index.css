@@ -1511,12 +1511,13 @@
   .phase-legend i.phase-auto { border: 1px solid var(--good); }
 
   /* Something a person must do or decide (AttentionBox). In a list it is above the rows, never below them. */
-  .attention-box { --tone: var(--muted); padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); color: var(--text-2); }
+  .attention-box { padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); color: var(--text-2); }
   .attention-box-attention { --tone: var(--warn); }
   .attention-box-progress { --tone: var(--iris); background: var(--iris-soft); }
   .attention-box-failed { --tone: var(--crit); background: var(--crit-soft); }
   .attention-box-done { --tone: var(--good); }
   .attention-box:is(.attention-box-attention, .attention-box-progress, .attention-box-failed) { border-color: color-mix(in srgb, var(--tone) 40%, transparent); }
+  .attention-box-neutral { --tone: var(--muted); }
   .attention-box-inset { margin: 0 18px 14px; }
   .prov-head + .attention-box-inset { margin-top: 14px; }
   .attention-box-head { display: flex; align-items: flex-start; gap: 6px 12px; flex-wrap: wrap; }

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Check, CircleSlash, Clock3, UserRound, X } from 'lucide-react';
 import type { WorkItemDetail } from '../../api';
-import AttentionBox, { type AttentionTone } from '../AttentionBox';
+import AttentionBox, { type Appearance } from '../AttentionBox';
 import WorkItemCost from './WorkItemCost';
 import { standingTitle } from './standingWords';
 import { itemReason, journeyCells } from './workJourney';
@@ -9,8 +9,14 @@ import { queueHint, queuePlace, queueText } from './workQueue';
 import { stepState } from './stepWords';
 import { useItemReview } from './useItemReview';
 
-const ICONS = new Map([['editing', Clock3], ['missing', UserRound], ['failed', X], ['stopped', CircleSlash], ['done', Check]]);
-const TONES = new Map<string, AttentionTone>([['editing', 'progress'], ['missing', 'attention'], ['failed', 'failed'], ['done', 'done']]);
+const APPEARANCES = new Map<string, Appearance>([
+  ['editing', { tone: 'progress', icon: Clock3 }],
+  ['missing', { tone: 'attention', icon: UserRound }],
+  ['failed', { tone: 'failed', icon: X }],
+  ['stopped', { tone: 'neutral', icon: CircleSlash }],
+  ['done', { tone: 'done', icon: Check }],
+]);
+const UNKNOWN: Appearance = { tone: 'neutral', icon: Clock3 };
 
 /** What the review waits for. A read that is older than the last push says nothing about the commit that waits now. */
 function ChecksWait({ item }: { item: WorkItemDetail }) {
@@ -54,7 +60,7 @@ export default function ItemStatusBox({ item, actions }: Props) {
   const { own } = useItemReview(item, { isEnabled: isReviewing });
   const reviewStatus = isReviewing ? own?.status : undefined;
   // One box for every state: another element for "needs you" would remount the actions and lose what a person typed.
-  return <AttentionBox label="Where it stands" tone={TONES.get(state) ?? 'neutral'} icon={ICONS.get(state) ?? Clock3}
+  return <AttentionBox label="Where it stands" appearance={APPEARANCES.get(state) ?? UNKNOWN}
     title={standingTitle(item, reviewStatus)}
     summary={<CurrentReason item={item} isWaitingForChecks={reviewStatus === 'waiting_for_checks'} />}
     aside={<>
