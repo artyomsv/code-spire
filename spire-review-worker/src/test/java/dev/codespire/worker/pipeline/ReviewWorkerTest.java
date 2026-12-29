@@ -489,8 +489,13 @@ class ReviewWorkerTest {
         at(START.plusSeconds(60));
         sink.reviewFailures.add(limited());
         worker.postComments(command.withDispatchRevision(1));
+        var failure = assertInstanceOf(ReviewFailed.class, emitted.getLast());
+        assertTrue(failure.contentCreationLimited() && failure.retryable());
         restartPoster();
         at(START.plusSeconds(70));
+        worker.postComments(command.withDispatchRevision(1));
+        assertEquals(failure, emitted.getLast());
+        assertEquals(2, sink.attempts.size());
         worker.postComments(command.withDispatchRevision(2));
         at(START.plusSeconds(130));
         worker.postComments(command.withDispatchRevision(3));

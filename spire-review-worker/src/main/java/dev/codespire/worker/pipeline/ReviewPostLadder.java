@@ -32,6 +32,7 @@ final class ReviewPostLadder {
     private final PostComments command;
     private final Submissions submissions;
     private final ReviewPart part;
+    private final boolean hasDeliveryPlan;
     private ReviewVerdict posting;
     private List<InlineComment> comments = List.of();
     private boolean refused;
@@ -43,6 +44,8 @@ final class ReviewPostLadder {
         this.command = command;
         this.submissions = submissions;
         this.part = part;
+        // Only the primary receipt owns the plan, including when this ladder posts a continuation.
+        this.hasDeliveryPlan = ports.part().receipt.pages != null;
         posting = part.receipt.posting;
         refused = posting != command.verdict();
         bodyOnly = part.receipt.bodyOnly;
@@ -56,7 +59,7 @@ final class ReviewPostLadder {
         } catch (RuntimeException failure) {
             Throwable cause = WorkerFailures.unwrap(failure);
             if (!UncertainPost.mayBeSaved(cause)) {
-                if (part.receipt.pages == null && cause instanceof dev.codespire.contract.scm.ScmApiException api
+                if (!hasDeliveryPlan && cause instanceof dev.codespire.contract.scm.ScmApiException api
                         && api.isRateLimited()) throw new ReviewPostRefused(failure);
                 throw failure;
             }
