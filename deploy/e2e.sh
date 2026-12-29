@@ -96,6 +96,13 @@ echo "== static assets and SCM ingress =="
 check "dashboard served"             200 "$BASE/"
 check "proxy health"                 200 "$BASE/healthz"
 check "unknown path serves the SPA"  200 "$BASE/no-such-route"
+# Through any terminator in front, too: without it a browser may show the old release after an upgrade.
+cache_rule="$(curl -s -o /dev/null -D - --max-time 20 "${TLS[@]}" "$BASE/" | tr -d "\r" | sed -n "s/^[Cc]ache-[Cc]ontrol: //p")"
+if [ "$cache_rule" = "no-cache" ]; then
+    pass "browser asks for the page again ($cache_rule)"
+else
+    fail "browser asks for the page again — expected no-cache, got ${cache_rule:-nothing}"
+fi
 # The route that must NOT fall through. 404 is the GATEWAY answering: the routing key is not
 # registered, so there is no per-repo secret to verify against. A 405 would mean the request reached
 # the SPA fallback instead (nginx refuses POST to a static file) — every SCM delivery would fail and
