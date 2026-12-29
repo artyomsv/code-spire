@@ -5994,13 +5994,10 @@ The orchestrator could stop between the round of a Continue and its wait for the
 the wait and left the old answer of the worker and the old run token, so the old review could come again (artyomsv/code-spire#783).
 The claims now go before the wait is stored, and a recovered wait gives the header its round and a new token. The first version
 removed the claims of every recovered round; the review showed that a push back to an older commit would then pay twice.
-<<<<<<< Updated upstream
 
 One path is left, found by reading the code. When Continue starts while the older round of the same commit still posts, or waits for a
 quick try, and the orchestrator stops after it stored the new round and before `markRerunStarted`, the header still has the old run
 token. A late `CommentsPosted` of the older round then completes the new one. So wait for the end of a running review before Continue.
-||||||| Stash base
-=======
 
 ## The work items list reads one event for each row (2026-12-29)
 
@@ -6014,4 +6011,3 @@ The second read stays: it catches what changed before the live connection opened
   an old rule had suspended for a comment. The operator had all 627 removed by hand (20 were left out already); none had a label, a run, a cost or a gate.
 
 The Approvals entry left the menu until the operator decides what such a page must do.
->>>>>>> Stashed changes
