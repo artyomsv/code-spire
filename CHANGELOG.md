@@ -6,6 +6,28 @@ not recorded here: their notes are on each GitHub Release.
 
 <!-- changelog:releases -->
 
+## [0.9.2] - 2026-12-29
+
+### Changed
+
+- **The work items list loads faster, and the Approvals menu entry is gone**
+  - The work items list reads only how each item stands now, not its whole history. Before, a list with long histories could take more than a second to load.
+  - The Approvals entry left the menu. It only opened the work items list with the filter "Needs you", and that filter is still there. Old bookmarks open it.
+  - The counts on the filter buttons stand on one line with their labels.
+  - Old work items get the title of their ticket, a few every 5 minutes, while their source is on and the ticket can still be read. Before, the list showed only the number of an item that ended before titles were kept.
+  - A work item still shows the profile it started with when its label is removed and no other label selects one.
+  - For scripts: the rows of the work items API have no history, people, operators, land or pull request any more. Read these from the item itself.
+
+### Fixed
+
+- **Late steps of an old review no longer end or start a new one** (artyomsv/code-spire#783)
+  - When you ask for a new review of the same commit, a late step, a late post or a planned retry of the old review no longer ends the new review, and it no longer starts the new review before its checks end.
+  - Still wait for the end of a running review before you use **Continue** or **Re-run**. The new review can otherwise take over the old answer or the old post.
+- **A page load after an upgrade shows the new dashboard**
+  - The dashboard's server now tells the browser to ask for the page again before it shows its own copy.
+    Before, a browser could show the old release until you reloaded the page. A browser that kept the page
+    before this upgrade can need one last reload, and a tab that is already open still needs one after each upgrade.
+
 ## [0.9.1] - 2026-12-29
 
 ### Changed
