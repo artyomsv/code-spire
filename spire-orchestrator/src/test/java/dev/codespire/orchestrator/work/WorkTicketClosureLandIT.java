@@ -71,6 +71,21 @@ class WorkTicketClosureLandIT extends WorkLandFixture {
         assertTrue(externalClose(id));
     }
 
+    @Test void aRestartStillReconcilingItsCloseOwnsTheDecision() throws Exception {
+        String id = atLandGate();
+        var waiting = store.load(id);
+        proposal("closed", false);
+        executeWith("""
+                INSERT INTO work_restart_close(work_item_id,generation,revision,repository_id,review_id,pr_number,
+                    target_digest,source_branch,target_branch,head,choice,binding,requested_by,note,state)
+                VALUES (?,?,?,?,?,901,'TEST-digest','TEST-work','main',?,'START_OVER','TEST-binding','TEST-admin','x','uncertain')
+                """, id, waiting.generation(), store.history(id).size(), repository, review, HEAD);
+        assertFalse(externalClose(id));
+        assertEquals(waiting, store.load(id));
+        execute("UPDATE work_restart_close SET state='applied' WHERE work_item_id=?", id);
+        assertTrue(externalClose(id));
+    }
+
     @Test void uncertainMergeAfterStopKeepsOwnership() throws Exception {
         String id = approved();
         openAt(HEAD, "clean", null);

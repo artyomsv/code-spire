@@ -9,6 +9,7 @@ import dev.codespire.orchestrator.provider.ProviderClients;
 import dev.codespire.worksource.WorkIssueRef;
 import dev.codespire.worksource.WorkSource;
 import dev.codespire.worksource.WorkTicket;
+import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
@@ -65,7 +66,7 @@ class WorkTicketClosure {
         if (WorkItemLifecycle.ticketClosedExternally(facts).isEmpty()) return false;
         var pulls = deliveries(facts);
         if (pulls == null || !pulls.isEmpty() && !closedUnmerged(seen.source(), pulls)) return false;
-        return commit(seen, pulls);
+        return QuarkusTransaction.joiningExisting().call(() -> commit(seen, pulls));
     }
 
     // A new build can clear the execution. A stopped proposal can acquire its number after Stop.
@@ -97,8 +98,7 @@ class WorkTicketClosure {
         }
     }
 
-    @Transactional
-    boolean commit(Binding seen, Map<Long, String> confirmed) {
+    private boolean commit(Binding seen, Map<Long, String> confirmed) {
         try (Connection c = dataSource.getConnection()) {
             if (!transitions.current(c, seen.source(), seen.policyRevision())) return false;
             WorkItemTransitions.lockItem(c, seen.id());
