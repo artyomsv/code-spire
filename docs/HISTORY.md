@@ -6057,4 +6057,6 @@ old release. `location /` now sends `no-cache`: the browser keeps its copy and a
 
 Work-source adapters now report a confirmed ticket state alongside the tracker's status text.
 Jira uses the status category, so a status named Done can still describe work in progress.
-This first step leaves workflow decisions unchanged.
+The workflow can now record external closure and supersede outstanding decisions in one
+transaction. A stale ticket read cannot overwrite a newer decision. Webhook and scan
+integration will follow separately.

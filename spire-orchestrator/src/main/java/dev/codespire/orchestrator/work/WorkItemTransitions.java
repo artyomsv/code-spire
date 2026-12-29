@@ -231,8 +231,17 @@ public class WorkItemTransitions {
         return gateFromHistory(store.history(id), gateId);
     }
     static WorkGate gateFromHistory(List<EventEnvelope> history, UUID gateId) {
-        return history.reversed().stream().map(event->((WorkItemEvent)event.payload()).gate())
-                .filter(gate->gate!=null && gateId.equals(gate.id())).findFirst().orElseThrow(NotFoundException::new);
+        // External completion clears the current pointer and supersedes every outstanding decision.
+        boolean closed = false;
+        for (var envelope : history.reversed()) {
+            WorkItemEvent fact = (WorkItemEvent) envelope.payload();
+            if (WorkItemLifecycle.TICKET_CLOSED.equals(fact.milestone())) closed = true;
+            WorkGate gate = fact.gate();
+            if (gate != null && gateId.equals(gate.id()))
+                return closed && "OPEN".equals(gate.state())
+                        ? gate.resolve("SUPERSEDED", null, "system", WorkItemLifecycle.EXTERNAL_CLOSURE, null) : gate;
+        }
+        throw new NotFoundException();
     }
     public String gateItem(UUID gate) {
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT work_item_id FROM work_item_gate WHERE id=?")) {
@@ -291,12 +300,16 @@ public class WorkItemTransitions {
 
     /** Same lock order as registration and intake: repository/account/source, policy, item. */
     public boolean current(Connection c, Observation observed) throws SQLException {
-        WorkSourceRegistry.Source current=sources.get(c,observed.source().id(),true).orElse(null);
-        return current!=null && current.version().equals(observed.source().version())
-                && current.accountId().equals(observed.source().accountId())
-                && current.allowedActors().equals(observed.source().allowedActors())
-                && current.enabled()==observed.source().enabled()
-                && policies.get(c,current.repositoryId(),true).revision()==observed.policy().revision();
+        return current(c, observed.source(), observed.policy().revision());
+    }
+
+    boolean current(Connection c, WorkSourceRegistry.Source observed, long policyRevision) throws SQLException {
+        WorkSourceRegistry.Source current=sources.get(c,observed.id(),true).orElse(null);
+        return current!=null && current.repositoryId().equals(observed.repositoryId()) && current.version().equals(observed.version())
+                && current.accountId().equals(observed.accountId())
+                && current.allowedActors().equals(observed.allowedActors())
+                && current.enabled()==observed.enabled()
+                && policies.get(c,current.repositoryId(),true).revision()==policyRevision;
     }
 
     static void lockItem(Connection c,String id) throws SQLException {

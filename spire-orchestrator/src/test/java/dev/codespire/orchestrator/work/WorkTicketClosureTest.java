@@ -1,0 +1,209 @@
+package dev.codespire.orchestrator.work;
+
+import dev.codespire.contract.work.*;
+import dev.codespire.worksource.*;
+import io.quarkus.narayana.jta.QuarkusTransaction;
+import io.quarkus.test.junit.QuarkusTest;
+import jakarta.inject.Inject;
+import java.time.Instant;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import static org.junit.jupiter.api.Assertions.*;
+
+@QuarkusTest
+@io.quarkus.test.security.TestSecurity(user="TEST-operator",roles="spire-admin")
+class WorkTicketClosureTest extends WorkFixture {
+    @Inject WorkTicketClosure closure;
+    @Inject WorkLimitRaises raises;
+    @Inject WorkItemControl control;
+
+    private WorkTicketClosure.Binding before() {
+        return closure.beforeRead(sources.get(source).orElseThrow(), policies.get(repository).revision(), issue.ref());
+    }
+
+    private WorkSource.Fetch.Found ticketRead(WorkIssueLocation location, WorkTicket.State state) {
+        return new WorkSource.Fetch.Found(new WorkTicket(location, "TEST-title", "TEST-body", "closed",
+                Set.of(LABEL), null, Instant.now(), state));
+    }
+
+    private boolean close(WorkTicketClosure.Binding binding) {
+        return closure.reconcile(binding, ticketRead(issue, WorkTicket.State.CLOSED));
+    }
+
+    private void append(WorkItemEvent next) {
+        selections.underLock(itemId, (c, history, item) -> {
+            store.appendDecision(c, history, next, "TEST-fixture");
+            return new WorkItemTransitions.Outcome(200, next.reason(), next);
+        });
+    }
+
+    private WorkItemEvent plan(String status, String reason) throws Exception {
+        intake.accept(signed("900123"));
+        var item = store.load(itemId);
+        var progress = item.progress().start(UUID.randomUUID(), "plan", Instant.now()).finish(7, 11, 2).reserve(true);
+        WorkGate gate = new WorkGate(UUID.randomUUID(), 1, "OPEN", "plan", item.generation(), 2,
+                item.policyRevision(), item.authority(), null, Instant.EPOCH, Instant.EPOCH.plusSeconds(1),
+                null, null, null, null);
+        var waiting = item.decision(item.policyRevision(), item.authority(), item.policy(), "plan",
+                "waiting_approval", "approval_required", "GATE_OPENED", gate, progress).drafted(WorkDraft.admitted());
+        append(waiting);
+        if (!"waiting_approval".equals(status)) {
+            var expired = gate.resolve("EXPIRED", null, null, null);
+            append(WorkItemLifecycle.state(waiting, status, reason, "WORK_ITEM_REFUSED", expired, progress));
+        }
+        return store.load(itemId);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"awaiting_input,plan_invalid", "waiting_approval,approval_required", "suspended,human_takeover",
+            "stopped,gate_expired", "failed,phase_failed", "capability_unavailable,plan_unavailable"})
+    void oneDecisionKeepsThePlanAndItsPast(String status, String reason) throws Exception {
+        var prior = plan(status, reason);
+        var binding = before();
+        var original = store.history(itemId);
+        assertTrue(close(binding));
+        assertFalse(close(binding));
+        assertFalse(close(before()));
+        var done = store.load(itemId);
+        assertEquals(WorkItemLifecycle.state(prior, "completed", "ticket_closed_externally",
+                "TICKET_CLOSED_EXTERNALLY", null, prior.progress().reserve(false)), done);
+        assertEquals(original.size() + 1, store.history(itemId).size());
+        assertEquals(original, store.history(itemId).subList(0, original.size()));
+        assertEquals(1, count("SELECT count(*) FROM work_item WHERE id=? AND revision=? AND workflow_status='completed'"
+                + " AND NOT slot_reserved AND NOT policy_clamped", itemId, original.size() + 1));
+        assertEquals(1, count("SELECT count(*) FROM work_phase_attempt WHERE work_item_id=? AND state='completed'", itemId));
+        assertEquals(0, count("SELECT count(*) FROM work_item_gate WHERE work_item_id=? AND state='OPEN'", itemId));
+        var gate = selections.gateFromHistory(itemId, prior.gate().id());
+        if ("waiting_approval".equals(status)) assertEquals("SUPERSEDED", gate.state());
+        else assertEquals(prior.gate(), gate);
+        for (String table : Set.of("work_run_effect", "work_verify_effect", "work_delivery_effect", "work_land_effect",
+                "work_prepare_effect", "work_tracker_outbox", "factory_run"))
+            assertEquals(0, count("SELECT count(*) FROM " + table + " WHERE work_item_id=?", itemId), table);
+    }
+
+    @Test void supersededGateCannotAdvanceOrExpireAndStaleActionsAreRefused() throws Exception {
+        var gate = plan("waiting_approval", "approval_required").gate();
+        var binding = before();
+        assertTrue(close(binding));
+        assertEquals(1, count("SELECT count(*) FROM work_item_gate WHERE id=? AND state='SUPERSEDED' AND version=2", gate.id()));
+        for (boolean approval : new boolean[]{true, false})
+            assertEquals(409, selections.answer(gate.id(), gate.version(), "TEST-late", approval, null, "TEST-operator").status());
+        selections.expire(gate.id());
+        for (long revision : new long[]{binding.revision(), binding.revision() + 1}) {
+            assertEquals(409, selections.resume(itemId, revision, false).status());
+            var resume = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE, revision, "TEST-binding", "TEST-note");
+            assertEquals(409, control.resume(itemId, "TEST-operator", resume).status());
+            assertEquals(409, raises.raise(new WorkLimitRaises.Command(itemId, revision, false, 1, 0,
+                    "TEST-late", null, "TEST-operator")).status());
+        }
+        assertEquals(409, selections.resume(itemId, binding.revision() + 1, true).status());
+        assertEquals(binding.revision() + 1, store.history(itemId).size());
+    }
+
+    @Test void rollbackRestoresTheOpenDecisionAndReservation() throws Exception {
+        var prior = plan("waiting_approval", "approval_required");
+        var binding = before();
+        QuarkusTransaction.begin();
+        try {
+            assertTrue(close(binding));
+        } finally {
+            QuarkusTransaction.rollback();
+        }
+        assertEquals(prior, store.load(itemId));
+        assertEquals(1, count("SELECT count(*) FROM work_item_gate WHERE id=? AND state='OPEN'", prior.gate().id()));
+        assertEquals(1, count("SELECT count(*) FROM work_item WHERE id=? AND slot_reserved AND revision=?", itemId, binding.revision()));
+        assertTrue(close(binding));
+    }
+
+    @Test void twoReadersHaveOneWinner() throws Exception {
+        plan("waiting_approval", "approval_required");
+        var binding = before();
+        var barrier = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<Boolean> delivery = () -> { barrier.await(); return close(binding); };
+            var first = pool.submit(delivery);
+            var second = pool.submit(delivery);
+            assertNotEquals(first.get(), second.get());
+        }
+        assertEquals(binding.revision() + 1, store.history(itemId).size());
+    }
+
+    @Test void unknownEvenWithMappedLabelAndUnconfirmedReadsLeaveNoDecision() throws Exception {
+        assertFalse(close(before()));
+        assertTrue(store.history(itemId).isEmpty());
+        var prior = plan("waiting_approval", "approval_required");
+        var binding = before();
+        var ref = issue.ref();
+        var other = new WorkIssueLocation(new WorkIssueRef(ref.type(), ref.origin(), ref.projectId(), "50002"),
+                issue.issueKey(), issue.link());
+        assertFalse(closure.reconcile(binding, ticketRead(other, WorkTicket.State.CLOSED)));
+        assertFalse(closure.reconcile(binding, ticketRead(issue, WorkTicket.State.OPEN)));
+        assertFalse(closure.reconcile(binding, ticketRead(issue, WorkTicket.State.UNKNOWN)));
+        assertFalse(closure.reconcile(binding, new WorkSource.Fetch.Unavailable("TEST-timeout")));
+        assertFalse(closure.reconcile(binding, new WorkSource.Fetch.Deleted()));
+        assertEquals(prior, store.load(itemId));
+        assertTrue(close(binding));
+    }
+
+    @Test void policyAndLabelObservationsCannotRebuildAnUnstartedCompletion() throws Exception {
+        intake.accept(signed("900123"));
+        assertFalse(close(before()), "the preparation sweep still owns this item");
+        var prior = store.load(itemId);
+        append(WorkItemLifecycle.state(prior, "stopped", "spec_off", "POLICY_OBSERVED", null, prior.progress()));
+        assertTrue(close(before()));
+        var completed = store.load(itemId);
+        assertNull(completed.progress().attemptId());
+        var pin = new WorkPolicyRegistry.Pin(profile, 1);
+        policies.save(repository, new WorkPolicyRegistry.Input(1, pin, Map.of("TEST-other", pin)));
+        intake.reconcile(sources.get(source).orElseThrow(), issue, null, "TEST-relabel");
+        assertEquals(completed, store.load(itemId));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings={"active", "not_eligible", "retired", "completed", "ignored"})
+    void excludedStatusLeavesHistoryUntouched(String status) throws Exception {
+        intake.accept(signed("900123"));
+        var item = store.load(itemId);
+        append(WorkItemLifecycle.state(item, status, "TEST-excluded", "POLICY_OBSERVED", null, item.progress()));
+        var history = store.history(itemId);
+        assertFalse(close(before()));
+        assertEquals(history, store.history(itemId));
+    }
+
+    @Test void changesToTheItemPolicyAndSourceInvalidateEarlierReads() throws Exception {
+        var prior = plan("awaiting_input", "plan_invalid");
+        var old = before();
+        append(prior.withMilestone("POLICY_OBSERVED"));
+        assertFalse(close(old));
+        var policy = before();
+        var pin = new WorkPolicyRegistry.Pin(profile, 1);
+        policies.save(repository, new WorkPolicyRegistry.Input(1, pin, Map.of(LABEL, pin)));
+        assertFalse(close(policy));
+        var authority = before();
+        allowAnotherActor();
+        assertFalse(close(authority));
+        var visible = before();
+        execute("UPDATE work_item SET left_out=true WHERE id=?", itemId);
+        assertFalse(close(visible));
+        assertFalse(close(before()));
+        assertEquals(old.revision() + 1, store.history(itemId).size());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings={"WORK_ITEM_RETIRED", "WORK_ITEM_LANDED", "TICKET_CLOSED_EXTERNALLY"})
+    void aLaterStopCannotHideATerminalFact(String milestone) throws Exception {
+        var prior = plan("stopped", "gate_expired");
+        append(WorkItemLifecycle.state(prior, "WORK_ITEM_RETIRED".equals(milestone) ? "retired" : "completed",
+                "TEST-terminal", milestone, null, prior.progress().reserve(false)));
+        append(prior);
+        assertFalse(close(before()));
+        assertEquals(prior, store.load(itemId));
+    }
+}

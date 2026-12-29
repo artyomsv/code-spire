@@ -9,8 +9,29 @@ import java.util.UUID;
 public final class WorkItemLifecycle {
     private WorkItemLifecycle() {}
 
+    public static final String TICKET_CLOSED = "TICKET_CLOSED_EXTERNALLY";
+    public static final String EXTERNAL_CLOSURE = "ticket_closed_externally";
+    private static final java.util.Set<String> CLOSABLE = java.util.Set.of(
+            "awaiting_input", "waiting_approval", "suspended", "stopped", "failed", "capability_unavailable");
+
+    /** The caller has confirmed the ticket and checked for outstanding work under the item lock. */
+    public static java.util.Optional<WorkItemEvent> ticketClosedExternally(List<WorkItemEvent> history) {
+        WorkItemEvent item = fold(history);
+        if (item == null || !CLOSABLE.contains(item.workflowStatus())
+                || "started".equals(item.progress().attemptState())) return java.util.Optional.empty();
+        for (WorkItemEvent fact : history) {
+            if ("WORK_ITEM_RETIRED".equals(fact.milestone()) || "retired".equals(fact.workflowStatus())
+                    || "WORK_ITEM_LANDED".equals(fact.milestone()) || fact.progress().execution() != null
+                    || fact.generation() == item.generation() && "completed".equals(fact.workflowStatus()))
+                return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(state(item, "completed", EXTERNAL_CLOSURE, TICKET_CLOSED, null,
+                item.progress().reserve(false)));
+    }
+
     public static WorkItemEvent reconcile(String id, UUID source, UUID repository, WorkIssueLocation issue,
                                           long policyRevision, WorkItemEvent.Authority authority, WorkPolicy.Selection policy, WorkItemEvent previous) {
+        if (previous != null && EXTERNAL_CLOSURE.equals(previous.reason())) return previous;
         if(previous!=null && previous.policyRevision()==policyRevision && previous.authority().equals(authority)
                 && previous.policy().equals(policy) && previous.issue().equals(issue))return previous;
         if (keepsPlace(previous))

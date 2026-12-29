@@ -7,6 +7,26 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class WorkItemLifecycleTest {
+    @Test void externalClosurePreservesAnUnstartedDraftAcrossPolicyChanges() {
+        var waiting = decide(profile(Map.of(WorkPolicy.Phase.INTAKE,"auto",WorkPolicy.Phase.SPEC,"auto")))
+                .drafted(WorkDraft.admitted());
+        var done = WorkItemLifecycle.ticketClosedExternally(List.of(waiting)).orElseThrow();
+        assertEquals(waiting.draft(), done.draft());
+        assertEquals(waiting.phase(), done.phase());
+        assertNull(done.progress().attemptId());
+        var removed = decide(profile(Map.of(WorkPolicy.Phase.INTAKE,"off")));
+        assertSame(done, WorkItemLifecycle.reconcile("TEST-item", source, repository, issue, 2, authority(), removed.policy(), done));
+        assertTrue(WorkItemLifecycle.ticketClosedExternally(List.of(done, waiting)).isEmpty());
+        assertTrue(WorkItemLifecycle.ticketClosedExternally(List.of()).isEmpty());
+    }
+
+    @Test void externalClosureDeclinesAnExecutionEvenIfALaterDecisionClearsIt() {
+        var review = new WorkReviewFixDecisionTest().atReview("auto");
+        var stopped = WorkItemLifecycle.state(review, "stopped", "gate_expired", "WORK_ITEM_REFUSED",
+                null, review.progress().usageOnly());
+        assertTrue(WorkItemLifecycle.ticketClosedExternally(List.of(review, stopped)).isEmpty());
+    }
+
     @Test void recordedControlSurvivesPersistedEventRoundTrip()throws Exception {
         var mapper=new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
         var item=decide(profile(Map.of(WorkPolicy.Phase.INTAKE,"auto",WorkPolicy.Phase.SPEC,"auto")))

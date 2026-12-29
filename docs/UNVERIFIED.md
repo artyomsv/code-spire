@@ -4309,3 +4309,8 @@ Not proven live:
 The adapter fixtures cover ticket state. Live reads still need checking against open and closed
 issues on GitHub and GitLab and against Jira projects with custom or localized status names.
 Check that the account can read the Jira category key and that an absent category stays unknown.
+
+After webhook and scan integration, verify that overlapping observations of one closed ticket
+add a single completion, remove the approval from attention and keep it in decision history.
+Check that late answers and expiry leave the item completed and that the factory sends no
+build, merge or tracker request as a result of completion.

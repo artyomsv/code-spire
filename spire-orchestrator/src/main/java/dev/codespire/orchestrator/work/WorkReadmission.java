@@ -22,6 +22,8 @@ final class WorkReadmission {
      * the delivered pull request open, then a merge whose outcome is not recorded yet.
      */
     static WorkItemTransitions.Outcome readmitRefusal(Connection c, List<EventEnvelope> history, WorkItemEvent item) throws SQLException {
+        // External completion requires a fresh, confirmed open ticket before re-admission.
+        if (WorkItemLifecycle.EXTERNAL_CLOSURE.equals(item.reason())) return refused("readmission_unavailable", item);
         if (WorkItemStore.retired(history)) return refused("readmission_unavailable", item);
         WorkItemLifecycle.EntryMode mode = WorkItemTransitions.entryMode(history);
         if (Set.of("active", "waiting_approval", "retired", "suspended").contains(item.workflowStatus()))

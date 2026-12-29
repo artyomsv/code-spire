@@ -198,7 +198,9 @@ public class WorkItemStore {
             ps.setObject(9, item.admittedProfile() == null ? null : item.admittedProfile().version());
             ps.setLong(10, item.policyRevision()); ps.setString(11, item.phase()); ps.setString(12, item.workflowStatus());
             ps.setString(13, item.reason()); ps.setLong(14, envelope.sequence() + 1); ps.setTimestamp(15, Timestamp.from(envelope.occurredAt()));
-            ps.setBoolean(16, "POLICY_CLAMPED".equals(item.milestone())); ps.setBoolean(17, "policy_clamped".equals(item.policy().reason()));
+            ps.setBoolean(16, "POLICY_CLAMPED".equals(item.milestone()));
+            ps.setBoolean(17, !WorkItemLifecycle.TICKET_CLOSED.equals(item.milestone())
+                    && "policy_clamped".equals(item.policy().reason()));
             ps.executeUpdate();
         }
     }
@@ -229,6 +231,19 @@ public class WorkItemStore {
         return refs;
     }
     private void projectExecution(Connection c,WorkItemEvent item,long revision) throws SQLException {
+        if (WorkItemLifecycle.TICKET_CLOSED.equals(item.milestone())) {
+            // Keep attempts and draft projections intact. No withdrawal, run command or tracker write.
+            try (PreparedStatement ps = c.prepareStatement("""
+                    UPDATE work_item_gate SET state='SUPERSEDED', version=version+1, channel='system', answer_key=?
+                    WHERE work_item_id=? AND state='OPEN'
+                    """)) {
+                ps.setString(1, WorkItemLifecycle.EXTERNAL_CLOSURE);
+                ps.setString(2, item.workItemId());
+                ps.executeUpdate();
+            }
+            projectReservation(c, item);
+            return;
+        }
         invalidate(c, item);
         projectProgress(c, item);
         projectEffects(c, item, revision);
@@ -304,7 +319,7 @@ public class WorkItemStore {
         }
     }
 
-    private void projectProgress(Connection c, WorkItemEvent item) throws SQLException {
+    private static void projectReservation(Connection c, WorkItemEvent item) throws SQLException {
         try(PreparedStatement ps=c.prepareStatement("""
                 UPDATE work_item SET slot_reserved=?, resumed_fix_review_id=CASE
                   WHEN phase IN ('build','verify','deliver') AND workflow_status IN ('active','waiting_approval','awaiting_input')
@@ -312,6 +327,10 @@ public class WorkItemStore {
                 """)) {
             ps.setBoolean(1,item.progress().reserved());ps.setString(2,item.workItemId());ps.executeUpdate();
         }
+    }
+
+    private void projectProgress(Connection c, WorkItemEvent item) throws SQLException {
+        projectReservation(c, item);
         drafts.project(c,item);
         WorkGate gate=item.gate();
         if(gate!=null)try(PreparedStatement ps=c.prepareStatement("""

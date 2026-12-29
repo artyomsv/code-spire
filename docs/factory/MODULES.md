@@ -305,6 +305,18 @@ mapping `done` to `CLOSED` and `new` or `indeterminate` to `OPEN`, regardless of
 Missing or unrecognized state and legacy constructors give `UNKNOWN`. A failed read, a
 mismatched identity or absence from a listing provides no evidence of closure.
 
+For an existing item, `WorkTicketClosure.beforeRead` binds the source, policy revision, stable
+ticket identity, item revision and generation before the tracker request. On a matching
+`Fetch.Found` with state `CLOSED`, `reconcile` checks the binding under the authority and item
+locks. Only `awaiting_input`, `waiting_approval`, `suspended`, `stopped`, `failed` and
+`capability_unavailable` qualify. The initial check excludes preparation in progress and
+any execution or pull request history until its safety can be established.
+
+`TICKET_CLOSED_EXTERNALLY` records `completed` with reason `ticket_closed_externally`.
+The transaction releases the slot, supersedes open decisions and keeps the phase, attempts,
+draft and preparation. It schedules no execution or ticket writes. Label and policy
+observations leave the completion intact. This operation is separate from admission and land.
+
 `spire-worksource-github`, `spire-worksource-gitlab` and `spire-worksource-jira` are Apache-2.0
 reference arms. Each reuses its existing context client and API connection configuration; the
 distinct `PinnedJsonWriter` shares pinned transport and authentication without granting writes
