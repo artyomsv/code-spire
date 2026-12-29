@@ -45,7 +45,9 @@ goes to a person: a repair is not told the text of a status, and the check canno
 
 Built, not live-proven (artyomsv/code-spire#783). Tests on a real database stop the orchestrator between the round and its wait, let a
 webhook of the same head come first, let green checks start the round, and look at what the worker would find. The new model call and
-the new post of the worker were not run in that sequence, and no real process was stopped at that moment.
+the new post of the worker were not run in that sequence, and no real process was stopped at that moment. One path is open: Continue while
+the older round of the same commit still posts, then a stop before the header gets its new token. The late post of the older round then
+completes the new one. It was read in the code and not reproduced.
 
 ## Failed checks that run again (2026-12-28)
 
