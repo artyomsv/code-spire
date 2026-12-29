@@ -1,5 +1,6 @@
 package dev.codespire.worksource.github;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.context.github.GitHubIssueClient;
@@ -34,7 +35,8 @@ public final class GitHubWorkSource implements WorkSource {
     public record Scope(String projectId, String name, URI htmlUrl) {}
 
     public GitHubWorkSource(GitHubIssueConfig config, ObjectMapper mapper, String projectId, String name) {
-        this.read = new GitHubIssueClient(config, mapper);
+        this.read = new GitHubIssueClient(config, mapper.copy().enable(
+                DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY, DeserializationFeature.FAIL_ON_TRAILING_TOKENS));
         this.api = URI.create(config.baseUrl().replaceAll("/$", ""));
         this.origin = ForgeOrigin.of(config.baseUrl());
         this.scope = resolveScope(read, name);
@@ -105,17 +107,24 @@ public final class GitHubWorkSource implements WorkSource {
             JsonNode response = read.getEvidence(issuePath(issue)).body();
             if (response.has("pull_request")) return new Fetch.Unavailable("The selected coordinate is a pull request, not a work ticket.");
             WorkIssueLocation found = location(response);
-            if (!found.ref().equals(issue.ref())) return new Fetch.Unavailable("The issue identity or repository changed; explicit repair is required.");
+            if (!found.ref().equals(issue.ref()) || !found.issueKey().equals(issue.issueKey()))
+                return new Fetch.Unavailable("The issue identity or repository changed; explicit repair is required.");
             JsonNode labels = response.path("labels");
             if (!labels.isArray()) return new Fetch.Unavailable("Current issue labels could not be established.");
             Set<String> current = new HashSet<>();
             for (JsonNode label : labels) {
-                String name = label.isTextual() ? label.asText() : label.path("name").asText("");
-                if (name.isBlank()) return new Fetch.Unavailable("The current label response is malformed.");
+                String name = label.isTextual() ? label.textValue() : label.path("name").textValue();
+                if (name == null || name.isBlank()) return new Fetch.Unavailable("The current label response is malformed.");
                 current.add(name);
             }
+            String status = response.path("state").asText("");
+            WorkTicket.State state = switch (status) {
+                case "open" -> WorkTicket.State.OPEN;
+                case "closed" -> WorkTicket.State.CLOSED;
+                default -> WorkTicket.State.UNKNOWN;
+            };
             return new Fetch.Found(new WorkTicket(found, response.path("title").asText(""), response.path("body").asText(""),
-                    response.path("state").asText(""), current, TrackerTime.parse(response.path("updated_at").asText(""))));
+                    status, current, TrackerTime.parse(response.path("updated_at").asText("")), null, state));
         } catch (RuntimeException failure) {
             // A 404 can hide a private issue; a 410 can mean disabled issues. Neither proves deletion.
             return new Fetch.Unavailable("GitHub ticket is unavailable or no longer matches this source; check account access and scope.",

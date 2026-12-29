@@ -6052,3 +6052,9 @@ After 0.9.1 went live, a browser showed the dashboard of 0.9.0 with the version 
 no `Cache-Control`, so the browser could decide by itself how long to keep the page, and that page names the hashed files of the
 old release. `location /` now sends `no-cache`: the browser keeps its copy and asks first, and an unchanged file answers 304.
 `render.sh` checks the line, and `deploy/e2e.sh` checks the answer. A copy that was kept before the upgrade can need one last reload.
+
+## External ticket closure (2026-12-29)
+
+Work-source adapters now report a confirmed ticket state alongside the tracker's status text.
+Jira uses the status category, so a status named Done can still describe work in progress.
+This first step leaves workflow decisions unchanged.

@@ -1,0 +1,6 @@
+---
+headline: Ticket reads recognize closed issues even when Jira uses a custom status name
+---
+- GitHub and GitLab report whether an issue is open or closed. Jira uses the status category,
+  so a translated or renamed status keeps its meaning.
+- Missing or unrecognized state leaves the ticket's state unknown.

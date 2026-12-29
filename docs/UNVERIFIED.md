@@ -4303,3 +4303,9 @@ Not proven live:
 - **A cancel that is shown late.** The status of a review follows `cs.events`, a second line. A cancel of a round that was closed can be shown after a reopening started the next round. This is so for each close, a webhook's too, and was so before.
 - **A partial GraphQL answer.** That GitHub gives the pull request beside an error of its checks is assumed from the GraphQL rules, not seen.
 - **A real rate limit during the check.** Tests show it with fakes: the account is asked nothing more, its next pass begins with the review that was refused, and other accounts go on.
+
+## External ticket closure (2026-12-29)
+
+The adapter fixtures cover ticket state. Live reads still need checking against open and closed
+issues on GitHub and GitLab and against Jira projects with custom or localized status names.
+Check that the account can read the Jira category key and that an absent category stays unknown.

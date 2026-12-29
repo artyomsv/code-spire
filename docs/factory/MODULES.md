@@ -297,6 +297,14 @@ records, `WorkIssueRef`, `WorkIssueLocation`, `WorkTicket`, `WorkPage`, `LabelEv
 JDK-only and Apache-2.0; build purity checks reject framework imports. `WorkTicket` is transient
 tracker content. Durable workflow events and the pure lifecycle/policy are in `spire-contract`.
 
+**Ticket state.** Use `WorkTicket.state()` from a successful `Fetch.Found` for the requested
+stable issue in the configured scope. `trackerStatus` keeps the tracker's original text for
+display and provider-specific transition checks. GitHub maps `open` and GitLab maps `opened`
+to `OPEN`. Both map `closed` to `CLOSED`. Jira reads `fields.status.statusCategory.key`,
+mapping `done` to `CLOSED` and `new` or `indeterminate` to `OPEN`, regardless of the status name.
+Missing or unrecognized state and legacy constructors give `UNKNOWN`. A failed read, a
+mismatched identity or absence from a listing provides no evidence of closure.
+
 `spire-worksource-github`, `spire-worksource-gitlab` and `spire-worksource-jira` are Apache-2.0
 reference arms. Each reuses its existing context client and API connection configuration; the
 distinct `PinnedJsonWriter` shares pinned transport and authentication without granting writes
