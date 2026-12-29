@@ -15,17 +15,20 @@ import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -37,6 +40,7 @@ class ReviewRetrySchedulerTest {
 
     private static final RepoRef REPO = new RepoRef("TEST-ws", "TEST-repo");
     private static final String REVIEW_ID = ReviewIds.reviewId(REPO, 7L);
+    private static final String OTHER_REVIEW_ID = ReviewIds.reviewId(REPO, 8L);
     private static final String COMMIT = "0123456789abcdef0123456789abcdef01234567";
     private static final String RUN_TOKEN = "TEST-run";
     private static final int CLAIMED_ROUND = 1;
@@ -129,7 +133,7 @@ class ReviewRetrySchedulerTest {
         assertTrue(emitted.isEmpty(), emitted.toString());
     }
 
-    /** A header from before rounds were stored has none, and its retry goes on as before. */
+    /** A header from before rounds were stored has none: its retry goes on, and its result names the round of now. */
     @Test
     void sendsTheRetryOfAHeaderWithNoRound() {
         claimedRound = null;
@@ -137,7 +141,7 @@ class ReviewRetrySchedulerTest {
 
         scheduler(Optional.empty()).dispatchDueRetries();
 
-        assertNull(assertInstanceOf(ActionCommand.FetchDiff.class, emitted.getFirst()).run());
+        assertEquals(CLAIMED_ROUND, assertInstanceOf(ActionCommand.FetchDiff.class, emitted.getFirst()).run());
         assertTrue(putBack.isEmpty(), putBack.toString());
     }
 
@@ -154,6 +158,40 @@ class ReviewRetrySchedulerTest {
         scheduler.dispatchDueRetries();
 
         assertEquals(List.of(REVIEW_ID + "|" + CLAIMED_ROUND), putBack);
+    }
+
+    /** The database is down for the first of two: the second is still handled, and the first is not forgotten. */
+    @Test
+    void keepsARetryThatCouldNotBePutBackForTheNextSweep() {
+        ReviewRetryScheduler scheduler = scheduler(Optional.empty());
+        scheduler.rounds = new ReviewRoundLock() {
+            @Override
+            public <T> T holding(String reviewId, Supplier<T> work) {
+                throw new IllegalStateException("TEST no lock");
+            }
+        };
+        Map<String, Integer> two = new LinkedHashMap<>();
+        two.put(REVIEW_ID, null);
+        two.put(OTHER_REVIEW_ID, CLAIMED_ROUND);
+        Deque<Map<String, Integer>> sweeps = new ArrayDeque<>(List.of(two, Map.of()));
+        AtomicBoolean down = new AtomicBoolean(true);
+        scheduler.retries = new DueRetries() {
+            @Override
+            public Map<String, Integer> claim(Instant now) {
+                return sweeps.remove();
+            }
+
+            @Override
+            public void putBack(String reviewId, Integer round, Instant dueAt) {
+                if (down.getAndSet(false)) throw new IllegalStateException("TEST no database");
+                putBack.add(reviewId + "|" + round);
+            }
+        };
+
+        scheduler.dispatchDueRetries();
+        assertEquals(List.of(OTHER_REVIEW_ID + "|" + CLAIMED_ROUND), putBack);
+        scheduler.dispatchDueRetries();
+        assertEquals(List.of(OTHER_REVIEW_ID + "|" + CLAIMED_ROUND, REVIEW_ID + "|null"), putBack);
     }
 
     /** The command is out: a second one five seconds later would run beside it. */

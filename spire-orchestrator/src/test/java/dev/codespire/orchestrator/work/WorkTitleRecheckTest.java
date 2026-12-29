@@ -1,15 +1,11 @@
 package dev.codespire.orchestrator.work;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import dev.codespire.contract.work.WorkItemEvent;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.sql.Timestamp;
-import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -22,7 +18,6 @@ import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.matching;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
-import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
@@ -32,9 +27,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Tickets that a finished scan pass did not return are read again, a few at a time (artyomsv/code-spire#643, ADR-043). */
 @QuarkusTest
 @TestSecurity(user = "TEST-title-viewer", roles = "spire-viewer")
-class WorkTitleRecheckTest extends WorkItemTitleFixture {
-    private static final Instant LONG_AGO = Instant.parse("1970-01-01T00:00:00Z");
-
+class WorkTitleRecheckTest extends WorkTitleRecheckFixture {
     @Test
     void aTicketThatTheListLeavesOutAndTheTrackerRefusesIsHidden() throws Exception {
         discoverIdle();
@@ -334,56 +327,11 @@ class WorkTitleRecheckTest extends WorkItemTitleFixture {
         return count("SELECT scan_spent FROM work_source WHERE id=?", source);
     }
 
-    /** More items of the source with a title, the first one checked longest ago; gives the path of each ticket. */
-    private List<String> kept(int count) throws SQLException {
-        List<String> paths = new ArrayList<>();
-        for (int number = 101; number <= 100 + count; number++) {
-            String id = copyItem(itemId);
-            String stable = Integer.toString(50000 + number);
-            executeWith("UPDATE work_item SET issue_id=?,issue_key=? WHERE id=?", stable, Integer.toString(number), id);
-            try (Connection c = dataSource.getConnection()) {
-                titles.refresh(c, Map.of(id, seen(TITLE, 0)));
-            }
-            checkedAt(id, number);
-            String ticketPath = "/repos/" + scope + "/issues/" + number;
-            answer(ticketPath, okJson(ticket().put("id", 50000 + number).put("number", number).toString()));
-            paths.add(ticketPath);
-        }
-        return paths;
-    }
-
-    private void checkedAt(String id, int second) throws SQLException {
-        executeWith("UPDATE work_item SET title_checked_at=? WHERE id=?", Timestamp.from(LONG_AGO.plusSeconds(second)), id);
-    }
-
-    /** One whole pass over a list that names no ticket. */
-    private void pass() {
-        lists(mapper.createArrayNode());
-        forge.resetRequests();
-        assertTrue(scanner.scan(source));
-    }
-
-    private Map<String, String> shown() throws SQLException {
-        List<String> ids = new ArrayList<>(extraItems);
-        ids.add(itemId);
-        try (Connection c = dataSource.getConnection()) {
-            return titles.read(c, ids);
-        }
-    }
-
     private void assertRead(List<String> paths, Integer... expected) {
         assertEquals(List.of(expected), paths.stream().map(this::reads).toList());
     }
 
-    private int reads(String url) {
-        return forge.findAll(getRequestedFor(urlEqualTo(url))).size();
-    }
-
     private String listing(int page) {
         return "/repos/" + scope + "/issues?state=open&sort=created&direction=asc&per_page=100&page=" + page;
-    }
-
-    private void answer(String url, ResponseDefinitionBuilder response) {
-        forge.stubFor(get(urlEqualTo(url)).willReturn(response));
     }
 }

@@ -400,12 +400,6 @@ public class ResultSaga {
             }
             case CommentsPosted e -> {
                 projection.appendEvent(e.reviewId(), "result", "CommentsPosted", e.inline().size() + " inline comments");
-                earlierRuns.unlessEarlier(e, () -> {
-                    projection.updateStage(e.reviewId(), ReviewProjection.STAGE_POSTING);
-                    lifecycle.handle(e.reviewId(), new RecordCommand.RecordCommentsPosted(
-                            e.commit(), e.summaryThreadRef(), e.inline().size()));
-                    PostPendingStore.release(postPending, e.reviewId()); // after it: a failure above keeps it held
-                });
                 // Scope A: every inline finding's comment id is a thread we own — a reply there engages the bot.
                 // Record its (path, line) too so the review detail can nest that finding's conversation.
                 // (The partial-retry reconstruction branch in the worker emits (anchorKey, 0); such a row simply
@@ -434,15 +428,19 @@ public class ResultSaga {
                             outcome.status().name().toLowerCase(java.util.Locale.ROOT).replace('_', ' '),
                             outcome.threadRef());
                 }
-                // Guarded by recordPosted's commit match: a superseded run's CommentsPosted
-                // (possible only through the worker's head-re-check race) cannot stamp a
-                // snapshot inconsistent with findings_json, which may already hold the
-                // newer run's findings.
-                projection.recordPosted(e.reviewId(), e.commit(), e.summaryThreadRef(), e.runToken());
-                if (e.postedVerdict() != null) {
-                    projection.recordPostedVerdict(e.reviewId(), e.commit(), e.postedVerdict(), e.reviewRef(), e.reviewUrl());
-                }
-                labelFailures.record(e.reviewId(), e.commit(), e.labelFailure());
+                // The threads above are on the forge whichever run posted them; the rest is the current run's only.
+                earlierRuns.unlessEarlier(e, () -> {
+                    projection.updateStage(e.reviewId(), ReviewProjection.STAGE_POSTING);
+                    lifecycle.handle(e.reviewId(), new RecordCommand.RecordCommentsPosted(
+                            e.commit(), e.summaryThreadRef(), e.inline().size()));
+                    PostPendingStore.release(postPending, e.reviewId()); // after it: a failure above keeps it held
+                    // recordPosted matches the commit too: findings_json may already hold a newer head's findings.
+                    projection.recordPosted(e.reviewId(), e.commit(), e.summaryThreadRef(), e.runToken());
+                    if (e.postedVerdict() != null) {
+                        projection.recordPostedVerdict(e.reviewId(), e.commit(), e.postedVerdict(), e.reviewRef(), e.reviewUrl());
+                    }
+                    labelFailures.record(e.reviewId(), e.commit(), e.labelFailure());
+                });
             }
             case FollowUpGenerated e -> {
                 projection.appendEvent(new EventLine(e.reviewId(), "result", "FollowUpGenerated",

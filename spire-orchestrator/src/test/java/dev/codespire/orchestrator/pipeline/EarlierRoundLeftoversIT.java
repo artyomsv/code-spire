@@ -113,6 +113,19 @@ class EarlierRoundLeftoversIT {
         assertTrue(retries.claim(FAR).containsKey(reviewId));
     }
 
+    /** The claim is stored first, and it is the only permit: without it the review would wait for ever. */
+    @Test
+    void keepsTheClaimWhenItsNoticeFails() {
+        QuarkusMock.installMockForType(new ReviewProjection() {
+            @Override
+            public void broadcast(String changed) {
+                throw new IllegalStateException("TEST no notice");
+            }
+        }, ReviewProjection.class);
+
+        assertEquals(OLDER, retries.claim(FAR).get(reviewId));
+    }
+
     /** A header from before rounds were stored: its retry is its own until a round takes the header. */
     @Test
     void takesTheRetryOfAHeaderWithNoRoundUntilARoundTakesIt() {

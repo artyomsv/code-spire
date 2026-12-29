@@ -13,8 +13,10 @@ import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import dev.codespire.orchestrator.view.TimelineBroadcaster;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import org.jboss.logging.Logger;
 
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -32,6 +34,8 @@ import java.util.function.BooleanSupplier;
  */
 @ApplicationScoped
 public class EarlierRunAnswers {
+
+    private static final Logger LOG = Logger.getLogger(EarlierRunAnswers.class);
 
     @Inject ReviewRoundLock rounds;
     @Inject ReviewLifecycleService lifecycle;
@@ -63,7 +67,8 @@ public class EarlierRunAnswers {
 
     /**
      * The same for a post, which names its run by the token: the aggregate guards a completion by the commit only, so an
-     * earlier run's late post would complete the current one. Its comments were posted and are kept. A post with no token
+     * earlier run's late post would complete the current one, and give it its own verdict. Its comments were posted and
+     * are kept. A post with no token
      * (an older worker) is taken as the current run's.
      */
     void unlessEarlier(CommentsPosted posted, Runnable step) {
@@ -95,14 +100,22 @@ public class EarlierRunAnswers {
         return run != null && run < lifecycle.currentState(reviewId).round();
     }
 
+    /** A lock that fails to end after the step is only logged: the step is stored, and a replay would count it twice. */
     private void underLock(Answer answer, BooleanSupplier earlier, Runnable step) {
-        rounds.holding(answer.reviewId(), () -> {
-            if (earlier.getAsBoolean()) {
-                timeline.record("result", "dropped:" + answer.event(), answer.reviewId(), "an earlier run's answer");
-                return false;
-            }
-            step.run();
-            return true;
-        });
+        AtomicBoolean finished = new AtomicBoolean();
+        try {
+            rounds.holding(answer.reviewId(), () -> {
+                if (earlier.getAsBoolean()) {
+                    timeline.record("result", "dropped:" + answer.event(), answer.reviewId(), "an earlier run's answer");
+                } else {
+                    step.run();
+                }
+                finished.set(true);
+                return true;
+            });
+        } catch (RuntimeException e) {
+            if (!finished.get()) throw e;
+            LOG.warnf(e, "%s of %s is recorded, but its round lock did not end cleanly", answer.event(), answer.reviewId());
+        }
     }
 }

@@ -5999,6 +5999,23 @@ One path is left, found by reading the code. When Continue starts while the olde
 quick try, and the orchestrator stops after it stored the new round and before `markRerunStarted`, the header still has the old run
 token. A late `CommentsPosted` of the older round then completes the new one. So wait for the end of a running review before Continue.
 
+## The work items list reads one event for each row (2026-12-29)
+
+On the production site the list took 1.2 seconds on the server and 1 MB, and the open of the live connection asked for it a second time. With 17 items it was as
+slow as with 51, because the time went into the histories: about 1,900 encrypted events, up to 241 for one item, and no row shows them.
+A row is now made from the newest event (`WorkItemSnapshot.ofRow`, `WorkItemRows.row`). A review handed over at a limit names that limit, and the newest event is enough for it too.
+The second read stays: it catches what changed before the live connection opened.
+
+- **A new field of a row must come from the newest event or from the item's row.** What needs the history belongs to the item's page.
+- **Items of a source that is switched off are not cleaned up.** `WorkIdleItems` runs in a scan. Production kept 573 items of such a source, and 34 more that
+  an old rule had suspended for a comment. The operator had all 627 removed by hand (20 were left out already); none had a label, a run, a cost or a gate.
+
+The Approvals entry left the menu until the operator decides what such a page must do.
+
+**Items without a title or a profile.** 8 of the 17 items showed a number only. They ended before titles were kept (V172), so no list names their closed tickets,
+and `WorkTitleRecheck` read only items that had a title already. Now such an item has its turn too, 3 in each round: first the ones never checked, then the ones checked longest ago. Three items showed no profile, because
+their label was removed later. The screens now show the profile that the item was admitted with (`WorkItemRows.profileOf`).
+
 ## An older round of the same commit no longer acts on a new one (2026-12-29)
 
 This is the path that was left above. An older round could end a new one with its late post or its late failure, send its old post again
@@ -6006,7 +6023,9 @@ from a planned retry, or start the new round before its checks ended with a late
 before the header, only the header has the run token, and the first messages of a round had no round at all. `FetchDiff`, `GatherContext`,
 `DiffFetched`, `ContextAssembled` and the `ReviewFailed` of a diff or a model call now carry it (`run`). Such a result, a post and a due
 retry are compared with the round of the history under the round lock, and each header write of a new round removes a planned retry
-(artyomsv/code-spire#783). The first version compared the posts and retries only; the review found the late diff and that a failed read let an old post through.
+(artyomsv/code-spire#783). The first version compared the posts and retries only; the review found the late diff and that a failed read let an old post through. A second
+review found that a late post still replaced the shown verdict of the new round, that one failed database call could lose the planned retries of
+other reviews, and that a lock that failed to end made a stored result count twice.
 
 **Upgrading.** No setting and no migration. Roll the orchestrator, then the review worker. A message of an older version has no `run` and is
 taken as before, so the full protection starts when both are new.

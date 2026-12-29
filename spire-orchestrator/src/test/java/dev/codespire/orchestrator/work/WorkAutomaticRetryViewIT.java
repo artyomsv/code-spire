@@ -172,15 +172,22 @@ class WorkAutomaticRetryViewIT extends WorkAutomaticRetryFixture {
         watch.check();
         handedAtReview(id, "review_fix_conflict_limit_reached", HEAD);
         assertEquals(new AutomaticRetry("limit", List.of(), null, null, false), resource.get(id).automaticRetry());
+        WorkItemResource.LimitStop stop = resource.get(id).limitStop();
+        assertNotNull(stop);
+        executeWith("UPDATE event_log SET payload = decode('00', 'hex') WHERE stream_id = ? AND sequence = 0", id);
+        assertEquals(stop, listed(id).limitStop(), "the row names the limit too, from the newest event alone");
     }
 
     @Test void theListCarriesNoRetry() throws Exception {
         String id = checksLeft();
         assertNotNull(resource.get(id).automaticRetry());
+        assertNull(listed(id).automaticRetry());
+    }
+
+    private WorkItemResource.View listed(String id) {
         WorkItemListParams params = new WorkItemListParams();
         params.repo = repository.toString();
-        WorkItemResource.View listed = resource.list(params).items().stream().filter(item -> item.id().equals(id)).findFirst().orElseThrow();
-        assertNull(listed.automaticRetry());
+        return resource.list(params).items().stream().filter(item -> item.id().equals(id)).findFirst().orElseThrow();
     }
 
     @Test void whatIsAtWorkIsNamed() throws Exception {

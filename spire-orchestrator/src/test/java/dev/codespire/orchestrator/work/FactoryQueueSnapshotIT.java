@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.codespire.orchestrator.eventstore.JdbcEventStore;
 import dev.codespire.orchestrator.factory.WorkItemCostReader;
 import dev.codespire.orchestrator.readmodel.ReadSnapshot;
 import dev.codespire.orchestrator.web.PageParams;
@@ -28,6 +29,7 @@ class FactoryQueueSnapshotIT extends FactoryQueueFixture {
     @Inject ReadSnapshot snapshots;
     @Inject WorkItemListQuery pages;
     @Inject WorkItemCostReader costs;
+    @Inject JdbcEventStore log;
 
     /** The real reads. After the counts, and before anything else is read, {@code change} is committed by another transaction. */
     private FactoryQueueView viewWith(Change change) {
@@ -100,7 +102,7 @@ class FactoryQueueSnapshotIT extends FactoryQueueFixture {
         snapshot.snapshots = snapshots;
         snapshot.queue = viewWith(() -> send(second));
         snapshot.items = pages;
-        snapshot.store = store;
+        snapshot.log = log;
         snapshot.costs = costs;
         snapshot.titles = titles;
 
@@ -110,7 +112,7 @@ class FactoryQueueSnapshotIT extends FactoryQueueFixture {
         WorkItemSnapshot.Facts facts = moment.read().items().stream().filter(item -> second.equals(item.id())).findFirst().orElseThrow();
         assertEquals(List.of("pending"), facts.builds().stream().map(WorkItemResource.Build::state).toList());
         assertEquals(WorkItemCostReader.Costs.EMPTY, facts.costs());
-        assertEquals(events, facts.events().size());
+        assertEquals(events - 1, facts.events().getLast().sequence());
         assertNotEquals("pending", effect("work_run_effect", attempt(second)));
     }
 }

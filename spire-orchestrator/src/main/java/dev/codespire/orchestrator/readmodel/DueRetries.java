@@ -63,8 +63,17 @@ public class DueRetries {
             LOG.warnf(e, "Could not claim due review retries");
             return Map.of();
         }
-        claimed.keySet().forEach(projection::touch);
+        claimed.keySet().forEach(this::announce);
         return claimed;
+    }
+
+    /** The claim is stored and is the only permit: a notice that fails must not lose it, nor the ones beside it. */
+    private void announce(String reviewId) {
+        try {
+            projection.broadcast(reviewId);
+        } catch (RuntimeException e) {
+            LOG.warnf(e, "The claimed retry of %s could not be announced", reviewId);
+        }
     }
 
     /**

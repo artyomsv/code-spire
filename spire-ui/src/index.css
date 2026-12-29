@@ -300,6 +300,8 @@
   }
   .chip:hover { border-color: var(--border-strong); color: var(--text); }
   .chip.on { background: var(--iris-soft); border-color: color-mix(in srgb, var(--iris) 35%, transparent); color: var(--iris-ink); }
+  /* The count is smaller than its label: on one baseline, not centred beside it. */
+  .chip:has(> .n) { align-items: baseline; }
   .chip .n { font-family: var(--font-mono); font-size: 11px; color: var(--text-3); }
   .chip.on .n { color: var(--iris-ink); }
   /* Not chips: a chip narrows the rows in scope, these change which rows are in scope. */

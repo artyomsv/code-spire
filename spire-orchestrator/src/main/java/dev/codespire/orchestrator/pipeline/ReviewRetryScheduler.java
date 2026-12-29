@@ -14,7 +14,9 @@ import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -65,6 +67,9 @@ public class ReviewRetryScheduler {
     @Inject
     DueRetries retries;
 
+    /** Claimed retries that were neither sent nor put back, each with its round. A stop of the process loses them. */
+    private final Map<String, Optional<Integer>> owed = new ConcurrentHashMap<>();
+
     /**
      * Every 5s: fine-grained enough for a 5s minimum backoff, and the query is a partial-index lookup on
      * "anything due?", which is empty almost always. {@code concurrentExecution = SKIP} keeps a slow
@@ -73,6 +78,7 @@ public class ReviewRetryScheduler {
     @Scheduled(every = "5s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
             skipExecutionIf = Scheduled.ApplicationNotRunning.class)
     void dispatchDueRetries() {
+        Map.copyOf(owed).forEach(this::putBack);
         retries.claim(Instant.now()).forEach(this::dispatch);
     }
 
@@ -97,7 +103,18 @@ public class ReviewRetryScheduler {
                 return;
             }
             LOG.warnf(e, "Could not dispatch the due retry for %s — re-scheduling for the next sweep", reviewId);
-            retries.putBack(reviewId, round, Instant.now().plusSeconds(5));
+            putBack(reviewId, Optional.ofNullable(round));
+        }
+    }
+
+    /** One that cannot be stored now is kept for the next sweep, and the claims beside it go on. */
+    private void putBack(String reviewId, Optional<Integer> round) {
+        try {
+            retries.putBack(reviewId, round.orElse(null), Instant.now().plusSeconds(5));
+            owed.remove(reviewId);
+        } catch (RuntimeException e) {
+            owed.put(reviewId, round);
+            LOG.warnf(e, "The retry of %s could not be put back; the next sweep tries again", reviewId);
         }
     }
 
@@ -125,15 +142,17 @@ public class ReviewRetryScheduler {
         String head = commit.orElseThrow(() -> new IllegalStateException("No current commit on " + reviewId));
         String packed = credential.orElseThrow(
                 () -> new IllegalStateException("No provider credential for " + reviewId));
-        retryFor(new Due(reviewId, parsed, head, packed, round)).ifPresent(retry -> {
+        // A header from before rounds were stored: its result still names the round of now, or a late one ends the next.
+        int run = round != null ? round : lifecycle.currentState(reviewId).round();
+        retryFor(new Due(reviewId, parsed, head, packed, run)).ifPresent(retry -> {
             LOG.infof("Dispatching due retry for %s at commit %s as %s", reviewId, head,
                     retry.getClass().getSimpleName());
             commands.emit(retry);
         });
     }
 
-    /** A claimed retry: the review, its current head, the credential packed for it now and the round that planned it. */
-    private record Due(String reviewId, ReviewIds.Parsed parsed, String head, String packed, Integer round) {
+    /** A claimed retry: the review, its current head, the credential packed for it now and the round its result names. */
+    private record Due(String reviewId, ReviewIds.Parsed parsed, String head, String packed, int run) {
     }
 
     /**
@@ -153,7 +172,7 @@ public class ReviewRetryScheduler {
         }
         return Optional.of(held.<ActionCommand>map(post -> post.withScmCredential(due.packed()))
                 .orElseGet(() -> new ActionCommand.FetchDiff(due.reviewId(), due.parsed().repo(), due.parsed().prId(),
-                        due.head(), due.packed(), targets.isUntrustedReview(due.reviewId()), due.round())));
+                        due.head(), due.packed(), targets.isUntrustedReview(due.reviewId()), due.run())));
     }
 
     /** The saga's current-run guard: the review is in progress, on this very commit. */

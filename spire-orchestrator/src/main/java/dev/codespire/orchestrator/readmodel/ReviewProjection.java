@@ -2102,7 +2102,7 @@ public class ReviewProjection {
 
     // ---- broadcast ---------------------------------------------------------
 
-    private void broadcast(String reviewId) {
+    public void broadcast(String reviewId) {
         // Every review write funnels through here, so it is the one place the attention panel needs
         // to learn that a review's status changed — a failure appearing, or a stall resolving. The
         // broadcaster pushes only if the condition set actually differs, so this is cheap on the
