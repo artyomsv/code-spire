@@ -1510,15 +1510,30 @@
   .phase-legend i.phase-ask { border: 1px solid var(--warn); }
   .phase-legend i.phase-auto { border: 1px solid var(--good); }
 
-  /* Something is waiting for the operator. Placed above the list, never below it. */
-  .attn {
-    display: flex; align-items: center; gap: 11px; flex-wrap: wrap;
-    padding: 11px 14px; margin: 0 16px 14px; border-radius: 10px;
-    background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
-    font-size: 12.5px; line-height: 1.5; color: var(--text);
-  }
-  .attn > svg { color: var(--warn); flex: none; }
-  .attn .grow { flex: 1; min-width: 200px; }
+  /* Something a person must do or decide (AttentionBox). In a list it is above the rows, never below them. */
+  .attention-box { padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); color: var(--text-2); }
+  .attention-box-attention { --tone: var(--warn); }
+  .attention-box-progress { --tone: var(--iris); background: var(--iris-soft); }
+  .attention-box-failed { --tone: var(--crit); background: var(--crit-soft); }
+  .attention-box-done { --tone: var(--good); }
+  .attention-box:is(.attention-box-attention, .attention-box-progress, .attention-box-failed) { border-color: color-mix(in srgb, var(--tone) 40%, transparent); }
+  .attention-box-neutral { --tone: var(--muted); }
+  .attention-box-inset { margin: 0 18px 14px; }
+  .prov-head + .attention-box-inset { margin-top: 14px; }
+  .attention-box-head { display: flex; align-items: flex-start; gap: 6px 12px; flex-wrap: wrap; }
+  .attention-box-head > svg { flex: none; margin-top: 4px; color: var(--tone); }
+  .attention-box-words { flex: 1; min-width: 200px; }
+  .attention-box-title { display: flex; align-items: baseline; gap: 2px 12px; flex-wrap: wrap; margin: 0; }
+  .attention-box-title > strong { font-size: 15px; font-weight: 700; color: var(--text); }
+  .attention-box-title > span { font-size: 13px; color: var(--muted); }
+  .attention-box-summary { margin-top: 2px; font-size: 13.5px; line-height: 1.55; }
+  .attention-box-summary p { margin: 0; }
+  .attention-box-aside { display: flex; gap: 16px; margin-left: auto; }
+  /* What is under the head starts below the title: 15px of icon and 12px of gap. Bullets hang left of that line. */
+  .attention-box > :not(.attention-box-head) { margin: 10px 0 0 27px; }
+  .attention-box > ul { padding-left: 0; }
+  .attention-box > ul li + li { margin-top: 8px; }
+  .attention-box > ul li strong { color: var(--text); font-weight: 600; }
 
   /* A read-only pair grid inside a panel: what it is, and what it is set to. */
   .panel-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px 18px; }
@@ -1543,10 +1558,8 @@
   .factory-note { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--text-3); }
   .factory-outcome { display: flex; gap: 12px; align-items: flex-start; padding: 13px 14px; border-radius: 10px; border: 1px solid; }
   .factory-outcome.ready { background: var(--good-soft); border-color: color-mix(in srgb, var(--good) 30%, transparent); }
-  .factory-outcome.blocked { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 32%, transparent); }
   .factory-outcome .mark { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none; color: #fff; }
   .factory-outcome.ready .mark { background: var(--good); }
-  .factory-outcome.blocked .mark { background: var(--warn); }
   .factory-outcome .t { font-size: 13.5px; font-weight: 650; margin: 1px 0 4px; }
   .factory-outcome p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--text); }
   .factory-outcome b { font-weight: 620; }
@@ -1704,16 +1717,13 @@
   }
 
   /* Prompt default drift: what changed in the shipped default since a customization, and the two
-     ways out (keep mine / take the new default). Renders above the editor. */
-  .prompt-drift {
-    display: flex; flex-direction: column; gap: 10px;
-    padding: 12px 14px; border-radius: 8px;
-    border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); background: var(--warn-soft);
-  }
+     ways out (keep mine / take the new default). Renders above the editor, in an AttentionBox. */
   /* The "customized before tracking began" case: nothing to compare against, so there is nothing to
-     warn about -- neutral, not the amber .prompt-drift base it overrides. */
-  .prompt-drift-unknown { border-color: var(--border); background: var(--panel-2); }
-  .prompt-drift-banner { display: flex; align-items: center; gap: 8px; color: var(--warn); font-size: 13px; font-weight: 600; }
+     warn about -- a neutral box. */
+  .prompt-drift-unknown {
+    display: flex; flex-direction: column; gap: 10px;
+    padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2);
+  }
   .prompt-drift-muted { margin: 0; color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
   .prompt-drift-diff { border: 1px solid var(--border); border-radius: 7px; background: var(--panel-2); overflow: hidden; }
   .prompt-drift-diff-title { padding: 7px 10px; font-weight: 600; font-size: 12px; color: var(--text-2); border-bottom: 1px solid var(--border); }
@@ -2072,11 +2082,12 @@
   .work-why { font-size: 12.5px; color: var(--text-2); max-width: 46ch; line-height: 1.5; }
   .work-next { margin-top: 7px; text-decoration: none; }
   .pager { padding: 12px 18px; align-items: center; }
-  /* The tickets a banner names: the ticket on the left, what to do about it as its own button on the right. */
-  .attn-items { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-  .attn-items li { display: flex; align-items: center; justify-content: space-between; gap: 6px 14px; flex-wrap: wrap; }
-  .attn-items .btn { text-decoration: none; }
-  .attn-ticket { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; overflow-wrap: anywhere; }
+  /* The tickets the "needs you" box names: the ticket on the left, what to do about it as its own button on the right. */
+  .waiting-items { list-style: none; }
+  .waiting-items li { display: flex; align-items: center; justify-content: space-between; gap: 6px 14px; flex-wrap: wrap; }
+  .waiting-items .btn { text-decoration: none; }
+  .waiting-ticket { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; overflow-wrap: anywhere; }
+  .waiting-ticket q { color: var(--text); }
   /* A chip that reports a state rather than filtering: no pointer, warning colours. */
   span.chip { cursor: default; }
   .chip.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 32%, transparent); color: var(--warn); }
@@ -2142,23 +2153,11 @@
   .step-tab.missing .step-mark { border-color: var(--warn); color: var(--bg); background: var(--warn); }
   .step-tab.failed .step-mark { border-color: var(--crit); color: var(--bg); background: var(--crit); }
   .step-tab.stopped .step-mark { border-color: var(--muted); color: var(--bg); background: var(--muted); }
-  .status-box { --tone: var(--muted); padding: 16px 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel-2); }
-  .status-box.editing { --tone: var(--iris); background: var(--iris-soft); }
-  .status-box.missing { --tone: var(--warn); background: var(--warn-soft); }
-  .status-box.failed { --tone: var(--crit); background: var(--crit-soft); }
-  .status-box.done { --tone: var(--good); }
-  .status-box:is(.editing, .missing, .failed) { border-color: color-mix(in srgb, var(--tone) 40%, var(--border)); }
-  .status-line { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-  .status-icon { flex: none; color: var(--tone); }
-  .status-words { flex: 1; min-width: 220px; }
-  .status-words strong { font-size: 15px; font-weight: 700; }
-  .status-words p { margin: 0; font-size: 13.5px; color: var(--text-2); }
-  .status-numbers { display: flex; gap: 16px; margin-left: auto; }
   .status-number { margin: 0; text-align: right; font-size: 13px; }
   .status-number b { font-size: 14px; }
   .status-number.near b { color: var(--warn); }
   .status-number > span { display: block; color: var(--muted); }
-  .status-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin: 12px 0 0 32px; font-size: 13px; color: var(--text-2); }
+  .status-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; font-size: 13px; color: var(--text-2); }
   .status-actions .prov-actions { justify-content: flex-start; flex-wrap: wrap; }
   .status-actions:empty { display: none; }
   .status-actions > :is(form, section, .work-actions) { align-self: stretch; }
@@ -2282,14 +2281,6 @@
   .plan-detail .panel-tab { padding: 9px 14px; font-size: 13.5px; color: var(--muted); }
   .plan-detail .panel-tab.on { color: var(--text); }
   .result-line { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
-  .must-do { padding: 16px; border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); border-radius: 10px; background: var(--panel-2); }
-  .must-head { display: flex; align-items: center; gap: 12px; margin: 0; }
-  .must-head > svg { flex: none; color: var(--warn); }
-  .must-head > strong { font-size: 15px; }
-  .must-head > span { font-size: 13px; color: var(--muted); }
-  .must-do ul { margin: 10px 0 0; padding-left: 26px; color: var(--text-2); }
-  .must-do li + li { margin-top: 8px; }
-  .must-do li strong { color: var(--text); font-weight: 600; }
   @media (max-width: 760px) { .plan-steps { grid-template-columns: minmax(0, 1fr); } .question-box { flex-wrap: wrap; } }
   .row-toggle {
     display: inline-flex; align-items: center; gap: 6px; min-height: 28px; margin-left: -4px; padding: 2px 4px; cursor: pointer;

@@ -90,7 +90,7 @@ it.each([['*'], [['TEST-item-0']]])('moves the row and the numbers on the notice
 it('says the same where the item stands, with what to check', async () => {
   showDetail(place(2, 'no_run_worker'));
   const box = await screen.findByRole('region', { name: 'Where it stands' });
-  expect(box).toHaveClass('editing');
+  expect(box).toHaveClass('attention-box-progress');
   const step = within(box);
   expect(step.getByText('The work waits for its turn')).toBeInTheDocument();
   expect(step.getByText('Waiting for a run worker, 2nd of 5')).toBeInTheDocument();

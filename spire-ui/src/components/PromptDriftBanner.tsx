@@ -1,4 +1,4 @@
-import { AlertTriangle } from 'lucide-react';
+import AttentionBox from './AttentionBox';
 import { diffLines } from '../promptDiff';
 
 /** The six drift fields off `PromptView`, grouped so the banner takes one prop instead of six. */
@@ -60,7 +60,7 @@ export default function PromptDriftBanner({
 
   if (!drift.baseKnown) {
     return (
-      <div className="prompt-drift prompt-drift-unknown">
+      <div className="prompt-drift-unknown">
         <p className="prompt-drift-muted">
           Customized before default tracking began — the original built-in text was not recorded,
           so there is nothing to compare against.
@@ -71,14 +71,10 @@ export default function PromptDriftBanner({
   }
 
   return (
-    <div className="prompt-drift">
-      <div className="prompt-drift-banner">
-        <AlertTriangle size={14} aria-hidden="true" />
-        <span>The built-in prompt has changed since you customized this.</span>
-      </div>
+    <AttentionBox title="The built-in prompt has changed since you customized this.">
       <DiffBlock title="Instructions (system)" before={drift.baseSystem ?? ''} after={drift.currentDefaultSystem} />
       <DiffBlock title="Body" before={drift.baseBody ?? ''} after={drift.currentDefaultBody} />
       {actions}
-    </div>
+    </AttentionBox>
   );
 }
