@@ -23,6 +23,26 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @QuarkusTest
 class PostPendingStoreIT extends PostStoreFixture {
     @Test
+    void projectedCancellationRetiresTheHoldEvenWithoutADueRetry() {
+        PostComments sent = start(fixtureId);
+        assertTrue(store.hold(sent));
+        projection.updateStatus(fixtureId, "cancelled");
+        projection.clearScheduledRetry(fixtureId);
+        assertFalse(projection.claimDueRetries(java.time.Instant.now()).contains(fixtureId));
+        assertTrue(stored(fixtureId).isEmpty());
+        assertFalse(store.reached(fixtureId, COMMIT));
+    }
+
+    @Test
+    void closedPullRequestRetiresPendingPostBeforeItsLeaseExpires() {
+        assertTrue(store.hold(start(fixtureId)));
+        projection.setPrState(fixtureId, "CLOSED");
+        assertFalse(projection.claimDueRetries(java.time.Instant.now()).contains(fixtureId));
+        assertTrue(stored(fixtureId).isEmpty());
+        assertFalse(store.reached(fixtureId, COMMIT));
+    }
+
+    @Test
     void progressSurvivesLeaseRecoveryAndOnlyTheCurrentRevisionCanMoveIt() {
         PostComments sent = start(fixtureId);
         PostRun run = PostRun.of(sent);

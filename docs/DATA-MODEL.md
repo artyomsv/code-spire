@@ -394,6 +394,8 @@ sets `pending` and saves the encrypted command before dispatch. A two-minute lea
 a lost dispatch until the broker acknowledges it. Each posting retry claims a fresh lease, checks the
 aggregate and run under the round lock, and packs the current credential. A storage outage defers the
 claim. If the saved command is missing or unreadable, the run fails with a safe explanation.
+Each sweep also clears pending state and deletes the matching encrypted post for cancelled or
+superseded reviews and closed or merged pull requests, even if the lease has yet to expire.
 
 V202 adds `post_revision`, `post_part`, `post_resume_at` and `post_wait_reason` to this row.
 A matching `PostProgress` advances the revision and records the settled part, deadline and
