@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** DiffSource + CommentSink against a WireMock Bitbucket (request shapes per SCM-MAPPING). */
-class BitbucketCloudApiTest {
+class BitbucketCloudApiTest extends BitbucketCloudApiFixture {
 
     @Test void readsTheExactEncodedBranchHeadForResume() {
         server.stubFor(get(urlEqualTo("/repositories/TEST-owner/TEST-repo/refs/branches/TEST%2Fbranch")).willReturn(aResponse().withStatus(200).withBody("{\"name\":\"TEST/branch\",\"target\":{\"hash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}}")));
@@ -43,51 +43,6 @@ class BitbucketCloudApiTest {
     @Test void malformedCommitCannotSupplyTheResumeHead() {
         server.stubFor(get(urlEqualTo("/repositories/TEST-owner/TEST-repo/refs/branches/TEST%2Fbranch")).willReturn(aResponse().withStatus(200).withBody("{\"name\":\"TEST/branch\",\"target\":{\"hash\":\"TEST-not-a-commit\"}}")));
         assertThrows(IllegalStateException.class,()->diffSource.fetchBranchHead(new RepoRef("TEST-owner","TEST-repo"),"TEST/branch"));
-    }
-
-    private static WireMockServer server;
-    private static BitbucketCloudDiffSource diffSource;
-    private static BitbucketCloudCommentSink commentSink;
-    private static final RepoRef REPO = new RepoRef("sandbox", "demo-repo");
-
-    @BeforeAll
-    static void start() {
-        server = new WireMockServer(WireMockConfiguration.options().dynamicPort());
-        server.start();
-        BitbucketCloudClient client = new BitbucketCloudClient(
-                new BitbucketCloudConfig("http://localhost:" + server.port(),
-                        "test-bot", "test-app-password", "test-secret"),
-                new ObjectMapper());
-        diffSource = new BitbucketCloudDiffSource(client);
-        commentSink = new BitbucketCloudCommentSink(client);
-    }
-
-    @AfterAll
-    static void stop() {
-        server.stop();
-    }
-
-    @BeforeEach
-    void reset() {
-        server.resetAll();
-    }
-
-    @Test
-    void fetchesPullRequest() {
-        server.stubFor(get(urlEqualTo("/repositories/sandbox/demo-repo/pullrequests/42"))
-                .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody("""
-                        { "id": 42, "title": "Add feature", "state": "OPEN", "description": "desc",
-                          "source": { "branch": {"name": "feature/x"}, "commit": {"hash": "abc123def456"} },
-                          "destination": { "branch": {"name": "main"} },
-                          "author": { "account_id": "author-1", "nickname": "jdoe", "display_name": "J. Doe" },
-                          "links": { "html": {"href": "https://bitbucket.org/x"} } }
-                        """)));
-
-        PullRequest pr = diffSource.fetchPullRequest(REPO, 42);
-        assertTrue(pr.openAt("abc123def456"));
-        assertEquals("Add feature", pr.title());
-        assertEquals("abc123def456", pr.headCommit());
-        assertEquals("author-1", pr.author().providerUserId());
     }
 
     @Test

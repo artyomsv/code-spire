@@ -2,6 +2,11 @@ import type { WorkItemSummary } from './components/work-items/workItemTypes';
 import type { ChipFilter, ReviewChecksState, ReviewPageParams, ReviewRepository } from './reviewListTypes';
 import type { PayerModels, SeatCost } from './reviewPayers';
 import { apiFetch } from './auth';
+import { errorMessage, throwResponse } from './apiError';
+import { reviewPath, type PostingRetry } from './postingApi';
+
+export { throwResponse } from './apiError';
+export { retryPosting, type PostingRetry } from './postingApi';
 import { workReason } from './components/work-items/workReasons';
 import type { WorkItemDetail } from './components/work-items/workItemDetailTypes';
 import type { SeverityCounts } from './severityCounts';
@@ -284,13 +289,6 @@ export interface ReviewEvent {
   commentId?: string | null; // the person's reply a conversation event belongs to (V122); absent on older rows
 }
 
-export interface PostingRetry {
-  reviewId: string;
-  head: string;
-  runToken: string;
-  revision: number;
-}
-
 // The detail endpoint's Java record omits the list-only ReviewSummary components named below. Omit<> makes reading one
 // off a detail payload a compile error, not a silent `undefined` (how `unpricedCalls` once shipped).
 export interface ReviewDetail
@@ -379,9 +377,6 @@ export async function fetchReviewDetail(
   return res.json();
 }
 
-const reviewPath = (workspace: string, slug: string, pr: string | number) =>
-  `/api/reviews/${encodeURIComponent(workspace)}/${encodeURIComponent(slug)}/${encodeURIComponent(String(pr))}`;
-
 /**
  * Archive a review: it leaves the live list and its pull request is retired, but nothing is
  * destroyed — the timeline, the findings and above all the recorded LLM spend all stay readable.
@@ -418,15 +413,6 @@ export async function unarchiveReview(
 ): Promise<void> {
   const res = await apiFetch(`${reviewPath(workspace, slug, pr)}/unarchive`, { method: 'POST' });
   if (!res.ok) await throwResponse(res, 'Failed to unarchive review');
-}
-
-export async function retryPosting(review: ReviewDetail, failure: PostingRetry): Promise<void> {
-  const res = await apiFetch(reviewPath(review.workspace, review.slug, review.pr) + '/retry-posting', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(failure),
-  });
-  if (!res.ok) await throwResponse(res, 'Failed to resume posting');
 }
 
 /** Re-run a review's pipeline on its stored commit (force restart; re-runs the LLM, re-posts). */
@@ -542,31 +528,6 @@ export interface ProviderInput {
   authors?: string[];
   conversationLevel?: string; // omit/'' = inherit the global default
   role?: ProviderRole; // sent on create; on edit the stored role, never another — a change is a 409
-}
-
-/**
- * Build a concise error message from a failed response. An app error body (plain
- * text / JSON — e.g. "Repository must be owner/repo") is surfaced as-is; an HTML body
- * (a Quarkus dev-error page, a 502 from a down service, a proxy page) is NOT a
- * user-facing message, so it collapses to the fallback + status instead of dumping a
- * wall of markup into the UI.
- */
-async function errorMessage(res: Response, fallback: string): Promise<string> {
-  const withStatus = `${fallback} (${res.status})`;
-  try {
-    const contentType = res.headers.get('content-type') ?? '';
-    const text = (await res.text()).trim();
-    if (!text) return withStatus;
-    if (contentType.includes('text/html') || text.startsWith('<')) return withStatus;
-    return text.length > 300 ? `${text.slice(0, 300)}…` : text;
-  } catch {
-    return withStatus;
-  }
-}
-
-/** Read the response body and throw a concise error (HTML pages collapse to status). */
-export async function throwResponse(res: Response, fallback: string): Promise<never> {
-  throw new Error(await errorMessage(res, fallback));
 }
 
 /** The configured provider accounts. */

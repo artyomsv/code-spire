@@ -14,23 +14,14 @@ import { queryWrapper } from '../../test/queryWrapper';
 import { FakeSocket } from '../../test/fakeSocket';
 import { SIGNED_IN, deferred, dropFeed, item } from '../../test/workItemsList';
 
+import { detail, showDetail, trackerAnswers, showTitledDetail } from './workItemDetailFixture';
+
 afterEach(cleanup);
 beforeEach(() => {
   vi.spyOn(api, 'getWorkItemTracker').mockRejectedValue(new Error('TEST-no tracker in list tests'));
   FakeSocket.sockets = [];
   vi.stubGlobal('WebSocket', FakeSocket);
 });
-
-function detail(): Detail {
-  return { ...item(), effectiveModes: { PLAN: 'approve' }, admittedModes: { PLAN: 'approve' }, policyReason: 'policy_clamped',
-    ceiling: item().profile, appliedLabels: [{ label: 'TEST-autonomous', actorId: '900123', origin: 'AUDIT_TRAIL', eventId: 'TEST-event', profileId: 'TEST-profile', profileVersion: 1 }],
-    ignoredLabels: [], events: [{ sequence: 0, type: 'Admitted', reason: 'Allowed current label.', occurredAt: item().updatedAt }] };
-}
-function showDetail(search = '') {
-  render(<MemoryRouter initialEntries={['/work-items/TEST-item-0' + search]}><Link to="/work-items/TEST-item-1">TEST-next item</Link><Routes>
-    <Route path="/work-items/:id" element={<WorkItemDetail />} />
-  </Routes></MemoryRouter>, { wrapper: queryWrapper() });
-}
 
 it('rechecks the displayed item revision before resuming', async () => {
   vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] });
@@ -541,14 +532,6 @@ it('offers composing again while a plan decision is open', async () => {
 
 // Live-data step 5: the screens follow the work-item change feed instead of a timer.
 const itemWith = (reason: string): Detail => ({ ...detail(), events: [{ sequence: 1, type: 'Admitted', reason, occurredAt: item().updatedAt }] });
-function trackerAnswers() {
-  vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-title', body: 'TEST-body', trackerStatus: 'open' });
-}
-async function showTitledDetail() {
-  showDetail();
-  await screen.findByRole('heading', { level: 2, name: 'TEST-title' });
-}
-
 it('reads the item again when the feed names it', async () => {
   vi.spyOn(api, 'getWorkItem').mockResolvedValue(detail());
   trackerAnswers();
@@ -689,46 +672,4 @@ it('reads the plan steps again on Refresh workflow', async () => {
   await waitFor(() => expect(steps).toHaveBeenCalledTimes(1));
   fireEvent.click(screen.getByRole('button', { name: 'Refresh workflow' }));
   await waitFor(() => expect(steps).toHaveBeenCalledTimes(2));
-});
-
-it('refreshes the review posting deadline and clears it as the run changes', async () => {
-  const review = (reason: string, postNextAttemptAt: string | null = null): Detail =>
-    ({ ...detail(), phase: 'review', workflowStatus: 'active', reason, postNextAttemptAt });
-  const first = '2099-12-24T12:01:00Z';
-  const later = '2099-12-24T12:02:00Z';
-  const read = vi.spyOn(api, 'getWorkItem').mockResolvedValue(review('review_post_pacing', first));
-  trackerAnswers();
-  await showTitledDetail();
-  FakeSocket.open();
-  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
-  expect(await screen.findByText(/Waiting between parts/)).toHaveTextContent('Next posting attempt');
-  const deadline = () => document.querySelector('.work-reason time');
-  expect(deadline()).toHaveAttribute('datetime', first);
-
-  function refresh(value: Detail) {
-    read.mockResolvedValue(value);
-    FakeSocket.push({ changed: [value.id] });
-  }
-  refresh(review('review_post_pacing', later));
-  await waitFor(() => expect(deadline()).toHaveAttribute('datetime', later));
-  refresh(review('review_post_content_creation', later));
-  await screen.findByText(/temporarily limited content creation/);
-  refresh(review('review_post_backoff', later));
-  await screen.findByText(/next automatic retry/);
-  for (const [reason, words] of [
-    ['review_in_progress', /reviewing this build now/],
-    ['review_post_failed', /available for recovery/],
-    ['review_post_unavailable', /missing or unreadable/],
-    ['review_head_not_observed', /do not both cover this build/],
-  ] as const) {
-    refresh(review(reason));
-    await screen.findByText(words);
-    expect(deadline()).toBeNull();
-  }
-  refresh(review('review_post_pacing', later));
-  await screen.findByText(/Waiting between parts/);
-  refresh({ ...review('TEST-review-complete'), phase: 'land' });
-  await screen.findByText('TEST-review-complete');
-  expect(deadline()).toBeNull();
-  expect(api.getWorkItemTracker).toHaveBeenCalledTimes(1);
 });

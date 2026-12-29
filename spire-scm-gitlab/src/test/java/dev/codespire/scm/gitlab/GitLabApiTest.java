@@ -31,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** DiffSource + CommentSink against a WireMock GitLab (request shapes per SCM-MAPPING §GitLab). */
-class GitLabApiTest {
+class GitLabApiTest extends GitLabApiFixture {
 
     @Test void readsTheExactEncodedBranchHeadForResume() {
         server.stubFor(get(urlEqualTo("/projects/TEST-owner%2FTEST-repo/repository/branches/TEST%2Fbranch")).willReturn(aResponse().withStatus(200).withBody("{\"name\":\"TEST/branch\",\"commit\":{\"id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}}")));
@@ -44,37 +44,6 @@ class GitLabApiTest {
     @Test void malformedCommitCannotSupplyTheResumeHead() {
         server.stubFor(get(urlEqualTo("/projects/TEST-owner%2FTEST-repo/repository/branches/TEST%2Fbranch")).willReturn(aResponse().withStatus(200).withBody("{\"name\":\"TEST/branch\",\"commit\":{\"id\":\"TEST-not-a-commit\"}}")));
         assertThrows(IllegalStateException.class,()->diffSource.fetchBranchHead(new RepoRef("TEST-owner","TEST-repo"),"TEST/branch"));
-    }
-
-    private static WireMockServer server;
-    private static GitLabDiffSource diffSource;
-    private static GitLabClient client;
-    private GitLabCommentSink commentSink;
-    private static final RepoRef REPO = new RepoRef("sandbox", "demo-repo");
-    // GitLab addresses the project by URL-encoded full path.
-    private static final String MR = "/projects/sandbox%2Fdemo-repo/merge_requests/42";
-
-    @BeforeAll
-    static void start() {
-        server = new WireMockServer(WireMockConfiguration.options().dynamicPort());
-        server.start();
-        client = new GitLabClient(
-                new GitLabConfig("http://localhost:" + server.port(), "test-token"),
-                new ObjectMapper());
-        diffSource = new GitLabDiffSource(client);
-    }
-
-    @AfterAll
-    static void stop() {
-        server.stop();
-    }
-
-    @BeforeEach
-    void reset() {
-        server.resetAll();
-        // A fresh sink per test: it caches the MR's diff_refs for the life of a review, so a shared
-        // instance would carry one test's SHAs into the next.
-        commentSink = new GitLabCommentSink(client);
     }
 
     /**
@@ -93,27 +62,6 @@ class GitLabApiTest {
         // group/subgroup/project -> the whole namespace is one URL-encoded segment.
         assertEquals("/projects/group%2Fsubgroup%2Fproject/merge_requests/7",
                 GitLabDiffSource.mrPath(new RepoRef("group", "subgroup/project"), 7));
-    }
-
-    @Test
-    void fetchesMergeRequest() {
-        server.stubFor(get(urlEqualTo(MR))
-                .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody("""
-                        { "iid": 42, "title": "Add feature", "state": "opened", "description": "desc",
-                          "source_branch": "feature/x", "target_branch": "main",
-                          "diff_refs": { "base_sha": "base000", "start_sha": "start000", "head_sha": "abc123def456" },
-                          "author": { "id": 5150, "username": "jdoe", "name": "Jane Doe" },
-                          "web_url": "https://gitlab.com/sandbox/demo-repo/-/merge_requests/42" }
-                        """)));
-
-        PullRequest pr = diffSource.fetchPullRequest(REPO, 42);
-        assertTrue(pr.openAt("abc123def456"));
-        assertEquals("Add feature", pr.title());
-        assertEquals("feature/x", pr.sourceBranch());
-        assertEquals("main", pr.targetBranch());
-        assertEquals("abc123def456", pr.headCommit());
-        assertEquals("5150", pr.author().providerUserId());
-        assertEquals("jdoe", pr.author().username());
     }
 
     @Test
