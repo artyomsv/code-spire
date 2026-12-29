@@ -5400,6 +5400,40 @@ If you come from an older version, follow the sections above too. For the databa
 
   Then stop both new services and set `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true` on the old orchestrator **and** on the old run worker (chart: `orchestrator.extraEnv` and `runWorker.extraEnv`), because both databases are newer. v0.8.1 does not know a kept repair: it would never push or remove it. This comes from reading the code and was not tried.
 
+## Upgrading from v0.9.0
+
+If you come from an older version, follow the sections above too.
+
+- **Stop every old orchestrator and update the review worker together with the orchestrator.** An old review worker sends a large review as before, so the restarts below would be paid and refused again. The gateway, the run worker and the publisher have no change that needs an order. Make a backup of the database first.
+- **Migrations:** V199 and V200 of the orchestrator add three columns and one table. The run worker has no migration.
+- **Stuck large reviews are reviewed again, and each new review costs money.** At each start the orchestrator schedules one restart for a review that used up its tries on a refusal of GitHub for its limits in the last 7 days, when that round has no restart yet, also no cancelled one. If GitHub refuses again, more restarts can follow within the limits of the setting. This query counts the reviews that can get a first restart. It can count too many, because the cause is encrypted. A closed or archived pull request is dropped only when its restart is due. To prevent the restarts, switch off automatic restart of failed reviews before the update.
+
+  ```sql
+  SELECT count(*) FROM orchestrator.review_status s
+   WHERE s.status = 'failed' AND s.error_detail IS NOT NULL AND s.run_round > 0
+     AND s.note LIKE 'Failed at post-comments after %'
+     AND EXISTS (SELECT 1 FROM orchestrator.event_log e WHERE e.stream_id = s.review_id
+       AND e.event_type = 'ReviewFailedTerminally' AND e.recorded_at > now() - interval '7 days')
+     AND NOT EXISTS (SELECT 1 FROM orchestrator.review_restart r
+       WHERE r.review_id = s.review_id AND r.round >= s.run_round);
+  ```
+
+- **Give the token of each factory account on GitHub the permission Actions: Read and write,** if failed checks are to run again by themselves. Without it a person is asked, as before.
+- **There is no new setting.** A `SPIRE_KAFKA_ACK_MAX_AGE_MS` of the review worker that you set yourself must be above 1020000, or that service refuses to start.
+- **The pull requests of completed work items are read from GitHub after the update,** at most 5 in a pass for each orchestrator, with a pass every 2 minutes by default (`spire.work-pr-state-interval`). The reads of an item end when its pull request is merged and its title is stored.
+- **To go back to v0.9.0,** let the work end. Each of these must print 0:
+
+  ```sql
+  SELECT count(*) FROM orchestrator.work_item WHERE workflow_status = 'awaiting_input'
+    AND reason IN ('review_fix_checks_rerun_refused', 'review_fix_checks_not_restarted');
+  SELECT count(*) FROM orchestrator.review_restart r JOIN orchestrator.review_status s USING (review_id)
+   WHERE r.state IN ('scheduled', 'starting') AND (s.note LIKE 'Failed at post-refused%' OR s.note LIKE 'Failed at post-comments after %');
+  SELECT count(*) FROM orchestrator.review_post_pending p JOIN orchestrator.review_status s USING (review_id)
+   WHERE s.status = 'reviewing';
+  ```
+
+  Then stop the new orchestrator and the new review worker, and set `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true` on the old orchestrator (chart: `orchestrator.extraEnv`). The run worker does not need it. This comes from reading the code and was not tried.
+
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 
 Until now two variables of the orchestrator named the harness and the model of every `/fix`, and only an API key could pay. A repository
@@ -5932,7 +5966,7 @@ Worth remembering:
 - **A migration cannot read an encrypted error.** The first version restarted each failed post, also one that may be on the forge. The check at the start of the orchestrator reads the error first.
 - **A new round on the same commit needs more than the commit to be told apart.** `ReviewFailed` now carries the run token, as `CommentsPosted` does.
 
-**Upgrading.** Update the review worker together with the orchestrator; an old worker sends the same large review again. At its start the orchestrator schedules one restart for each review that
+**Upgrading.** Update the review worker together with the orchestrator; an old worker sends the same large review again. At each start the orchestrator schedules one restart for each review that
 used up its tries on such a refusal in the last 7 days and has no restart yet. It follows Settings → General, "Automatic restart", and the sweep drops a closed pull request, a newer commit and an
 archived review. Each restart is a paid review. If you set `SPIRE_KAFKA_ACK_MAX_AGE_MS` of the review worker yourself, it must be above 1020000 now (780000 before), or the review worker refuses
 to start. That is new only when `SPIRE_LLM_TIMEOUT_SECONDS` is below 360; the defaults are fine. `RefusedPostUpgrade` is for one release.
@@ -5948,7 +5982,7 @@ rule. A land fix now makes its merge instructions new each time it is read: a st
 ## Failed checks run again by themselves (2026-12-28)
 
 A schema download failed in CI, the check was red, no line named a place in the code, and the work item waited for a person
-(artyomsv/code-spire#788). The factory now runs such checks again, at most twice, before it asks one (V200, `WorkCheckReruns`). The CI
+(artyomsv/code-spire#788). The factory now runs such checks again, at most twice for each review attempt, before it asks one (V200, `WorkCheckReruns`). Review must be `auto`, the checks must be GitHub Actions jobs, and automatic restart of skipped reviews must be on. A workflow run with a cancelled job or with more than 100 jobs is not run again. The CI
 job keeps its schemas between runs and tries a failed download again.
 
 **Upgrading.** Give the token of each factory account on GitHub the permission **Actions: Read and write** (a classic token with
@@ -5960,3 +5994,7 @@ The orchestrator could stop between the round of a Continue and its wait for the
 the wait and left the old answer of the worker and the old run token, so the old review could come again (artyomsv/code-spire#783).
 The claims now go before the wait is stored, and a recovered wait gives the header its round and a new token. The first version
 removed the claims of every recovered round; the review showed that a push back to an older commit would then pay twice.
+
+One path is left, found by reading the code. When Continue starts while the older round of the same commit still posts, or waits for a
+quick try, and the orchestrator stops after it stored the new round and before `markRerunStarted`, the header still has the old run
+token. A late `CommentsPosted` of the older round then completes the new one. So wait for the end of a running review before Continue.
