@@ -181,10 +181,15 @@ class ReviewStartGateTest extends ChecksWaitFixture {
         assertEquals(0, waits.admittedRound(REVIEW_ID), "nothing recorded for the accepted round");
         ReviewStartGate.Admission redelivered = new ReviewStartGate.Admission(REVIEW_ID,
                 new RecordCommand.RequestReview(NEXT_HEAD, "UPDATED", false), true);
+        waits.registerFailure = new IllegalStateException("TEST-database-unavailable");
+        assertThrows(IllegalStateException.class, () -> gate().admit(redelivered));
+        assertEquals(List.of(NEXT_HEAD + "#" + round()), clearedClaims, "cleared before the wait is stored, so a stop between them is repaired");
         assertTrue(gate().admit(redelivered).isEmpty(), "the aggregate already accepted it");
         assertEquals(round(), waits.rowOf(REVIEW_ID).round());
         assertEquals(List.of(round()), waits.shownWaiting);
         assertTrue(gate().admit(redelivered).isEmpty());
         assertEquals(List.of(round()), waits.shownWaiting, "a recorded run is not recorded again");
+        assertEquals(2, clearedClaims.size(), "and its claims are its own");
+        assertEquals(List.of(round()), waits.headersStarted, "the header names the round");
     }
 }

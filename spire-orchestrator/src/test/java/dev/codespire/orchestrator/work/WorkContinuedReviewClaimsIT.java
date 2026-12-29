@@ -1,15 +1,18 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.command.ActionCommand;
+import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.contract.event.DomainEvent;
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.orchestrator.lifecycle.InMemoryReviewLifecycle;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.pipeline.CommandsEmitter;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
+import dev.codespire.orchestrator.review.checks.ReviewStartGate;
 import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
+import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -30,6 +33,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorkContinuedReviewClaimsIT extends WorkReviewChecksFixture {
     private static final String ANSWER = "LLM";
     private static final String THREAD = "TEST-thread-1";
+
+    @Inject ReviewStartGate starts;
 
     /** For each fetch that was sent, the claims that the worker would find. */
     private final List<List<String>> found = new ArrayList<>();
@@ -111,6 +116,30 @@ class WorkContinuedReviewClaimsIT extends WorkReviewChecksFixture {
         assertEquals(List.of(HEAD + "|" + ANSWER), found.getLast(), "the paid answer of this round");
         assertEquals(2, found.size());
         assertEquals(2, requestedRounds());
+    }
+
+    /** The process ended after the append, and a webhook of the same head came before the item did (artyomsv/code-spire#783). */
+    @Test
+    void aWebhookThatFindsTheRoundOfAStoppedContinueRemovesTheOldAnswerOnce() throws Exception {
+        String id = reviewedAndApprovedAgain();
+        claim(HEAD, ANSWER);
+        claim(THREAD, "followup:TEST-comment");
+        update("UPDATE review_status SET run_token='TEST-round-before' WHERE review_id=?", review);
+        lifecycleThen(() -> { });
+        append(HEAD, "resume-review:" + store.load(id).progress().attemptId());
+        var webhook = new ReviewStartGate.Admission(review, new RecordCommand.RequestReview(HEAD, "UPDATED", false), false);
+        starts.admitWaiting(webhook, store.load(id).repositoryId());
+        assertEquals(List.of(THREAD + "|followup:TEST-comment"), claims());
+        assertEquals(1, count("SELECT count(*) FROM review_checks_wait WHERE review_id=? AND head_commit=? AND state='waiting'", review, HEAD));
+
+        assertEquals(1, count("SELECT count(*) FROM review_status s JOIN review_checks_wait w USING (review_id)"
+                + " WHERE s.review_id=? AND s.run_round=w.round AND s.run_token<>'TEST-round-before'", review), "a new token: the old review is not found");
+
+        execute("UPDATE review_checks_wait SET state='started' WHERE review_id=?", review);
+        claim(HEAD, ANSWER);
+        starts.admitWaiting(webhook, store.load(id).repositoryId());
+        observer.advance(id);
+        assertEquals(2, claims().size(), "the round's own answer stays, also when the item comes back to the round");
     }
 
     /** The sweep of the waits can write the header of an admitted round before the item comes back to it. */

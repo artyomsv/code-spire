@@ -7,7 +7,6 @@ import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.pipeline.CommandsEmitter;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.repository.StartReview;
-import dev.codespire.orchestrator.review.checks.ChecksWait.Stage;
 import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -40,6 +39,7 @@ public class ReviewStartGate {
     @Inject CommandsEmitter commands;
     @Inject ReviewLifecycleService lifecycle;
     @Inject ReviewRoundLock rounds;
+    @Inject RevivedHeadClaims claims;
 
     /** A run to admit: its request, and the fork flag its review's start sends. */
     public record Admission(String reviewId, RunRequest request, boolean untrusted) {
@@ -127,13 +127,21 @@ public class ReviewStartGate {
 
     /**
      * A redelivered request whose first admission failed after the aggregate accepted it: the current run is this head's
-     * and no row records it. It is recorded waiting at once: the redelivery's header write keeps status and token.
+     * and no row records it. It is recorded and made ready at once, which gives the header this round and a new run token: the
+     * redelivery's own header write keeps the old ones, and with the old token the worker would find the review of the round
+     * before. Without a header the sweep makes it ready.
+     *
+     * <p>The round can be that of a Continue on a head reviewed before, whose caller stopped before it cleared the worker's
+     * claims (artyomsv/code-spire#783). They go before the wait is stored: after it a second delivery records nothing, so a
+     * stop in between would leave them, and the worker would give the old answer.
      */
     private void recordIfUnrecorded(Admission admission, ReviewState state, UUID repositoryId) {
         boolean current = state.isReviewing() && admission.request().commit().equals(state.currentCommit());
         if (!current || waits.admittedRound(admission.reviewId()) >= state.round()) return;
-        record(admitted(admission, state, repositoryId).at(Stage.WAITING));
-        if (waits.markWaiting(admission.reviewId(), state.round())) projection.touch(admission.reviewId());
+        claims.clearBefore(admission.reviewId(), state.currentCommit(), state.round());
+        ChecksWait admitted = admitted(admission, state, repositoryId);
+        record(admitted);
+        if (waits.ready(admitted.run())) projection.touch(admission.reviewId());
         LOG.infof("review %s: recorded round %d's wait, which its first admission missed", admission.reviewId(),
                 state.round());
     }
