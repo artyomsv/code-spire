@@ -17,11 +17,11 @@ public final class WorkItemLifecycle {
     /** The caller has confirmed the ticket and checked for outstanding work under the item lock. */
     public static java.util.Optional<WorkItemEvent> ticketClosedExternally(List<WorkItemEvent> history) {
         WorkItemEvent item = fold(history);
-        if (item == null || !CLOSABLE.contains(item.workflowStatus())
-                || "started".equals(item.progress().attemptState())) return java.util.Optional.empty();
+        if (item == null || !CLOSABLE.contains(item.workflowStatus())) return java.util.Optional.empty();
         for (WorkItemEvent fact : history) {
             if ("WORK_ITEM_RETIRED".equals(fact.milestone()) || "retired".equals(fact.workflowStatus())
-                    || "WORK_ITEM_LANDED".equals(fact.milestone()) || fact.progress().execution() != null
+                    || "WORK_ITEM_LANDED".equals(fact.milestone())
+                    || fact.progress().execution() != null && fact.progress().execution().landing() != null
                     || fact.generation() == item.generation() && "completed".equals(fact.workflowStatus()))
                 return java.util.Optional.empty();
         }

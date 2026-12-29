@@ -88,6 +88,22 @@ class WorkTicketClosureTest extends WorkFixture {
             assertEquals(0, count("SELECT count(*) FROM " + table + " WHERE work_item_id=?", itemId), table);
     }
 
+    @Test void queuedAndUncertainBuildsKeepTheGateUntilWithdrawn() throws Exception {
+        var prior = plan("waiting_approval", "approval_required");
+        UUID attempt = UUID.randomUUID();
+        executeWith("INSERT INTO work_phase_attempt(id,work_item_id,generation,phase,state,started_at)"
+                + " VALUES (?,?,?,'build','started',now())", attempt, itemId, prior.generation());
+        assertFalse(close(before()), "unexplained started attempt");
+        executeWith("INSERT INTO work_run_effect(attempt_id,work_item_id,generation,state) VALUES (?,?,?,'pending')",
+                attempt, itemId, prior.generation());
+        assertFalse(close(before()));
+        execute("UPDATE work_run_effect SET state='uncertain' WHERE attempt_id=?", attempt);
+        assertFalse(close(before()));
+        assertEquals(prior, store.load(itemId));
+        execute("UPDATE work_run_effect SET state='refused' WHERE attempt_id=?", attempt);
+        assertTrue(close(before()));
+    }
+
     @Test void supersededGateCannotAdvanceOrExpireAndStaleActionsAreRefused() throws Exception {
         var gate = plan("waiting_approval", "approval_required").gate();
         var binding = before();

@@ -20,11 +20,19 @@ class WorkItemLifecycleTest {
         assertTrue(WorkItemLifecycle.ticketClosedExternally(List.of()).isEmpty());
     }
 
-    @Test void externalClosureDeclinesAnExecutionEvenIfALaterDecisionClearsIt() {
+    @Test void externalClosureKeepsTheStoppedReviewAndCannotReplaceALanding() {
         var review = new WorkReviewFixDecisionTest().atReview("auto");
         var stopped = WorkItemLifecycle.state(review, "stopped", "gate_expired", "WORK_ITEM_REFUSED",
                 null, review.progress().usageOnly());
-        assertTrue(WorkItemLifecycle.ticketClosedExternally(List.of(review, stopped)).isEmpty());
+        var closed = WorkItemLifecycle.pullRequestClosed(review);
+        var done = WorkItemLifecycle.ticketClosedExternally(List.of(review, closed)).orElseThrow();
+        assertEquals(closed.progress(), done.progress());
+        assertEquals("review", done.phase());
+        assertTrue(WorkItemLifecycle.ticketClosedExternally(List.of(review, stopped)).isPresent());
+        var landing = new WorkLanding(review.progress().execution().pullRequest(), "c".repeat(40),
+                "merge", WorkLanding.FACTORY, java.time.Instant.EPOCH);
+        var landed = WorkItemLifecycle.landed(review, landing);
+        assertTrue(WorkItemLifecycle.ticketClosedExternally(List.of(review, landed, stopped)).isEmpty());
     }
 
     @Test void recordedControlSurvivesPersistedEventRoundTrip()throws Exception {

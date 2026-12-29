@@ -1,0 +1,112 @@
+package dev.codespire.orchestrator.work;
+
+import dev.codespire.contract.work.WorkItemLifecycle;
+import dev.codespire.orchestrator.factory.LandSettings;
+import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+@QuarkusTest
+@TestSecurity(user="TEST-land-admin", roles="spire-admin")
+class WorkTicketClosureLandIT extends WorkLandFixture {
+    private void proposal(String state, boolean merged) {
+        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson("""
+                {"number":901,"html_url":"https://forge.example.test/TEST-pull/901","state":"%s","merged":%s}
+                """.formatted(state, merged))));
+    }
+
+    @Test void stoppedReviewRequiresFreshUnmergedEvidenceEvenAfterACloseEvent() throws Exception {
+        String id = delivered(61);
+        assertFalse(externalClose(id));
+        assertEquals(200, landTransitions.closedByHuman(id, "TEST-closed", 901).status());
+        var stopped = store.load(id);
+        assertEquals("review", stopped.phase());
+        assertEquals("pr_closed_by_human", stopped.reason());
+        proposal("open", false);
+        assertFalse(externalClose(id));
+        proposal("closed", true);
+        assertFalse(externalClose(id));
+        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(aResponse().withStatus(503)));
+        assertFalse(externalClose(id));
+        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson("""
+                {"number":902,"html_url":"https://forge.example.test/TEST-pull/902","state":"closed","merged":false}
+                """)));
+        assertFalse(externalClose(id));
+        assertEquals(stopped, store.load(id));
+        proposal("closed", false);
+        assertTrue(externalClose(id));
+        assertFalse(externalClose(id));
+        assertEquals(stopped.progress(), store.load(id).progress());
+        assertEquals(WorkItemLifecycle.EXTERNAL_CLOSURE, store.load(id).reason());
+        assertEquals(0, landings(id));
+        assertEquals(0, merges());
+        assertEquals(0, count("SELECT count(*) FROM work_tracker_outbox WHERE work_item_id=? AND effect_class='post_land'", id));
+    }
+
+    @Test void clearedExecutionCannotHideAnOpenDelivery() throws Exception {
+        String id = atLandGate();
+        var item = store.load(id);
+        append(id, WorkItemLifecycle.state(item, "stopped", "gate_expired", "WORK_ITEM_REFUSED",
+                null, item.progress().usageOnly()));
+        proposal("open", false);
+        assertFalse(externalClose(id));
+        proposal("closed", false);
+        assertTrue(externalClose(id));
+    }
+
+    @Test void mergeObservationBlocksEvenAnApparentlyClosedPullRequest() throws Exception {
+        String id = atLandGate();
+        var waiting = store.load(id);
+        proposal("closed", false);
+        executeWith("INSERT INTO work_land_observation(work_item_id,generation,pr_number,delivery_id,reason)"
+                + " VALUES (?,?,901,'TEST-merge','reading')", id, waiting.generation());
+        assertFalse(externalClose(id));
+        assertEquals(waiting, store.load(id));
+        execute("DELETE FROM work_land_observation WHERE work_item_id=?", id);
+        assertTrue(externalClose(id));
+    }
+
+    @Test void uncertainMergeAfterStopKeepsOwnership() throws Exception {
+        String id = approved();
+        openAt(HEAD, "clean", null);
+        merge(aResponse().withStatus(502));
+        land.drain();
+        assertEquals(200, control.stopLand(new WorkItemControl.LandRequest(id, store.history(id).size(),
+                "TEST-land-admin", "TEST-stop")).status());
+        assertEquals("uncertain", effect(id, "state"));
+        proposal("closed", false);
+        assertFalse(externalClose(id));
+        assertEquals("stopped", store.load(id).workflowStatus());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans={true, false})
+    void ticketCloseOnEitherSideOfLandKeepsOneMergeAndOnePairOfEffects(boolean closeFirst) throws Exception {
+        landSettings.save(repository, new LandSettings.Input(0, "squash", "close", 3), "TEST-land-admin");
+        String id = atLandGate();
+        var gate = store.load(id).gate();
+        if (closeFirst) {
+            proposal("open", false);
+            assertFalse(externalClose(id));
+            assertEquals(gate, store.load(id).gate());
+        }
+        approve(id);
+        openAt(HEAD, "clean", null);
+        merge(merged());
+        branchAt(HEAD, 204);
+        land.drain();
+        var result = store.load(id);
+        assertFalse(externalClose(id));
+        land.drain();
+        landed(id);
+        assertEquals(result, store.load(id));
+        assertEquals(1, merges());
+        assertEquals(1, landings(id));
+        assertEquals(2, count("SELECT count(*) FROM work_tracker_outbox WHERE work_item_id=? AND effect_class='post_land'", id));
+    }
+}

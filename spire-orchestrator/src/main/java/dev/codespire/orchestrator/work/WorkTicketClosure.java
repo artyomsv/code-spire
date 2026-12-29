@@ -1,7 +1,11 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.WorkItemIds;
+import dev.codespire.contract.port.PullRequestSink;
+import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
+import dev.codespire.orchestrator.factory.MachineAccounts;
+import dev.codespire.orchestrator.provider.ProviderClients;
 import dev.codespire.worksource.WorkIssueRef;
 import dev.codespire.worksource.WorkSource;
 import dev.codespire.worksource.WorkTicket;
@@ -11,6 +15,9 @@ import jakarta.transaction.Transactional;
 import java.io.IOException;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import javax.sql.DataSource;
 
 /** Capture before the remote read. Closure never goes through label admission. */
@@ -18,6 +25,8 @@ import javax.sql.DataSource;
 class WorkTicketClosure {
     @Inject DataSource dataSource;
     @Inject WorkItemStore store;
+    @Inject MachineAccounts accounts;
+    @Inject ProviderClients clients;
     @Inject WorkItemTransitions transitions;
 
     record Binding(WorkSourceRegistry.Source source, long policyRevision, WorkIssueRef issue,
@@ -46,11 +55,50 @@ class WorkTicketClosure {
         }
     }
 
-    @Transactional
     public boolean reconcile(Binding seen, WorkSource.Fetch read) {
         if (seen == null || !seen.source().enabled() || !(read instanceof WorkSource.Fetch.Found found)
                 || found.ticket() == null || found.ticket().state() != WorkTicket.State.CLOSED
                 || found.ticket().location() == null || !seen.issue().equals(found.ticket().location().ref())) return false;
+        var history = store.history(seen.id());
+        if (history.size() != seen.revision() || history.isEmpty()) return false;
+        var facts = WorkItemTransitions.facts(history);
+        if (WorkItemLifecycle.ticketClosedExternally(facts).isEmpty()) return false;
+        var pulls = deliveries(facts);
+        if (pulls == null || !pulls.isEmpty() && !closedUnmerged(seen.source(), pulls)) return false;
+        return commit(seen, pulls);
+    }
+
+    // A new build can clear the execution. A stopped proposal can acquire its number after Stop.
+    private static Map<Long, String> deliveries(List<WorkItemEvent> facts) {
+        Map<Long, String> pulls = new TreeMap<>();
+        for (var fact : facts) {
+            var execution = fact.progress().execution();
+            if (execution == null || execution.pullRequest() == null) continue;
+            var pull = execution.pullRequest();
+            String prior = pulls.putIfAbsent(pull.number(), pull.url());
+            if (prior != null && !prior.equals(pull.url())) return null;
+        }
+        return pulls;
+    }
+
+    @Transactional(Transactional.TxType.NOT_SUPPORTED)
+    boolean closedUnmerged(WorkSourceRegistry.Source source, Map<Long, String> pulls) {
+        try {
+            var account = accounts.resolve(source.repositoryId()).orElseThrow();
+            var sink = clients.pullRequestSink(account);
+            for (var pull : pulls.entrySet()) {
+                var result = sink.readProposal(source.repository(), pull.getKey()).orElseThrow();
+                if (result.state() != PullRequestSink.ProposalState.CLOSED || result.commit() != null
+                        || result.ref().number() != pull.getKey() || !pull.getValue().equals(result.ref().url())) return false;
+            }
+            return true;
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    @Transactional
+    boolean commit(Binding seen, Map<Long, String> confirmed) {
         try (Connection c = dataSource.getConnection()) {
             if (!transitions.current(c, seen.source(), seen.policyRevision())) return false;
             WorkItemTransitions.lockItem(c, seen.id());
@@ -63,31 +111,11 @@ class WorkTicketClosure {
                     || !item.repositoryId().equals(seen.source().repositoryId()) || !item.issue().ref().equals(seen.issue()))
                 return false;
             var decision = WorkItemLifecycle.ticketClosedExternally(facts);
-            if (decision.isEmpty() || !idle(c, seen.id())) return false;
+            if (decision.isEmpty() || !confirmed.equals(deliveries(facts)) || WorkReadmission.landed(history, item)
+                    || !WorkClosureSafety.idle(c, seen.source(), facts, confirmed)) return false;
             store.appendDecision(c, history, decision.get(), "ticket-closed:" + seen.revision());
             return true;
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         catch (IOException failure) { throw new IllegalStateException("Cannot record external ticket closure", failure); }
-    }
-
-    /** Until a run, publication or pull request is known safe, leave it and its decisions alone. */
-    private static boolean idle(Connection c, String id) throws SQLException {
-        try (var ps = c.prepareStatement("""
-                SELECT 1 FROM work_item w WHERE w.id=?
-                  AND NOT EXISTS (SELECT 1 FROM work_phase_attempt WHERE work_item_id=w.id AND state='started')
-                  AND NOT EXISTS (SELECT 1 FROM factory_run WHERE work_item_id=w.id)
-                  AND NOT EXISTS (SELECT 1 FROM work_run_effect WHERE work_item_id=w.id)
-                  AND NOT EXISTS (SELECT 1 FROM work_prepare_effect WHERE work_item_id=w.id)
-                  AND NOT EXISTS (SELECT 1 FROM work_verify_effect WHERE work_item_id=w.id)
-                  AND NOT EXISTS (SELECT 1 FROM work_delivery_effect WHERE work_item_id=w.id)
-                  AND NOT EXISTS (SELECT 1 FROM work_pull_request_state WHERE work_item_id=w.id)
-                  AND NOT EXISTS (SELECT 1 FROM work_land_effect WHERE work_item_id=w.id)
-                  AND NOT EXISTS (SELECT 1 FROM work_land_observation WHERE work_item_id=w.id)
-                  AND NOT EXISTS (SELECT 1 FROM work_review_fix WHERE work_item_id=w.id)
-                  AND NOT EXISTS (SELECT 1 FROM work_restart_close WHERE work_item_id=w.id)
-                """)) {
-            ps.setString(1, id);
-            try (var rows = ps.executeQuery()) { return rows.next(); }
-        }
     }
 }
