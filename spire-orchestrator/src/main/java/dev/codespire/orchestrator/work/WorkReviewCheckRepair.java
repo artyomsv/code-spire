@@ -28,6 +28,11 @@ record WorkReviewCheckRepair(String reviewId, WorkReviewChecks.Evidence evidence
     String reasonAt(Place place) {
         if (place == Place.TRIED) return "review_fix_conflict_already_tried";
         if (place == Place.MADE || place == Place.HELD && checksLocated()) return "review_fix_already_made";
-        return evidence.outcome() == WorkReviewChecks.Outcome.UNLOCATED ? "review_fix_checks_unlocated" : "review_fix_checks_insufficient";
+        return switch (evidence.outcome()) {
+            case UNLOCATED -> "review_fix_checks_unlocated";
+            case RERUN_REFUSED -> "review_fix_checks_rerun_refused";
+            case NOT_RESTARTED -> "review_fix_checks_not_restarted";
+            case READY, INSUFFICIENT -> "review_fix_checks_insufficient";
+        };
     }
 }

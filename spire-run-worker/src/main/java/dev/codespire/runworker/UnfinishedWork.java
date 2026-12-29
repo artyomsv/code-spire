@@ -34,6 +34,7 @@ final class UnfinishedWork {
         List<WorkRunStore.Held> unfinished = worker.store.unfinished(horizon);
         List<WorkRunStore.Held> publishing = unfinished.stream().filter(UnfinishedWork::isPublishing).toList();
         List<WorkRunStore.Held> others = unfinished.stream().filter(held -> !isPublishing(held)).toList();
+        worker.store.parkedDue().stream().filter(this::isTaken).forEach(held -> settle(held, horizon));
         others.stream().filter(this::isTaken).forEach(held -> settle(held, horizon));
         if (!others.isEmpty() && !publishing.isEmpty()) {
             Set<String> settled = others.stream().map(held -> held.execution().runId()).collect(Collectors.toSet());
@@ -70,6 +71,16 @@ final class UnfinishedWork {
     private void settle(WorkRunStore.Held held, Instant horizon) {
         String id = held.execution().runId();
         try {
+            if ("parked".equals(held.state())) {
+                if (worker.cancelled(id) || worker.store.revoked(held.execution())) {
+                    worker.store.dropParked(held, worker.failures.of(held.execution().execution(), "CANCELLED",
+                            "The parked build was cancelled and queued for release").withUsage(held.ready().tokenUsage())
+                            .withPayer(held.execution().execution().payer()));
+                } else {
+                    new ParkedPublication(worker).check(held, publication);
+                }
+                return;
+            }
             LostPublication lost = new LostPublication(worker);
             if (lost.isOf(held)) {
                 if (worker.liveness.isSteadyFor(Duration.ofSeconds(worker.staleAfterSeconds))) {
@@ -105,7 +116,9 @@ final class UnfinishedWork {
             return; // Asked here: the look for the unit may have been slow.
         }
         worker.leases.preserve(id);
-        if (unit.isEmpty()) {
+        if (unit.isEmpty() && held.permit().permit().reviewFix()) {
+            takeOver(id, new RunHandle(id, id), horizon);
+        } else if (unit.isEmpty()) {
             new UnstartedPublication(worker, publication).endWhenOver(held, horizon);
         } else {
             takeOver(id, unit.orElseThrow(), horizon);
@@ -123,7 +136,7 @@ final class UnfinishedWork {
         try {
             if (!worker.registry.isStopping() && worker.store.claimPublicationRecovery(id, horizon)
                     && !worker.registry.isStopping()) {
-                taken.publish(worker.store.find(id).orElseThrow(), unit);
+                taken.recover(worker.store.find(id).orElseThrow(), unit);
             }
         } finally {
             if (!taken.isAsked()) {

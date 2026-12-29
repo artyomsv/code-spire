@@ -82,7 +82,7 @@ final class HeldUnits {
     /** Stops whatever works on a held build: its own unit, a check, an upload, a publisher. */
     void cancel(String runId) {
         if (runtime instanceof PublicationRuntime publication) {
-            local(runId).filter(publication::publicationHeld).ifPresent(publication::cancel);
+            local(runId).filter(publication::publicationHeld).ifPresent(publication::cancelRequested);
             cancelUnlisted(runtime, runId);
         }
     }

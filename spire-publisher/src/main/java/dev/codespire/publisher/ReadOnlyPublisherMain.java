@@ -34,7 +34,7 @@ public final class ReadOnlyPublisherMain {
             return;
         }
         if (args.length > 0) {
-            System.err.println("spire-publish-none: unknown argument " + args[0]);
+            new OutcomeWriter().failed("PUBLISHER_MISCONFIGURED", "Unknown read-only publisher argument");
             System.exit(BAD_ARGUMENTS);
         }
         int exitCode = run(System.getenv(), System.out);
@@ -82,7 +82,7 @@ public final class ReadOnlyPublisherMain {
             }
             return publisher.run();
         } catch (IOException | RuntimeException e) {
-            outcome.failed("PUBLISHER_FAILED", e.getClass().getSimpleName() + ": " + e.getMessage());
+            outcome.failed("PUBLISHER_FAILED", "The operation failed");
             return failedAfterTerm(term);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

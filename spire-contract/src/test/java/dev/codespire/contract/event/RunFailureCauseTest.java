@@ -113,6 +113,15 @@ class RunFailureCauseTest {
     }
 
     @Test
+    void publicationReportsKeepTheirDistinctFailureCategories() {
+        assertEquals(RunFailureCause.PUSH_REJECTED, RunFailureCause.of("REFUSAL_UNRESOLVED"));
+        assertEquals(RunFailureCause.NON_FAST_FORWARD, RunFailureCause.of("MOVEMENT_UNRESOLVED"));
+        assertEquals(RunFailureCause.PUSH_TRANSPORT_FAILED, RunFailureCause.of("TRANSPORT_UNRESOLVED"));
+        assertEquals(RunFailureCause.WORKER_FAILED, RunFailureCause.of("REMOTE_HEAD_UNCHANGED"));
+        assertEquals(RunFailureCause.CHECKPOINT_MISSING, RunFailureCause.of("HANDOFF_LOST"));
+    }
+
+    @Test
     void heldPublicationRefusalsKeepThePaidBuildAndDoNotRetryTheSamePermit() {
         for (String cause : List.of("PUBLICATION_PERMIT_EXPIRED", "PERMITTED_HEAD_UNAVAILABLE")) {
             assertEquals(RunFailureCause.GATE_REFUSED, RunFailureCause.of(cause), cause);

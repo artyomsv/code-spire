@@ -12,7 +12,6 @@ const row = (overrides: Partial<StepRow> = {}): StepRow => ({
 
 it('renders summaries as text', () => {
   render(<StepRows rows={[row({ summary: { decisions: ['<b>TEST-bold</b>'], alternativesRejected: [], deviations: [] } })]} />);
-  fireEvent.click(screen.getByRole('button', { name: /summary/i }));
   expect(screen.getByText('<b>TEST-bold</b>')).toBeInTheDocument();
   expect(document.querySelector('b')).toBeNull();
 });
@@ -24,7 +23,7 @@ it("shows each step's state and an expandable summary", () => {
     row({ index: 2, title: 'TEST-step-3', state: 'building', head: null, summaryState: null, summary: null }),
     row({ index: 3, title: 'TEST-step-4', state: 'waiting', head: null, summaryState: null, summary: null }),
   ]} />);
-  const steps = screen.getAllByRole('listitem');
+  const steps = Array.from(screen.getByRole('list', { name: 'Plan steps' }).children) as HTMLElement[];
   expect(steps).toHaveLength(4);
   expect(steps[0]).toHaveTextContent('1. TEST-step-1');
   expect(steps[0]).toHaveTextContent('passed');
@@ -32,11 +31,13 @@ it("shows each step's state and an expandable summary", () => {
   expect(steps[1]).toHaveTextContent('empty');
   expect(steps[2]).toHaveTextContent('building');
   expect(steps[3]).toHaveTextContent('waiting');
-  expect(screen.queryByText('TEST-decision')).toBeNull();
-  fireEvent.click(within(steps[0]).getByRole('button', { name: /summary/i }));
-  expect(within(steps[0]).getByText('TEST-decision')).toBeInTheDocument();
+  expect(within(steps[0]).getByText('TEST-decision')).not.toBeVisible();
+  fireEvent.click(within(steps[0]).getByText('1. TEST-step-1'));
+  expect(within(steps[0]).getByText('TEST-decision')).toBeVisible();
   expect(within(steps[0]).getByText('TEST-alternative')).toBeInTheDocument();
   expect(within(steps[0]).getByText('TEST-deviation')).toBeInTheDocument();
+  // What was not as planned is what a reader looks for, so it is first.
+  expect(within(steps[0]).getAllByRole('heading').map(heading => heading.textContent)).toEqual(['Not as planned 1', 'Decided 1', 'Rejected 1']);
 });
 
 it('says plainly when a step recorded no decisions', () => {

@@ -120,6 +120,8 @@ class WorkResumeDeliveredIT extends WorkReviewChecksFixture {
         mergedBy("900123");
         WorkResumePreview.Preview merged = previews.preview(id);
         assertNotEquals(raced.binding(), merged.binding());
+        assertEquals("Stays open on the same branch", raced.choices().getFirst().effects().get(2).text());
+        assertEquals("Already closed", merged.choices().getFirst().effects().get(2).text());
         for (ResumeOptions.Option option : merged.choices()) {
             assertTrue(option.refusals().contains("readmission_landed"));
         }

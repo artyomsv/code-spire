@@ -214,7 +214,7 @@ describe('App — routing shell', () => {
       // so a malformed detail payload cannot pass against the wrapper's initial loading render.
       // The detail heads with the ticket title; the key stays beside it as the subtitle.
       expect(await screen.findByRole('heading', { level: 2, name: 'TEST-ticket' })).toBeInTheDocument();
-      expect(await screen.findByText('TEST-1 · TEST-WS/TEST-REPO')).toBeInTheDocument();
+      expect(await screen.findByText(/^TEST-1 · TEST-WS\/TEST-REPO · /)).toBeInTheDocument();
       expect(await screen.findByText('TEST-body')).toBeInTheDocument();
     }
     // A moved address renders nothing itself; the screen it moved to mounts after the redirect.

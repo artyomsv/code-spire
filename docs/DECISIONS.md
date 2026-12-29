@@ -4172,6 +4172,14 @@ with no answer before their deadline are restarted. A wrong guess costs one paid
 restart whose round the aggregate never accepted obeys the switch and the settings as they are now; only an accepted
 round is finished whatever they say.
 
+**Amended 2026-12-28 — a review the forge refuses for a limit restarts too (artyomsv/code-spire#721).** A posting failure
+stayed out because comments may be on the pull request. That does not hold for a refused request: the worker looks for an
+earlier post first, and a rate limit answer means that this one left no review. It ends with its own phase
+(`post-refused`), so a lost answer or a server error still waits for a person. The cost is a new paid round. It can also
+answer again in a thread of an older finding that stays open. One review takes at most 50 comments and the others follow
+one by one, so the refusal by size does not come back. Not chosen: to name the others in the body only, which gives them no
+thread; and to send the held post again for hours, which would keep the review in progress.
+
 **Amended 2026-12-24 — a person's Re-run starts with every try (artyomsv/code-spire#727).** A Re-run on the same commit kept
 the counter of the round before it, so after a review that had used every try, the first temporary fault ended the
 Re-run. `markRerunStarted` now sets `attempt` to 1, as a new commit, a revived skip and an automatic restart already

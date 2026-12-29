@@ -151,8 +151,8 @@ class Adr040ExistingBranchTest {
      *
      * <p>The clone fix (#150) replaced that checkout with a branch create and a reset, so the clone
      * now succeeds and the run reaches the publisher. The refusal it produces is
-     * {@code PUBLISHER_MISCONFIGURED}, naming the trunk — measured, not assumed — so the assertion
-     * below pins the real guard instead of an outer one that happened to fire first.
+     * {@code PUBLISHER_MISCONFIGURED}. The worker keeps that category and omits the branch
+     * from the failure detail. The remote checks below identify the protected branch.
      *
      * <p>The unit is cleared before the run for a reason worth knowing: this run is MEANT to fail,
      * a failed unit stays behind by design, and its workspace volume made the NEXT execution die in
@@ -173,16 +173,14 @@ class Adr040ExistingBranchTest {
         assertEquals(before, origin.commitOf("main"),
                 "the trunk moved, which is the failure this whole mode is fenced against");
         assertFalse(origin.filesOf("main").contains("PWNED.md"));
-        // Named, so a future reader does not mistake this for proof of the publisher's floor.
-        RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, result,
-                "the refusal arrives from the INIT container, not the publisher — see the javadoc");
+        RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, result);
 
         // The PUBLISHER's floor, not the clone's. Pinned by name: if a later change makes the run
         // die earlier again, this test must fail rather than quietly go back to proving nothing.
         assertEquals("PUBLISHER_MISCONFIGURED", failed.cause(),
                 "the trunk must be refused by the publisher's own floor: " + failed.detail());
-        assertTrue(failed.detail().contains("main"),
-                "and the refusal must name the branch it refused: " + failed.detail());
+        assertEquals("PUBLISHER_MISCONFIGURED", failed.detail(),
+                "the worker must expose only the safe category for a refused trunk");
         assertFalse(failed.detail().contains(TestOrigin.SECRET),
                 "a failure detail is rendered on a screen; the git credential must never be in it");
     }

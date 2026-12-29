@@ -1256,7 +1256,8 @@ Now tick **Show archived** above the reviews list.
 
 **Expected:** the row is back, faded, carrying an **Archived** tag with the archive timestamp on hover.
 Untick it and the row leaves again. The existing filter chips operate on whichever set the checkbox
-selects — Show archived is a different *request*, not another chip.
+selects — Show archived is a different *request*, not another chip. The list holds open pull requests only until
+**Show merged and closed** is ticked; an archived row is shown whatever the state of its pull request.
 
 Press **Archive review** again from a second browser tab (or `POST …/archive` directly).
 

@@ -53,6 +53,11 @@ abstract class RestartFakes {
         return stateOf(ReviewState.Status.FAILED, head, round, null);
     }
 
+    /** A round that a restart started, failed too. */
+    static ReviewState endedRestart(String head, int round) {
+        return stateOf(ReviewState.Status.FAILED, head, round, RecordCommand.RestartReview.TRIGGER);
+    }
+
     private static ReviewState stateOf(ReviewState.Status status, String head, int round, String trigger) {
         return new ReviewState(REVIEW_ID, REPO, 7L, status, head, Set.of(), null, Map.of(), Set.of(), round, null, trigger);
     }

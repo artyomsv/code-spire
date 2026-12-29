@@ -13,7 +13,8 @@ class FailureOutlookTest {
 
     @ParameterizedTest
     @CsvSource({"fetch-diff,true,CAN_GO_AWAY", "generate,true,CAN_GO_AWAY", "harness-prepare,true,CAN_GO_AWAY",
-            "generate,false,STAYS", "post-comments,true,STAYS", "harness-finish,true,STAYS", "agents,true,STAYS",
+            "generate,false,STAYS", "post-comments,true,STAYS", "post-refused,true,CAN_GO_AWAY",
+            "post-refused,false,STAYS", "harness-finish,true,STAYS", "agents,true,STAYS",
             "TEST-new-phase,true,STAYS"})
     void aWorkersFailureIsJudgedByItsPhaseAndWhetherItWasTransient(String phase, boolean retryable, FailureOutlook expected) {
         assertEquals(expected, FailureOutlook.of(failure(phase, retryable, false)));

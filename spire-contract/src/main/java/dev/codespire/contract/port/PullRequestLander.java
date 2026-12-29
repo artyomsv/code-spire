@@ -2,6 +2,7 @@ package dev.codespire.contract.port;
 
 import dev.codespire.contract.scm.RepoRef;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 
@@ -75,19 +76,30 @@ public interface PullRequestLander {
      * {@code mergedBy} is the stable provider id of the account the forge names as the merger, never
      * the webhook sender. {@code mergeable} is null while the forge computes it, and
      * {@code mergeableState} is passed through verbatim ({@code unknown} included). {@code draft} is null when the
-     * read does not say.
+     * read does not say, and {@code size} and {@code heading} when it does not say them.
      */
     record LandState(String state, boolean merged, String mergeCommitSha, String mergedBy, String headSha,
                      String headBranch, String baseBranch, String baseSha, Boolean mergeable, String mergeableState,
-                     CheckSummary checks, Boolean draft) {
+                     CheckSummary checks, Boolean draft, Size size, PullRequestHeading heading) {
+        /** A read that does not say how big the pull request is or what it is called. */
+        public LandState(String state, boolean merged, String mergeCommitSha, String mergedBy, String headSha,
+                         String headBranch, String baseBranch, String baseSha, Boolean mergeable, String mergeableState,
+                         CheckSummary checks, Boolean draft) {
+            this(state, merged, mergeCommitSha, mergedBy, headSha, headBranch, baseBranch, baseSha, mergeable, mergeableState,
+                    checks, draft, null, null);
+        }
+
         /** A read that does not say whether the pull request is a draft. */
         public LandState(String state, boolean merged, String mergeCommitSha, String mergedBy, String headSha,
                          String headBranch, String baseBranch, String baseSha, Boolean mergeable, String mergeableState,
                          CheckSummary checks) {
             this(state, merged, mergeCommitSha, mergedBy, headSha, headBranch, baseBranch, baseSha, mergeable, mergeableState,
-                    checks, null);
+                    checks, null, null, null);
         }
     }
+
+    /** How big a pull request is and when it was opened; {@code openedAt} is null when the forge did not say. */
+    record Size(int additions, int deletions, int changedFiles, int commits, Instant openedAt) {}
 
     /** {@code checked} is false when the repository did not report its merge settings. */
     record AllowedMethods(boolean checked, Set<MergeMethod> allowed) {
@@ -224,6 +236,11 @@ public interface PullRequestLander {
         throw new UnsupportedOperationException("land unavailable");
     }
 
+    /** {@link #read} for a page only: its checks are null, so an account that may not read the checks can still answer. */
+    default LandState readForDisplay(RepoRef repo, long pullRequest) {
+        throw new UnsupportedOperationException("land unavailable");
+    }
+
     /** Which checks of a head a review waits for: a repository's choice under "After checks finish". */
     enum CheckScope {
         /** The checks the forge requires for the pull request; every check when it requires none. */
@@ -263,6 +280,9 @@ public interface PullRequestLander {
     default MergeBlocks blocks(RepoRef repo, long pullRequest, LandState state) {
         return MergeBlocks.unreadable();
     }
+
+    /** Runs failed checks again; {@link CheckReruns#NONE} where the forge offers no such thing here. */
+    default CheckReruns checkReruns() { return CheckReruns.NONE; }
 
     default AllowedMethods allowedMethods(RepoRef repo) {
         throw new UnsupportedOperationException("land unavailable");

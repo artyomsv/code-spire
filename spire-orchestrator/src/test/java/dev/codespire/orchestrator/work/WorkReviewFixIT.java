@@ -36,6 +36,10 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertEquals("fixing", batchColumn(id, 1, "state"));
         RunCommand.ExecuteWorkRun retry = dispatchedFix();
         assertNotEquals(first.runId(), retry.runId());
+        WorkReviewFixResource.View journey = fixResource.get(id);
+        assertEquals(List.of(first.runId(), retry.runId()), journey.rounds().getFirst().runIds(), "a retried repair keeps both runs");
+        assertEquals(retry.runId(), journey.rounds().getFirst().runId());
+        assertEquals(store.load(id).generation(), journey.generation());
         assertEquals(first.execution().branch(), retry.execution().branch());
         assertEquals(head, retry.execution().baseCommit());
         assertNull(retry.execution().startFromRunId());
@@ -109,7 +113,11 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
 
         RunCommand.PublishWorkRun permit=pushed(id,fix,built(id,fix,FIXED));
         assertEquals(HEAD,permit.permit().expectedRemoteHead(),"the push holds the lease on the reviewed head");
+        assertTrue(permit.permit().reviewFix());
         assertEquals(FIXED,permit.permit().head());
+        long deliveredVersion = store.history(id).size();
+        delivery.advance(permit.permit().deliveryAttemptId());
+        assertEquals(deliveredVersion, store.history(id).size());
         assertEquals("review",store.load(id).phase());assertEquals(FIXED,store.load(id).progress().execution().head());
 
         // Round 2: the same finding is still open on the fixed head, so a second batch starts from it.
@@ -146,7 +154,7 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertEquals(200,stop(id).status());stoppedByTheOperator(id);
     }
 
-    /** The item's repair limit ends the loop; a Recheck at the same limit hands over again with no second row for the head. */
+    /** The item's repair limit ends the loop; a Recheck at the same limit hands over again and retains both decisions. */
     @Test void anItemLimitEndsTheLoop() throws Exception {
         String id=delivered(61);repairsUsed(id,WorkProgress.REPAIRS_PER_ITEM-1);
         RunCommand.ExecuteWorkRun fix=firstBatch(id);pushed(id,fix,built(id,fix,FIXED));
@@ -157,7 +165,8 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertFalse(reviewFixes.fixing(review),"a person's /fix is answered again");
         assertEquals(200,transitions.resume(id,store.history(id).size(),false).status());observer.advance(id);
         handedAtReview(id,"review_fix_item_limit_reached",FIXED);
-        assertEquals(2,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=?",id),"the limit's row is asked again, not added");
+        assertEquals(3,fixResource.get(id).rounds().size());
+        assertTrue(fixResource.get(id).rounds().get(1).superseded());
     }
 
     /** A policy save refuses the last allowed fix while it waits, and its repair is counted; the head is fixed again after a raise. */
@@ -257,6 +266,8 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertFalse(reviewFixes.fixing(review),"once it cannot, the person who took the pull request over may /fix it");
         tip(id, FIXED);
         WorkResumePreview.Checked checked = previews.observe(id);
+        String next = checked.preview().choices().getFirst().effects().getLast().text();
+        assertTrue(next.startsWith("The review fix runs again with its original targets"), next);
         WorkItemControl.ResumeRequest request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,
                 checked.preview().revision(), checked.preview().binding(), "TEST-note");
         String manual = queueManualFix();
@@ -349,6 +360,25 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         fixIsHeldBack();
         controlFails=false;dispatchedFix();
         assertEquals(List.of(fixRun),withdrawn);
+    }
+
+    @Test void expiryWhileAwaitingReconciliationStillAcceptsThePublishedHead() throws Exception {
+        String id = delivered(61);
+        var fix = firstBatch(id);
+        var attempt = built(id, fix, FIXED);
+        delivery.advance(attempt);
+        saga.on(new dev.codespire.contract.event.RunPublicationClaimed(fix.runId(), attempt, publications.getLast().permit().issuedAt()));
+        int count = publications.size();
+        var expiry = publications.getLast().permit().expiresAt();
+        QuarkusMock.installMockForType(new WorkClock() {
+            @Override public java.time.Instant now() { return expiry; }
+        }, WorkClock.class);
+        delivery.advance(attempt);
+        assertEquals("deliver", store.load(id).phase());
+        pushed(id, fix, attempt);
+        assertEquals(count, publications.size());
+        assertEquals("review", store.load(id).phase());
+        assertEquals(FIXED, store.load(id).progress().execution().head());
     }
 
     /** A confirmed push stays evidence after its delivery is refused: a stop then keeps the pushed head. */

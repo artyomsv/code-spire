@@ -43,7 +43,8 @@ public class WorkStepsResource {
      */
     public record Row(int index, String title, String state, String head, String summaryState, StepSummary summary) {}
 
-    public record View(List<WorkStepSummaries.Step> steps, List<Row> rows) {}
+    /** @param generation the attempt of the item that the steps are of */
+    public record View(List<WorkStepSummaries.Step> steps, List<Row> rows, long generation) {}
 
     @GET
     public View read(@PathParam("id") String id) {
@@ -51,7 +52,7 @@ public class WorkStepsResource {
         if (history.isEmpty()) throw new NotFoundException();
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
         List<WorkStepSummaries.Step> written = summaries.list(id, item.generation());
-        return new View(written, rows(item, written, partiallyDelivered(history, item)));
+        return new View(written, rows(item, written, partiallyDelivered(history, item)), item.generation());
     }
 
     /** Whether an operator delivered this generation's accepted steps after a refusal, leaving the rest unbuilt. */

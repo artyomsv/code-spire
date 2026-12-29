@@ -1,4 +1,5 @@
 import type { WorkItemDetail } from '../../api';
+import { STEPS_BINDING } from './workPreparationApi';
 
 /** What one page of the list is read for. */
 export interface WorkListKey {
@@ -25,9 +26,14 @@ export const workKeys = {
   resume: (id: string, revision: number) => ['work-items', 'resume-preview', id, revision] as const,
   drafts: (id: string) => ['work-items', 'draft', id] as const,
   draft: (id: string, version: string) => ['work-items', 'draft', id, version] as const,
+  /** Every read of an item's plan steps: what a notice names. */
   steps: (id: string) => ['work-items', 'steps', id] as const,
-  /** The review fix rounds of the item's current attempt (artyomsv/code-spire#623). */
+  /** The read of one attempt, so a readmitted item never shows the build results of the attempt before it. */
+  stepsOf: (id: string, generation: number) => [...workKeys.steps(id), generation] as const,
+  /** Every read of an item's review fix rounds (artyomsv/code-spire#623): what a notice names. */
   reviewFixes: (id: string) => ['work-items', 'review-fixes', id] as const,
+  /** The read of one attempt, so the rounds of the attempt before it are never shown while it loads or fails. */
+  reviewFixesOf: (id: string, generation: number) => [...workKeys.reviewFixes(id), generation] as const,
   /** The newest review of the item's pull request (artyomsv/code-spire#624); the reviews feed re-reads it too. */
   reviews: () => ['work-items', 'review'] as const,
   /** Every review read of one item: what a notice names. */
@@ -62,8 +68,18 @@ export const policyKeys = {
   policy: (repositoryId: string) => ['work-policies', 'policy', repositoryId] as const,
 };
 
-/** The generation and sequence of this generation's newest written draft; null before the first. */
-export function draftVersion(item: { generation: number; events: WorkItemDetail['events'] }) {
+type DraftedItem = Pick<WorkItemDetail, 'generation' | 'events' | 'preparation'>;
+
+/** The plan and specification of an earlier generation that this one took over: readmit reuses an approved draft. */
+export function reusedDraft(item: DraftedItem) {
+  const isWritten = item.events.some(event => event.type === 'DRAFT_ARTIFACT_WRITTEN' && event.generation === item.generation);
+  return !isWritten && item.preparation?.bindingVersion === STEPS_BINDING ? item.preparation : null;
+}
+
+/** Names the draft of this generation: its newest write, or the one it took over; null before it has one. */
+export function draftVersion(item: DraftedItem) {
+  const reused = reusedDraft(item);
+  if (reused) return `${item.generation}:${reused.specification.sha256}:${reused.plan.sha256}`;
   const writes = item.events.filter(event => event.type === 'DRAFT_ARTIFACT_WRITTEN' && event.generation === item.generation);
   return writes.length === 0 ? null : `${item.generation}:${Math.max(...writes.map(event => event.sequence))}`;
 }

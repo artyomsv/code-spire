@@ -2,13 +2,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Gate } from './approvalsApi';
-import WorkItemSteps from './WorkItemSteps';
 import * as draftApi from './workDraftApi';
 import type { WrittenPlan } from './workDraftApi';
 import * as preparationApi from './workPreparationApi';
 import type { StepRow, WorkExecution } from './workPreparationApi';
 import { FakeSocket } from '../../test/fakeSocket';
 import { queryWrapper } from '../../test/queryWrapper';
+import { AllSteps, step, type StepItem } from '../../test/workItemSteps';
 import { useWorkItemChanges } from './useWorkItemChanges';
 
 afterEach(cleanup);
@@ -19,42 +19,36 @@ beforeEach(() => {
 const ASSISTED = { INTAKE: 'auto', SPEC: 'auto', PLAN: 'approve', BUILD: 'auto', VERIFY: 'auto', DELIVER: 'draft_pr', REVIEW: 'auto', LAND: 'approve' };
 const gate: Gate = { id: 'TEST-plan-gate', version: 1, state: 'OPEN', phase: 'plan', generation: 1, itemRevision: 4, policyRevision: 1,
   artifact: 'TEST-digest', openedAt: '2026-09-14T00:00:00Z', expiresAt: '2026-09-14T01:00:00Z', resolver: null, channel: null, note: null };
-type Item = Parameters<typeof WorkItemSteps>[0]['item'];
+type Item = StepItem;
 function item(overrides: Partial<Item> = {}): Item {
-  return { id: 'TEST-item', generation: 1, phase: 'plan', workflowStatus: 'waiting_approval', reason: 'approval_required', effectiveModes: ASSISTED,
+  return { id: 'TEST-item', issueKey: '1', trackerUrl: 'https://TEST.example/1', repositoryId: 'TEST-repository', generation: 1, phase: 'plan', workflowStatus: 'waiting_approval', reason: 'approval_required', effectiveModes: ASSISTED,
     profile: { id: 'TEST-profile', name: 'TEST-assisted', version: 1 }, appliedLabels: [], ignoredLabels: [], people: [], builds: [], gate, events: [], ...overrides };
 }
-function show(value: Item, current = <button type="button">TEST-current action</button>) {
-  return render(<MemoryRouter><WorkItemSteps item={value} current={current} /></MemoryRouter>, { wrapper: queryWrapper() });
+function show(value: Item) {
+  return render(<MemoryRouter><AllSteps item={value} /></MemoryRouter>, { wrapper: queryWrapper() });
 }
-const step = (name: string) => within(screen.getByRole('listitem', { name: (accessible) => /^Step \d: (.*)$/.exec(accessible)?.[1] === name }));
 
-it('marks the current step and keeps the actions inside it', () => {
+it('says that a decision is open at its step', () => {
   show(item());
-  const plan = screen.getByRole('listitem', { name: 'Step 3: Plan' });
-  expect(plan).toHaveAttribute('aria-current', 'step');
-  expect(within(plan).getByText('An operator decision is required before this phase can start.')).toBeInTheDocument();
-  expect(within(plan).getByRole('button', { name: 'TEST-current action' })).toBeInTheDocument();
-  expect(within(plan).getByText('Waiting for the plan decision.')).toBeInTheDocument();
-  expect(screen.getAllByRole('button', { name: 'TEST-current action' })).toHaveLength(1);
+  expect(step('Plan').getByText('Waiting for the plan decision.')).toBeInTheDocument();
 });
 it('says who decides a later step and shows nothing else there', () => {
   show(item());
-  expect(screen.getByRole('listitem', { name: 'Step 6: Deliver' })).toHaveTextContent('deliver · opens a draft pull request');
-  expect(screen.getByRole('listitem', { name: 'Step 8: Land' })).toHaveTextContent('land · asks a person');
-  expect(screen.getByRole('listitem', { name: 'Step 4: Build' })).not.toHaveTextContent('Runs recorded');
+  expect(screen.getByRole('region', { name: 'Step 6: Deliver' })).toHaveTextContent('Opens a draft pull request');
+  expect(screen.getByRole('region', { name: 'Step 8: Land' })).toHaveTextContent('You approve this step');
+  expect(screen.getByRole('region', { name: 'Step 4: Build' })).toHaveTextContent('Not started');
 });
 it('names the label applier by handle and keeps the id beside it', () => {
   show(item({ appliedLabels: [{ label: 'TEST-assisted', actorId: '900123', origin: 'AUDIT_TRAIL', eventId: 'TEST-event', profileId: 'TEST-profile', profileVersion: 1 }],
     people: [{ providerUserId: '900123', handle: 'TEST-person', displayName: null }] }));
-  expect(step('Picked up').getByText(/added by @TEST-person/)).toHaveTextContent('900123, audit trail');
+  expect(step('Picked up').getByText('@TEST-person')).toHaveAttribute('title', '900123, audit trail; profile version 1');
 });
 it('shows why an ignored ticket never started', () => {
   show(item({ phase: 'intake', workflowStatus: 'not_eligible', reason: 'no_eligible_label', profile: null, gate: null,
     ignoredLabels: [{ label: 'TEST-auto', reason: 'actor_not_allowed', actorId: '900456', origin: 'WEBHOOK' }] }));
-  expect(step('Picked up').getByText('No profile selected')).toBeInTheDocument();
+  expect(step('Picked up').getByText('No profile selected.')).toBeInTheDocument();
   expect(step('Picked up').getByText(/ignored: The person who applied this label is not on the source allowlist/)).toBeInTheDocument();
-  expect(screen.getByRole('listitem', { name: 'Step 1: Picked up' })).toHaveClass('stopped');
+  expect(screen.getByRole('region', { name: 'Step 1: Picked up' })).toHaveClass('stopped');
 });
 // Suggest, assisted and autonomous differ in their workflow facts, not in a profile name.
 it('shows a recorded decision and the run it started', () => {
@@ -63,8 +57,7 @@ it('shows a recorded decision and the run it started', () => {
     events: [{ sequence: 5, type: 'GATE_RESOLVED', reason: 'approval_required', occurredAt: gate.openedAt, phase: 'plan', gateState: 'APPROVED', resolver: 'TEST-human', generation: 1 }] }));
   expect(step('Plan').getByText(/^plan decision: approved by TEST-human/)).toBeInTheDocument();
   expect(step('Plan').queryByText('Waiting for the plan decision.')).toBeNull();
-  expect(step('Build').getByText('Runs recorded: 1')).toBeInTheDocument();
-  expect(step('Build').getByRole('link', { name: 'Open run' })).toHaveAttribute('href', '/runs/TEST-assisted-run');
+  expect(step('Build').getByRole('link', { name: 'TEST-assisted-run' })).toHaveAttribute('href', '/runs/TEST-assisted-run');
 });
 it('shows build evidence and the observed delivery state', () => {
   const execution: WorkExecution = { runId: 'TEST-run', build: { workItemId: 'TEST-item', generation: 1, buildAttemptId: 'TEST-attempt', preparationBinding: 'a'.repeat(64) },
@@ -75,14 +68,20 @@ it('shows build evidence and the observed delivery state', () => {
   expect(step('Verify').getByText('Verification not recorded')).toBeInTheDocument();
   const pullRequest = { number: 901, url: 'https://forge.example.test/TEST-pull/901', draft: true };
   const delivered = { ...base, phase: 'land', workflowStatus: 'waiting_approval', progress: { execution: { ...execution, verificationAttempt: 'TEST-verification', pullRequest, reviewId: 'TEST-review' } } };
-  rerender(<MemoryRouter><WorkItemSteps item={delivered} current={null} /></MemoryRouter>);
+  rerender(<MemoryRouter><AllSteps item={delivered} /></MemoryRouter>);
   expect(step('Verify').getByText('Verification recorded without a result')).toBeInTheDocument();
-  expect(step('Deliver').getByText(/Draft pull request #901/)).toBeInTheDocument();
+  expect(step('Deliver').getByText('Pull request #901')).toBeInTheDocument();
+  expect(step('Deliver').queryByText('Draft')).toBeNull();
   expect(step('Deliver').getByRole('link', { name: 'Open pull request' })).toHaveAttribute('href', pullRequest.url);
   expect(step('Review').getByText(/Review recorded for this build/)).toBeInTheDocument();
-  expect(step('Build').getByText(/Built commit/)).not.toHaveTextContent('held, not pushed');
-  rerender(<MemoryRouter><WorkItemSteps item={{ ...delivered, progress: { execution: { ...delivered.progress.execution, pullRequest: { ...pullRequest, draft: null } } } }} current={null} /></MemoryRouter>);
-  expect(step('Deliver').getByText(/Pull request · draft state unknown #901/)).toBeInTheDocument();
+  // An older server sends no pushes, so the page claims nothing about this commit.
+  expect(step('Build').getByText(/Built commit/)).toHaveTextContent(/b{40}$/);
+  const push = { head: 'c'.repeat(40), runId: 'TEST-run', kind: 'BUILD' as const, request: null, at: '1970-01-01T00:00:00Z', landFix: null };
+  // A repair keeps the pull request while its new commit waits for the checks.
+  rerender(<MemoryRouter><AllSteps item={{ ...delivered, pushes: [push] }} /></MemoryRouter>);
+  expect(step('Build').getByText(/Built commit/)).toHaveTextContent('no push of it is recorded');
+  rerender(<MemoryRouter><AllSteps item={{ ...delivered, pushes: [{ ...push, head: execution.head }] }} /></MemoryRouter>);
+  expect(step('Build').queryByText(/Built commit/)).toBeNull();
 });
 it('links the pinned specification and plan', () => {
   const artifact = (key: string) => ({ sha256: 'c'.repeat(64), location: { ref: { type: 'GITHUB', origin: 'https://TEST.example', projectId: 'TEST-project', issueId: key }, issueKey: key, link: `https://TEST.example/${key}` } });
@@ -111,8 +110,8 @@ it('keeps an earlier attempt out of the current proof', () => {
     events: [{ sequence: 3, type: 'GATE_RESOLVED', reason: 'approval_required', occurredAt: gate.openedAt, phase: 'plan', gateState: 'APPROVED', resolver: 'TEST-human', generation: 1 }] }));
   expect(step('Plan').queryByText(/plan decision: approved/i)).toBeNull();
   expect(step('Plan').getByText('1 decision from another attempt, in the history below')).toBeInTheDocument();
-  expect(step('Build').getByText('Runs recorded: 0')).toBeInTheDocument();
-  expect(step('Build').getByText('1 dispatch from an earlier attempt')).toBeInTheDocument();
+  expect(step('Build').getByText('No run yet.')).toBeInTheDocument();
+  expect(step('Build').queryByRole('link')).toBeNull();
   expect(step('Build').queryByText(/Built commit/)).toBeNull();
 });
 
@@ -134,7 +133,7 @@ const executionWith = (value: ReturnType<typeof verification>): WorkExecution =>
 it('an unverified result never shows a tick', () => {
   show(item({ phase: 'verify', workflowStatus: 'waiting_approval', reason: 'verify_unverified', gate: null,
     progress: { execution: executionWith(verification('UNVERIFIED', 'tool_missing', null)) } }));
-  expect(step('Verify').getByText('Not checked')).toBeInTheDocument();
+  expect(step('Verify').getAllByText('Not checked').length).toBeGreaterThan(0);
   expect(step('Verify').queryByLabelText('Passed')).toBeNull();
   expect(step('Verify').getByText(/A tool was probably missing/)).toBeInTheDocument();
 });
@@ -230,20 +229,20 @@ it.each(['building', 'verifying'] as const)('does not say that a plan step is %s
   vi.spyOn(preparationApi, 'workSteps').mockResolvedValue({ rows: [row(0, 'passed'), row(1, state), row(2, 'waiting')] });
   show(stepped({ queue: { position: 2, waiting: 3, reason: 'waiting_for_slot' } }));
   const rows = within(await screen.findByRole('list', { name: 'Plan steps' })).getAllByRole('listitem');
-  expect(rows.map(item => item.querySelector('.step-state')?.textContent)).toEqual(['passed', 'queued', 'waiting']);
+  expect(rows.map(item => item.querySelector('.step-state')?.textContent)).toEqual([undefined, 'queued', 'waiting']);
 });
 // The steps are re-read on the item's notice (work_step_summary has an item trigger), no longer whenever it moves.
 it('reads the plan steps once per item', async () => {
   const read = vi.spyOn(preparationApi, 'workSteps').mockResolvedValue({ rows: [] });
   const { rerender } = show(stepped());
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
-  rerender(<MemoryRouter><WorkItemSteps item={stepped({ workflowStatus: 'waiting_approval', reason: 'TEST-moved' })} current={null} /></MemoryRouter>);
+  rerender(<MemoryRouter><AllSteps item={stepped({ workflowStatus: 'waiting_approval', reason: 'TEST-moved' })} /></MemoryRouter>);
   await act(async () => {});
   expect(read).toHaveBeenCalledTimes(1);
 });
 it('reads the plan steps again when the feed names the item', async () => {
   const read = vi.spyOn(preparationApi, 'workSteps').mockResolvedValue({ rows: [] });
-  render(<MemoryRouter><Feed /><WorkItemSteps item={stepped()} current={null} /></MemoryRouter>, { wrapper: queryWrapper() });
+  render(<MemoryRouter><Feed /><AllSteps item={stepped()} /></MemoryRouter>, { wrapper: queryWrapper() });
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
   FakeSocket.push({ changed: ['TEST-item'] });
   await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
@@ -268,7 +267,7 @@ it('shows a revised specification once it is written', async () => {
   await waitFor(() => expect(step('Specification').getByLabelText('Specification text')).toHaveTextContent('TEST-first outcome'));
 
   text = '## Outcome\nTEST-revised outcome';
-  rerender(<MemoryRouter><WorkItemSteps item={{ ...spec, events: [written(3), written(7)] }} current={null} /></MemoryRouter>);
+  rerender(<MemoryRouter><AllSteps item={{ ...spec, events: [written(3), written(7)] }} /></MemoryRouter>);
 
   await waitFor(() => expect(step('Specification').getByLabelText('Specification text')).toHaveTextContent('TEST-revised outcome'));
 });
@@ -283,7 +282,7 @@ it('shows a plan written after the specification', async () => {
 
   plan = { text: '{"schemaVersion":2}', sha256: 'c'.repeat(64), comment: null,
     steps: [{ id: 'TEST-s1', title: 'TEST-written step', instruction: 'TEST-instruction', doneWhen: 'TEST-done' }] };
-  rerender(<MemoryRouter><WorkItemSteps item={{ ...running, workflowStatus: 'waiting_approval', events: [written(3), written(8)] }} current={null} /></MemoryRouter>);
+  rerender(<MemoryRouter><AllSteps item={{ ...running, workflowStatus: 'waiting_approval', events: [written(3), written(8)] }} /></MemoryRouter>);
 
   expect(await step('Plan').findByRole('list', { name: 'Plan steps' })).toHaveTextContent('TEST-written step');
 });

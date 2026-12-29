@@ -101,7 +101,7 @@ class WorkResumeMatrixIT extends WorkResumeMatrixFixture {
             assertEquals(1, milestones(id, "LATE_BUILD_RESULT"));
             assertEquals(resumed.progress().wallSeconds() + 9, store.load(id).progress().wallSeconds());
         }
-        WorkReviewChecksFixture.freshObserver(observer).advance(id);
+        FreshReviewObserver.of(observer).advance(id);
         landing.drain();
         dispatcher.drain();
         prepare.drain();

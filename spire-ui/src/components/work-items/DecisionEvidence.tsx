@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { WorkItemDetail } from '../../api';
 import { formatEventTime } from '../../format';
 import { formatCost } from '../../money';
+import FactoryDocument, { SourceToggle } from './FactoryDocument';
 import PlanView, { PlanWarnings } from './PlanView';
 import CopyField from '../CopyField';
 import { harnessLabel } from '../harnessLabels';
@@ -12,7 +13,7 @@ import { workRefusal } from './workReasons';
 import { isVerifyResultGate, noChecksOutcome, resultReason, retryCannotChangeResult } from './VerifyResult';
 import { STEPS_BINDING, workReviewFixes } from './workPreparationApi';
 import type { PreparationEvidence } from './workPreparationApi';
-import { REVIEW_FIX_EVENTS } from './ReviewFixRounds';
+import { REVIEW_FIX_EVENTS } from './useReviewFixes';
 import { workKeys } from './workQueries';
 
 interface Props {
@@ -71,7 +72,7 @@ function retryCopy(item: WorkItemDetail): string {
 function useIsRepair(item: WorkItemDetail): boolean | undefined {
   const fixedReview = isVerifyResultGate(item)
     && item.events.some(event => REVIEW_FIX_EVENTS.includes(event.type) && event.generation === item.generation);
-  const reviewFix = useQuery({ queryKey: workKeys.reviewFixes(item.id), queryFn: () => workReviewFixes(item.id), enabled: fixedReview });
+  const reviewFix = useQuery({ queryKey: workKeys.reviewFixesOf(item.id, item.generation), queryFn: () => workReviewFixes(item.id), enabled: fixedReview });
   if (item.land?.fixInProgress) return true;
   return fixedReview ? reviewFix.data?.inProgress : false;
 }
@@ -122,7 +123,7 @@ export default function DecisionEvidence({ item, approval, evidence, evidenceErr
       </dl>
       {evidence?.specification && <>
         <p className="prov-sub">Specification — the ticket text, as it was prepared</p>
-        <blockquote className="decision-quote" aria-label="Specification text">{evidence.specification}</blockquote></>}
+        <SourceToggle text={evidence.specification} label="Specification text" isDecision><FactoryDocument text={evidence.specification} isDecision /></SourceToggle></>}
       {reused && evidence?.steps
         ? <PlanView plan={{ sha256: preparation.plan.sha256, steps: evidence.steps, operatorActions: evidence.operatorActions, review: evidence.review }} />
         : gate.phase === 'plan' && evidence?.review && <PlanWarnings review={evidence.review} />}

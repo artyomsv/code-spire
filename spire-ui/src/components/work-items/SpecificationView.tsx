@@ -1,9 +1,17 @@
+import type { ReactNode } from 'react';
+import { ExternalLink } from 'lucide-react';
+import FactoryDocument, { SourceToggle } from './FactoryDocument';
+import SpecificationSections from './SpecificationSections';
 import type { DraftComment, WrittenArtifact } from './workDraftApi';
 
 interface Props {
   specification: WrittenArtifact;
   /** The ticket, linked while the comment has no address of its own. */
   ticketLink: string;
+  /** The text is being approved: nothing is folded and the order is the writer's, so nobody approves a text they did not see. */
+  isDecision?: boolean;
+  /** Who wrote it and at what cost, for a reader. */
+  origin?: ReactNode;
 }
 
 /** Only an address the tracker returned is opened; a bare comment id is not a link. */
@@ -15,17 +23,25 @@ function CommentLine({ comment, ticketLink }: { comment: DraftComment | null; ti
   if (comment.state === 'refused') return <p className="prov-note">The specification was not posted to the ticket.</p>;
   const sent = comment.state === 'sent';
   const href = sent && comment.ref && isAddress(comment.ref) ? comment.ref : ticketLink;
-  return <p className="factory-note"><a href={href} target="_blank" rel="noreferrer">{sent ? 'Posted to the ticket' : 'Being posted to the ticket'}</a></p>;
+  return <p className="factory-note"><a href={href} target="_blank" rel="noreferrer">{sent ? 'Posted to the ticket' : 'Being posted to the ticket'} <ExternalLink size={13} aria-hidden="true" /></a></p>;
 }
 
 /**
- * The specification the factory wrote (M4 slice 3, §6.10). It is model output from a ticket anyone could write, so it
- * is shown as text exactly as stored: never parsed as Markdown, never set as HTML.
+ * The specification the factory wrote (M4 slice 3, §6.10). It is model output from a ticket anyone could write, so
+ * {@link FactoryDocument} draws it: no HTML, no image from an address, and its source as stored on request.
  */
-export default function SpecificationView({ specification, ticketLink }: Props) {
+export default function SpecificationView({ specification, ticketLink, isDecision = false, origin = 'Written by the factory' }: Props) {
+  const { text, comment } = specification;
+  const digest = <code>{specification.sha256.slice(0, 12)}</code>;
+  const posted = <CommentLine comment={comment} ticketLink={ticketLink} />;
+  if (!isDecision) {
+    return <SourceToggle text={text} label="Specification text" foot={{ start: <p className="doc-origin">{origin}</p>, end: <>{posted}<p>digest {digest}</p></> }}>
+      <SpecificationSections text={text} />
+    </SourceToggle>;
+  }
   return <div>
-    <p className="prov-sub">Specification — written by the factory · digest <code>{specification.sha256.slice(0, 12)}</code></p>
-    <pre className="decision-quote" aria-label="Specification text">{specification.text}</pre>
-    <CommentLine comment={specification.comment} ticketLink={ticketLink} />
+    <p className="prov-sub">Specification — written by the factory · digest {digest}</p>
+    <SourceToggle text={text} label="Specification text" isDecision><FactoryDocument text={text} isDecision /></SourceToggle>
+    {posted}
   </div>;
 }

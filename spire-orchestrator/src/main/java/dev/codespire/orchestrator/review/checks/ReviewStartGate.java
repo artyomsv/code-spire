@@ -1,13 +1,13 @@
 package dev.codespire.orchestrator.review.checks;
 
 import dev.codespire.contract.command.ActionCommand.FetchDiff;
+import dev.codespire.contract.command.RecordCommand.ContinueReview;
 import dev.codespire.contract.command.RecordCommand.RunRequest;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.pipeline.CommandsEmitter;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.repository.StartReview;
-import dev.codespire.orchestrator.review.checks.ChecksWait.Stage;
 import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -40,6 +40,7 @@ public class ReviewStartGate {
     @Inject CommandsEmitter commands;
     @Inject ReviewLifecycleService lifecycle;
     @Inject ReviewRoundLock rounds;
+    @Inject RevivedHeadClaims claims;
 
     /** A run to admit: its request, and the fork flag its review's start sends. */
     public record Admission(String reviewId, RunRequest request, boolean untrusted) {
@@ -104,7 +105,7 @@ public class ReviewStartGate {
             recordIfUnrecorded(admission, requested.state(), repositoryId);
             return Optional.empty();
         }
-        record(admitted(admission, requested.state(), repositoryId));
+        record(admitted(admission, requested.state(), repositoryId), requested.state());
         return Optional.of(new AcceptedRun(requested.state().round(), true));
     }
 
@@ -112,11 +113,17 @@ public class ReviewStartGate {
     public AcceptedRun recoverHolding(Admission admission, ReviewState state) {
         Optional<UUID> waiting = waitingRepository(admission.reviewId());
         if (waiting.isPresent() && waits.admittedRound(admission.reviewId()) < state.round())
-            record(admitted(admission, state, waiting.orElseThrow()));
+            record(admitted(admission, state, waiting.orElseThrow()), state);
         return new AcceptedRun(state.round(), waiting.isPresent());
     }
 
-    private void record(ChecksWait row) {
+    /**
+     * The round of a Continue reviews a head that can have an old answer. The worker's claims go before the wait is stored
+     * (artyomsv/code-spire#783): after it a webhook or the sweep can start the round, also when the caller stopped. The claims
+     * of every other round are the caller's: a push back to a head must find the answer that was paid for it.
+     */
+    private void record(ChecksWait row, ReviewState state) {
+        if (ContinueReview.started(state.runTrigger())) claims.clearBefore(row.reviewId(), row.head(), row.round());
         waits.register(row);
     }
 
@@ -127,13 +134,16 @@ public class ReviewStartGate {
 
     /**
      * A redelivered request whose first admission failed after the aggregate accepted it: the current run is this head's
-     * and no row records it. It is recorded waiting at once: the redelivery's header write keeps status and token.
+     * and no row records it. It is recorded and made ready at once, which gives the header this round and a new run token: the
+     * redelivery's own header write keeps the old ones, and with the old token the worker would find the review of the round
+     * before. After a stop between the two the sweep makes it ready.
      */
     private void recordIfUnrecorded(Admission admission, ReviewState state, UUID repositoryId) {
         boolean current = state.isReviewing() && admission.request().commit().equals(state.currentCommit());
         if (!current || waits.admittedRound(admission.reviewId()) >= state.round()) return;
-        record(admitted(admission, state, repositoryId).at(Stage.WAITING));
-        if (waits.markWaiting(admission.reviewId(), state.round())) projection.touch(admission.reviewId());
+        ChecksWait admitted = admitted(admission, state, repositoryId);
+        record(admitted, state);
+        if (waits.ready(admitted.run())) projection.touch(admission.reviewId());
         LOG.infof("review %s: recorded round %d's wait, which its first admission missed", admission.reviewId(),
                 state.round());
     }

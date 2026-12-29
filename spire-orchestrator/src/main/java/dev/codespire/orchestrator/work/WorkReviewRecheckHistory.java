@@ -12,6 +12,10 @@ final class WorkReviewRecheckHistory {
     /** What may stand after a hand-off while the item still waits in it: a policy save, and a raise of its limits. */
     private static final Set<String> KEEPS_HAND_OFF = Set.of("POLICY_OBSERVED", "POLICY_CLAMPED", "LIMITS_RAISED");
 
+    /** The hand-offs of failed checks that started no batch. */
+    private static final Set<String> WITHOUT_BATCH = Set.of("review_fix_checks_insufficient", "review_fix_checks_unlocated",
+            "review_fix_checks_rerun_refused", "review_fix_checks_not_restarted");
+
     private WorkReviewRecheckHistory() {}
 
     static boolean left(WorkItemEvent item) {
@@ -25,7 +29,7 @@ final class WorkReviewRecheckHistory {
 
     static boolean candidate(WorkItemEvent item) {
         return left(item) || waitsInHandOff(item)
-                && ("review_fix_checks_insufficient".equals(item.reason()) || "review_fix_checks_unlocated".equals(item.reason()));
+                && WITHOUT_BATCH.contains(item.reason());
     }
 
     static boolean retry(WorkItemEvent item, WorkItemStore store) {
@@ -40,9 +44,13 @@ final class WorkReviewRecheckHistory {
 
     /** The history up to the hand-off the item still waits in, without the later events that only observed or raised its policy. */
     static List<EventEnvelope> handed(List<EventEnvelope> history) {
-        int size = history.size();
-        while (size > 1 && keepsPlace((WorkItemEvent) history.get(size - 2).payload(), (WorkItemEvent) history.get(size - 1).payload())) size--;
-        return history.subList(0, size);
+        return history.subList(0, handoffFacts(WorkItemTransitions.facts(history)).size());
+    }
+
+    static List<WorkItemEvent> handoffFacts(List<WorkItemEvent> facts) {
+        int size = facts.size();
+        while (size > 1 && keepsPlace(facts.get(size - 2), facts.get(size - 1))) size--;
+        return facts.subList(0, size);
     }
 
     private static boolean keepsPlace(WorkItemEvent before, WorkItemEvent event) {

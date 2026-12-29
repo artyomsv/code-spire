@@ -24,7 +24,7 @@ export default {
       row('cs.run-commands', { [O]: 'p', [W]: 'c' }, 'ExecuteRun, ExecuteWorkRun, ExecuteWorkDraftRun, VerifyWork', 'run id'),
       row('cs.review-runs', { [O]: 'p', [W]: 'c' }, 'ExecuteReviewRun, ExecuteUntrustedReviewRun', 'run id'),
       row('cs.run-control', { [O]: 'p', [W]: 'c' }, 'CancelRun, SteerRun, HoldWorkRun, PublishWorkRun', 'run id'),
-      row('cs.run-results', { [W]: 'p', [O]: 'c' }, 'RunStarted, RunWorkReady, RunWorkStoreUnavailable, RunWorkHeldElsewhere, RunReviewArtifact, RunFinished, RunFailed', 'run id'),
+      row('cs.run-results', { [W]: 'p', [O]: 'c' }, 'RunStarted, RunWorkReady, RunPublicationClaimed, RunPublicationParked, RunWorkStoreUnavailable, RunWorkHeldElsewhere, RunReviewArtifact, RunFinished, RunFailed', 'run id'),
       row('cs.run-worker-status', { [W]: 'p', [O]: 'c' }, 'RunWorkerStatus: slots and runs of one run worker', 'worker id'),
       row('cs.build-stores', { [O]: 'p', [W]: 'c' }, 'BuildStoresCurrent: every build store with its encrypted keys, and the deleted ids', 'one fixed key'),
       row('cs.run-verifications', { [W]: 'p', [O]: 'c' }, 'RunVerification: what the verify step found', 'run id'),
@@ -47,6 +47,7 @@ export default {
   },
   sections: [
     { h: 'The rules of the bus', items: [
+      'On `cs.run-results`, `RunPublicationClaimed` identifies the permit by run, delivery attempt and issue time. `RunPublicationParked` reports a spent permit and checkpoint availability. Both are nonterminal. The build was charged at `RunWorkReady`, and replaying either notice adds no charge.',
       'A message is the only way for one service to tell another one something. The one synchronous edge is the webhook: the gateway answers the forge with 202.',
       'Only the orchestrator writes domain events (`cs.events`). The workers write results, and a saga in the orchestrator turns a result into an event.',
       'All messages of one review have the same key, so they stay in order. Runs are keyed by run id.',

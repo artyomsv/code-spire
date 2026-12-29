@@ -86,14 +86,20 @@ public class LlmTimeoutBudget {
     static final int REVIEW_READS_PER_COMMAND = 4;
 
     /**
+     * How long comments of one review may be posted one by one: those that one review does not take, or all of them when the
+     * forge refused an anchor. No comment starts after it (artyomsv/code-spire#721).
+     */
+    public static final long ONE_BY_ONE_MS = 240_000L;
+
+    /**
      * What is allowed for one PostComments: the fetches, the posting sleep and the body update of
-     * {@link #NON_LLM_OVERHEAD_MS}, each post of the review and each paged read at its own limit, and the time in which
-     * looks may start (artyomsv/code-spire#727). It makes no model call and a command with model calls posts no review, so
-     * a record needs the longer of the two, not the sum.
+     * {@link #NON_LLM_OVERHEAD_MS}, each post of the review and each paged read at its own limit, the time in
+     * which looks may start (artyomsv/code-spire#727), and the comments that go one by one. It makes no model call
+     * and a command with model calls posts no review, so a record needs the longer of the two, not the sum.
      */
     static final long POST_COMMAND_MS = NON_LLM_OVERHEAD_MS
             + REVIEW_POSTS_PER_COMMAND * CommentSink.REVIEW_POST_TIMEOUT.toMillis()
-            + REVIEW_READS_PER_COMMAND * CommentSink.REVIEW_READ_TIMEOUT.toMillis() + REVIEW_LOOK_MS;
+            + REVIEW_READS_PER_COMMAND * CommentSink.REVIEW_READ_TIMEOUT.toMillis() + REVIEW_LOOK_MS + ONE_BY_ONE_MS;
 
     /**
      * Past this multiple of what a command needs, the threshold stops working as a health check.

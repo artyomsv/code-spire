@@ -33,8 +33,11 @@ public class WorkResumePreview {
     @Inject DataSource dataSource;
     @Inject ObjectMapper mapper;
 
+    /** Repairs are counted apart from the plan's build runs. */
+    public record Repairs(long spent, long maximum) {}
+
     public record Preview(long revision, String binding, String phase, long generation, ResumeTargets.Targets targets,
-                          ResumeBudget runs, WorkStepAssembly.Retry retry, String costNote, List<ResumeOptions.Option> choices, ResumeOptions.Choice reservedRestart, String closeState) {}
+                          ResumeBudget runs, WorkStepAssembly.Retry retry, String costNote, List<ResumeOptions.Option> choices, ResumeOptions.Choice reservedRestart, String closeState, Repairs repairs) {}
 
     public Preview preview(String id) {
         return observe(id).preview();
@@ -70,7 +73,7 @@ public class WorkResumePreview {
         return new Checked(new Preview(history.size(), binding, item.phase(), item.generation(), evidence.targets(), options.budget(), retry,
                 "Plan retries use build runs. Pull request fixes use repairs (" + checked.progress().repairs() + " of " + checked.maxRepairs() + " spent). Both counts carry across generations.", choices,
                 closure.pending() == null ? null : closure.pending().choice(),
-                closure.closeState()), observed, setup.revision(), history.getLast().eventId(), fix, closure);
+                closure.closeState(), new Repairs(checked.progress().repairs(), checked.maxRepairs())), observed, setup.revision(), history.getLast().eventId(), fix, closure);
     }
 
     private String publicationRefusal(List<EventEnvelope> history, WorkRestartClosure.Evidence closure) {

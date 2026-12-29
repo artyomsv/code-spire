@@ -160,7 +160,7 @@ class PublishRepoTest {
 
             assertTrue(refused.isNonFastForward(),
                     "a moved branch must be distinguishable from a transport fault: " + refused.refusals());
-            assertFalse(refused.refusals().isEmpty(), "the forge's own words must survive for the detail");
+            assertEquals(List.of("MOVED"), refused.refusals());
         }
     }
 

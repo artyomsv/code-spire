@@ -16,7 +16,8 @@ interface Props {
 function countOf(page: WorkItemPage | null, statuses: string[]): number | null {
   if (!page?.counts) return null;
   const counts = page.counts;
-  return (statuses.length ? statuses : Object.keys(counts)).reduce((sum, status) => sum + (counts[status] ?? 0), 0);
+  if (!statuses.length) return counts.all ?? null;
+  return statuses.reduce((sum, status) => sum + (counts[status] ?? 0), 0);
 }
 
 interface WaitingTicketProps {

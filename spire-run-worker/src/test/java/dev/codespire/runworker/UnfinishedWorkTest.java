@@ -67,6 +67,20 @@ class UnfinishedWorkTest extends HeldBuildCase {
         assertFalse(isListed(living));
     }
 
+    @Test
+    void unresolvedPublicationsCannotMonopolizeTheNextPage() {
+        java.util.Set<String> expected = new java.util.HashSet<>();
+        for (int i = 0; i < MANY; i++) expected.add(leftWhilePublishing().runId());
+
+        List<WorkRunStore.Held> first = runs.unfinished(horizon());
+        assertEquals(20, first.size());
+        first.forEach(row -> expected.remove(row.execution().runId()));
+        assertEquals(1, expected.size());
+        // All claims remain preserved, as after an inconclusive read.
+        runs.unfinished(horizon()).forEach(row -> expected.remove(row.execution().runId()));
+        assertTrue(expected.isEmpty());
+    }
+
     /** A fresh lease of a stopping worker would keep every other one away until it is stale. */
     @Test
     void aStopWhileTheUnitIsLookedForTakesNothingOver() {

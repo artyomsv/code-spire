@@ -15,6 +15,7 @@ import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
@@ -56,20 +57,44 @@ public class ReviewRestarts {
      * Schedules a restart of the round that is failing on {@code commit}, before the aggregate records its end: a crash
      * in between leaves the review in progress, and the redelivered failure finds its row. Empty when none is scheduled.
      * Never throws: the review must end as failed whatever happens here.
+     *
+     * @param atLeast how long the restart waits at least: what a forge that refused the review asked for
      */
-    public Optional<ReviewRestart> schedule(String reviewId, String commit) {
+    public Optional<ReviewRestart> schedule(String reviewId, String commit, Duration atLeast) {
         try {
             Optional<AutomaticRestart> values = settings.current().filter(AutomaticRestart::failed);
             ReviewState state = lifecycle.currentState(reviewId);
             if (values.isEmpty() || !state.isReviewing() || !Objects.equals(commit, state.currentCommit())) {
                 return Optional.empty();
             }
-            return record(next(state, new Failure(reviewId, commit, state.round()), values.orElseThrow()),
-                    values.orElseThrow());
+            ReviewRestart next = next(state, new Failure(reviewId, commit, state.round()), values.orElseThrow());
+            return record(notBefore(next, Instant.now(clock).plus(atLeast)), values.orElseThrow());
         } catch (RuntimeException failure) {
             LOG.warnf(failure, "review %s: its automatic restart could not be scheduled; it waits for a person", reviewId);
             return Optional.empty();
         }
+    }
+
+    /**
+     * Schedules the restart of a review that already ended as failed, when its last round has none; true when it did. Only
+     * for a failure that is known to have left no review on the forge ({@link RefusedPostUpgrade}).
+     *
+     * @param round the round that is known to have failed so; a later one says nothing about it
+     */
+    boolean scheduleEndedRound(String reviewId, int round) {
+        Optional<AutomaticRestart> values = settings.current().filter(AutomaticRestart::failed);
+        ReviewState state = lifecycle.currentState(reviewId);
+        if (values.isEmpty() || state.status() != ReviewState.Status.FAILED || state.round() != round
+                || store.find(reviewId).filter(row -> row.round() >= state.round()).isPresent()) {
+            return false;
+        }
+        Failure failure = new Failure(reviewId, state.currentCommit(), state.round());
+        return record(next(state, failure, values.orElseThrow()), values.orElseThrow()).isPresent();
+    }
+
+    private static ReviewRestart notBefore(ReviewRestart restart, Instant earliest) {
+        return restart.dueAt().isBefore(earliest) ? new ReviewRestart(restart.failure(), restart.number(),
+                restart.since(), earliest, restart.state()) : restart;
     }
 
     /** The restart of this failure: the next of the series the failing round belongs to, or the first of a new one. */

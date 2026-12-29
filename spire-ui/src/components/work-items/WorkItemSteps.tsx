@@ -1,23 +1,10 @@
-import type { ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router';
-import type { WorkItemDetail } from '../../api';
-import { formatEventTime } from '../../format';
-import { actorLabel } from '../actorsApi';
-import { JOURNEY, itemReason, journeyCells, landNote, landProgress, type Cell, type JourneyPhase } from './workJourney';
-import { queueHint, queuePlace, queueText } from './workQueue';
-import { workReason } from './workReasons';
-import VerifyResult, { resultReason } from './VerifyResult';
-import DeliveryEvidence from './DeliveryEvidence';
-import DraftArtifact from './DraftArtifact';
-import StepRows from './StepRows';
-import ReviewFindings from './ReviewFindings';
-import LandBlocks from './LandBlocks';
-import ReviewFixRounds from './ReviewFixRounds';
-import { STEPS_BINDING, workSteps } from './workPreparationApi';
-import { workKeys } from './workQueries';
+import { STEP_NAMES, laterSummary, stepState } from './stepWords';
+import StepEvidence, { type StepItem } from './StepEvidence';
+import StepSummary from './StepSummary';
+import { JOURNEY, journeyCells, landProgress, type JourneyPhase } from './workJourney';
 import { deliveredPullRequest } from './workReviewApi';
 
+<<<<<<< HEAD
 type Item = Pick<WorkItemDetail, 'id' | 'generation' | 'phase' | 'workflowStatus' | 'reason' | 'postNextAttemptAt' | 'effectiveModes' | 'profile' | 'appliedLabels' | 'ignoredLabels'
   | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue' | 'preparing' | 'pullRequest' | 'limitStop' | 'pushObservedAfterStop'>;
 
@@ -221,31 +208,28 @@ function Evidence({ item, phase }: { item: Item; phase: JourneyPhase }) {
 export default function WorkItemSteps({ item, current: actions }: { item: Item; current: ReactNode }) {
   const cells = journeyCells(item);
   const hasCurrent = cells.some(cell => cell.startsWith('now-'));
+=======
+/** A later step that has something to show already. */
+function hasEarlyEvidence(item: StepItem, phase: JourneyPhase): boolean {
+>>>>>>> spire-base-c1a80ae60ffc0b2390cdb4f902d991439547f93e
   // A land fix runs in the build, verify, deliver and review steps, but it is land's attempt, so the Land step says so.
-  const landSays = landProgress(item) !== null;
+  if (phase === 'land') return landProgress(item) !== null;
+  // The runs that wrote the specification and the plan, and those of an earlier attempt, are in the Build step's table.
+  if (phase === 'build') return (item.costs?.runs.length ?? 0) > 0;
   // A fix or a rebuild moves the item back before Deliver, and its pull request and review are still on the forge.
-  const delivered = deliveredPullRequest(item) !== null;
-  return <><ol className="factory-steps work-steps" aria-label="Journey">
-    {JOURNEY.map((phase, index) => {
-      const cell = cells[index];
-      const now = cell.startsWith('now-');
-      const later = cell.startsWith('later-');
-      return <li key={phase} className={`factory-step ${stepState(cell)}`} aria-label={`Step ${index + 1}: ${QUESTIONS[phase]}`} aria-current={now ? 'step' : undefined}>
-        <span className="factory-num" aria-hidden="true">{index + 1}</span>
-        <div className="factory-card">
-          <div className="factory-top">
-            <span className="factory-q">{QUESTIONS[phase]}</span>
-            <span className="factory-k">{phase} · {modeWords(item.effectiveModes?.[phase.toUpperCase()])}</span>
-          </div>
-          {(!later || phase === 'land' && landSays || delivered && (phase === 'deliver' || phase === 'review')) && <div className="factory-body">
-            {now && <CurrentReason item={item} />}
-            <Evidence item={item} phase={phase} />
-            {now && actions}
-          </div>}
-        </div>
-      </li>;
-    })}
-  </ol>
-  {!hasCurrent && <div className="work-actions work-finished" aria-label="After the journey">{actions}</div>}
-  </>;
+  return (phase === 'deliver' || phase === 'review') && deliveredPullRequest(item) !== null;
+}
+
+/** One step of the item's journey: its proof, or who decides it when it has not started. */
+export default function WorkItemSteps({ item, open }: { item: StepItem; open: JourneyPhase }) {
+  const index = JOURNEY.indexOf(open);
+  const cell = journeyCells(item)[index];
+  const isEmpty = cell.startsWith('later-') && !hasEarlyEvidence(item, open);
+  return <section className={`open-step ${stepState(cell)}`} aria-label={`Step ${index + 1}: ${STEP_NAMES[open]}`}>
+    <div className="step-head">
+      <h3>{STEP_NAMES[open]}</h3>
+      <p className="step-sum">{isEmpty ? laterSummary(item.effectiveModes?.[open.toUpperCase()]) : <StepSummary item={item} phase={open} />}</p>
+    </div>
+    {isEmpty ? <p>Not started. This step comes after {STEP_NAMES[JOURNEY[index - 1]]}.</p> : <StepEvidence item={item} phase={open} />}
+  </section>;
 }

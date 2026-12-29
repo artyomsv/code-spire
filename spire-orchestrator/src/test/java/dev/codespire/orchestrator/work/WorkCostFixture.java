@@ -11,12 +11,22 @@ abstract class WorkCostFixture extends WorkFixture {
     String finished(String owner, String kind, int attempt) throws SQLException {
         String run = prefix + UUID.randomUUID();
         executeWith("""
-                INSERT INTO factory_run(run_id,work_item_id,work_item_generation,kind,provider_type,workspace,slug,
+                INSERT INTO factory_run(run_id,work_item_id,kind,provider_type,workspace,slug,
                     subject,attempt,status,harness,model,base_branch,base_commit,branch,started_at,ended_at)
-                VALUES (?,?,?,?,'GITHUB','TEST','TEST','TEST',?,'succeeded','TEST','TEST','main',repeat('a',40),
+                VALUES (?,?,?,'GITHUB','TEST','TEST','TEST',?,'succeeded','TEST','TEST','main',repeat('a',40),
                     'TEST',now() - interval '1 hour' + ? * interval '1 minute',now())
-                """, run, owner, attempt, kind, attempt, attempt);
+                """, run, owner, kind, attempt, attempt);
         return run;
+    }
+
+    /** Links the run to an attempt as the dispatchers do: they write the attempt's id, and no generation on the run. */
+    void inGeneration(String run, long generation) throws SQLException {
+        UUID attempt = UUID.randomUUID();
+        executeWith("""
+                INSERT INTO work_phase_attempt(id,work_item_id,generation,phase,state,started_at)
+                SELECT ?,work_item_id,?,'build','completed',started_at FROM factory_run WHERE run_id=?
+                """, attempt, generation, run);
+        executeWith("UPDATE factory_run SET work_phase_attempt_id=? WHERE run_id=?", attempt, run);
     }
 
     record Dimension(String call, String token) {}

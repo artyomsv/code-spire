@@ -1016,6 +1016,17 @@ public final class DockerRunRuntime implements PublicationRuntime {
         return resourceLabels(handle.runId()).stream().anyMatch(labels -> labels.containsKey(PUBLICATION_HOLD_LABEL));
     }
 
+    @Override
+    public boolean publicationRetained(RunHandle handle, PublicationKey binding) {
+        // These stopped containers pin the handoff volume and supply the trusted mount layout for publishHeld.
+        for (String role : List.of(AGENT, PUBLISHER)) {
+            if (containerRecordOf(handle.runId(), role)
+                    .filter(container -> binding.value().equals(container.getLabels().get(PUBLICATION_HOLD_LABEL)))
+                    .filter(container -> "exited".equals(container.getState())).isEmpty()) return false;
+        }
+        return true;
+    }
+
     List<Map<String, String>> resourceLabels(String runId) {
         List<Map<String, String>> labels = new ArrayList<>();
         containersOf(runId).forEach(container -> labels.add(container.getLabels()));
@@ -1045,8 +1056,15 @@ public final class DockerRunRuntime implements PublicationRuntime {
     public Finalization publishHeld(RunHandle handle, PublicationKey binding, UUID permitId,
                                      RunUnitSpec publication, Consumer<String> lines,
                                      java.util.function.BooleanSupplier mayStart) {
+        if (publication.publisher().environment().containsKey("SPIRE_OBSERVE_HEAD"))
+            return new DockerPublication(this).replay(new Observation(handle, binding, permitId, publication), lines);
         // This caller keeps no mark, so nothing is asked about one.
         return diskPublication().publish(handle, new HeldPublish(binding, permitId, publication, lines, mayStart));
+    }
+
+    @Override
+    public void reconcileHeld(Observation request, Consumer<String> lines) {
+        new DockerPublication(this).probe(request, lines);
     }
 
     /** A build that a build store has is published without its unit ({@link DockerStoredPublication}). */

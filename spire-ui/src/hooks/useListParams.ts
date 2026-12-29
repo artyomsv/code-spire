@@ -11,6 +11,8 @@ export interface ListParams<F extends string> {
   /** The first row of the page, counted from 0. */
   offset: number;
   archived: boolean;
+  /** Merged and closed pull requests are shown too (`?closed=1`). */
+  closed: boolean;
   /** The one repository shown (`?repo=`), or empty for all. */
   repo: string;
   setFilter: (filter: F) => void;
@@ -19,6 +21,7 @@ export interface ListParams<F extends string> {
   setQuery: (q: string) => void;
   setOffset: (offset: number) => void;
   setArchived: (on: boolean) => void;
+  setClosed: (on: boolean) => void;
   setRepo: (repo: string) => void;
   /** Moves a page that is past the end of `total` rows back onto the list. */
   clampTo: (total: number) => void;
@@ -60,12 +63,14 @@ export function useListParams<F extends string>({ filters, fallback, resetKeys =
     q: (params.get('q') ?? '').trim(),
     offset,
     archived: params.get('archived') === '1',
+    closed: params.get('closed') === '1',
     repo: params.get('repo') ?? '',
     setFilter: (f) => change((next) => put(next, 'filter', f === fallback ? null : f), false, true),
     setFilterOnly: (f) => change((next) => { put(next, 'filter', f === fallback ? null : f); next.delete('q'); }, false, true),
     setQuery: (q) => change((next) => { put(next, 'q', q.trim() || null); next.delete('page'); }, true, false),
     setOffset: (o) => change((next) => put(next, 'page', o > 0 ? String(Math.floor(o / PAGE_SIZE) + 1) : null), false, false),
     setArchived: (on) => change((next) => put(next, 'archived', on ? '1' : null), false, true),
+    setClosed: (on) => change((next) => put(next, 'closed', on ? '1' : null), false, true),
     setRepo: (repo) => change((next) => put(next, 'repo', repo || null), false, true),
     clampTo: (total) => {
       if (offset === 0 || offset < total) return;

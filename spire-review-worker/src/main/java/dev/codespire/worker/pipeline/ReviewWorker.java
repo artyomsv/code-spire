@@ -431,6 +431,7 @@ public class ReviewWorker {
 
     /** A PostComments, or its summary, that failed on its one attempt. */
     private void emitPostCommentsFailed(PostComments command, Throwable cause) {
+<<<<<<< HEAD
         results.emit(postFailure(command, cause));
     }
 
@@ -467,6 +468,9 @@ public class ReviewWorker {
                 UncertainPost.safeMessage(cause), WorkerFailures.isRetryable(cause), 1,
                 WorkerFailures.isCredentialRejected(cause)).withRunToken(command.runToken())
                 .withDispatchRevision(command.dispatchRevision()).withPostingLimit(false, delay);
+=======
+        results.emit(PostFailure.of(command, cause));
+>>>>>>> spire-base-c1a80ae60ffc0b2390cdb4f902d991439547f93e
     }
 
     // --- reconciliation thread actions (ADR-019) ---

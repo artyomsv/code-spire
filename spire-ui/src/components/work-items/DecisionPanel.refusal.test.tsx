@@ -108,6 +108,13 @@ it('does not point to Raise limits, which an open refusal does not offer', async
   expect(details).not.toHaveTextContent('Raise limits');
 });
 
+it('keeps the count of steps and builds in the decision about a plan that a person gave', async () => {
+  vi.mocked(preparation.preparationEvidence).mockResolvedValue({ ...evidence, steps: [],
+    review: { executableSteps: 1, remainingBuildRuns: 4, noRetry: false, findings: [] } });
+  show();
+  expect(await screen.findByText(/Executable steps: 1/)).toHaveTextContent('Remaining build runs: 4');
+});
+
 it('shows the flagged step in a reused generated plan bound to its digest', async () => {
   const digest = item.preparation.plan.sha256;
   vi.mocked(api.approvals).mockResolvedValue([{ ...row, gate: { ...row.gate, artifact: digest } }]);

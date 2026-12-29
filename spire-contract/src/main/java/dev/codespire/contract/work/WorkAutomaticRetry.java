@@ -71,6 +71,8 @@ public final class WorkAutomaticRetry {
             Map.entry("review_fix_checks_unreported", Rule.BOTH),
             Map.entry("review_fix_checks_insufficient", Rule.BOTH),
             Map.entry("review_fix_checks_unlocated", Rule.BOTH),
+            Map.entry("review_fix_checks_rerun_refused", Rule.BOTH),
+            Map.entry("review_fix_checks_not_restarted", Rule.BOTH),
             Map.entry("review_fix_conflict_left", Rule.BOTH),
             Map.entry("review_fix_merge_missing", Rule.BOTH),
             Map.entry("review_fix_already_made", Rule.BOTH),
@@ -80,6 +82,8 @@ public final class WorkAutomaticRetry {
             Map.entry("review_fix_stopped", Rule.BOTH_AFTER_A_FAILED_PUSH),
             // The fixer called a blocking finding wrong, and a merge of the base does not answer that.
             Map.entry("review_fix_findings_left", Rule.CONTINUE_ONLY),
+            Map.entry("review_fix_forge_refused", Rule.NEVER),
+            Map.entry("review_fix_publication_failed", Rule.NEVER),
             Map.entry("review_fix_protected_paths", Rule.NEVER),
             Map.entry("review_fix_item_limit_reached", Rule.NEVER),
             Map.entry("review_fix_conflict_limit_reached", Rule.NEVER),

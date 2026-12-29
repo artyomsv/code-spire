@@ -33,6 +33,74 @@ evidence would settle it**.
 
 ---
 
+## The order of database migrations (2026-12-28)
+
+The check in `fast tests` runs on every pull request (artyomsv/code-spire#732), and the first run of `migration-order.yml` put the
+red status on artyomsv/code-spire#735 (2026-12-28). That a red status beside a green check of one required name stops a merge is
+GitHub's documented rule, not seen here. To settle it: read the merge box of such a pull request. That an agent follows the new rule
+in the prompt of a conflict repair is not measured. The status has no log, so a work item whose pull request has it and no conflict
+goes to a person: a repair is not told the text of a status, and the check cannot run again.
+
+## Continue after a restart (2026-12-29)
+
+Built, not live-proven (artyomsv/code-spire#783). Tests on a real database stop the orchestrator between the round and its wait, let a
+webhook of the same head come first, let green checks start the round, and look at what the worker would find. The new model call and
+the new post of the worker were not run in that sequence, and no real process was stopped at that moment. One path is open: Continue while
+the older round of the same commit still posts, then a stop before the header gets its new token. The late post of the older round then
+completes the new one. It was read in the code and not reproduced.
+
+## Failed checks that run again (2026-12-28)
+
+Built, not live-proven (artyomsv/code-spire#788). WireMock proves the two tries, the wait, a refusal and a lost answer. Not seen on
+GitHub: that `rerun-failed-jobs` works with the token of the factory account, and how long the old result stays visible after it (2
+minutes are assumed). To settle it: a work item whose check fails on a download; its history shows `review_checks_run_again` and the
+job has a second attempt. A run older than 30 days is refused by GitHub with the same status as a missing permission, so the
+sentence on the page names the permission only.
+
+## Large reviews and refused posts (2026-12-28)
+
+Built, not live-proven (artyomsv/code-spire#721). Fakes prove the limit of 50 comments, that the others follow one by one with a
+thread each, how a refusal is classified, the wait and the dropped late refusal. The steps from the refusal to a new round are
+proven apart, never in one run. That the number of comments was the cause is an assumption: 101 were refused on every try and 69
+were taken. To settle it, a review with more than 50 findings must be posted on GitHub. `RefusedPostUpgrade` is proven over
+errors with GitHub's words as the client writes them; no failed review of a deployment was started again by it.
+
+Accepted limits: a comment that follows alone is posted twice when the worker dies between the post and its mark, as on the older
+paths that post one by one. Comments that do not fit into the four minutes are named in the body, which is cut at GitHub's size.
+A failure event that Kafka delivers twice counts as two tries. A pull request with more than 2,000 reviews is not searched whole.
+
+## The work item page, one step at a time (2026-12-28)
+
+Built, not live-proven. Seen in a browser on 2026-12-28 with the saved texts of one real item and a stand-in server, at 1920, 1100
+and 400 pixels and in both themes; no deployment has shown it. No specification with an image or a `mermaid` block was seen from
+the factory: it writes neither today. A link whose definition stands in another section is plain text while the sections are
+folded; Show source has the text as stored. `isDrawable` stops the known texts that keep the Markdown parser busy (measured, 16 KiB); a
+text made for another slow path could still hold the page for some seconds.
+
+**A decision opens on the stored text (2026-12-28).** Tests only, never seen in a browser. Check on a deployment, at a specification gate,
+at a prepared ticket and at a plan gate: the text opens as its source, Show formatted draws it with the note about missing marks, and Show
+source goes back.
+
+**The runs, the findings and the repair rounds (2026-12-28).** Built, not live-proven: seen with a local stand-in server only. A repair that no
+round names is told from a build by its start, after the first request for a repair, so a wrong clock could put one in the other group. An older server sends no status or time, and the page shows a dash.
+
+**The look of the page (2026-12-28).** Compared with the mockups in a browser, with the saved answers of one real item and a local stand-in server, at 1920 and 480 pixels, most of it in the dark
+theme. An open decision, a stopped item and a failed item were seen with changed copies of those answers. No deployment has shown it.
+
+**The pull request and its pushes (2026-12-28).** Built, not live-proven: no real GitHub answer was stored yet. The list of pushes is made from the item's history. A push
+by a person is in no record, and neither is a push that was first seen after the pull request was merged or closed. GitLab and Bitbucket have no such read, so their page shows the number and
+the link only.
+
+**The Deliver step as designed (2026-12-28).** Built, not live-proven: compared with the picture in a browser, with a local stand-in server. The one read of a completed item's pull request (V199) is
+proven against a fake GitHub only. Check on a deployment that a completed item shows its title, "Merged" and the time, and that the requests of the first hour stay small.
+
+## Work item filters (2026-12-21)
+
+Live verification is pending. On a deployment with mixed statuses, compare the All and Not eligible
+chips with stored workflow counts. Check that All skips ineligible tickets across page boundaries,
+that Not eligible shows those tickets and that each pager reports its own total. The reported split
+of 8 and 594 is illustrative. Use current data for the comparison.
+
 ## Stop a stranded work item (2026-12-21)
 
 The dashboard tests use fake responses and sockets. Live delivery from database commit
@@ -80,6 +148,22 @@ one at a time. Reject as a still-authorized operator and replay the answer. Conf
 rejection in history, no replacement gate, released capacity and delivery of run holds.
 Repeat with an actor removed from the tracker allowlist and confirm no rejection is recorded.
 These cases await live verification.
+
+---
+
+## The resume dialog on a wide screen and a phone (2026-12-27, artyomsv/code-spire#785)
+
+**The claim.** The dialog of a suspended work item shows a table from 900 px and a list below it, fits an iPhone in portrait mode, and its facts match what the selected option does.
+
+**What tests show.** The dashboard tests render both layouts in jsdom, which has no layout. `ResumeEffectsTest` checks the texts, and the preview tests read them for a build, a review fix and a merged
+pull request. The real component was looked at in desktop Chrome with test data, at 1300, 800, 700 and 393 px.
+
+**What is open.**
+- **A real suspended item.** Nobody resumed one with this dialog.
+- **A real iPhone.** Safari's address bar, the keyboard over the note field and the safe areas were not seen.
+- **The land notice, a reserved restart and a retried step** with real data.
+
+**What would settle it.** Suspend an item at review, open the dialog in a wide window and on an iPhone, write a note there, and select Continue.
 
 ---
 
@@ -666,8 +750,12 @@ and a window that begins in the middle of a scan does not cost the round; hidden
   do not observe closed tickets, so those wait for their turn, as above.
 - **A source that is switched off,** or whose repository or account is. Its items show their number. Their last titles are back when it is
   switched on, and items that never had one get it at the next scan.
+<<<<<<< HEAD
 - **Migration order.** The posting migrations moved to V194 through V196 after the base reached V193. Verify an upgrade from V193. V168 remains reserved. A database that ran V172 first refuses to start when one of them
   arrives (docs/HISTORY.md, "Merge order"). Nothing in CI catches that, because CI always starts from an empty database.
+=======
+- **Migration order.** Verify an upgrade from orchestrator V193 and worker V14. Parked publications use orchestrator V194 through V197 and worker V15.
+>>>>>>> spire-base-c1a80ae60ffc0b2390cdb4f902d991439547f93e
 - **The time of a change.** That each tracker moves `updated_at` (Jira: `updated`) when a title changes is an assumption and
   not measured. GitHub gives whole seconds, so of two reads with the same time the one that finishes last wins until the next scan.
 - **A busy item.** A row that another transaction holds is skipped, and the scan still goes on. The title comes at a later scan.
@@ -1458,6 +1546,12 @@ the other; (5) on the first real 429 record its status, pairs and Codex's exit h
   reload and use Back and Forward. Switch between two repository links on a slow connection.
   Confirm that Refresh and a live status change update only the displayed repository and that
   the viewer makes no request to `/api/work-sources`.
+
+## Reviews opens on open pull requests (2026-12-27)
+
+- **The claim:** the list opens on open pull requests, keeps its filters over a refresh and Back, and a review's back link
+  returns to them. **Why nothing catches it:** the server and the screen are tested apart, and no test runs a real
+  browser. **Evidence:** the same steps on a running stack.
 
 ## Server pages (2026-12-02)
 
@@ -3961,6 +4055,54 @@ scan finds it. Replay each route and check for a single gate under an approval
 policy. Confirm a denied actor cannot admit either fresh control item. Record both
 account windows in the [live table](factory/REQUEST-BASELINE.md#live-account-comparison).
 
+## Review repair publication refusals (2026-12-23)
+
+Live verification is pending. The forge fault on artyomsv/code-spire#648 has not been reproduced.
+Leave the item for artyomsv/code-spire#641 untouched until deployment. An operator will then select
+Recheck and record the observed transition and round without manual cleanup or a forced push.
+
+The one- and two-second pauses, the lease race, and read-only recovery after a worker restart
+still need live verification on Docker and Kubernetes. Observe the permit deadline, push count,
+destination head and single return to review on a disposable repair. Also check explicit Stop
+during a pause and a failed branch read followed by recovery.
+
+Live verification is pending for an unread Kubernetes publisher log. Confirm that recovery waits
+for permit expiry, keeps the claim on an inconclusive read and records non-delivery only when
+the original head is observed. With more than 20 pending claims, verify that inconclusive reads
+on the first page leave later claims reachable on the next pass.
+
+Live proof of parking is pending. On a disposable repair, exhaust retries with the original head
+unchanged. Restart the worker before notification and again after acknowledgement. Verify the
+same retained checkpoint, one charge, one hand-off and no new writer. Check storage loss and Stop
+separately on both runtimes, including cleanup after an in-flight write settles.
+
+Also pending live verification are delayed acknowledgements after renewal, a returned pre-upgrade permit,
+store-only recovery on Kubernetes with and without the bound anchor, cancellation from another host and Recheck after a policy save.
+
+Live proof of Push again is pending. After a permit returns unused and its publisher is removed,
+verify that a renewal can publish or expire once with the original lease. Also verify an unclaimed permit after expiry, a lost
+acknowledgement and read-only recovery after the build storage disappears on each runtime.
+Confirm that a permanent refusal allows Recheck only with evidence of the unchanged branch.
+On a disposable repair, restart the worker, then have
+two administrators submit the same offer. Check for one accepted delivery, one original build
+charge and one review of the delivered commit. Repeat with a matching remote head, a changed
+path rule and a second exhaustion. Check the dashboard after storage loss and Stop. On
+Kubernetes confirm the previous writer pod is absent before the permit annotation changes.
+
+Live proof of same-head Recheck is pending. On disposable items, test both a parked repair
+and a conflict repair refused before publication. Race Recheck with Push again and Stop.
+Confirm a single decision, release of the old hold, retained usage and a fresh assessment of
+the current checks, findings and conflict. Verify the limit hand-off on an exhausted item.
+Leave artyomsv/code-spire#641 and artyomsv/code-spire#648 for operator verification after deployment.
+
+**0.3.6 upgrade proof pending, operator only.** After deployment, open the existing item for
+artyomsv/code-spire#641. Record its generation, usage and eight-target round at `379ecd36`.
+Choose **Recheck and resume** once. On artyomsv/code-spire#648 record the observed transition,
+current head, replacement round ID and repair kind. Verify that the old round is superseded,
+the generation and earlier charges remain intact and only one new repair starts. If blocked,
+record the reason and leave the proof pending. Do not readmit, delete rows or force the branch.
+Keep remote messages and credentials out of the evidence.
+
 ## Request use of a tracker scan (2026-12-24, artyomsv/code-spire#638)
 
 Proven in CI against WireMock and PostgreSQL only. No deployment has run V179, and no account window was measured before or
@@ -4073,7 +4215,7 @@ subscription price and tooltip, with real spend above it on mixed items. For inc
 over each subtotal or dash and check the missing-call count. Confirm any unknown usage warning remains
 visible alongside the price.
 
-On the detail page, follow Run history links for specification, plan, build and retry runs across
+On the detail page, follow the links of the Build step's run table for specification, plan, build and retry runs across
 attempts. Compare each price and tooltip with Runs, including an unlisted subscription run. Check
 that pending dispatches have no price and held builds retain their links. When a missing price
 arrives, verify the row and the item total refresh together without a manual reload.

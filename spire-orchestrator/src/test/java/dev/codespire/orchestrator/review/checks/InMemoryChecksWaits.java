@@ -77,14 +77,6 @@ class InMemoryChecksWaits extends ChecksWaitStore {
     }
 
     @Override
-    public boolean markWaiting(String reviewId, int round) {
-        ChecksWait row = rows.get(reviewId);
-        boolean waiting = row != null && row.round() == round && row.stage() == Stage.WAITING && isCurrent(row);
-        if (waiting) shownWaiting.add(round);
-        return waiting;
-    }
-
-    @Override
     public boolean claim(ChecksWait claimed) {
         ChecksWait row = rows.get(claimed.reviewId());
         if (row == null || row.round() != claimed.round() || row.stage() != Stage.WAITING || !isCurrent(row)) return false;

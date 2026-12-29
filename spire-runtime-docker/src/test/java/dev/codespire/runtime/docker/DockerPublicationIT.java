@@ -30,6 +30,8 @@ class DockerPublicationIT {
         RunHandle handle = runtime.createHeld(spec, KEY);
         assertEquals(0, runtime.salvage(handle).exitCode());
         DockerRunRuntime restarted = new DockerRunRuntime();
+        assertTrue(restarted.publicationRetained(handle, KEY));
+        assertFalse(restarted.publicationRetained(handle, OTHER));
         assertTrue(restarted.publicationHeld(handle));
         assertThrows(IllegalStateException.class, () -> restarted.destroy(handle));
         assertEquals(3, containers(handle.runId()).size());
@@ -65,6 +67,23 @@ class DockerPublicationIT {
             assertEquals(started, runtime.client().inspectContainerCmd(handle.providerRunId()).exec().getState().getStartedAt());
             assertTrue(runtime.publicationHeld(handle), "publication observation does not discard work before the durable result");
         }
+    }
+
+    @Test void recoveryCannotRecreateAMissingWriterAndItsProbeIsTemporary() {
+        RunUnitSpec spec = unit("probe", "true", "true");
+        RunHandle handle = runtime.createHeld(spec, KEY);
+        runtime.salvage(handle);
+        var probe = spec.withPublisher(new ContainerSpec("alpine:3.20", List.of("sh", "-c", "test ! -e /handoff && echo TEST-observed"),
+                Map.of("SPIRE_OBSERVE_HEAD", "a".repeat(40)), spec.publisher().mounts()));
+        List<String> lines = new ArrayList<>();
+        UUID permit = UUID.randomUUID();
+        runtime.destroyHeld(handle, KEY);
+        runtime.publishHeld(handle, KEY, permit, probe, lines::add);
+        assertTrue(lines.isEmpty());
+        runtime.reconcileHeld(new dev.codespire.runtime.PublicationRuntime.Observation(handle, KEY, permit, probe), lines::add);
+        assertTrue(lines.contains("TEST-observed"));
+        assertTrue(containers(handle.runId()).isEmpty());
+        assertTrue(volumes(handle.runId()).isEmpty());
     }
 
     @Test void anotherBindingCannotPublishOrDiscardTheWorkspace() {
@@ -186,6 +205,7 @@ class DockerPublicationIT {
         for (var container : containers(handle.runId())) runtime.client().removeContainerCmd(container.getId()).withForce(true).exec();
         assertEquals(0, containers(handle.runId()).size());
         assertEquals(2, volumes(handle.runId()).size());
+        assertFalse(new DockerRunRuntime().publicationRetained(handle, KEY));
         assertTrue(new DockerRunRuntime().publicationHeld(handle));
         assertThrows(IllegalStateException.class, () -> runtime.destroy(handle));
         runtime.destroyHeld(handle, KEY);

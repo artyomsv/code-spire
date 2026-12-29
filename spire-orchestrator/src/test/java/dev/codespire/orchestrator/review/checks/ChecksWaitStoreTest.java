@@ -72,7 +72,6 @@ class ChecksWaitStoreTest {
         assertEquals("admitted:1:null", row());
         execute("UPDATE review_checks_wait SET state = 'waiting' WHERE review_id = ?", reviewId);
         assertFalse(store.claim(admitted.at(Stage.STARTING)), "no outcome for a run that is not current");
-        assertFalse(store.markWaiting(reviewId, 1));
         assertEquals(header, header());
     }
 
@@ -108,7 +107,6 @@ class ChecksWaitStoreTest {
         store.register(wait.at(Stage.ADMITTED));
         assertTrue(store.waitingOn(repositoryId, HEAD).isEmpty());
         assertFalse(store.claim(wait.at(Stage.STARTING)));
-        assertFalse(store.markWaiting(reviewId, 1));
         assertFalse(store.ready(new ChecksWait.Run(reviewId, HEAD, 2)));
         assertFalse(store.ready(new ChecksWait.Run(reviewId, NEXT_HEAD, 1)));
         assertTrue(store.ready(new ChecksWait.Run(reviewId, HEAD, 1)));
@@ -163,17 +161,6 @@ class ChecksWaitStoreTest {
                 return rows.getString(1) + ":" + rows.getString(2) + ":" + rows.getString(3);
             }
         }
-    }
-
-    /** The waiting status is written only while that very round waits, never over a later status. */
-    @Test
-    void theWaitingStatusIsShownOnlyWhileThatRoundWaits() {
-        ChecksWait wait = wait(HEAD, 1, Instant.now());
-        startWaiting(wait);
-        assertFalse(store.markWaiting(reviewId, 2), "another round");
-        assertTrue(store.markWaiting(reviewId, 1));
-        store.claim(wait.at(Stage.STARTING));
-        assertFalse(store.markWaiting(reviewId, 1), "its start was claimed");
     }
 
     /** A newer run's wait replaces the row; the older run's completion and drop leave it alone. */

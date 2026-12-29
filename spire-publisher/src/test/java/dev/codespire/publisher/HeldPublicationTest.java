@@ -18,16 +18,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Real Git refs prove the hold; publisher log wording alone would also pass a push-then-refuse bug. */
-class HeldPublicationTest {
-    @TempDir Path dir;
-    final ByteArrayOutputStream output = new ByteArrayOutputStream();
-    final OutcomeWriter outcomes = new OutcomeWriter(new PrintStream(output, true, StandardCharsets.UTF_8));
-    static final Instant NOW = Instant.parse("2026-09-14T12:00:00Z");
-    static final String BRANCH = "spire/TEST-held-publication";
-
-    @AfterEach void release() { PublishRepo.releaseAllPackWindows(); }
-
+class HeldPublicationTest extends HeldPublisherFixture {
     @Test void heldCheckpointLeavesTheRemoteUnchanged() throws Exception {
         Fixture f = fixture();
         Path bundle = f.bundle("work.txt", "TEST work");
@@ -259,73 +250,4 @@ class HeldPublicationTest {
         assertFalse(lines.contains("\"empty\""), lines);
     }
 
-    private PublisherConfig config(Fixture f) {
-        return new PublisherConfig(f.origin.toUri().toString(), "main", f.base, BRANCH, List.of(), 10_000_000L, null, dir, null);
-    }
-
-    private PublicationPolicy permit(String head, Clock clock) {
-        return PublicationPolicy.permitted(head, NOW, NOW.plusSeconds(60), clock);
-    }
-
-    private PublishCycle cycle(PublishRepo repo, Fixture f, PublicationPolicy policy, List<String> paths) {
-        return new PublishCycle(repo, f.base, BRANCH, paths, 10_000_000L, null, outcomes, policy);
-    }
-
-    private Fixture fixture() throws Exception {
-        Path origin = Files.createDirectory(dir.resolve("origin.git"));
-        git(origin, "init", "--bare", "--initial-branch=main");
-        Path work = dir.resolve("TEST-work");
-        git(dir, "clone", origin.toUri().toString(), work.toString());
-        git(work, "config", "user.email", "TEST@example.invalid");
-        git(work, "config", "user.name", "TEST fixture");
-        Files.writeString(work.resolve("README.md"), "TEST base");
-        git(work, "add", ".");
-        git(work, "commit", "-m", "TEST base");
-        git(work, "push", "origin", "main");
-        String base = git(work, "rev-parse", "HEAD");
-        git(work, "checkout", "-b", BRANCH);
-        return new Fixture(origin, work, base);
-    }
-
-    private final class Fixture {
-        final Path origin, work;
-        final String base;
-        int bundles;
-        Fixture(Path origin, Path work, String base) { this.origin = origin; this.work = work; this.base = base; }
-        Path bundle(String name, String text) throws Exception {
-            Files.writeString(work.resolve(name), text);
-            git(work, "add", ".");
-            git(work, "commit", "-m", "TEST checkpoint");
-            Path bundle = dir.resolve(++bundles + ".bundle");
-            git(work, "bundle", "create", bundle.toString(), base + "..HEAD");
-            return bundle;
-        }
-        PublishRepo publisher(String name) throws Exception {
-            return PublishRepo.cloneBranch(origin.toUri().toString(), "main", dir.resolve(name), null);
-        }
-    }
-
-    private static String ref(Path repo, String branch) throws Exception {
-        Process p = new ProcessBuilder("git", "rev-parse", "--verify", "--quiet", "refs/heads/" + branch)
-                .directory(repo.toFile()).redirectErrorStream(true).start();
-        String output = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
-        return p.waitFor() == 0 ? output : "";
-    }
-
-    private static String git(Path cwd, String... args) throws Exception {
-        var command = new ProcessBuilder("git");
-        command.command().addAll(List.of(args));
-        Process p = command.directory(cwd.toFile()).redirectErrorStream(true).start();
-        String output = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
-        assertEquals(0, p.waitFor(), output);
-        return output;
-    }
-
-    private static final class MutableClock extends Clock {
-        Instant now;
-        MutableClock(Instant now) { this.now = now; }
-        public ZoneId getZone() { return ZoneOffset.UTC; }
-        public Clock withZone(ZoneId zone) { return this; }
-        public Instant instant() { return now; }
-    }
 }

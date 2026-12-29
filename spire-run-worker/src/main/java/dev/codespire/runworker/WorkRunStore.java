@@ -12,7 +12,7 @@ import javax.sql.DataSource;
 import java.sql.*;
 import java.util.*;
 
-/** Encrypted execution, topology and two-result outbox. Every paid or publishing claim precedes IO. */
+/** Encrypted execution, topology and independently acknowledged results. Every paid or publishing claim precedes IO. */
 @ApplicationScoped
 public class WorkRunStore {
     @Inject DataSource dataSource;
@@ -26,12 +26,12 @@ public class WorkRunStore {
     /** @param publishedOn the host that claimed the last permit; null when none did, or an older worker */
     public record Held(RunCommand.ExecuteWorkRun execution, RunUnitSpec unit, String unitId,
                        String state, RunResult.RunWorkReady ready, RunResult terminal,
-                       RunCommand.PublishWorkRun permit, java.time.Instant updatedAt, String publishedOn) {
+                       RunCommand.PublishWorkRun permit, java.time.Instant updatedAt, String publishedOn, boolean parkedChecked) {
         /** A row that names no host of a publication. */
         public Held(RunCommand.ExecuteWorkRun execution, RunUnitSpec unit, String unitId, String state,
                     RunResult.RunWorkReady ready, RunResult terminal, RunCommand.PublishWorkRun permit,
                     java.time.Instant updatedAt) {
-            this(execution, unit, unitId, state, ready, terminal, permit, updatedAt, null);
+            this(execution, unit, unitId, state, ready, terminal, permit, updatedAt, null, false);
         }
     }
 
@@ -140,25 +140,43 @@ public class WorkRunStore {
         }
     }
 
-    public void terminal(RunResult result) {
-        if (!(result instanceof RunResult.RunFinished || result instanceof RunResult.RunFailed))
-            throw new IllegalArgumentException("A terminal result is required");
+    /** A ready row read before revocation may since have claimed a publisher. Only observation can end that claim. */
+    public void cancelReady(RunResult cancellation) {
         update("""
-                UPDATE runworker.work_run SET final_result=?,state='finished',release_pending=?,updated_at=now()
-                WHERE run_id=? AND final_result IS NULL
-                """, encode(result.runId(), "final", result),
-                result instanceof RunResult.RunFinished finished && finished.pushedRef()!=null
-                        && !finished.agentUnobserved(), result.runId());
+                UPDATE runworker.work_run SET final_result=?,state='finished',updated_at=now()
+                WHERE run_id=? AND state='ready' AND final_result IS NULL
+                """, encode(cancellation.runId(), "final", cancellation), cancellation.runId());
+    }
+
+    public void terminal(RunResult result) {
+        finish(result, null);
     }
 
     /** What a recovery may settle. Another arm can say nothing about a publication, and another host only that it is lost. */
     public List<Held> unfinished(java.time.Instant staleBefore) {
-        List<Held> held = new ArrayList<>();
-        try (Connection c=dataSource.getConnection(); PreparedStatement ps=UnfinishedRows.unfinished(c, this, staleBefore)) {
-            try(ResultSet rows=ps.executeQuery()){while(rows.next())held.add(read(rows));}
-        } catch(SQLException e){throw database(e);}
-        return List.copyOf(held);
+        return recovery.unfinished(this, staleBefore);
     }
+
+    boolean finish(RunResult result, UUID attempt) {
+        if (!(result instanceof RunResult.RunFinished || result instanceof RunResult.RunFailed))
+            throw new IllegalArgumentException("A terminal result is required");
+        return update("""
+                UPDATE runworker.work_run SET final_result=?,state='finished',release_pending=?,updated_at=now()
+                WHERE run_id=? AND final_result IS NULL AND state<>'parked'
+                  AND (?::uuid IS NULL OR (state='publishing' AND permit_id=?))
+                """, encode(result.runId(), "final", result),
+                result instanceof RunResult.RunFinished finished && finished.pushedRef()!=null
+                        && !finished.agentUnobserved(), result.runId(), attempt, attempt) == 1;
+    }
+
+    public boolean park(Held held) { return new ParkedOutbox(this).park(held); }
+    public void dropParked(Held held, RunResult result) { new ParkedOutbox(this).dropParked(held, result); }
+    void inspect(Held held, java.util.function.Function<Held, ParkedOutbox.Storage> check) {
+        new ParkedOutbox(this).check(held, check);
+    }
+
+    private final WorkRecoveryPage recovery = new WorkRecoveryPage();
+    List<Held> parkedDue() { return recovery.parkedDue(this); }
 
     /** The owed removals that this worker can do or may record ({@link HeldHosts#MAY_BE_RECORDED_GONE}). */
     public List<Held> awaitingRelease() {
@@ -249,11 +267,19 @@ public class WorkRunStore {
         return List.copyOf(results);
     }
 
+    List<RunResult> pendingParked() {
+        return new ParkedOutbox(this).pending();
+    }
+
     boolean isUnsent(String runId) {
         try (Connection c = dataSource.getConnection()) { return HeldBuildRows.isUnsent(c, runId, leases.ownerId()); } catch (SQLException e) { throw database(e); }
     }
 
     public void acknowledged(RunResult result) {
+        if (result instanceof dev.codespire.contract.event.RunPublicationParked parked) {
+            new ParkedOutbox(this).acknowledge(parked);
+            return;
+        }
         if (result instanceof RunResult.RunWorkReady) {
             update("UPDATE runworker.work_run SET ready_sent_at=now() WHERE run_id=? AND ready_result IS NOT NULL", result.runId());
         } else {
@@ -268,7 +294,8 @@ public class WorkRunStore {
                 decode(id, "ready", row.getBytes("ready_result"), RunResult.RunWorkReady.class),
                 decode(id, "final", row.getBytes("final_result"), RunResult.class),
                 decode(id, "permit", row.getBytes("permit"), RunCommand.PublishWorkRun.class),row.getTimestamp("updated_at").toInstant(),
-                row.getString("published_on"));
+                row.getString("published_on"),
+                row.getTimestamp("parked_checked_at") != null);
     }
 
     byte[] encode(String id, String slot, Object value) {
@@ -276,13 +303,13 @@ public class WorkRunStore {
         catch (java.io.IOException e) { throw new IllegalStateException("Cannot encode retained work", e); }
     }
 
-    private <T> T decode(String id, String slot, byte[] value, Class<T> type) {
+    <T> T decode(String id, String slot, byte[] value, Class<T> type) {
         if (value == null) return null;
         try { return mapper.readValue(encryption.decrypt(value, "held-work:" + id + ":" + slot), type); }
         catch (java.io.IOException e) { throw new IllegalStateException("Cannot decode retained work", e); }
     }
 
-    private int update(String sql, Object... args) {
+    int update(String sql, Object... args) {
         try (Connection c = dataSource.getConnection()) { return changed(c, sql, args); }
         catch (SQLException e) { throw database(e); }
     }
@@ -294,7 +321,7 @@ public class WorkRunStore {
         }
     }
 
-    private static IllegalStateException database(SQLException e) {
+    static IllegalStateException database(SQLException e) {
         return new IllegalStateException("Retained work could not be recorded", e);
     }
 }

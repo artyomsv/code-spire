@@ -98,9 +98,7 @@ public final class PublisherOutcome {
     /** Whether the last checkpoint said the build committed nothing (M4 slice 3, §6.7). */
     private boolean checkpointEmpty;
 
-    private String failureCause;
-
-    private String failureDetail;
+    private PublisherFailureReport failure;
 
     private boolean failedAfterPush;
 
@@ -116,29 +114,38 @@ public final class PublisherOutcome {
         try {
             node = JSON.readTree(line);
         } catch (JsonProcessingException e) {
-            LOG.debugf("publisher wrote a non-JSON line, skipped: %s", e.getOriginalMessage());
+            LOG.debug("publisher wrote a non-JSON line, skipped");
             return;
         }
         if (node == null || !node.isObject()) {
             return;
         }
         evidence.accept(node);
+        // A publisher can report a generic finish/close error after a terminal refusal.
+        if (failure != null && "PUSH_REJECTED".equals(failure.cause())) return;
+        report(node);
+    }
+
+    boolean unchanged() { return failure != null && failure.unchanged(); }
+
+    private void checkpoint(JsonNode node) {
+        String head = node.path("head").asText("");
+        if (!head.matches("[0-9a-f]{40}")) {
+            checkpointHead = null;
+            checkpointEmpty = false;
+            failure = new PublisherFailureReport("PUBLISHER_FAILED", "The publisher checkpoint did not carry a full head", false);
+            failedAfterCheckpoint = true;
+            return;
+        }
+        checkpointHead = head;
+        checkpointEmpty = node.path("empty").asBoolean(false);
+        paths.changed(node.path("changed"));
+        failedAfterCheckpoint = false;
+    }
+
+    private void report(JsonNode node) {
         switch (node.path("event").asText("")) {
-            case "checkpoint" -> {
-                String head = node.path("head").asText("");
-                if (!head.matches("[0-9a-f]{40}")) {
-                    checkpointHead = null;
-                    checkpointEmpty = false;
-                    failureCause = "PUBLISHER_FAILED";
-                    failureDetail = "The publisher checkpoint did not carry a full head";
-                    failedAfterCheckpoint = true;
-                    break;
-                }
-                checkpointHead = head;
-                checkpointEmpty = node.path("empty").asBoolean(false);
-                paths.changed(node.path("changed"));
-                failedAfterCheckpoint = false;
-            }
+            case "checkpoint" -> checkpoint(node);
             case "pushed" -> {
                 pushedRef = node.path("ref").asText(null);
                 paths.changed(node.path("changed"));
@@ -148,12 +155,7 @@ public final class PublisherOutcome {
                 paths.blocked(node.path("blocked"));
                 paths.changed(node.path("changed"));
             }
-            case "failed" -> {
-                failureCause = node.path("cause").asText("PUBLISHER_FAILED");
-                failureDetail = node.path("detail").asText("");
-                failedAfterPush = pushedRef != null && !NON_TERMINAL_CAUSES.contains(failureCause);
-                failedAfterCheckpoint = checkpointHead != null && !NON_TERMINAL_CAUSES.contains(failureCause);
-            }
+            case "failed" -> failed(node);
             case "nothing_to_publish" -> nothingToPublish = true;
             case "artifact" -> artifact.single(node);
             case "artifact_part" -> artifact.part(node);
@@ -166,6 +168,12 @@ public final class PublisherOutcome {
         }
     }
 
+    private void failed(JsonNode node) {
+        failure = PublisherFailureReport.parse(node);
+        failedAfterPush = pushedRef != null && !NON_TERMINAL_CAUSES.contains(failure.cause());
+        failedAfterCheckpoint = checkpointHead != null && !NON_TERMINAL_CAUSES.contains(failure.cause());
+    }
+
     /**
      * Whether a publisher that runs after the agent said how it ended: a push, a refusal, a failure, or nothing to
      * publish. False means its log was lost or it died, and then nobody knows whether it pushed. An unreadable bundle is
@@ -173,7 +181,7 @@ public final class PublisherOutcome {
      */
     boolean publicationReported() {
         return nothingToPublish || pushedRef != null || refused()
-                || (failureCause != null && !NON_TERMINAL_CAUSES.contains(failureCause));
+                || (failure != null && !NON_TERMINAL_CAUSES.contains(failure.cause()));
     }
 
     /** Whether a commit of this run reached the forge, or null when what the publisher said does not settle it. */
@@ -184,7 +192,7 @@ public final class PublisherOutcome {
     /** Whether a held build's gate said how it ended: a checkpoint, no build at all, a refusal or a failure of its own. */
     boolean gateAnswered() {
         return checkpointHead != null || nothingToPublish || refused()
-                || (failureCause != null && !NON_TERMINAL_CAUSES.contains(failureCause));
+                || (failure != null && !NON_TERMINAL_CAUSES.contains(failure.cause()));
     }
 
     /** What the unit said about sending its work to a build store. */
@@ -223,11 +231,11 @@ public final class PublisherOutcome {
     }
 
     public Optional<String> failureCause() {
-        return Optional.ofNullable(failureCause);
+        return Optional.ofNullable(failure).map(PublisherFailureReport::cause);
     }
 
     public String failureDetail() {
-        return failureDetail == null ? "" : failureDetail;
+        return failure == null ? "" : failure.detail();
     }
 
     /** The specification or plan a read-only run handed over; empty when none arrived or it was over the cap. */

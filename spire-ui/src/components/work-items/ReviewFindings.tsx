@@ -1,22 +1,15 @@
-import { useQuery } from '@tanstack/react-query';
-import { ExternalLink } from 'lucide-react';
 import { Link } from 'react-router';
 import { BLOCK_APPROVAL_AT_LABEL, type WorkItemDetail } from '../../api';
 import { POSTED_LABEL } from '../../postedVerdict';
 import { STATUS_LABEL, safeHttpUrl } from '../../render';
-import { workKeys } from './workQueries';
-import { deliveredPullRequest, recordedReviewPage, reviewPage, workItemReview, type ItemReview, type ReviewFindingLine, type ReviewFindingState } from './workReviewApi';
+import BigNumber from './BigNumber';
+import FindingRows from './FindingRows';
+import Fold from './Fold';
+import { plural } from './roundWords';
+import { useItemReview } from './useItemReview';
+import { isOpenFinding, recordedReviewPage, reviewPage, type ItemReview, type ReviewFindingLine } from './workReviewApi';
 
 type Item = Pick<WorkItemDetail, 'id' | 'generation' | 'progress' | 'pullRequest'>;
-
-const STATE_WORDS: Record<ReviewFindingState, string> = { new: 'new', still_open: 'still open', fixed: 'fixed', declined: 'declined',
-  acknowledged: 'acknowledged', superseded: 'superseded', not_posted: 'not posted' };
-
-/** The colours the review page gives the same states. */
-const STATE_CLASS: Record<ReviewFindingState, string> = { new: 'recon-new', still_open: 'recon-still-open', fixed: 'recon-resolved',
-  declined: 'recon-acknowledged', acknowledged: 'recon-acknowledged', superseded: 'recon-superseded', not_posted: 'recon-unchanged' };
-
-const isOpen = (finding: ReviewFindingLine) => finding.state === 'new' || finding.state === 'still_open';
 
 /**
  * The newest review of the item's pull request (artyomsv/code-spire#624): its verdict and round, what blocks approval,
@@ -24,22 +17,18 @@ const isOpen = (finding: ReviewFindingLine) => finding.state === 'new' || findin
  * from the review at each read and are never part of the item, because they may quote source.
  */
 export default function ReviewFindings({ item }: { item: Item }) {
-  const pullRequest = deliveredPullRequest(item);
-  const read = useQuery({ queryKey: workKeys.reviewOf(item.id, item.generation, pullRequest?.number ?? null),
-    queryFn: () => workItemReview(item.id), enabled: pullRequest !== null });
+  const { pullRequest, read, review, own } = useItemReview(item);
   if (!pullRequest) return null;
   if (!read.data) {
     return read.error ? <Unavailable item={item} error={read.error} />
       : <p className="prov-note" role="status" aria-busy="true">Loading the review…</p>;
   }
-  const { review } = read.data;
-  // The server reads the item again, so it can already answer for a pull request this page does not show yet.
-  if (review && review.pr !== pullRequest.number) {
+  if (review && !own) {
     return <p className="factory-note" role="status">The newest review is of pull request #{review.pr}. Refresh the workflow to see it.</p>;
   }
   return <>
     {read.error && <p className="prov-error" role="alert">These findings may be out of date: {String(read.error)}</p>}
-    {review ? <Review review={review} /> : <p className="factory-note">The reviewer has not seen this pull request yet.</p>}
+    {own ? <Review review={own} /> : <p className="factory-note">The reviewer has not seen this pull request yet.</p>}
   </>;
 }
 
@@ -52,68 +41,67 @@ function Unavailable({ item, error }: { item: Item; error: Error }) {
   </>;
 }
 
-function Review({ review }: { review: ItemReview }) {
-  const open = review.findings.filter(isOpen);
-  const kept = review.findings.filter(finding => finding.state === 'not_posted');
-  const closed = review.findings.filter(finding => !isOpen(finding) && finding.state !== 'not_posted');
+function VerdictLine({ review }: { review: ItemReview }) {
   const url = safeHttpUrl(review.url ?? undefined);
-  return <section aria-label="Newest review">
-    <p className="factory-note">
-      <strong>{review.verdict ? POSTED_LABEL[review.verdict] : STATUS_LABEL[review.status] ?? review.status}</strong>
-      {review.round !== null && <> · round {review.round}</>}
-      {open.length > 0 && <> · {open.length} open, {review.blocking} blocking ({BLOCK_APPROVAL_AT_LABEL[review.blockApprovalAt]})</>}
-      {url && <> · <a href={url} target="_blank" rel="noreferrer">Open the review</a></>}
-      {' · '}<Link to={reviewPage(review.workspace, review.slug, review.pr)}>Review page</Link>
-    </p>
+  return <p className="verdict-line">
+    <strong>{review.verdict ? POSTED_LABEL[review.verdict] : STATUS_LABEL[review.status] ?? review.status}</strong>
+    {review.round !== null && <> · round {review.round}</>}
+    {url && <> · <a href={url} target="_blank" rel="noreferrer">Open the review</a></>}
+    {' · '}<Link to={reviewPage(review.workspace, review.slug, review.pr)}>Review page</Link>
+  </p>;
+}
+
+/** "45 suggestions, 2 nits": what the findings that do not block are. */
+function kindsOf(others: ReviewFindingLine[]): string {
+  const count = (severity: ReviewFindingLine['sev']) => others.filter(({ sev }) => sev === severity).length;
+  return (['critical', 'warning', 'suggestion', 'nit'] as const).filter(severity => count(severity) > 0)
+    .map(severity => plural(count(severity), severity)).join(', ');
+}
+
+/** The two numbers first. What blocks is the server's answer, never the severity's. */
+function FindingCounts({ review, open }: { review: ItemReview; open: ReviewFindingLine[] }) {
+  const others = open.filter(finding => !finding.blocking);
+  const blocking = review.blocking ?? 0;
+  return <>
+    <BigNumber value={blocking} label={blocking === 1 ? 'finding blocks approval' : 'findings block approval'} note={BLOCK_APPROVAL_AT_LABEL[review.blockApprovalAt]} />
+    <BigNumber value={others.length} label={others.length === 1 ? 'does not block' : 'do not block'} note={kindsOf(others)} />
+  </>;
+}
+
+function Review({ review }: { review: ItemReview }) {
+  const open = review.findings.filter(isOpenFinding);
+  const others = open.filter(finding => !finding.blocking);
+  const isMinor = ({ sev }: ReviewFindingLine) => sev === 'suggestion' || sev === 'nit';
+  const isNothingOpen = open.length === 0 && !review.unreadable && (review.status === 'completed' || review.round !== null);
+  const kept = review.findings.filter(finding => finding.state === 'not_posted');
+  const closed = review.findings.filter(finding => !isOpenFinding(finding) && finding.state !== 'not_posted');
+  return <section aria-label="Newest review"><Fold title="Findings" isOpen
+    end={open.length > 0 && <>{review.blocking ?? 0} {review.blocking === 1 ? 'blocks' : 'block'} approval · {others.length} more</>}>
+    <div className="numbers">
+      {open.length > 0 && <FindingCounts review={review} open={open} />}
+      {isNothingOpen && <p>No open findings.</p>}
+      <div className="numbers-end"><Standing review={review} /></div>
+    </div>
     {review.unreadable && <p className="prov-error" role="alert">The stored findings of this review cannot be read, so it is not known what is open.</p>}
-    <Standing review={review} />
-    {open.length > 0 ? <Findings label="Open findings" findings={open} />
-      : !review.unreadable && (review.status === 'completed' || review.round !== null) && <p className="factory-note">No open findings.</p>}
-    {closed.length > 0 && <details className="resolved-group"><summary>Closed ({closed.length})</summary>
-      <div className="resolved-group-body"><Findings label="Closed findings" findings={closed} /></div>
-    </details>}
-    {kept.length > 0 && <details className="resolved-group"><summary>Not posted ({kept.length})</summary>
-      <div className="resolved-group-body">
-        <p className="prov-sub">These findings do not block and have no comment. A later commit may have fixed them.</p>
-        <Findings label="Findings not posted" findings={kept} />
-      </div>
-    </details>}
-  </section>;
+    <FindingRows label="Blocks approval" tone="crit" findings={open.filter(finding => finding.blocking)} isOpen />
+    <FindingRows label="Does not block" tone="warn" findings={others.filter(finding => !isMinor(finding))} />
+    <FindingRows label="Suggestions" tone="blue" findings={others.filter(({ sev }) => sev === 'suggestion')} />
+    <FindingRows label="Nits" tone="muted" findings={others.filter(({ sev }) => sev === 'nit')} />
+    <FindingRows label="Closed" tone="muted" findings={closed} />
+    <FindingRows label="Not posted" tone="muted" findings={kept} note="These findings do not block and have no comment. A later commit may have fixed them." />
+    <VerdictLine review={review} />
+  </Fold></section>;
 }
 
 /** Why the list may not be about the newest commit, or not be whole. */
 function Standing({ review }: { review: ItemReview }) {
   if (review.status === 'reviewing' || review.status === 'waiting_for_checks') {
-    return <p className="factory-note">{review.status === 'reviewing' ? 'A review is running.' : 'The next review waits for the checks.'}
-      {' '}Findings may be from the review before it, and the list changes when it finishes.</p>;
+    const next = review.status === 'reviewing' ? 'A review is running.' : 'The next review starts when CI passes.';
+    return <p>{review.round !== null && `This list is from round ${review.round}. `}{next} Then the list changes.</p>;
   }
   if (review.status !== 'completed') {
-    return <p className="factory-note">The newest review has no posted result: {STATUS_LABEL[review.status] ?? review.status}. Findings may come from this attempt or an earlier review.</p>;
+    return <p>The newest review has no posted result: {STATUS_LABEL[review.status] ?? review.status}. Findings may come from this attempt or an earlier review.</p>;
   }
-  return review.degraded ? <p className="factory-note">The review did not finish completely, so findings may be missing.</p> : null;
+  return review.degraded ? <p>The review did not finish completely, so findings may be missing.</p> : null;
 }
 
-function Findings({ label, findings }: { label: string; findings: ReviewFindingLine[] }) {
-  return <div role="list" aria-label={label}>
-    {findings.map((finding, index) => <Finding key={`${finding.state}:${finding.loc}:${index}`} finding={finding} />)}
-  </div>;
-}
-
-function Finding({ finding }: { finding: ReviewFindingLine }) {
-  const url = safeHttpUrl(finding.url ?? undefined);
-  const text = finding.message || 'No text recorded';
-  return <div role="listitem" className={`finding recon-item ${STATE_CLASS[finding.state] ?? ''} ${finding.sev}`}>
-    <div className="stripe"></div>
-    <div className="fbody">
-      <div className="frow">
-        <span className="sev">{finding.sev}</span>
-        {finding.blocking && <span className="chip warn">blocks approval</span>}
-        <span className="loc">{finding.loc}</span>
-        <span className="recon-verdict">{STATE_WORDS[finding.state] ?? finding.state}{finding.round !== null && ` in round ${finding.round}`}</span>
-      </div>
-      <div className="msg">{url
-        ? <a href={url} target="_blank" rel="noreferrer">{text} <ExternalLink size={12} aria-hidden="true" /></a>
-        : text}</div>
-    </div>
-  </div>;
-}

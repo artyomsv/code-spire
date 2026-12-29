@@ -51,7 +51,7 @@ public final class VerifyPrepareMain {
             maxBytes = Long.parseLong(Env.required(env, "SPIRE_BUNDLE_MAX_BYTES"));
         } catch (RuntimeException misconfigured) {
             new OutcomeWriter(stdout).hiding(StoreSettings.secretsIn(env))
-                    .failed("PUBLISHER_MISCONFIGURED", misconfigured.getMessage());
+                    .failed("PUBLISHER_MISCONFIGURED", Env.diagnostic(misconfigured, "The preparation configuration is invalid"));
             return MISCONFIGURED;
         }
         OutcomeWriter outcome = new OutcomeWriter(stdout, username, secret).hiding(StoreSettings.secretsIn(env));
@@ -70,11 +70,11 @@ public final class VerifyPrepareMain {
             outcome.prepared(head);
             return PREPARED;
         } catch (CheckpointMissingException missing) {
-            outcome.failed("CHECKPOINT_MISSING", missing.getMessage());
+            outcome.failed("CHECKPOINT_MISSING", "The checkpoint is unavailable");
             return CHECKPOINT_MISSING;
         } catch (IllegalStateException | IllegalArgumentException | IOException | GitAPIException | JGitInternalException failed) {
             // A filter driver the tree asks for (LFS) surfaces here as a checkout failure: verify could not run.
-            outcome.failed("VERIFY_PREPARE_FAILED", failed.getClass().getSimpleName() + ": " + failed.getMessage());
+            outcome.failed("VERIFY_PREPARE_FAILED", "The operation failed");
             return FAILED;
         }
     }

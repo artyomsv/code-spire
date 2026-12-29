@@ -21,6 +21,7 @@ import java.util.UUID;
 abstract class WorkItemReviewFixture extends WorkReviewFixFixture {
 
     static final String PULL = "https://forge.example.test/TEST-pull/901";
+    static final String BLOCKER_TEXT = "TEST blocker\nTEST second line";
 
     @Inject WorkItemReviewResource reviewOfItem;
     @Inject ReviewThreadView threads;
@@ -54,7 +55,7 @@ abstract class WorkItemReviewFixture extends WorkReviewFixFixture {
     /** A review that asks for changes: a minor finding on line 3 and a blocker on line 9, each in its own thread. */
     String reviewedOnce() throws Exception {
         String id = delivered(61);
-        reviewedAt(id, HEAD, at(3, Severity.MINOR, "TEST lesser"), at(9, Severity.BLOCKER, "TEST blocker\nTEST second line"));
+        reviewedAt(id, HEAD, at(3, Severity.MINOR, "TEST lesser"), at(9, Severity.BLOCKER, BLOCKER_TEXT));
         postedAsThread("9001", 3);
         postedAsThread("9002", 9);
         postedRound(1);

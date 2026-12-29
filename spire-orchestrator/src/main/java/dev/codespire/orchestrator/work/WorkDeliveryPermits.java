@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
+import dev.codespire.contract.event.RunPublicationClaimed;
 import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkPublicationPermit;
@@ -52,7 +53,8 @@ public class WorkDeliveryPermits {
      * @param account the factory account that pushes
      * @param fix     the land fix that is delivered, or null
      */
-    record Wanted(WorkDelivery.Effect effect, WorkItemEvent item, ScmProvider account, WorkLandFixes.Fix fix) {
+    record Wanted(WorkDelivery.Effect effect, WorkItemEvent item, ScmProvider account, WorkLandFixes.Fix fix,
+                  boolean reviewFix, UUID parked) {
     }
 
     /** Claims the delivery. The caller holds the item and the row. @return what is sent to the run worker */
@@ -61,17 +63,23 @@ public class WorkDeliveryPermits {
         RunCommand.PublishWorkRun permitted = permitted(c, wanted);
         // Why the last permit came back stays named until the push: this one may come back too.
         try (PreparedStatement ps = c.prepareStatement("UPDATE work_delivery_effect SET state='publishing',permit=?,"
-                + "permit_expires_at=?,not_before=NULL,reason='awaiting_send',wait_reason=CASE WHEN reason IN (?,?) THEN reason END,send_claim=? WHERE attempt_id=?")) {
+                + "permit_expires_at=?,not_before=NULL,reason='awaiting_send',wait_reason=CASE WHEN reason IN (?,?) THEN reason ELSE ? END,send_claim=? WHERE attempt_id=?")) {
             // Without the build store: its keys must be gone when an admin deletes it, and this row stays.
             ps.setBytes(1, encryption.encrypt(mapper.writeValueAsBytes(permitted), AAD + effect.attempt()));
             ps.setTimestamp(2, Timestamp.from(permitted.permit().expiresAt()));
             ps.setString(3, WorkDeliveryStores.REASON);
             ps.setString(4, WorkDeliveryStores.NOT_READY);
-            ps.setObject(5, token);
-            ps.setObject(6, effect.attempt());
+            ps.setString(5, wanted.parked() == null ? null : "retry_dispatch_pending");
+            ps.setObject(6, token);
+            ps.setObject(7, effect.attempt());
             ps.executeUpdate();
         }
-        return permitted.withStore(stores.holding(c, effect.run(), effect.run()).orElse(null));
+        return forDispatch(c, permitted);
+    }
+
+    /** Redelivery keeps the stored permit and attaches the current store keys only for transport. */
+    RunCommand.PublishWorkRun forDispatch(Connection c, RunCommand.PublishWorkRun command) throws SQLException {
+        return command.withStore(stores.holding(c, command.runId(), command.runId()).orElse(null));
     }
 
     private RunCommand.PublishWorkRun permitted(Connection c, Wanted wanted) throws SQLException {
@@ -88,6 +96,8 @@ public class WorkDeliveryPermits {
         if (wanted.fix() != null) {
             permit = permit.onExistingBranch(wanted.fix().approvedHead(), wanted.fix().baseTip());
         }
+        if (wanted.reviewFix()) permit = permit.forReviewFix();
+        if (wanted.parked() != null) permit = permit.afterParking(wanted.parked());
         ScmProvider account = wanted.account();
         return new RunCommand.PublishWorkRun(effect.run(), permit,
                 credentials.packScm(effect.run(), account.botUsername(), account.secret()));
@@ -103,11 +113,32 @@ public class WorkDeliveryPermits {
         }
     }
 
+    void acknowledge(javax.sql.DataSource dataSource, RunPublicationClaimed notice) {
+        io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().run(() -> {
+            try (var c = dataSource.getConnection()) {
+                if (!isCurrent(c, new Identity(notice.runId(), notice.deliveryAttemptId(), notice.permitIssuedAt()))) return;
+                try (var ps = c.prepareStatement("UPDATE work_delivery_effect SET reason='publication_claimed' WHERE attempt_id=?")) {
+                    ps.setObject(1, notice.deliveryAttemptId());
+                    ps.executeUpdate();
+                }
+            } catch (SQLException | java.io.IOException failure) {
+                throw new IllegalStateException("Cannot record publication claim", failure);
+            }
+        });
+    }
+
     /** Whether the delivery still waits for the permit that this message names. The row is held if it does. */
     boolean isCurrent(Connection c, RunWorkStoreUnavailable unanswered) throws SQLException, IOException {
-        UUID attempt = unanswered.attemptId();
+        return isCurrent(c, new Identity(unanswered.runId(), unanswered.attemptId(), unanswered.permitIssuedAt()));
+    }
+
+    private record Identity(String runId, UUID deliveryAttemptId, Instant permitIssuedAt) {}
+
+    private boolean isCurrent(Connection c, Identity unanswered) throws SQLException, IOException {
+        if (unanswered.permitIssuedAt() == null) return false; // Older acknowledgements cannot identify a renewal.
+        UUID attempt = unanswered.deliveryAttemptId();
         try (PreparedStatement ps = c.prepareStatement("SELECT permit FROM work_delivery_effect WHERE attempt_id = ?"
-                + " AND run_id = ? AND state = 'publishing' FOR UPDATE")) {
+                + " AND run_id = ? AND state = 'publishing' AND permit IS NOT NULL FOR UPDATE")) {
             ps.setObject(1, attempt);
             ps.setString(2, unanswered.runId());
             try (ResultSet rs = ps.executeQuery()) {

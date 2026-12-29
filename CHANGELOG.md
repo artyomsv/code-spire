@@ -6,6 +6,93 @@ not recorded here: their notes are on each GitHub Release.
 
 <!-- changelog:releases -->
 
+## [0.9.1] - 2026-12-29
+
+### Changed
+
+- **The Deliver step shows the pull request with its title, its checks and the recorded pushes**
+  - For a pull request on GitHub, the Deliver step of a work item shows the state, the title, the branches, the size and, while it is open, its checks. A bar shows them when all the counts are known.
+  - Below it are the pushes that Spire recorded in this attempt, the newest first, with what each push was for and, when it is known, how it ended.
+  - On GitHub, a completed work item shows the title, the branches, the size and the merge time of its merged pull request. After the upgrade each orchestrator reads the pull requests of completed items, at most 5 in a pass, with a pass every 2 minutes by default. A read that fails is tried again after 6 hours, or after a restart.
+  - The page says when Spire read the pull request only when that was more than 10 minutes ago.
+- **The work item page is easier to read at each step**
+  - The page has no outer card. Each step has a title with a short summary beside it, and the status panel shows
+    the total cost and, when they are known, the used repairs as numbers.
+  - A Verify step that nothing checked shows an amber mark in place of a green tick. When it was skipped because no check
+    commands are set, a button opens the build setup of the repository. Only an administrator can change it, and new commands
+    apply to later work items.
+  - For an administrator, a specification that the factory wrote starts with its outcome and its open questions, after any
+    introduction. An acceptance criterion with several plain sentences shows the first one, and the rest opens on a
+    click. A decision still opens on the full stored text.
+  - Build shows a table for each group of runs, and Review shows the findings and the repair rounds as panels that open.
+
+### Fixed
+
+- **Continue gives a new review also after a restart** (artyomsv/code-spire#783)
+  - When reviews start after the checks, **Continue** no longer reuses the finished review of the same commit if the orchestrator stops at that moment and GitHub reports the commit first.
+  - Wait for the end of a review that still runs before you use **Continue** on the same commit. If the orchestrator stops at that moment, the result of the older review can still be taken for the new one.
+- **Failed GitHub Actions jobs can run again before a work item asks a person** (artyomsv/code-spire#788)
+  - When Review is `auto` and a review was skipped because GitHub Actions jobs of a factory pull request failed, the factory runs the failed jobs again if no failed check names a place in the code (a failed download, for example). It does so at most twice for each review attempt, and asks a person when they stay red. Automatic restart of skipped reviews must be on. A workflow run with a cancelled job or with more than 100 jobs is not run again.
+  - GitHub runs all failed jobs of that workflow run again, and the jobs that depend on them.
+  - The token of the factory account on GitHub needs the permission **Actions: Read and write** for this. Without it, the work item waits for a person as before and its page names the permission.
+  - When the checks of a skipped review of a work item pass later, the factory tries to start the review itself. It needs a reviewer account that works, or a person is asked.
+- **A large review is posted again, and a refused one can start again by itself** (artyomsv/code-spire#721)
+  - On GitHub, one review now takes at most 50 inline comments, the most severe first. The other comments follow one by one for up to 4 minutes, and the text of the review lists what is left, as far as it fits. Before, GitHub refused a review with about 100 comments on every try.
+  - When GitHub still refuses a review because of its limits, the automatic restart schedules a new review, not before the time that GitHub asks for. Automatic restart of failed reviews must be on, and its limits apply. When you save its settings, a restart that waits can come earlier. Each restart is a new review with its own cost.
+  - After the update, a review that used up its tries on such a refusal in the last 7 days is scheduled to start again if it has no restart yet. It starts only when automatic restart is on and the pull request is still open at the same commit.
+- **A conflict repair is told to give its database migrations numbers above the base's** (artyomsv/code-spire#732)
+  - The factory now tells the agent that repairs a conflict to give each new database migration a number above the highest one of the base branch. Before, a lower number could be merged, and an application that uses Flyway could then fail to start.
+
+## [0.9.0] - 2026-12-28
+
+### Changed
+
+- **Reviews shows open pull requests first and keeps your filters** (artyomsv/code-spire#786)
+  - The Reviews page lists open and draft pull requests only. Tick "Show merged and closed" to see the others; the
+    counts on the filter buttons follow it. Archived reviews are still shown by "Show archived" alone.
+  - The back link of a review that you opened from the list returns to the list with its filters.
+  - The "Closed" filter is now named "Stopped": it selects reviews that were cancelled, replaced, skipped or only observed.
+  - The search boxes of Reviews and Work items have a button that clears them.
+- **The resume dialog compares its options and fits a phone** (artyomsv/code-spire#785)
+  - **Recheck and resume** now shows what each option keeps, removes and starts, side by side on a wide
+    screen and as a short list on a phone. A blocked option always shows its reason, and the main button
+    names the option that you selected. What each option of the dialog does has not changed.
+- **Ineligible tickets now appear separately from All on the Work items page** (artyomsv/code-spire#642)
+  - All shows and counts only tickets outside the Not eligible group, leaving more room on each page.
+  - Choose Not eligible to inspect excluded tickets. Both counts stay visible when you switch filters.
+  - `GET /api/work-items` without `status` now leaves out the tickets that are not eligible. Ask for `status=not_eligible` to get them.
+- **The work item page shows one step at a time, and its texts read like documents**
+  - The eight steps are a row across the top. Click one to open it. After a click, the address names the open step, so a copy of it opens the same one.
+  - The reason, the cost and the workflow actions are in one box below the step row, whichever step is open.
+  - An approval opens on the exact text that it approves. Choose Show formatted to read it with headings, lists and the address of each link.
+  - For an administrator, a specification that the factory wrote is drawn with headings and lists. When it has an Outcome section, that section comes first, after any introduction. Choose Show source for the stored text.
+  - For an administrator, a plan that the factory wrote is a list of steps with their goal, instructions and build result beside it. In a decision, every step is still shown in full.
+  - A plan with several steps no longer says "one step", and builds with skipped checks are counted in one line.
+- **The Deliver step shows the state of the pull request and what was pushed to it**
+  - The Deliver step of a work item shows the last known state of its pull request on GitHub: a draft, ready for review, merged or closed. A merge or a close that the item recorded counts more than an older read. Before, it kept the draft state of the first delivery.
+  - It also shows the branches and the size when they are known and, while the pull request is open, the checks and a conflict with its base. By default, Spire reads the pull requests of up to 20 items every 2 minutes, while they are delivered, reviewed or landed. The page says when it read this one.
+  - Below it is a list of the pushes that Spire recorded in this attempt: the build, the repairs after a review and the land fixes, with the commit and, when it is known, how it ended. A /fix is not in it.
+- **The work item page shows every run, finding and repair round in short tables**
+  - The Build step lists each run that Spire started for the item, with what it was for, its status, start, time and cost. The runs are in groups: plan steps, repairs, specification and plan, and earlier attempts. Reviews and /fix runs are not in it. This replaces Run history.
+  - Below the runs, a plan step with a recorded summary opens to what the agent decided and what it did not do as planned.
+  - The Review step says first how many findings block approval and how many do not. A finding is one line and opens to its full text and, when it has one, a link to its comment.
+  - The repair rounds are a table with the newest first. A round opens to its reason, its targets and what the fixer left.
+  - After a readmit, the plan steps no longer show what the attempt before it built. Its runs stay in Earlier attempts.
+
+### Fixed
+
+- **A review repair can be kept for another push after an internal error of the forge** (artyomsv/code-spire#693)
+  - When the forge refuses the push of a review repair, the work item and the repair round say so. Before, the round could look as if a person had stopped it.
+  - When the forge reports an internal error of its rule check, the publisher tries the push up to two more times while its permit is valid. It reads the branch before each try. After a lost connection it only reads the branch and does not push again.
+  - If the forge still reports this internal error and the branch did not move, the finished repair is kept, also when the run worker starts again. **Stop** releases it. A refusal because of access or a branch rule keeps no repair.
+  - An administrator can choose **Push again** to deliver a kept repair without a new build. The review mode of the item must be `auto` and the build must still be stored. The factory checks the current permissions, the protected paths and the branch before it pushes.
+  - **Recheck and resume** can start a new repair on the same commit after a refused push, a lost connection or a permit that no worker took, when it is confirmed that the branch did not move. This is a new build, and it counts as a repair. Earlier rounds and their charges stay visible.
+  - When a changed policy or a lost build blocks the delivery of a repair, the item now says that the delivery failed. Before, it said that the repair was stopped. In both cases it waits for you.
+  - New runs describe the errors of a clone, a checkpoint and a push in general words. The run page also hides the message of the forge in most older refused pushes. Other old details can still be shown.
+- **A review repair can go on after a policy update or a lost answer** (artyomsv/code-spire#693)
+  - When you save a policy while a finished repair waits for you, **Push again** and **Recheck** stay possible if the new policy allows them.
+  - When the answer of the publisher of a repair is lost, the run worker reads the branch after the permit has ended. A repair that arrived goes on to its review. One that did not arrive can be checked again. If the host of the publisher is gone, the result can stay unknown. Then look at the branch yourself.
+
 ## [0.8.1] - 2026-12-27
 
 ### Fixed

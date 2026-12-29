@@ -22,7 +22,7 @@ final class WorkReviewFixHeads {
     private static final String STOPPED_AT_LIMIT = "(COALESCE(f.reason,'')='review_fix_stopped' AND COALESCE(f.note,'') = ANY(?))";
     /** A round of a conflict that {@link #release} frees: its base may be merged again. Takes the same array. */
     private static final String REPEATABLE = "(COALESCE(f.reason,'') IN ('review_fix_conflict_run_failed','review_fix_merge_missing',"
-            + "'review_fix_protected_paths') OR " + STOPPED_AT_LIMIT + ")";
+            + "'review_fix_protected_paths','review_fix_publication_failed','review_fix_forge_refused') OR " + STOPPED_AT_LIMIT + ")";
     /**
      * Nothing of the item can still push: no run is at work, no run since {@code f} began waits for its delivery without a
      * hold or has pushed, and every delivery has ended. {@code f} is a row with {@code work_item_id} and {@code created_at}.
@@ -32,7 +32,7 @@ final class WorkReviewFixHeads {
             NOT EXISTS (SELECT 1 FROM factory_run r WHERE r.work_item_id=f.work_item_id AND r.kind<>'FIX'
                 AND (r.status IN ('queued','running','dispatch_uncertain')
                      OR r.started_at>=f.created_at
-                        AND (r.pushed_ref IS NOT NULL
+                        AND (r.pushed_ref IS NOT NULL OR r.failure_facts::jsonb->>'pushed'='true'
                              OR r.status='awaiting_delivery'
                                 AND NOT EXISTS (SELECT 1 FROM work_run_hold_outbox h WHERE h.run_id=r.run_id))))
             AND NOT EXISTS (SELECT 1 FROM work_delivery_effect d
@@ -119,12 +119,13 @@ final class WorkReviewFixHeads {
      */
     static void release(Connection c, WorkItemEvent item, String head) throws SQLException {
         update(c, """
-                DELETE FROM work_review_fix WHERE work_item_id=? AND generation=? AND reviewed_head=? AND state='handed'
+                DELETE FROM work_review_fix WHERE work_item_id=? AND generation=? AND reviewed_head=? AND state='handed' AND NOT superseded
                    AND reason IN ('review_fix_item_limit_reached','review_fix_conflict_limit_reached')""", item, head);
         update(c, """
-                UPDATE work_review_fix SET superseded=true,updated_at=now()
+                UPDATE work_review_fix f SET superseded=true,updated_at=now()
                  WHERE work_item_id=? AND generation=? AND reviewed_head=? AND state='handed' AND NOT superseded AND base_tip IS NOT NULL
-                   AND reason IN ('review_fix_conflict_run_failed','review_fix_merge_missing','review_fix_protected_paths')""", item, head);
+                   AND reason IN ('review_fix_conflict_run_failed','review_fix_merge_missing','review_fix_protected_paths')
+                """ + " AND " + ITEM_SETTLED, item, head);
         try (PreparedStatement ps = c.prepareStatement("""
                 UPDATE work_review_fix SET superseded=true,updated_at=now()
                  WHERE work_item_id=? AND generation=? AND reviewed_head=? AND state='handed' AND NOT superseded

@@ -1,5 +1,5 @@
 import type { ReviewSummary, RunCost } from './api';
-import { formatCost } from './money';
+import { formatCost, formatShortCost, formatWholeCost } from './money';
 
 /** `seat` is a price nobody pays; the other colours grade real API spend. */
 export type CostTone = 'plain' | 'seat' | 'yellow' | 'orange' | 'red';
@@ -49,6 +49,14 @@ export function apiCost(millicents: number, unpriced: number, title = 'Review co
   const reason = `${unpriced} call(s) could not be priced`;
   if (millicents === 0) return { text: UNKNOWN_COST, title: reason, tone };
   return { text: `${formatCost(millicents)}*`, title: `${reason} — this total is partial`, tone };
+}
+
+/** The same cost to the cent, with the exact amount in the tooltip. A cost that is not known stays as it is. */
+export function shortened(cost: CostDisplay, millicents: number): CostDisplay {
+  if (cost.text === UNKNOWN_COST) return cost;
+  const [rounded, exact] = [formatCost(millicents), formatWholeCost(millicents)];
+  return { ...cost, text: cost.text.replace(rounded, () => formatShortCost(millicents)),
+    title: cost.title.includes(rounded) ? cost.title.replace(rounded, () => exact) : `${cost.title}: ${exact}` };
 }
 
 /**

@@ -68,6 +68,7 @@ final class UnfinishedRows {
      * says, because a failure can leave it so. {@link #unfinished} knows the parameters.
      */
     private static final String UNFINISHED = """
+            SELECT * FROM (
             (SELECT * FROM runworker.work_run WHERE state='building' AND updated_at < ? AND
             """ + HeldBuildRows.MAY_BE_ABANDONED + """
              ORDER BY updated_at LIMIT 20) UNION ALL
@@ -77,7 +78,9 @@ final class UnfinishedRows {
                     WHERE c.run_id=work_run.run_id AND c.slot='cancel'))
                 OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.work_publication_revocation h
                     WHERE h.run_id=work_run.run_id AND h.binding=work_run.binding))
-             ORDER BY updated_at LIMIT 20)
+             ORDER BY (run_id <= ?), run_id LIMIT 20)
+            ) page ORDER BY (state='building') DESC, CASE WHEN state='building' THEN updated_at END,
+                (run_id <= ?), run_id
             """;
 
     /** One publication, locked. Parameters: the run, and those of {@link #MAY_BE_TAKEN_OVER}. */
@@ -98,14 +101,18 @@ final class UnfinishedRows {
     private UnfinishedRows() {
     }
 
-    /** @param staleBefore a sign of life from before it is of a worker that is gone */
-    static PreparedStatement unfinished(Connection c, WorkRunStore asking, Instant staleBefore) throws SQLException {
-        Timestamp stale = Timestamp.from(staleBefore);
+    record Page(Instant staleBefore, String cursor) {}
+
+    static PreparedStatement unfinished(Connection c, WorkRunStore asking, Page page) throws SQLException {
+        Timestamp stale = Timestamp.from(page.staleBefore());
         Object[] abandoning = {stale, stale, asking.host.id(), stale, stale};
         PreparedStatement ps = c.prepareStatement(UNFINISHED);
         bind(ps, 1, abandoning);
-        bind(ps, 1 + abandoning.length, settling(asking, stale));
-        bind(ps, 1 + abandoning.length + settling(asking, stale).length, losing(asking.host, stale));
+        Object[] taking = settling(asking, stale);
+        Object[] lost = losing(asking.host, stale);
+        bind(ps, 1 + abandoning.length, taking);
+        bind(ps, 1 + abandoning.length + taking.length, lost);
+        bind(ps, 1 + abandoning.length + taking.length + lost.length, page.cursor(), page.cursor());
         return ps;
     }
 

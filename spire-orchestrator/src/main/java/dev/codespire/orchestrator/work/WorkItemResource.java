@@ -142,7 +142,15 @@ public class WorkItemResource {
                        /** What Spire still starts by itself while the item waits for a person (artyomsv/code-spire#754); null in the list. */
                        WorkAutomaticRetryView.AutomaticRetry automaticRetry,
                        /** The repairs this item may have, granted ones included; null when its history cannot be read. */
+<<<<<<< HEAD
                        Long maxRepairs, Instant postNextAttemptAt) {}
+=======
+                       Long maxRepairs,
+                       /** The pull request as the periodic read saw it last, to show and never to decide on; null before that, and in the list. */
+                       WorkPullRequestStates.State pullRequestState,
+                       /** What the factory pushed to it in this attempt, the oldest first; null when the history cannot be read. */
+                       List<WorkPushes.Push> pushes) {}
+>>>>>>> spire-base-c1a80ae60ffc0b2390cdb4f902d991439547f93e
 
     /**
      * @param message GitHub's own words when it refused, so the operator reads the cause and not a code
@@ -246,7 +254,11 @@ public class WorkItemResource {
                         : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
                 facts.preparationHealth(),land.of(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
+<<<<<<< HEAD
                 item.draft()!=null,store.pushObservedAfterStop(item),refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title(),WorkLimitRaises.stopShown(events),retry,item.maxRepairs(),display.postNextAttemptAt());
+=======
+                item.draft()!=null,store.pushObservedAfterStop(item),refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title(),WorkLimitRaises.stopShown(events),retry,item.maxRepairs(),facts.pullRequest(),WorkPushes.of(events));
+>>>>>>> spire-base-c1a80ae60ffc0b2390cdb4f902d991439547f93e
     }
 
     private WorkSourceRegistry.Source sourceOf(UUID id) {

@@ -4261,6 +4261,12 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   their item, and no way to stop a handed-over item; each is fixed with a test. Review `approve` waits as before. The work item page lists the rounds.
   Upgrade: roll the orchestrator (V152) with the dashboard.
 
+- **Work item filters (2026-12-21).** All now excludes `not_eligible` before counting and paging
+  when `status` is missing or blank. Explicit single and comma-separated selections still match
+  any named status, including `not_eligible`. The dashboard reads the global `counts.all` alongside
+  individual status counts, so switching filters changes the pager's `total` while chip counts
+  stay stable on unchanged data. Live verification is pending in [UNVERIFIED.md](UNVERIFIED.md).
+
 ## Local Stop for stranded work items (2026-12-21)
 
 An administrator can now stop an item such as the invalid plan in artyomsv/code-spire#627
@@ -5362,6 +5368,72 @@ If you come from an older version, follow the sections above too.
   Without it that version refuses to start on the newer database: Quarkus turns off the rule of Flyway that lets newer migrations pass. Never use the repair setting of Flyway. An item that you stopped before its preparation can start again there, so remove its factory label first. This comes from reading the code and was not tried.
 - **The same setting is needed for each older way back in this file that crosses a migration,** on the service that owns the migration, also where a section says that nothing is needed in the database.
 
+## Upgrading from v0.8.1
+
+If you come from an older version, follow the sections above too. For the database, one update does all.
+
+- **Let the factory work end first,** with the query of "Upgrading from v0.4.0", and make a backup of the database. This matters for a delivery: when the permit of a review repair was made by the old version and no run worker took it, the new orchestrator neither sends it again nor ends it. The item then stays in delivery until you stop it.
+- **This must print 0 before the update,** or V196 refuses and the orchestrator does not start. No normal way to such a row is known. If it prints more, do not change the rows; ask first.
+
+  ```sql
+  SELECT count(*) FROM orchestrator.work_review_fix
+   WHERE superseded AND (state <> 'handed' OR fixed_head IS NOT NULL);
+  ```
+
+- **Stop every old orchestrator and every old run worker before the new ones start.** Then update the orchestrator, the run worker and the publisher image together. An old publisher does not know the new read of the branch, so after a lost answer a delivery would stay open.
+- **Migrations:** V194 to V198 of the orchestrator add columns, one table, an index, triggers and rules. V15 of the run worker adds columns, an index and the state `parked`. There is no new setting.
+- **A build that was held before the update** can still be used. It pushes with the publisher image of its own time, so its push is not tried again after an internal error of the forge.
+- **Reload the dashboard after the update.** An old tab counts All wrong on the Work items page, and an open resume dialog is refused once.
+- **To go back to v0.8.1,** let the work end. Clear each kept repair with Push again, Recheck or Stop, and wait for the run worker. Each of these must print 0:
+
+  ```sql
+  SELECT count(*) FROM runworker.work_run WHERE state = 'parked';
+  SELECT count(*) FROM orchestrator.work_delivery_effect WHERE parked_available;
+  SELECT count(*) FROM orchestrator.work_delivery_effect e
+    JOIN orchestrator.work_item i ON i.id = e.work_item_id
+   WHERE e.state IN ('pending', 'publishing', 'pushed')
+      OR (e.state = 'proposing' AND i.workflow_status NOT IN ('suspended', 'retired'));
+  SELECT count(*) FROM orchestrator.work_item
+   WHERE reason IN ('review_fix_forge_refused', 'review_fix_publication_failed', 'review_fix_push_again')
+     AND workflow_status NOT IN ('completed', 'stopped', 'retired');
+  ```
+
+  Then stop both new services and set `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true` on the old orchestrator **and** on the old run worker (chart: `orchestrator.extraEnv` and `runWorker.extraEnv`), because both databases are newer. v0.8.1 does not know a kept repair: it would never push or remove it. This comes from reading the code and was not tried.
+
+## Upgrading from v0.9.0
+
+If you come from an older version, follow the sections above too.
+
+- **Stop every old orchestrator and update the review worker together with the orchestrator.** An old review worker sends a large review as before, so the restarts below would be paid and refused again. The gateway, the run worker and the publisher have no change that needs an order. Make a backup of the database first.
+- **Migrations:** V199 and V200 of the orchestrator add three columns and one table. The run worker has no migration.
+- **Stuck large reviews are reviewed again, and each new review costs money.** At each start the orchestrator schedules one restart for a review that used up its tries on a refusal of GitHub for its limits in the last 7 days, when that round has no restart yet, also no cancelled one. If GitHub refuses again, more restarts can follow within the limits of the setting. This query counts the reviews that can get a first restart. It can count too many, because the cause is encrypted. A closed or archived pull request is dropped only when its restart is due. To prevent the restarts, switch off automatic restart of failed reviews before the update.
+
+  ```sql
+  SELECT count(*) FROM orchestrator.review_status s
+   WHERE s.status = 'failed' AND s.error_detail IS NOT NULL AND s.run_round > 0
+     AND s.note LIKE 'Failed at post-comments after %'
+     AND EXISTS (SELECT 1 FROM orchestrator.event_log e WHERE e.stream_id = s.review_id
+       AND e.event_type = 'ReviewFailedTerminally' AND e.recorded_at > now() - interval '7 days')
+     AND NOT EXISTS (SELECT 1 FROM orchestrator.review_restart r
+       WHERE r.review_id = s.review_id AND r.round >= s.run_round);
+  ```
+
+- **Give the token of each factory account on GitHub the permission Actions: Read and write,** if failed checks are to run again by themselves. Without it a person is asked, as before.
+- **There is no new setting.** A `SPIRE_KAFKA_ACK_MAX_AGE_MS` of the review worker that you set yourself must be above 1020000, or that service refuses to start.
+- **The pull requests of completed work items are read from GitHub after the update,** at most 5 in a pass for each orchestrator, with a pass every 2 minutes by default (`spire.work-pr-state-interval`). The reads of an item end when its pull request is merged and its title is stored.
+- **To go back to v0.9.0,** let the work end. Each of these must print 0:
+
+  ```sql
+  SELECT count(*) FROM orchestrator.work_item WHERE workflow_status = 'awaiting_input'
+    AND reason IN ('review_fix_checks_rerun_refused', 'review_fix_checks_not_restarted');
+  SELECT count(*) FROM orchestrator.review_restart r JOIN orchestrator.review_status s USING (review_id)
+   WHERE r.state IN ('scheduled', 'starting') AND (s.note LIKE 'Failed at post-refused%' OR s.note LIKE 'Failed at post-comments after %');
+  SELECT count(*) FROM orchestrator.review_post_pending p JOIN orchestrator.review_status s USING (review_id)
+   WHERE s.status = 'reviewing';
+  ```
+
+  Then stop the new orchestrator and the new review worker, and set `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true` on the old orchestrator (chart: `orchestrator.extraEnv`). The run worker does not need it. This comes from reading the code and was not tried.
+
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 
 Until now two variables of the orchestrator named the harness and the model of every `/fix`, and only an API key could pay. A repository
@@ -5412,6 +5484,42 @@ refusal and "Retry posting" are artyomsv/code-spire#721.
 not know the slot `REVIEW_FORM`, and when it takes over a half-finished post it reports that slot as a comment thread. With the default settings there is nothing to set. The review worker
 now refuses to start when `SPIRE_KAFKA_ACK_MAX_AGE_MS` is 780000 or less. Before, a `SPIRE_LLM_TIMEOUT_SECONDS` below 240
 allowed such a value.
+
+## 2026-12-23 — Review repair publication refusals
+
+The publisher classifies a refused push before discarding forge diagnostics. The reported internal
+error is a possible temporary fault. Its cause remains unconfirmed.
+Held publication preserves the cause and paid usage. Delivery hands a refused review repair to the
+operator on the reviewed execution. The item and round explain the refusal without recording a stop.
+
+Review-fix permits now identify the repair explicitly. The publisher can retry the same gated
+commit twice within that permit and checks the reviewed head again in the Git update. A refused
+write may already have landed. The worker keeps uncertain claims for read-only recovery, and
+delivery accepts confirmed pushes after expiry. Kubernetes distinguishes explicit revocation
+from the watchdog sweep that preserves a publisher for observation.
+
+A confirmed internal refusal now ends the review delivery attempt while keeping the paid build.
+The worker persists its notification with the parked state and rechecks storage on recovery.
+The orchestrator hands the item over once and keeps Stop available. Lost storage withdraws the
+publication opportunity even when an older notification arrives afterward.
+
+Administrators can now choose Push again for a retained review repair. The command binds the
+item revision, generation, round and spent permit. It issues a new delivery on the same run
+and resumes review on success. The dashboard follows availability through work-item changes.
+
+Explicit Recheck can now replace a parked review repair or one refused by the push gate.
+V162 preserves the old rounds and charges while allowing one current round per reviewed head. V194 and V195 record
+whether a kept repair is available and notify the screens. V196 requires that a replaced round was handed over with nothing
+pushed. V15 of the run worker adds the state `parked`. The build itself stays with the runtime or in the build store.
+The new attempt can repair a newly detected conflict even if the earlier run targeted findings.
+
+Recheck recognizes both the reported `fatal error in commit_refs_rules` and the internal-error
+variant in stored 0.3.6 failures that left a repair marked
+as stopped. It checks the historical run, permit and rejection against the branch before
+superseding the round. The original item keeps its history and charges.
+The coordinator repeats a delivery until the worker confirms its claim. V197 records which
+attempt the worker proved unpublished, including a permit that expired before acceptance. Run details hide
+the remote diagnostic. Live verification on artyomsv/code-spire#648 remains pending.
 
 ## 2026-12-23 — Resume suspended work or restart from the configured base
 
@@ -5785,3 +5893,143 @@ Worth remembering:
 - **An item's control names the last run, not the one that is delivered.** The dispatch of a fix replaces it, and a failed fix leaves it there. A check of the ownership then refused every later merge.
 - **A value that waits for a person gets old.** Read it again when the person has answered, not only when the question was made.
 - **A restart keeps the id of the attempt it ended.** A result that came later looked current and was thrown away with its time. Ask for the state of the attempt, not only for its id.
+
+## 2026-12-27 — The resume dialog compares its options (artyomsv/code-spire#785)
+
+**Recheck and resume** showed every fact as the same line of text in a narrow box. From 900 px it now shows the three options side by side: specification and plan, finished steps, pull request, what comes
+next, and builds needed. Below that it shows a list whose selected option opens, and on a phone it fills the screen. The preview gives each option four short facts (`effects`) and the repair count
+(`repairs`), so the dashboard does not take the long sentence apart. What each option does, and when it is available, did not change. docs/CONTRACT.md, "Suspended work preview", has the fields.
+
+At an update there is no migration and no setting. A dialog that is open during the update asks for one refresh, because the facts are part of what its binding covers. A new dashboard with an old
+orchestrator shows the list with the old sentence.
+
+Worth remembering:
+
+- **A summary can lose a warning.** The first version dropped that a fix keeps its original targets, that a restart opens a new pull request, and that a fix is a build. Compare each short text with the long one it replaces.
+- **A recorded pull request is not an open one.** Say "stays open" only when nothing says that it is closed or merged.
+- **A radio that is disabled cannot open its card.** What a blocked option would do needs its own way in.
+
+## 2026-12-27 — Reviews opens on open pull requests (artyomsv/code-spire#786)
+
+The Reviews page held every pull request, so the ones that need work were hard to find. It now holds live reviews of open pull requests, drafts included, until "Show merged and closed" is ticked.
+An archived review follows "Show archived" alone, whatever the state of its pull request. `GET /api/reviews` takes `openOnly`, false when absent, so other callers get every state as before. No migration.
+The back link of a review page returns to the list with its filters, the search boxes have a clear button, and the "Closed" filter is named "Stopped". Not tried in a running stack (docs/UNVERIFIED.md).
+
+Worth remembering:
+
+- **"No result" is a degraded review's outcome.** It was the first new name of that filter, and such a review counts under Needs attention. Look for the words on the other screens before you name a filter.
+- **Rows on screen can be of the query before.** While the next page is read, a link made from the address leads to a list that does not hold the row.
+
+## The work item page, one step at a time (2026-12-28)
+
+The first of three pull requests that rework the page after the operator could not follow a long item: every step was open at
+once, the specification was raw Markdown in a small scroll box and the plan was a wall of text. The operator chose each part
+from three mockups (docs/superpowers/specs/2026-12-28-work-item-page-design.md). The eight steps are a row and one is open, named by
+`?step=`. The reason, the cost and the workflow actions are outside the steps. Dashboard only.
+
+Drawing the texts as Markdown was the dangerous part, because a person approves them and Markdown hides words. What the reviews
+found: link definitions, unused footnotes and table cells past the header are never drawn; a link can name another address than it
+opens, also through a distant definition; two spaces in a code span become one; a text of thousands of `>` ends the browser's
+stack. `everyWord` and `FactoryDocument` hold the answers, each with a test. Not live-proven (docs/UNVERIFIED.md).
+
+It was still not enough: `src/**/*.ts` lost its stars and `__init__` its underscores, found before the release. Each repaired mark
+leaves the next one, so a decision now opens on the stored text and draws it on request.
+
+### The page did not look as designed
+
+The three pull requests delivered the content of the mockups and not their look, and nobody put the two beside each other before a merge. The operator did, after the release of 0.9.0, and
+saw it at once. PR artyomsv/code-spire#796 makes the frame and the steps from Picked up to Verify and Review look as designed; the Deliver step follows in its own pull request.
+The mockups are kept as pictures in `docs/superpowers/specs/work-item-page/`, and each difference that stays has a row with its reason in the plan
+(docs/superpowers/plans/2026-12-28-work-item-page-as-designed.md).
+
+- **Compare pictures, not lists.** Each part was present, so a check of the content passed. Put a picture of the mockup and one of the page with the same real data side by side before a merge.
+
+### The runs, the findings and the repair rounds
+
+The second pull request. The Build step has one table for every run of the item (`BuildRuns`, grouped by `groupRuns`), and Run history is gone. The findings are lines
+in groups, and the repair rounds are a table with the newest first.
+
+Worth remembering:
+
+- **The run row knows its plan step.** `factory_run.step_index` names it for each try, so the page needs no link from the step to its last run.
+- **`factory_run.work_item_generation` is never written.** The attempt of a run is `work_phase_attempt.generation`, through `work_phase_attempt_id`. The first version read the empty column, and its
+  test passed because the fixture filled it. A fixture must write what the dispatchers write.
+- **A finished build keeps `awaiting_delivery`.** Only the last run of a chain is delivered. The words of the Runs page, "publication held", are wrong for it here.
+- **Two files must not differ by a capital letter alone.** `BuildRuns.tsx` and `buildRuns.ts` are two files in CI, but Windows took one for the other and the page was blank.
+
+### The pull request and its pushes
+
+The third pull request. The page called a pull request a draft for ever, because the only stored draft state was that of the first delivery. The watch read the true state every
+2 minutes and dropped it. It is now kept in `work_pull_request_state` (V198), and the Deliver step shows it with the pushes. `WorkPushes` reads those from the item's history.
+There is no new GitHub request.
+
+- **A read time is no change.** With `read_at` in the notice, each open page would read again every 2 minutes.
+- **An execution with a pull request is no push.** A repair keeps the pull request while it builds and verifies. The first list was made in the browser from the rounds and the newest
+  build, and it called held work pushed. Only a completed or observed delivery says that a push arrived.
+- **A last read can be older than the item.** After a merge or a close the watch reads no more, so what the item recorded wins.
+
+**Upgrading.** V198 only adds a table, and you have nothing to do. A row appears at the first successful periodic read of a GitHub pull
+request whose item delivers, waits for review or lands. An item that ends before such a read has no row: its page shows the number, the link and what the item recorded.
+
+### The Deliver step as designed
+
+The step now shows the state, the title, the branches, four facts, a bar of the checks and one row for each push, as `docs/superpowers/specs/work-item-page/deliver.png` does.
+`WorkFinishedPullRequests` reads the pull request of a completed item once, because the watch stops at the merge and its last answer can still say open.
+
+- **An encrypted value that did not change must keep its bytes.** A new ciphertext of the same title is a change of the row, and each open page would read again every 2 minutes.
+- **"There is a row" is not "there is a final answer".** A completed item can have a row from before its merge, so `is_final` says that the read is over. Only a merge
+  is final: a closed pull request can be opened again and merged.
+- **A list that always starts at the newest never reaches its end.** Items that cannot be read filled each pass. One that was never asked for goes first now.
+
+**Upgrading.** V199 adds three columns to `work_pull_request_state`, and you have nothing to do. After the upgrade the orchestrator reads the pull request of each completed item once,
+the newest first, at most 5 in a pass, with a pass every 2 minutes by default (`spire.work-pr-state-interval`). A read that is refused is tried again after 6 hours.
+
+## 2026-12-28 — A large review is posted, and a refused one starts again (artyomsv/code-spire#721)
+
+GitHub refused a review with 101 comments ten times in 45 minutes ("secondary rate limit ... content creation") and took one with 69. The review ended as failed, nothing started
+it again, and its work item stayed at `review_failed`. One review now takes at most 50 comments (`CommentLimit`), the most severe first. The others follow one by one
+(`SingleComments`), so each finding keeps its own thread. After 4 minutes no more comments start, and the body names what is left.
+
+A review that the forge still refuses for a limit on the last try ends with the phase `post-refused`, and the automatic restart covers it, not before the time the forge asked for.
+Every other posting failure keeps `post-comments` and waits for a person, because the review may be on the forge. A restart is a new round and pays for a new review.
+
+Worth remembering:
+
+- **The pull request that repairs the reviewer is reviewed by the old one.** The larger repair was in a pull request whose own review was refused.
+- **More tries do not help against a request that is too large.** All ten sent the same one.
+- **A list in the body is not a delivery.** The first version named the findings over the limit there. They had no thread, the dashboard called them not posted, and a long list would be cut.
+- **A migration cannot read an encrypted error.** The first version restarted each failed post, also one that may be on the forge. The check at the start of the orchestrator reads the error first.
+- **A new round on the same commit needs more than the commit to be told apart.** `ReviewFailed` now carries the run token, as `CommentsPosted` does.
+
+**Upgrading.** Update the review worker together with the orchestrator; an old worker sends the same large review again. At each start the orchestrator schedules one restart for each review that
+used up its tries on such a refusal in the last 7 days and has no restart yet. It follows Settings → General, "Automatic restart", and the sweep drops a closed pull request, a newer commit and an
+archived review. Each restart is a paid review. If you set `SPIRE_KAFKA_ACK_MAX_AGE_MS` of the review worker yourself, it must be above 1020000 now (780000 before), or the review worker refuses
+to start. That is new only when `SPIRE_LLM_TIMEOUT_SECONDS` is below 360; the defaults are fine. `RefusedPostUpgrade` is for one release.
+
+## Migrations in order (2026-12-28)
+
+A pull request could add a migration with a free number below master's highest; CI was green and Flyway stopped the next release
+(artyomsv/code-spire#732). `tools/migrations/order.mjs` refuses it in the required job `fast tests`, and `migration-order.yml` marks the
+open pull requests that a later master makes wrong. The first design ran the old job again; the review showed that this uses the
+old workflow, cannot run beside a running one and depends on lists with a limit. The prompt of a conflict repair has the same
+rule. A land fix now makes its merge instructions new each time it is read: a stored text of an older version kept the old head.
+
+## Failed checks run again by themselves (2026-12-28)
+
+A schema download failed in CI, the check was red, no line named a place in the code, and the work item waited for a person
+(artyomsv/code-spire#788). The factory now runs such checks again, at most twice for each review attempt, before it asks one (V200, `WorkCheckReruns`). Review must be `auto`, the checks must be GitHub Actions jobs, and automatic restart of skipped reviews must be on. A workflow run with a cancelled job or with more than 100 jobs is not run again. The CI
+job keeps its schemas between runs and tries a failed download again.
+
+**Upgrading.** Give the token of each factory account on GitHub the permission **Actions: Read and write** (a classic token with
+`repo` has it). Without it nothing breaks: the item goes to a person as before, and the page names the permission.
+
+## Continue gives a new review after a restart (2026-12-29)
+
+The orchestrator could stop between the round of a Continue and its wait for the checks. A webhook of the same commit then recorded
+the wait and left the old answer of the worker and the old run token, so the old review could come again (artyomsv/code-spire#783).
+The claims now go before the wait is stored, and a recovered wait gives the header its round and a new token. The first version
+removed the claims of every recovered round; the review showed that a push back to an older commit would then pay twice.
+
+One path is left, found by reading the code. When Continue starts while the older round of the same commit still posts, or waits for a
+quick try, and the orchestrator stops after it stored the new round and before `markRerunStarted`, the header still has the old run
+token. A late `CommentsPosted` of the older round then completes the new one. So wait for the end of a running review before Continue.

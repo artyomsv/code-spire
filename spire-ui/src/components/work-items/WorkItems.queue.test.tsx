@@ -87,21 +87,20 @@ it.each([['*'], [['TEST-item-0']]])('moves the row and the numbers on the notice
   expect(await screen.findByText('3 of 3 build slots in use, 4 waiting')).toBeInTheDocument();
 });
 
-it('says the same on the current step of the item, with what to check', async () => {
+it('says the same where the item stands, with what to check', async () => {
   showDetail(place(2, 'no_run_worker'));
-  const build = await screen.findByRole('listitem', { name: 'Step 4: Build' });
-  expect(build).toHaveClass('editing');
-  const step = within(build);
+  const box = await screen.findByRole('region', { name: 'Where it stands' });
+  expect(box).toHaveClass('editing');
+  const step = within(box);
+  expect(step.getByText('The work waits for its turn')).toBeInTheDocument();
   expect(step.getByText('Waiting for a run worker, 2nd of 5')).toBeInTheDocument();
   expect(step.getByText(/Check that a run worker is running/)).toBeInTheDocument();
   expect(step.queryByText('This phase has started.')).toBeNull();
-  // The head of the page says it too.
-  expect(screen.getAllByText('Waiting for a run worker, 2nd of 5')).toHaveLength(2);
 });
 
-it('says why the current step runs when the item does not wait', async () => {
+it('says why the item runs when the item does not wait', async () => {
   showDetail(null);
-  const step = within(await screen.findByRole('listitem', { name: 'Step 4: Build' }));
+  const step = within(await screen.findByRole('region', { name: 'Where it stands' }));
   expect(step.getByText('This phase has started.')).toBeInTheDocument();
   expect(screen.queryByText(/^Waiting/)).toBeNull();
 });

@@ -1,15 +1,21 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.command.ActionCommand;
+import dev.codespire.contract.command.RecordCommand;
+import dev.codespire.contract.command.RecordCommand.ContinueReview;
 import dev.codespire.contract.event.DomainEvent;
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.orchestrator.lifecycle.InMemoryReviewLifecycle;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.pipeline.CommandsEmitter;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
+import dev.codespire.orchestrator.review.checks.ChecksWaitResolver;
+import dev.codespire.orchestrator.review.checks.ChecksWaitStore;
+import dev.codespire.orchestrator.review.checks.ReviewStartGate;
 import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
+import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -30,6 +36,12 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorkContinuedReviewClaimsIT extends WorkReviewChecksFixture {
     private static final String ANSWER = "LLM";
     private static final String THREAD = "TEST-thread-1";
+    private static final String THREAD_CLAIM = THREAD + "|followup:TEST-comment";
+    private static final String TOKEN_BEFORE = "TEST-round-before";
+
+    @Inject ReviewStartGate starts;
+    @Inject ChecksWaitStore waits;
+    @Inject ChecksWaitResolver resolver;
 
     /** For each fetch that was sent, the claims that the worker would find. */
     private final List<List<String>> found = new ArrayList<>();
@@ -76,12 +88,10 @@ class WorkContinuedReviewClaimsIT extends WorkReviewChecksFixture {
 
     @Test
     void anAcceptedContinueRemovesTheOldAnswerOfItsHeadBeforeTheWorkerIsAsked() throws Exception {
-        String id = reviewedAndApprovedAgain();
-        claim(HEAD, ANSWER);
-        claim(THREAD, "followup:TEST-comment");
+        String id = answeredAndApprovedAgain();
         lifecycleThen(() -> { });
         observer.advance(id);
-        assertEquals(List.of(List.of(THREAD + "|followup:TEST-comment")), found);
+        assertEquals(List.of(List.of(THREAD_CLAIM)), found);
     }
 
     /** The push is admitted between the append and the removal. */
@@ -113,6 +123,33 @@ class WorkContinuedReviewClaimsIT extends WorkReviewChecksFixture {
         assertEquals(2, requestedRounds());
     }
 
+    /** The process ended after the append, and a webhook of the same head came before the item did (artyomsv/code-spire#783). */
+    @Test
+    void startsOnceWithoutTheOldAnswerWhenAWebhookRecoversAStoppedContinue() throws Exception {
+        String id = answeredAndApprovedAgain();
+        update("UPDATE review_status SET run_token=? WHERE review_id=?", TOKEN_BEFORE, review);
+        executeWith("UPDATE repository SET start_review='AFTER_CHECKS' WHERE id=?", repository);
+        lifecycleThen(() -> { });
+        append(HEAD, ContinueReview.TRIGGER_PREFIX + store.load(id).progress().attemptId());
+        ReviewStartGate.Admission webhook = new ReviewStartGate.Admission(review,
+                new RecordCommand.RequestReview(HEAD, "UPDATED", false), false);
+        assertTrue(starts.admit(webhook).isEmpty());
+        assertEquals(List.of(THREAD_CLAIM), claims());
+        assertEquals(1, count("SELECT count(*) FROM review_status s JOIN review_checks_wait w USING (review_id)"
+                + " WHERE s.review_id=? AND s.run_round=w.round AND s.run_token<>?", review, TOKEN_BEFORE), "a new token: the old review is not found");
+
+        checks(HEAD, "success");
+        gateReads(HEAD);
+        waits.waitingOn(store.load(id).repositoryId(), HEAD).forEach(resolver::resolve);
+        assertEquals(List.of(List.of(THREAD_CLAIM)), found, "the green checks start the round");
+
+        claim(HEAD, ANSWER);
+        assertTrue(starts.admit(webhook).isEmpty());
+        observer.advance(id);
+        assertEquals(2, claims().size(), "the round's own answer stays, also when the item comes back to the round");
+        assertEquals(1, found.size(), "and it starts once");
+    }
+
     /** The sweep of the waits can write the header of an admitted round before the item comes back to it. */
     @Test
     void aRoundThatStillWaitsForItsChecksHasNoAnswerOfItsOwn() throws Exception {
@@ -129,6 +166,14 @@ class WorkContinuedReviewClaimsIT extends WorkReviewChecksFixture {
         crashBeforeTheReceipt(id);
         observer.advance(id);
         assertEquals(List.of(), claims());
+    }
+
+    /** The worker has its answer for this head and a receipt of a conversation. */
+    private String answeredAndApprovedAgain() throws Exception {
+        String id = reviewedAndApprovedAgain();
+        claim(HEAD, ANSWER);
+        claim(THREAD, "followup:TEST-comment");
+        return id;
     }
 
     private String reviewedAndApprovedAgain() throws Exception {

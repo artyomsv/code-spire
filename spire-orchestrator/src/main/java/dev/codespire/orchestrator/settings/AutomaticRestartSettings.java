@@ -7,6 +7,10 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.Optional;
 
 /**
@@ -41,6 +45,21 @@ public class AutomaticRestartSettings {
             return Optional.empty();
         }
         return stored.isEmpty() ? Optional.of(AutomaticRestart.DEFAULT) : accepted(stored.orElseThrow());
+    }
+
+    /**
+     * Whether a skipped review starts again by itself, read in the caller's transaction. A failed read throws: it says
+     * nothing about the setting. A damaged row starts nothing, so it is no.
+     */
+    public static boolean restartsSkipped(Connection c) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT value FROM app_setting WHERE key = ?")) {
+            ps.setString(1, KEY);
+            try (ResultSet rs = ps.executeQuery()) {
+                Optional<String> stored = rs.next() ? Optional.ofNullable(rs.getString(1)) : Optional.empty();
+                return (stored.isEmpty() ? Optional.of(AutomaticRestart.DEFAULT) : accepted(stored.orElseThrow()))
+                        .filter(AutomaticRestart::skipped).isPresent();
+            }
+        }
     }
 
     /** {@link #current}, or the defaults: for a screen and for the time of a next read, never to decide a start. */

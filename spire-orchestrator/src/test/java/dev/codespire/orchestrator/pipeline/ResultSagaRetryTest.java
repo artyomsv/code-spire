@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -274,6 +275,17 @@ class ResultSagaRetryTest {
         assertTrue(scheduledFor.get(0).isAfter(before), "scheduled in the future, not immediately");
         assertTrue(recorded.isEmpty(), "no terminal RecordFailure while retrying");
         assertTrue(terminalStatuses.isEmpty(), "status not flipped to failed on a retry");
+    }
+
+    /** Inside the time the forge asked for, each quick try would be refused again and use up the tries. */
+    @Test
+    void aRefusedPostIsNotTriedAgainBeforeTheForgeTakesIt() {
+        java.time.Instant before = java.time.Instant.now();
+        sagaWith(1, 3, Optional.of("packed-cred")).on(failure(true).withPosting(null, 7200));
+
+        assertEquals(List.of(2), retryAttempts);
+        assertFalse(scheduledFor.get(0).isBefore(before.plusSeconds(7200)), "due at " + scheduledFor.get(0));
+        assertTrue(retryNotes.get(0).contains("retrying in 120m"), retryNotes.get(0));
     }
 
     /**

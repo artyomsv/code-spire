@@ -1,16 +1,16 @@
 import { stoppedByOperator } from './workCommandReasons';
 import { useEffect, useId, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { resumeWorkItem, retryLand, type WorkItemDetail } from '../../api';
 import StopWorkItem, { useStoppingWorkItem } from './StopWorkItem';
 import { canAdminister } from '../../auth';
 import { useMe } from '../../hooks/useMe';
 import ResumeDialog from './ResumeDialog';
 import SettingField from '../SettingField';
-import { composePreparation, workReviewFixes } from './workPreparationApi';
+import { composePreparation, pushAgain, workReviewFixes, type PushOpportunity } from './workPreparationApi';
 import { retiredSource } from './workJourney';
 import { workKeys } from './workQueries';
-import { REVIEW_FIX_EVENTS } from './ReviewFixRounds';
+import { REVIEW_FIX_EVENTS } from './useReviewFixes';
 import { workReason, workRefusal } from './workReasons';
 
 interface Props {
@@ -29,13 +29,30 @@ export default function WorkItemActions({ item, started, changed }: Props) {
   const { me } = useMe();
   const active = useRef(true);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
-  const [action, setAction] = useState<'resume' | 'readmit' | 'compose' | 'retry' | null>(null), [error, setError] = useState('');
+  const [action, setAction] = useState<'resume' | 'readmit' | 'compose' | 'retry' | 'push' | null>(null), [error, setError] = useState('');
   const busy = useStoppingWorkItem(item.id) ? 'stop' : action;
   const [dialog, setDialog] = useState(false), [landNote, setLandNote] = useState(''), [regenerate, setRegenerate] = useState(false);
   const landHintId = useId();
   // Whether a review fix holds the pull request is the server's to say (artyomsv/code-spire#623); asked only after one began.
   const fixedReview = item.events.some(event => REVIEW_FIX_EVENTS.includes(event.type) && event.generation === item.generation);
-  const reviewFix = useQuery({ queryKey: workKeys.reviewFixes(item.id), queryFn: () => workReviewFixes(item.id), enabled: fixedReview });
+  const reviewFix = useQuery({ queryKey: workKeys.reviewFixesOf(item.id, item.generation), queryFn: () => workReviewFixes(item.id), enabled: fixedReview });
+  const push = useMutation({ mutationFn: (offer: PushOpportunity) => pushAgain(item.id, offer), retry: false });
+  const offer = reviewFix.isSuccess && reviewFix.isFetchedAfterMount && fixedReview
+    && item.reason === 'review_fix_forge_refused' && item.workflowStatus === 'awaiting_input'
+    && reviewFix.data.pushAgain?.generation === item.generation && reviewFix.data.pushAgain.revision === item.revision
+    ? reviewFix.data.pushAgain : null;
+  async function deliver(parked: PushOpportunity) {
+    const number = started(); setAction('push'); setError('');
+    try {
+      await push.mutateAsync(parked);
+      if (active.current) changed('Delivery requested for the finished repair.', number);
+    } catch (failure) {
+      if (active.current) {
+        setError(failure instanceof Error ? failure.message : String(failure));
+        changed(undefined, number);
+      }
+    } finally { if (active.current) setAction(null); }
+  }
   async function resume(readmit: boolean) {
     const number = started(); setAction(readmit ? 'readmit' : 'resume'); setError('');
     try {
@@ -82,7 +99,8 @@ export default function WorkItemActions({ item, started, changed }: Props) {
   const handedAtLand = stoppable && !retired && item.land?.handedOver === true;
   const waitingAtLand = item.phase === 'land' && ['awaiting_input', 'capability_unavailable', 'not_eligible'].includes(item.workflowStatus);
   // An open fix blocks readmission. Its interrupted build or its published review can still continue.
-  const reviewFixOpen = reviewFix.data?.inProgress === true || reviewFix.data?.handedOver === true;
+  const publicationFailed = item.reason === 'review_fix_forge_refused' || item.reason === 'review_fix_publication_failed';
+  const reviewFixOpen = publicationFailed || reviewFix.data?.inProgress === true || reviewFix.data?.handedOver === true;
   // A plan whose every step was empty has nothing left to build (M4 slice 3, §6.7): the server refuses a recheck there.
   const canResume = !missingBranch && !retired && !handedAtLand && item.reason !== 'plan_produced_no_change'
     && !(item.workflowStatus === 'suspended' && reviewFixOpen
@@ -108,6 +126,10 @@ export default function WorkItemActions({ item, started, changed }: Props) {
   if (!canResume && !canReadmit && !canCompose && !stoppable) return null;
   const landHint = handedAtLand && !landNote.trim() ? 'Write a land note to unlock Retry land.' : null;
   return <div className="work-actions">
+    {publicationFailed && <p className="factory-note">{workReason(item.reason)}</p>}
+    {canResume && item.reason === 'review_fix_forge_refused' && <p className="factory-note">
+      Recheck and resume releases any retained repair and checks the pull request again. A new repair counts toward the item limits.
+    </p>}
     {missingBranch && <p className="factory-note">This item has no branch to re-observe, so it cannot resume. Its prepared task or pull request is missing.</p>}
     {dialog && canResume && item.workflowStatus === 'suspended' &&
       <ResumeDialog id={item.id} revision={item.revision} started={started} cancel={() => setDialog(false)}
@@ -116,6 +138,8 @@ export default function WorkItemActions({ item, started, changed }: Props) {
       <textarea aria-label="Land note" disabled={busy !== null} value={landNote} onChange={event => setLandNote(event.target.value)} /></SettingField>}
     {landHint && <p id={landHintId} className="prov-sub">{landHint}</p>}
     <div className="prov-actions">
+      {offer && <button className="btn sm" type="button" disabled={busy !== null || push.data !== undefined && push.variables?.parkedAttemptId === offer.parkedAttemptId}
+        onClick={() => void deliver(offer)}>{busy === 'push' ? 'Requesting delivery…' : 'Push again'}</button>}
       {handedAtLand && <button className="btn sm" type="button" disabled={busy !== null || !landNote.trim()}
         aria-describedby={landHint ? landHintId : undefined} onClick={() => void retry()}>
         {busy === 'retry' ? 'Retrying land…' : 'Retry land'}</button>}

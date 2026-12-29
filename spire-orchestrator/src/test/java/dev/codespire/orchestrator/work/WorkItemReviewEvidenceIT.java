@@ -123,7 +123,7 @@ class WorkItemReviewEvidenceIT extends WorkItemReviewFixture {
 
         PullRequestFindings.Summary shown = summary(id);
 
-        assertEquals(List.of("TEST blocker", "TEST lesser", "TEST kept back"), messages(shown));
+        assertEquals(List.of(BLOCKER_TEXT, "TEST lesser", "TEST kept back"), messages(shown));
         assertEquals(1, shown.blocking());
         assertEquals("changes_requested", shown.verdict());
     }

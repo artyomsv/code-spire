@@ -30,6 +30,8 @@ final class UncertainForge extends ReviewWorkerTest.RecordingSink {
     boolean confirmsWithoutComments;
     /** Thrown by every update of a review's body; null = never. */
     RuntimeException bodyFailure;
+    /** The saved review holds each comment a find asks for: a worker sent more with it than this one would. */
+    boolean holdsEveryAskedComment;
     /** Finds made after a failed post, or after one that was confirmed without its comments. */
     int looks;
     private ReviewSubmission saved;
@@ -54,7 +56,7 @@ final class UncertainForge extends ReviewWorkerTest.RecordingSink {
         if (commentsUnreadable && !review.comments().isEmpty()) {
             throw threadsUnread(saved);
         }
-        return Optional.of(savedReview(saved, looks > looksWithoutComments));
+        return Optional.of(savedReview(holdsEveryAskedComment ? review : saved, looks > looksWithoutComments));
     }
 
     @Override

@@ -2,6 +2,7 @@ package dev.codespire.scm.github;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.codespire.contract.port.CheckReruns;
 import dev.codespire.contract.port.PullRequestLander;
 import dev.codespire.contract.scm.RepoRef;
 
@@ -72,6 +73,12 @@ public final class GitHubPullRequestLander implements PullRequestLander {
         JsonNode pull = pulls.read(repo, pullRequest);
         CheckSummary checks = checks(repo, headOf(pull));
         return landState(MERGES_BASE.contains(pull.path("mergeable_state").asText("")) ? onCurrentBase(repo, pull) : pull, checks);
+    }
+
+    /** One request. */
+    @Override
+    public LandState readForDisplay(RepoRef repo, long pullRequest) {
+        return landState(pulls.read(repo, pullRequest), null);
     }
 
     /**
@@ -162,7 +169,8 @@ public final class GitHubPullRequestLander implements PullRequestLander {
                 headOf(pull), pull.path("head").path("ref").asText(""), pull.path("base").path("ref").asText(""),
                 pull.path("base").path("sha").asText(""),
                 mergeable.isBoolean() ? Boolean.valueOf(mergeable.asBoolean()) : null,
-                text(pull.path("mergeable_state")), checks, draft.isBoolean() ? Boolean.valueOf(draft.asBoolean()) : null);
+                text(pull.path("mergeable_state")), checks, draft.isBoolean() ? Boolean.valueOf(draft.asBoolean()) : null,
+                GitHubPullRequestSize.of(pull), GitHubPullRequestSize.headingOf(pull));
     }
 
     /** {@link GitHubMergeBlocks}: each rule is read on its own, and one that cannot be read is named as unread. */
@@ -171,6 +179,11 @@ public final class GitHubPullRequestLander implements PullRequestLander {
         requirePullRequest(pullRequest);
         return new GitHubMergeBlocks(client, new GitHubMergeBlocks.Target(repo, pullRequest, state.baseBranch(), state.headSha()),
                 () -> readForReview(new ReviewRead(repo, pullRequest, state.headSha(), CheckScope.REQUIRED))).read();
+    }
+
+    @Override
+    public CheckReruns checkReruns() {
+        return new GitHubCheckReruns(client);
     }
 
     @Override
@@ -242,15 +255,8 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     }
 
     private List<String> annotations(RepoRef repo, JsonNode run) {
-        JsonNode rows = client.getIdentityJson(repoPath(repo) + "/check-runs/" + run.path("id").asLong()
-                + "/annotations?per_page=" + GitHubCheckReduction.MAX_ANNOTATIONS);
-        List<String> lines = new ArrayList<>();
-        if (!rows.isArray()) return lines;
-        for (JsonNode row : rows) {
-            lines.add(row.path("path").asText("") + ":" + row.path("start_line").asText("") + ": "
-                    + row.path("message").asText(""));
-        }
-        return lines;
+        return GitHubAnnotationLines.of(client.getIdentityJson(repoPath(repo) + "/check-runs/" + run.path("id").asLong()
+                + "/annotations?per_page=" + GitHubCheckReduction.MAX_ANNOTATIONS));
     }
 
     /** The ref's sha, or null when GitHub says it does not exist. */

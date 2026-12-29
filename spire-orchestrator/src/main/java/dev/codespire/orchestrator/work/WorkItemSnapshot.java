@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.scm.PullRequestRef;
 import dev.codespire.orchestrator.factory.WorkItemCostReader;
 import dev.codespire.orchestrator.factory.WorkItemCostReader.Costs;
 import dev.codespire.orchestrator.readmodel.ReadSnapshot;
@@ -58,9 +59,11 @@ class WorkItemSnapshot {
      * @param preparationHealth why the last automatic try failed, or null; while {@code preparing} is set, only a wait for a rate limit
      * @param title the ticket's title, or null when none is stored or it cannot be decrypted
      * @param fallback the item as its row alone tells it, for when no view can be made of its history; only a search gives one
+     * @param pullRequest what was read last of the item's pull request; null before the first read, and always in a list
      */
     record Facts(String id, List<EventEnvelope> events, List<WorkItemResource.Build> builds, Costs costs, boolean preparing,
-                 WorkPreparationAttempts.Health preparationHealth, String title, UnreadableWorkItem fallback) {
+                 WorkPreparationAttempts.Health preparationHealth, String title, UnreadableWorkItem fallback,
+                 WorkPullRequestStates.State pullRequest) {
     }
 
     /** What is read once for every item of an answer. */
@@ -94,6 +97,9 @@ class WorkItemSnapshot {
     WorkItemTitles titles;
 
     @Inject
+    WorkPullRequestStates pullRequests;
+
+    @Inject
     WorkItemSearchSlots searches;
 
     /** A search waits for its turn before it takes a connection. */
@@ -116,7 +122,7 @@ class WorkItemSnapshot {
 
     /** @throws IllegalArgumentException when {@code id} is not the id of a work item */
     Moment<Facts> item(String id) {
-        return moment(c -> facts(c, id, shared(c, List.of(id))));
+        return moment(c -> withPullRequest(c, facts(c, id, shared(c, List.of(id)))));
     }
 
     /** The order is made after the transaction, so the connection is not held for it. */
@@ -135,7 +141,14 @@ class WorkItemSnapshot {
 
     private Facts facts(Connection c, String id, Shared shared) throws SQLException {
         return new Facts(id, store.history(c, id), builds(c, id), shared.prices().getOrDefault(id, Costs.EMPTY),
-                shared.preparing().contains(id), shared.preparationHealth().get(id), shared.titles().get(id), null);
+                shared.preparing().contains(id), shared.preparationHealth().get(id), shared.titles().get(id), null, null);
+    }
+
+    private Facts withPullRequest(Connection c, Facts facts) throws SQLException {
+        PullRequestRef delivered = facts.events().isEmpty() ? null : DeliveredPullRequest.of(facts.events());
+        if (delivered == null) return facts;
+        return new Facts(facts.id(), facts.events(), facts.builds(), facts.costs(), facts.preparing(), facts.preparationHealth(),
+                facts.title(), facts.fallback(), pullRequests.read(c, facts.id(), delivered.number()));
     }
 
     /**
@@ -145,7 +158,7 @@ class WorkItemSnapshot {
      */
     private Facts found(Connection c, String id, Shared shared) throws SQLException {
         return new Facts(id, readable(c, id), builds(c, id), shared.prices().getOrDefault(id, Costs.EMPTY), shared.preparing().contains(id),
-                shared.preparationHealth().get(id), shared.titles().get(id), UnreadableWorkItem.read(c, id));
+                shared.preparationHealth().get(id), shared.titles().get(id), UnreadableWorkItem.read(c, id), null);
     }
 
     /** The history, or none when it cannot be read. */

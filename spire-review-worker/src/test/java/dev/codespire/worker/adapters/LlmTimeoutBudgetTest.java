@@ -29,7 +29,7 @@ class LlmTimeoutBudgetTest {
 
     @Test
     void aThresholdWithHeadroomForEveryCallIsAccepted() {
-        assertNull(LlmTimeoutBudget.refusalFor(180, 900_000, SERIAL));
+        assertNull(LlmTimeoutBudget.refusalFor(180, 1_100_000, SERIAL));
     }
 
     /**
@@ -125,7 +125,7 @@ class LlmTimeoutBudgetTest {
         long reads = 4 * dev.codespire.contract.port.CommentSink.REVIEW_READ_TIMEOUT.toMillis();
         assertTrue(LlmTimeoutBudget.POST_COMMAND_MS
                 > LlmTimeoutBudget.POSTING_BUDGET_FLOOR_MS + posts + reads + LlmTimeoutBudget.REVIEW_LOOK_MS);
-        assertEquals(780_000L, LlmTimeoutBudget.POST_COMMAND_MS, "the number .env.example and HISTORY.md name");
+        assertEquals(1_020_000L, LlmTimeoutBudget.POST_COMMAND_MS, "the number .env.example and HISTORY.md name");
         assertEquals(LlmTimeoutBudget.POST_COMMAND_MS, LlmTimeoutBudget.needed(30, SERIAL));
         assertNotNull(LlmTimeoutBudget.refusalFor(30, (int) LlmTimeoutBudget.POST_COMMAND_MS, SERIAL));
         assertNull(LlmTimeoutBudget.refusalFor(30, (int) LlmTimeoutBudget.POST_COMMAND_MS + 1, SERIAL));

@@ -17,6 +17,7 @@ import static dev.codespire.orchestrator.work.WorkItemTransitions.*;
 /** Source history and eligibility for resuming, readmitting or replacing a preparation. */
 @ApplicationScoped
 class WorkRestart {
+    @Inject WorkPhaseProgression phases;
     @Inject WorkReviewRecheck recheck;
     @Inject WorkItemTransitions transitions;
     @Inject WorkSourceRegistry sources;
@@ -40,7 +41,7 @@ class WorkRestart {
         WorkItemEvent item = source.item();
         if (source.retired()) return new Outcome(409, "readmission_unavailable", item);
         if (!readmit && WorkReviewRecheckHistory.retry(item,store)) return recheck.resume(item,expectedRevision,observe(item));
-        return transitions.advance(id,expectedRevision,observe(item),readmit,null);
+        return phases.advance(id,expectedRevision,observe(item),readmit,null,item);
     }
 
     /**

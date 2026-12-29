@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.review.restart;
 
 import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
+import dev.codespire.contract.event.ReviewFailurePhase;
 import dev.codespire.contract.event.RunFailureCause;
 
 import java.util.EnumSet;
@@ -18,8 +19,12 @@ public enum FailureOutlook {
     CAN_GO_AWAY,
     STAYS;
 
-    /** The steps before anything is posted. {@code post-comments} may have left comments, so it never restarts. */
-    private static final Set<String> BEFORE_POSTING = Set.of("fetch-diff", "generate", "harness-prepare");
+    /**
+     * The failures that left no review on the forge. {@code post-comments} may have left one, so it never restarts. A
+     * refused review ({@code post-refused}) left none, only answers in older threads.
+     */
+    private static final Set<String> NO_REVIEW_POSTED =
+            Set.of("fetch-diff", "generate", "harness-prepare", ReviewFailurePhase.POST_REFUSED);
 
     private static final Set<RunFailureCause> RUN_CAUSES = EnumSet.of(RunFailureCause.MODEL_UNAVAILABLE,
             RunFailureCause.ARTIFACT_MISSING, RunFailureCause.SALVAGE_FAILED, RunFailureCause.SANDBOX_LOST,
@@ -29,9 +34,9 @@ public enum FailureOutlook {
     /** An alias of {@code SANDBOX_LOST} that repeats: a large change runs out of memory again, after a paid run. */
     private static final String OUT_OF_MEMORY = "OUT_OF_MEMORY";
 
-    /** A worker's failure: a transient fault before the posting step, the reviewer's credential not refused. */
+    /** A worker's failure: a transient fault that left no review, the reviewer's credential not refused. */
     public static FailureOutlook of(ReviewFailed failure) {
-        return failure.retryable() && !failure.credentialRejected() && BEFORE_POSTING.contains(failure.phase())
+        return failure.retryable() && !failure.credentialRejected() && NO_REVIEW_POSTED.contains(failure.phase())
                 ? CAN_GO_AWAY : STAYS;
     }
 

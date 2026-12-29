@@ -30,14 +30,36 @@ class WorkReviewFixHistoryMigrationTest {
                         VALUES (gen_random_uuid(),'TEST-item',1,901,'TEST-review','TEST-base',
                                 'done',2,'TEST-cipher','TEST-left','TEST-push',1)
                         """);
-                migrate(schema, "156");
+                migrate(schema, "164");
+                migrate(schema, "185");
+                migrate(schema, "189");
+                migrate(schema, "192");
+                migrate(schema, "197");
+                // V193 belongs to the released checks-wait migration.
+                try (ResultSet rs = st.executeQuery("""
+                        SELECT script FROM flyway_schema_history
+                         WHERE success AND version IN ('194','195','196','197') ORDER BY installed_rank
+                        """)) {
+                    for (String script : java.util.List.of("V194__park_review_publication.sql",
+                            "V195__push_again_changes.sql", "V196__superseded_review_fixes.sql",
+                            "V197__unpublished_attempt.sql")) {
+                        assertTrue(rs.next(), script);
+                        assertEquals(script, rs.getString(1));
+                    }
+                    assertFalse(rs.next());
+                }
                 verifyHistory(st);
-                SQLException duplicate = assertThrows(SQLException.class, () -> st.executeUpdate("""
+                assertEquals("23514", assertThrows(SQLException.class,
+                        () -> st.executeUpdate("UPDATE work_review_fix SET superseded=true WHERE state='done'")).getSQLState());
+                String replacement = """
                         INSERT INTO work_review_fix(fix_id,work_item_id,generation,pr_number,review_id,reviewed_head,
                                                     state,target_count,targets,target_kind)
                         VALUES (gen_random_uuid(),'TEST-item',1,901,'TEST-review','TEST-base','fixing',1,'TEST-cipher','checks')
-                        """));
-                assertEquals("23505", duplicate.getSQLState());
+                        """;
+                assertEquals("23505", assertThrows(SQLException.class, () -> st.executeUpdate(replacement)).getSQLState());
+                assertEquals(1, st.executeUpdate("UPDATE work_review_fix SET state='handed',fixed_head=NULL,superseded=true WHERE NOT superseded"));
+                assertEquals(1, st.executeUpdate(replacement));
+                assertEquals("23505", assertThrows(SQLException.class, () -> st.executeUpdate(replacement)).getSQLState());
             } finally {
                 c.setSchema(previous);
                 st.execute("DROP SCHEMA " + schema + " CASCADE");

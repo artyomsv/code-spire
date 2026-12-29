@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.codespire.orchestrator.web.ListPage;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -33,8 +34,9 @@ class WorkIdleItemsTest extends WorkFixture {
         return ticket;
     }
 
-    private ListPage<WorkItemResource.View> listed() {
+    private ListPage<WorkItemResource.View> listed(String status) {
         WorkItemListParams params = new WorkItemListParams();
+        params.status = status;
         params.offset = "0";
         params.limit = "200";
         params.repo = repository.toString();
@@ -45,13 +47,13 @@ class WorkIdleItemsTest extends WorkFixture {
     @Test
     void anUntouchedItemLeavesTheListAndKeepsItsHistory() throws Exception {
         legacyIdle(issue);
-        assertEquals(1, listed().total());
+        assertEquals(1, listed("not_eligible").total());
 
         fullPassOver();
 
         assertEquals(1, count(LEFT_OUT, itemId));
-        assertEquals(0, listed().total());
-        assertTrue(listed().counts().isEmpty());
+        assertEquals(0, listed("not_eligible").total());
+        assertEquals(Map.of("all", 0L), listed(null).counts());
         assertEquals(1, store.history(itemId).size());
         assertEquals(itemId, resource.get(itemId).id(), "its page still opens");
     }
@@ -68,7 +70,7 @@ class WorkIdleItemsTest extends WorkFixture {
 
         assertEquals(0, count(LEFT_OUT, itemId));
         assertEquals(profile, store.load(itemId).policy().selected().id());
-        assertEquals(1, listed().total());
+        assertEquals(1, listed(null).total());
     }
 
     @ParameterizedTest
@@ -132,7 +134,7 @@ class WorkIdleItemsTest extends WorkFixture {
         assertTrue(store.load(itemId).policy().ignored().isEmpty());
         fullPassOver();
         assertEquals(0, count(LEFT_OUT, itemId));
-        assertEquals(1, listed().total());
+        assertEquals(1, listed("not_eligible").total());
     }
 
     @Test

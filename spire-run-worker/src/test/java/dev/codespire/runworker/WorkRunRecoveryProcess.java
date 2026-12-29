@@ -43,7 +43,8 @@ public final class WorkRunRecoveryProcess {
         PublicationRuntime runtime=(PublicationRuntime)Proxy.newProxyInstance(WorkRunRecoveryProcess.class.getClassLoader(),
                 new Class<?>[]{PublicationRuntime.class},(proxy,method,arguments)->{
                     if(method.getName().equals("discoverUnits"))return docker.discoverUnits().stream().filter(unit->unit.runId().equals(id)).toList();
-                    if(method.getName().equals("cancel") && mode.equals("hold")) {
+                    // Forwarding the default method to Docker would bypass this proxy for its inner cancel call.
+                    if(method.getName().equals("cancelRequested") && mode.equals("hold")) {
                         write(mapper,directory,"revoked.json",Map.of("revoked",store.revoked(command),"cancelClaim",claims.taken(id,RunDispatcher.CANCEL_SLOT)));
                         new CountDownLatch(1).await(); // Kill after the revocation commit, before Docker sees stop.
                     }

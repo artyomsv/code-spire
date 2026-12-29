@@ -482,7 +482,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   worker). Upgrade: the publisher image carries the clone (docs/UNVERIFIED.md, "Shallow review clones").
 
 - **Server pages** (V125; built, not live-proven). Reviews, Runs and Work items read pages of 50 from the server
-  (`PageParams`, `ListPage`); reviews filter, search and count by chip on the server (`ReviewChip`), for one repository or all (`?repo=`). Filter, search
+  (`PageParams`, `ListPage`); reviews filter, search and count by chip on the server (`ReviewChip`), for one repository or all (`?repo=`), and hold live reviews of open pull requests only until "Show merged and closed" (`?closed=1`; API `openOnly`, artyomsv/code-spire#786); an archived one follows "Show archived" alone. Filter, search
   and page live in the URL (`useListParams`, `Pager`). The reviews and runs sockets send no snapshot; every frame
   or open re-reads the cached pages (docs/UNVERIFIED.md, "Server pages").
 
@@ -538,6 +538,11 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   "Automatic restart" (`review.automatic-restart`): both switches on, 15 minutes, 24 hours, 3 restarts for each commit;
   the interval and the window also govern the re-check of a skipped review. Design
   docs/superpowers/specs/2026-12-12-automatic-review-restart-design.md; docs/UNVERIFIED.md, "Automatic restart".
+
+- **Large reviews and refused posts** (artyomsv/code-spire#721, ADR-016 amended 2026-12-28; built, not live-proven). One review takes at most 50 comments
+  (`CommentLimit`, the most severe first); the others follow one by one (`SingleComments`, 4 minutes). `ReviewForm` says what a review was sent with: read it before you wait for a
+  thread or post a comment alone. A review the forge refuses for a limit ends as `ReviewFailurePhase.POST_REFUSED` and restarts by itself. Never put `post-comments` on that
+  allowlist: such a failure may have left the review on the forge. `RefusedPostUpgrade` is for one release: remove it in the next.
 
 - **Changelog and What's new** (PR artyomsv/code-spire#570; built, not live-proven). Every pull request that changes shipped
   code adds a fragment under `changelog.d/`, checked by the CI job `changelog`. The `release-pr` workflow
@@ -604,6 +609,10 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   artyomsv/code-spire#694): never ask an agent to merge a base, because it may not change the protected files a merge changes.
   The decisions are in `WorkReviewFixLifecycle` (`spire-contract`). Other Review modes wait as before (docs/CONTRACT.md, "Review fix"; docs/UNVERIFIED.md).
 
+- **Failed checks run again** (artyomsv/code-spire#788, V200; built, not live-proven). Checks of a skipped review that name no place run again before the hand-over
+  (`WorkCheckReruns`), at most 2 times for each review attempt, with the FACTORY account (`Actions: Read and write`). Write the row under the item lock and send after
+  the commit; a lost answer counts. Never run a cancelled check or run again: a person may have cancelled it. A look that saw other tries than the lock does decides nothing (docs/CONTRACT.md, "Checks run again first").
+
 - **A stuck item tries again by itself** (artyomsv/code-spire#754, ADR-047 and ADR-048 amended 2026-12-26; live-tried up to the start of a repair, land not). `WorkPullRequestWatch` gives the pull
   request it read to `WorkAutomaticRetries`: a new conflict that matters starts one repair, and a review that passed or a land that is clear opens a land gate, without a build. The table of
   hand-offs is `WorkAutomaticRetry` (`spire-contract`): a new hand-off reason needs a row there. At most one repair for a generation and head: the mark `AUTOMATIC_RETRY` and what it starts are one
@@ -624,6 +633,12 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
 - **Repairs have a count of their own** (artyomsv/code-spire#767, ADR-045 amended 2026-12-26; built, not live-proven). `maxRunsPerItem` counts the builds of the plan (`WorkProgress.runs`). A review fix, a land fix and a
   Retry build inside one count in `WorkProgress.repairs`: 15 for an item and what an admin gave (`WorkLimitRaise.extraRepairs`). Ask `WorkItemEvent.repairLimitReached` whether a repair may start, never
   `limitReached`; 0 builds stops repairs too. Every copy of `WorkProgress` must carry `repairs` (docs/CONTRACT.md, "Raise limits"; docs/UNVERIFIED.md, "Repairs have a count of their own").
+
+- **The work item page, one step at a time** (PRs artyomsv/code-spire#789, #790 and artyomsv/code-spire#792, V198, V199; built, not live-proven). The eight steps are a row and
+  one is open (`?step=`). A specification is drawn by `FactoryDocument`, never as HTML and never with an image address opened: a decision opens on the stored text, because Markdown drops marks (`src/**/*.ts`): never open one on the drawing. Runs are placed by `groupRuns`
+  and added up by `costsOf` from their `paid` parts: never add shown prices. `standingOf` is the one rule for the state of the pull request; `work_pull_request_state` is for the page only, so never
+  decide on it, and `read_at` must stay out of its notice. Its `title` is encrypted: an unchanged one must keep its bytes. `WorkFinishedPullRequests` reads the pull request of a completed item once (V199), and it may change no item. `WorkPushes` says what was pushed: an execution with a pull request alone is no push. The look is that of the pictures in
+  `docs/superpowers/specs/work-item-page/`: put the page beside them before you merge a change of it (docs/HISTORY.md, docs/UNVERIFIED.md, "The work item page, one step at a time").
 
 - **The review on the work item page** (artyomsv/code-spire#624; built, not live-proven). "Open pull request" and the findings
   of the newest review, from `GET /api/work-items/{id}/review` (`PullRequestFindings`). What is open and what blocks comes from

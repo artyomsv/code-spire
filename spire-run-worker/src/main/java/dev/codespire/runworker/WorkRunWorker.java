@@ -19,7 +19,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.CompletionStage;
 
-/** Held execution and publisher-only resumption, backed by durable claims and two independent result slots. */
+/** Held execution and publisher-only resumption, backed by durable claims and independent result slots. */
 @ApplicationScoped
 public class WorkRunWorker {
     private static final Logger LOG=Logger.getLogger(WorkRunWorker.class);
@@ -128,6 +128,18 @@ public class WorkRunWorker {
     /** No try is made once a publisher may push. */
     void publish(PermitTries tries,HeldPublication held) {
         try {
+            var request = tries.request();
+            if (request.permit().reviewFix()) {
+                if (store.find(request.runId()).filter(row -> "publishing".equals(row.state())
+                        && request.withStore(null).equals(row.permit())).isPresent()) {
+                    acknowledgeClaim(request);
+                    return;
+                }
+                if (!Instant.now().isBefore(request.permit().expiresAt())) {
+                    if (publications.expireUnclaimed(request)) flushResults();
+                    return;
+                }
+            }
             if(tries.untilAnswered(()->tries.mayClaim() && answered(tries,held),()->!held.isAsked()))held.cleanUp(tries.request().runId());
             else if(tries.mustGoBack())handBacks.handBack(tries);
         } finally {tries.keepAnswer();handBacks.ends(held);} // After a failure nobody knows what its publisher did.
@@ -157,6 +169,7 @@ public class WorkRunWorker {
             isClaimed=!elsewhere.isLeftToItsHost(request) && !new StoredWork(this).isUnanswered(request) && claimed(tries,held,unit);
         } finally {active.leave(request.runId());}
         if(!isClaimed && registry.isStopping())return false; // The hand-back sends it.
+        if (isClaimed && request.permit().reviewFix()) new ParkedPublication(this).flush();
         tries.sendAnswer(); // Before any removal: the orchestrator waits for the answer only while the permit lives.
         return isClaimed;
     }
@@ -171,6 +184,10 @@ public class WorkRunWorker {
             if(!publications.claim(request,tries)) {publications.logRefusal(request);return false;}
             WorkRunStore.Held run=store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row"));
             if(handBacks.endsAfterTheClaim(tries))return false; // Last: the claim and the read may have taken long, and a link to the build can take the time of the stop.
+            if (request.permit().reviewFix()) {
+                if (!"publishing".equals(run.state()) || !request.withStore(null).equals(run.permit())) return false;
+                acknowledgeClaim(request);
+            }
             held.publish(run,unit);
         } catch(RuntimeException failure) {
             if(!handBacks.mayGoBack(held)) {if(!held.isAsked()){tries.failed();handBacks.givesUp(tries);}throw failure;} // Here, where no other thread of this worker has the run.
@@ -180,6 +197,11 @@ public class WorkRunWorker {
             return false; // A build that waits still is declined next, and one of another worker is left alone.
         }
         return !handBacks.mayGoBack(held) || !handBacks.gaveBack(tries);
+    }
+
+    private void acknowledgeClaim(RunCommand.PublishWorkRun request) {
+        results.send(new dev.codespire.contract.event.RunPublicationClaimed(request.runId(),
+                request.permit().deliveryAttemptId(), request.permit().issuedAt()));
     }
 
     @Scheduled(every="${spire.run.work-recovery:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP,skipExecutionIf=Scheduled.ApplicationNotRunning.class)
@@ -241,7 +263,7 @@ public class WorkRunWorker {
      * Another worker may send it before: the rows of a check and a permit protect them, whoever has the build in its registry.
      * A permit that was given back waits too: the next one would find the build in hand, and nobody would take it.
      */
-    public void flushResults() {answers.send(UnsentRows.SOME);}
+    public void flushResults() {answers.send(UnsentRows.SOME);new ParkedPublication(this).flush();}
 
     /** A unit that nothing lists any more is still named by its run: its volumes may be there. */
     RunHandle unitOf(String id) {return units().local(id).orElse(new RunHandle(id,id));}

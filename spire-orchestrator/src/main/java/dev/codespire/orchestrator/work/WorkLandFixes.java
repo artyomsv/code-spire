@@ -73,10 +73,7 @@ public class WorkLandFixes {
                 if (!rs.next()) throw new IllegalStateException("The land fix of attempt " + effect + " has no fixing effect row");
                 Payload payload = decode(effect, rs.getBytes(2));
                 String head = lease(facts, requested, rs.getString(1));
-                String instruction = payload.instruction();
-                if (payload.baseTip() != null && !head.equals(rs.getString(1)))
-                    instruction = instruction.replace(MergedBasePrompt.of(rs.getString(1), payload.baseTip()),
-                            MergedBasePrompt.of(head, payload.baseTip()));
+                String instruction = instruction(payload, requested.reason(), head);
                 return Optional.of(new Fix(effect, requested.reason(), head, requested.progress().execution().pullRequest(),
                         requested.control().branch(), payload.baseBranch(), payload.baseTip(), instruction, runs));
             }
@@ -148,12 +145,20 @@ public class WorkLandFixes {
         String base = pr.baseBranch();
         return switch (reason) {
             case "land_checks_failed" -> new Payload(base, null, failedChecks(pr.checks()));
-            case "land_conflict" -> new Payload(base, pr.baseSha(), "The pull request conflicts with its base branch " + base + ".\n"
-                    + MergedBasePrompt.of(pr.headSha(), pr.baseSha()));
-            case "land_branch_behind" -> new Payload(base, pr.baseSha(), "The pull request is behind its base branch " + base + ".\n"
-                    + MergedBasePrompt.of(pr.headSha(), pr.baseSha()));
+            case "land_conflict", "land_branch_behind" ->
+                    new Payload(base, pr.baseSha(), mergeInstruction(reason, base, pr.headSha(), pr.baseSha()));
             default -> throw new IllegalArgumentException("Not a land fix reason " + reason);
         };
+    }
+
+    /** Merge instructions are made new, never edited: a stored text can be of an older version and names the head of its day. */
+    static String instruction(Payload stored, String reason, String head) {
+        return stored.baseTip() == null ? stored.instruction() : mergeInstruction(reason, stored.baseBranch(), head, stored.baseTip());
+    }
+
+    private static String mergeInstruction(String reason, String base, String head, String baseTip) {
+        return "The pull request " + ("land_conflict".equals(reason) ? "conflicts with" : "is behind") + " its base branch " + base
+                + ".\n" + MergedBasePrompt.of(head, baseTip);
     }
 
     private static String failedChecks(PullRequestLander.CheckSummary checks) {

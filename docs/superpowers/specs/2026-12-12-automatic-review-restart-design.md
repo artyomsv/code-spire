@@ -76,6 +76,7 @@ The operator decided: only failures that can go away; failures that need a perso
 | API review before its posting step, or the worker's prepare step of a harness review: retryable, and the quick attempts are used up or no reviewer account is usable now | yes |
 | The same steps: not retryable | no |
 | Posting the review (phase `post-comments`), API or harness | no |
+| The forge refused the review for a limit of its own on the last try (phase `post-refused`, added 2026-12-28, artyomsv/code-spire#721) | yes, not before the time the forge asked for |
 | The worker's finish step of a harness review (phase `harness-finish`) | no |
 | Separate agents (phase `agents`): at least one agent failed, and each failed agent had no answer before the deadline, expired before it started, has an unknown outcome, or failed twice on a retryable fault | yes |
 | Separate agents: any agent was refused (cap, model, account), failed for good, was not in the plan or has an unreadable answer; or no failed agent is named | no |

@@ -27,7 +27,11 @@ PullRequestClosed(repo: dev.codespire.contract.scm.RepoRef, prId: long, reason: 
 PullRequestEventReceived(repo: dev.codespire.contract.scm.RepoRef, prId: long, action: dev.codespire.contract.event.IntegrationEvent$PrAction, title: java.lang.String, description: java.lang.String, sourceBranch: java.lang.String, targetBranch: java.lang.String, headCommit: java.lang.String, author: dev.codespire.contract.scm.Author, htmlUrl: java.lang.String, providerType: java.lang.String, fromFork: java.lang.Boolean)
 PushReceived(repo: dev.codespire.contract.scm.RepoRef, ref: java.lang.String, commits: java.util.List<java.lang.String>)
 RepositoryActivity(repo: dev.codespire.contract.scm.RepoRef, kind: java.lang.String, actorId: java.lang.String, branch: java.lang.String, head: java.lang.String, prId: long, reviewId: java.lang.String, commentId: java.lang.String, fixCommand: boolean, mergedBy: java.lang.String, attribution: dev.codespire.contract.event.ActivityAttribution, command: dev.codespire.contract.event.ActivityCommand)
+<<<<<<< HEAD
 ReviewFailed(reviewId: java.lang.String, commit: java.lang.String, phase: java.lang.String, error: java.lang.String, retryable: boolean, attempt: int, credentialRejected: boolean, llmKeyId: java.lang.String, runToken: java.lang.String, dispatchRevision: int, contentCreationLimited: boolean, retryAfterSeconds: java.lang.Integer)
+=======
+ReviewFailed(reviewId: java.lang.String, commit: java.lang.String, phase: java.lang.String, error: java.lang.String, retryable: boolean, attempt: int, credentialRejected: boolean, llmKeyId: java.lang.String, runToken: java.lang.String, retryAfterSeconds: java.lang.Integer)
+>>>>>>> spire-base-c1a80ae60ffc0b2390cdb4f902d991439547f93e
 ReviewGenerated(reviewId: java.lang.String, prId: long, commit: java.lang.String, result: dev.codespire.contract.review.ReviewResult, verdicts: java.util.List<dev.codespire.contract.review.FindingVerdict>, reconcileUsage: dev.codespire.contract.review.ModelUsage, run: java.lang.Integer)
 TurnCapNotified(reviewId: java.lang.String, threadRef: dev.codespire.contract.scm.ThreadRef, commentId: java.lang.String)
 
@@ -77,8 +81,10 @@ VerifyWork(runId: java.lang.String, work: dev.codespire.contract.work.WorkRunBin
 
 # RunResult
 RunCredentialObserved(runId: java.lang.String, observedAt: java.time.Instant, numbers: java.util.Map<java.lang.String, java.lang.Double>)
-RunFailed(runId: java.lang.String, cause: java.lang.String, detail: java.lang.String, retryable: boolean, tokenUsage: java.util.Map<java.lang.String, java.lang.Long>, egress: java.util.List<dev.codespire.contract.event.RunResult$EgressAttempt>, payer: dev.codespire.contract.work.HarnessPayer, stepSummary: dev.codespire.contract.work.StepSummary, facts: dev.codespire.contract.event.RunFailureFacts)
+RunFailed(runId: java.lang.String, cause: java.lang.String, detail: java.lang.String, retryable: boolean, tokenUsage: java.util.Map<java.lang.String, java.lang.Long>, egress: java.util.List<dev.codespire.contract.event.RunResult$EgressAttempt>, payer: dev.codespire.contract.work.HarnessPayer, stepSummary: dev.codespire.contract.work.StepSummary, facts: dev.codespire.contract.event.RunFailureFacts, unpublishedAttemptId: java.util.UUID)
 RunFinished(runId: java.lang.String, pushedRef: java.lang.String, changedPaths: java.util.List<java.lang.String>, blocked: java.util.List<dev.codespire.contract.event.RunResult$BlockedChange>, tokenUsage: java.util.Map<java.lang.String, java.lang.Long>, agentUnobserved: boolean, egress: java.util.List<dev.codespire.contract.event.RunResult$EgressAttempt>, payer: dev.codespire.contract.work.HarnessPayer, stepSummary: dev.codespire.contract.work.StepSummary)
+RunPublicationClaimed(runId: java.lang.String, deliveryAttemptId: java.util.UUID, permitIssuedAt: java.time.Instant)
+RunPublicationParked(runId: java.lang.String, work: dev.codespire.contract.work.WorkRunBinding, deliveryAttemptId: java.util.UUID, head: java.lang.String, reviewedHead: java.lang.String, available: boolean)
 RunReviewArtifact(runId: java.lang.String, review: dev.codespire.contract.review.ReviewRunBinding, text: java.lang.String, overCap: boolean, tokenUsage: java.util.Map<java.lang.String, java.lang.Long>, activeWallSeconds: long, egress: java.util.List<dev.codespire.contract.event.RunResult$EgressAttempt>, payer: dev.codespire.contract.work.HarnessPayer)
 RunStarted(runId: java.lang.String, providerRunId: java.lang.String, payer: dev.codespire.contract.work.HarnessPayer)
 RunWorkArtifact(runId: java.lang.String, draft: dev.codespire.contract.work.WorkDraftBinding, text: java.lang.String, repositoryChanged: boolean, tokenUsage: java.util.Map<java.lang.String, java.lang.Long>, activeWallSeconds: long, egress: java.util.List<dev.codespire.contract.event.RunResult$EgressAttempt>, payer: dev.codespire.contract.work.HarnessPayer)
@@ -118,7 +124,7 @@ ActivityAttribution(bot: boolean, login: java.lang.String, action: java.lang.Str
 WorkRunBinding(workItemId: java.lang.String, generation: long, buildAttemptId: java.util.UUID, preparationBinding: java.lang.String)
 
 # WorkPublicationPermit
-WorkPublicationPermit(work: dev.codespire.contract.work.WorkRunBinding, deliveryAttemptId: java.util.UUID, head: java.lang.String, issuedAt: java.time.Instant, expiresAt: java.time.Instant, protectedPaths: java.util.List<java.lang.String>, expectedRemoteHead: java.lang.String, mergedBaseTip: java.lang.String)
+WorkPublicationPermit(work: dev.codespire.contract.work.WorkRunBinding, deliveryAttemptId: java.util.UUID, head: java.lang.String, issuedAt: java.time.Instant, expiresAt: java.time.Instant, protectedPaths: java.util.List<java.lang.String>, expectedRemoteHead: java.lang.String, mergedBaseTip: java.lang.String, reviewFix: boolean, parkedAttemptId: java.util.UUID)
 
 # WorkProgress
 WorkProgress(attemptId: java.util.UUID, attemptPhase: java.lang.String, attemptState: java.lang.String, reserved: boolean, startedAt: java.time.Instant, runs: long, steps: long, wallSeconds: long, costMillicents: long, calls: long, usageUnknown: boolean, execution: dev.codespire.contract.work.WorkExecution, repairs: long)
