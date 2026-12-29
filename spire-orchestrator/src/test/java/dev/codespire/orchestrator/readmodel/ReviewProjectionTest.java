@@ -120,6 +120,18 @@ class ReviewProjectionTest {
     }
 
     @Test
+    void observationTracksNewCommitsWhileTheReviewIsOnlyObserved() {
+        long pr = 4208L;
+        String id = ReviewIds.reviewId(REPO, pr);
+        for (String head : List.of("cafe123", "d0d0d0")) {
+            projection.registerHeader(id, REPO, pr, "TEST title", "TEST-author", "TEST-acc", "feature", "main",
+                    head, "https://x/pr/" + pr, "github", "observed", ReviewProjection.STAGE_RECEIVED);
+            assertEquals(head, projection.commitOf(id).orElseThrow());
+            assertEquals("observed", projection.loadDetail("acme", "web", pr).orElseThrow().status());
+        }
+    }
+
+    @Test
     void aClaimedRunHasARunTokenAndARerunGetsANewOne() {
         // The worker marks a run's reviews with this token so a re-run on the same head posts a new
         // review instead of reusing the earlier run's (spire-test PR 55, 2026-10-16).

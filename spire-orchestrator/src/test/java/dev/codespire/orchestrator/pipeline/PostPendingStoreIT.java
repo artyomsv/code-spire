@@ -42,8 +42,9 @@ class PostPendingStoreIT extends PostStoreFixture {
         assertFalse(store.reached(fixtureId, COMMIT));
     }
 
-    @Test
-    void refreshingAnOlderCommitKeepsTheCurrentPostAndRetryDeadline() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void refreshingAnOlderCommitKeepsTheCurrentPostAndRetryDeadline(boolean observeOnly) {
         PostComments post = start(fixtureId);
         PostRun run = PostRun.of(post);
         assertTrue(store.hold(post));
@@ -52,8 +53,15 @@ class PostPendingStoreIT extends PostStoreFixture {
         assertTrue(store.schedule(run, 2, new PostPendingStore.Pause(due, "content_creation")));
         String encrypted = stored(fixtureId).orElseThrow();
 
-        projection.refreshHeader(fixtureId, post.repo(), post.prId(), "TEST-updated", "alice", "TEST-id",
-                "feature", "main", "abcdef0123456789abcdef0123456789abcdef01", "https://example.test/pr/7", "github");
+        String older = "abcdef0123456789abcdef0123456789abcdef01";
+        if (observeOnly) {
+            projection.registerHeader(fixtureId, post.repo(), post.prId(), "TEST-updated", "alice", "TEST-id",
+                    "feature", "main", older, "https://example.test/pr/7", "github", "observed",
+                    ReviewProjection.STAGE_RECEIVED);
+        } else {
+            projection.refreshHeader(fixtureId, post.repo(), post.prId(), "TEST-updated", "alice", "TEST-id",
+                    "feature", "main", older, "https://example.test/pr/7", "github");
+        }
 
         assertEquals(encrypted, stored(fixtureId).orElseThrow());
         assertFalse(projection.claimDueRetries(due.minusMillis(1)).contains(fixtureId));
