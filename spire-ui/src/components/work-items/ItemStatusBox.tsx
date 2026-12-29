@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Check, CircleSlash, Clock3, UserRound, X } from 'lucide-react';
 import type { WorkItemDetail } from '../../api';
+import AttentionBox, { type AttentionTone } from '../AttentionBox';
 import WorkItemCost from './WorkItemCost';
 import { standingTitle } from './standingWords';
 import { itemReason, journeyCells } from './workJourney';
@@ -9,6 +10,7 @@ import { stepState } from './stepWords';
 import { useItemReview } from './useItemReview';
 
 const ICONS = new Map([['editing', Clock3], ['missing', UserRound], ['failed', X], ['stopped', CircleSlash], ['done', Check]]);
+const TONES = new Map<string, AttentionTone>([['editing', 'progress'], ['missing', 'attention'], ['failed', 'failed'], ['done', 'done']]);
 
 /** What the review waits for. A read that is older than the last push says nothing about the commit that waits now. */
 function ChecksWait({ item }: { item: WorkItemDetail }) {
@@ -51,19 +53,14 @@ export default function ItemStatusBox({ item, actions }: Props) {
   // Read whichever step is open: this box must not change its words when a person opens another step.
   const { own } = useItemReview(item, { isEnabled: isReviewing });
   const reviewStatus = isReviewing ? own?.status : undefined;
-  const Icon = ICONS.get(state) ?? Clock3;
-  return <section className={`status-box ${state}`} aria-label="Where it stands">
-    <div className="status-line">
-      <Icon className="status-icon" size={16} aria-hidden="true" />
-      <div className="status-words">
-        <strong>{standingTitle(item, reviewStatus)}</strong>
-        <CurrentReason item={item} isWaitingForChecks={reviewStatus === 'waiting_for_checks'} />
-      </div>
-      <div className="status-numbers">
-        <p className="status-number"><b><WorkItemCost item={item} isShort /></b> <span>total cost</span></p>
-        <Repairs item={item} />
-      </div>
-    </div>
+  // One box for every state: another element for "needs you" would remount the actions and lose what a person typed.
+  return <AttentionBox label="Where it stands" tone={TONES.get(state) ?? 'neutral'} icon={ICONS.get(state) ?? Clock3}
+    title={standingTitle(item, reviewStatus)}
+    summary={<CurrentReason item={item} isWaitingForChecks={reviewStatus === 'waiting_for_checks'} />}
+    aside={<>
+      <p className="status-number"><b><WorkItemCost item={item} isShort /></b> <span>total cost</span></p>
+      <Repairs item={item} />
+    </>}>
     <div className="status-actions">{actions}</div>
-  </section>;
+  </AttentionBox>;
 }

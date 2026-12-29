@@ -1,4 +1,5 @@
-import { AlertTriangle, Check } from 'lucide-react';
+import { Check } from 'lucide-react';
+import AttentionBox from '../../AttentionBox';
 import { actorLabel } from '../../actorsApi';
 import type { Policy } from '../../work-items/workPolicyApi';
 import type { WorkSource } from '../../work-items/workSourcesApi';
@@ -23,10 +24,7 @@ const joined = (words: string[]) => words.length < 2 ? words.join('') : `${words
  */
 export default function FactoryOutcome({ ready, sources, policy, build }: { ready: Readiness; sources: WorkSource[]; policy: Policy | null; build?: { revision: number } }) {
   if (!ready.ready || !policy) {
-    return <div className="factory-outcome blocked" role="status">
-      <span className="mark"><AlertTriangle size={14} aria-hidden="true" /></span>
-      <div><div className="t">Not ready — no ticket can start work</div><p>{blocker(ready)}</p></div>
-    </div>;
+    return <AttentionBox role="status" title="Not ready — no ticket can start work" summary={blocker(ready)} />;
   }
   const reading = sources.filter(source => source.enabled && source.allowedPeople.length > 0);
   const people = [...new Map(reading.flatMap(source => source.allowedPeople).map(person => [person.providerUserId, person])).values()];
