@@ -4136,7 +4136,7 @@ yields `ReviewFailedTerminally` and leaves `REVIEWING`.
 **Why saga-level over per-call `@Retry`:**
 - **Removes the stall at the actual cause.** The stall is a missing state transition in the orchestrator,
   not a missing wrap around one HTTP call — fixing it where the aggregate lives is the direct fix.
-- **Posting has its own retry path (V142, V194).** Once a run reaches posting, its encrypted command
+- **Posting has its own retry path (V142, V201).** Once a run reaches posting, its encrypted command
   supplies the inputs. A posting failure carries the run token and uses the same bounded budget. A
   missing or unreadable command ends the attempt with an explanation. Only a new run can generate
   another review. Upgrade workers first so posting failures carry tokens. An untagged posting failure

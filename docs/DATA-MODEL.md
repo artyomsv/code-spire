@@ -389,13 +389,13 @@ V142 stores one pending `PostComments` per review in `review_post_pending`. The 
 publishable findings without the forge credential or diff. Tink encrypts it with `review_id` as associated
 data. The decrypted review ID, destination, commit and run token must match the claimed run.
 
-V194 adds `review_status.post_state`. A null value means posting has not started. The first hold atomically
+V201 adds `review_status.post_state`. A null value means posting has not started. The first hold atomically
 sets `pending` and saves the encrypted command before dispatch. A two-minute lease in `retry_at` covers
 a lost dispatch until the broker acknowledges it. Each posting retry claims a fresh lease, checks the
 aggregate and run under the round lock, and packs the current credential. A storage outage defers the
 claim. If the saved command is missing or unreadable, the run fails with a safe explanation.
 
-V195 adds `post_revision`, `post_part`, `post_resume_at` and `post_wait_reason` to this row.
+V202 adds `post_revision`, `post_part`, `post_resume_at` and `post_wait_reason` to this row.
 A matching `PostProgress` advances the revision and records the settled part, deadline and
 `pacing` without changing the failure attempt. The scheduler leases the due revision in
 `retry_at`. A lost dispatch can be reclaimed with that same revision. Broker acknowledgement
@@ -422,7 +422,7 @@ The current run supplies `reason` (`review_post_pacing`, `review_post_content_cr
 time in the browser's time zone. Dispatch, completion and supersession clear the display.
 A terminal failure has no scheduled attempt. It reports `review_post_failed` for a readable
 saved command or `review_post_unavailable` for missing, mismatched or unreadable data.
-The recovery minimum stays private. V196 sends committed changes to the work-item feed
+The recovery minimum stays private. V203 sends committed changes to the work-item feed
 for active reviews in the repository, including when only the deadline changes.
 
 Matching completion sets `posted` and removes the command. A change of head or run token retires the
