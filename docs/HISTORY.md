@@ -6066,9 +6066,18 @@ to the finding of the new round on the same line (`EarlierPostThreads`).
 **Upgrading.** No setting and no migration. Roll the orchestrator, then the review worker. A message of an older version has no `run` and is
 taken as before, so the full protection starts when both are new.
 
+<<<<<<< HEAD
 ## Recovery after an interrupted review post (2026-12-29)
 
 The scheduler keeps a lease until the worker result arrives. Terminal failure and the round transition
 commit together. V204 preserves the original outcome note across retries. Workers reconcile interrupted
 writes against the saved plan, respect read and write throttles, and recognize earlier posting receipts.
 Drain old traffic and upgrade all orchestrators before enabling multipart workers.
+=======
+## The browser asks for the dashboard page again (2026-12-29)
+
+After 0.9.1 went live, a browser showed the dashboard of 0.9.0 with the version 0.9.1 in its footer. nginx sent `index.html` with
+no `Cache-Control`, so the browser could decide by itself how long to keep the page, and that page names the hashed files of the
+old release. `location /` now sends `no-cache`: the browser keeps its copy and asks first, and an unchanged file answers 304.
+`render.sh` checks the line, and `deploy/e2e.sh` checks the answer. A copy that was kept before the upgrade can need one last reload.
+>>>>>>> spire-base-ffb6b6d96ae6e0a0b10506ceb32595b3d5417395
