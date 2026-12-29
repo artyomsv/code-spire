@@ -124,14 +124,14 @@ final class NativeReviewPost {
      * @return null when the forge has no native review
      */
     private Posted findOrPost(Plan plan) {
-        if (idempotency.claim(command.reviewId(), command.commit(), REVIEW_KEY)
+        if (idempotency.claim(command.reviewId(), ClaimSpace.of(command), REVIEW_KEY)
                 instanceof CommentIdempotencyStore.Claim.AlreadyPosted marked) {
             return earlier(plan).marked(marked.postedRef());
         }
         Posted posted = earlier(plan).find().orElseGet(() -> ladder(plan).post(plan.comments().first(),
                 plan.rest().isEmpty() ? Form.WITH_COMMENTS : Form.WITH_FIRST_COMMENTS));
         if (posted != null) {
-            idempotency.markPosted(command.reviewId(), command.commit(), REVIEW_KEY, ReviewMark.of(posted.review()));
+            idempotency.markPosted(command.reviewId(), ClaimSpace.of(command), REVIEW_KEY, ReviewMark.of(posted.review()));
         }
         return posted;
     }
@@ -195,7 +195,7 @@ final class NativeReviewPost {
     private Map<String, String> claimAnchors(Iterable<String> keys) {
         Map<String, String> alreadyPosted = new LinkedHashMap<>();
         for (String key : keys) {
-            if (idempotency.claim(command.reviewId(), command.commit(), key)
+            if (idempotency.claim(command.reviewId(), ClaimSpace.of(command), key)
                     instanceof CommentIdempotencyStore.Claim.AlreadyPosted already) {
                 alreadyPosted.put(key, already.postedRef());
             }
@@ -276,7 +276,7 @@ final class NativeReviewPost {
                 return;
             }
             if (!plan.alreadyPosted().containsKey(key)) {
-                idempotency.markPosted(command.reviewId(), command.commit(), key, thread);
+                idempotency.markPosted(command.reviewId(), ClaimSpace.of(command), key, thread);
             }
             Finding first = entry.findings().getFirst();
             inline.add(new CommentsPosted.PostedInline(thread, first.path(), first.range().startLine()));

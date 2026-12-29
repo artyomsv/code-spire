@@ -1627,8 +1627,8 @@ public class ReviewProjection {
                 return rs.next() ? Optional.ofNullable(rs.getString("run_token")) : Optional.empty();
             }
         } catch (SQLException e) {
-            LOG.warnf(e, "runTokenOf read failed for %s", reviewId);
-            return Optional.empty();
+            // Not "no token": a post without one counts as the current run's, whichever run it is of.
+            throw new IllegalStateException("The run token of " + reviewId + " could not be read", e);
         }
     }
 

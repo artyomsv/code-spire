@@ -59,7 +59,7 @@ public class MergeWorker {
             // A harness review has no reconcile call of its own: its lead run judged the prior findings. Read alone, so
             // an unreadable reconcile never reads as none (review of PR artyomsv/code-spire#542).
             reconcile = command.harness() ? null
-                    : reconcileOf(idempotency.payload(command.reviewId(), command.commit(), ReconcileCall.RECONCILE_KEY));
+                    : reconcileOf(idempotency.payload(command.reviewId(), ClaimSpace.of(command), ReconcileCall.RECONCILE_KEY));
         } catch (UnreadablePayloadException unreadable) { // logged where it failed; a database fault is retried instead
             nothingFinished(command);
             return;

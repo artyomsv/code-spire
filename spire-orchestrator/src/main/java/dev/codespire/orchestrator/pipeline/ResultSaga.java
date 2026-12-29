@@ -357,8 +357,8 @@ public class ResultSaga {
                 emitWithCredential(e.reviewId(), "GenerateReview", scmCred -> new ActionCommand.GenerateReview(
                         e.reviewId(), repo, e.prId(), e.commit(), e.contextRef(), 1, null, scmCred, llm.packed(),
                         prior, prompts.review(), prompts.reconcile(), prompts.lensAdditions())
-                        // The repository's depth (V130); a missing repository reviews in Economy.
-                        .withAgents(new ReviewAgents(run, projection.repositoryIdOf(e.reviewId())
+                        .withClaimRound(claimRoundOf(e.reviewId(), e.commit()))
+                        .withAgents(new ReviewAgents(run, projection.repositoryIdOf(e.reviewId()) // V130; none: Economy
                                 .map(id -> agentSettings.of(id).depth()).orElse(ReviewDepth.DEFAULT), maxAgents.current())
                                 .withSeparateRuns()) // this orchestrator holds a fan-out (review of PR #502, H-3)
                         .withReviewRound(reviewRoundOf(e.reviewId()))); // round-aware re-review; null keeps today's rule
@@ -667,20 +667,20 @@ public class ResultSaga {
                 repositoryAccounts, checksWaits, runs));
         ReviewVerdictDecision.Decision decision = settings.decide(e, filtered.result());
         projection.appendEvent(e.reviewId(), "result", "ReviewVerdictDecided", decision.detail());
-        // The worker marks this run's review with its token, so a re-run on the same head posts beside the earlier one.
-        String runToken = projection.runTokenOf(e.reviewId()).orElse(null);
         return emitWithCredential(e.reviewId(), "PostComments", cred -> PostPendingStore.holding(postPending,
                 new ActionCommand.PostComments(
                 e.reviewId(), ReviewIds.parse(e.reviewId()).repo(), e.prId(), e.commit(),
                 settings.posted(e, filtered.result()), cred, e.verdicts(), priorSummaryRef, filtered.suppressedCount())
                 .withVerdict(decision.assessment(), decision.verdict(), decision.mayApprove())
-                .withRunToken(runToken)
+                .withRunToken(projection.runTokenOf(e.reviewId()).orElse(null)) // a re-run posts beside the earlier review
+                .withClaimRound(claimRoundOf(e.reviewId(), e.commit()))
                 .withVerdictLabels(settings.verdictLabels(e, decision))
                 // The approval says what it rests on: the pull request's declined findings (slice 3, spec §7).
                 .withDeclined(projection.priorRunFor(e.reviewId()).map(PriorRun::decided).orElse(List.of()))));
     }
 
-    /** Records declined findings (round-aware re-review, slice 3). */
+    private int claimRoundOf(String reviewId, String commit) { return lifecycle.currentState(reviewId).claimRound(commit); }
+
     private DeclineRecorder declines() {
         return new DeclineRecorder(new DeclineRecorder.Sinks(lifecycle, findings, projection));
     }

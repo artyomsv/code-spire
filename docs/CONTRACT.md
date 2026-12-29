@@ -424,6 +424,12 @@ The steps before that answer name their round too: `FetchDiff` and `GatherContex
 the `ReviewFailed` of a diff or a model call give it back. One of an earlier round is dropped under the round lock. One with no `run` (an
 older version) is taken as the current round's (artyomsv/code-spire#783).
 
+`GenerateReview`, `MergeFindings` and `PostComments` carry `claimRound`: the last round that started afresh on their commit (Re-run,
+Continue, an automatic restart, checks that passed later), or 0. The review worker keeps its claims of the model calls and of the post
+under the commit and that round. So a command of an older round that claims late leaves nothing that the newer round finds. A push
+back to a commit starts nothing afresh: it uses the claims of the last such round, and finds the answer that was paid for. 0, also from
+an older orchestrator, is the claims that every round of the commit shares.
+
 A post (`CommentsPosted`, or a `ReviewFailed` with a run token) belongs to the current run when its token is the one in the
 header and the header names the last round of the history. A round is stored before its header, so a stop in between leaves the older
 token: a post with it completes and ends nothing, and it changes no verdict, summary or label note; its threads are kept, and

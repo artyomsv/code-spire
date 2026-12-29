@@ -174,7 +174,7 @@ public class ReviewWorker {
      */
     private void claimThenReview(GenerateReview command, java.util.function.Supplier<ReviewMaterial> material,
                                  ReconcileCall.Reconciliation reconciliation) {
-        switch (idempotency.claim(command.reviewId(), command.commit(), llmKey(command))) {
+        switch (idempotency.claim(command.reviewId(), ClaimSpace.of(command), llmKey(command))) {
             case CommentIdempotencyStore.Claim.AlreadyPosted already -> {
                 reEmitPersistedResult(command, already.postedRef(), reconciliation.outcome());
                 return;
@@ -218,7 +218,7 @@ public class ReviewWorker {
 
         // Persist-then-emit (finding M2): marking first makes the paid call unrepeatable; the serialized (bounded)
         // result keeps redelivery re-emittable when a crash lands between the mark and the emit.
-        idempotency.markPosted(command.reviewId(), command.commit(), llmKey(command), writeResult(result));
+        idempotency.markPosted(command.reviewId(), ClaimSpace.of(command), llmKey(command), writeResult(result));
         results.emit(generated(command, result, reconcile));
     }
 
@@ -287,7 +287,7 @@ public class ReviewWorker {
             // Anchors are resolved against the diff — one more idempotent GET.
             Diff diff = diffSource.fetchDiff(command.repo(), command.prId(), command.commit());
             ReviewResult review = command.findings();
-            Map<String, String> previouslyPosted = idempotency.postedFor(command.reviewId(), command.commit());
+            Map<String, String> previouslyPosted = idempotency.postedFor(command.reviewId(), ClaimSpace.of(command));
 
             // Reconciliation (ADR-019): reply into (and where supported, resolve) each
             // verdict's existing thread BEFORE posting genuinely new findings. Idempotent
@@ -381,7 +381,7 @@ public class ReviewWorker {
         boolean humanResolved = false;
         if (closing) {
             String resolveKey = "resolve:" + verdict.threadRef();
-            switch (idempotency.claim(command.reviewId(), command.commit(), resolveKey)) {
+            switch (idempotency.claim(command.reviewId(), ClaimSpace.of(command), resolveKey)) {
                 case CommentIdempotencyStore.Claim.AlreadyPosted a -> {
                     resolvedByBot = "bot".equals(a.postedRef());
                     humanResolved = "human".equals(a.postedRef());
@@ -390,7 +390,7 @@ public class ReviewWorker {
                     CommentSink.ThreadResolution resolution = resolveQuietly(sink, command, thread);
                     resolvedByBot = resolution == CommentSink.ThreadResolution.RESOLVED_NOW;
                     humanResolved = resolution == CommentSink.ThreadResolution.ALREADY_RESOLVED;
-                    idempotency.markPosted(command.reviewId(), command.commit(), resolveKey,
+                    idempotency.markPosted(command.reviewId(), ClaimSpace.of(command), resolveKey,
                             humanResolved ? "human" : resolvedByBot ? "bot" : "unsupported");
                 }
             }
@@ -414,7 +414,7 @@ public class ReviewWorker {
 
     private String postReply(CommentSink sink, PostComments command, ThreadRef thread, FindingVerdict verdict) {
         String replyKey = "reply:" + thread.value();
-        switch (idempotency.claim(command.reviewId(), command.commit(), replyKey)) {
+        switch (idempotency.claim(command.reviewId(), ClaimSpace.of(command), replyKey)) {
             case CommentIdempotencyStore.Claim.AlreadyPosted already -> {
                 return already.postedRef();
             }
@@ -422,7 +422,7 @@ public class ReviewWorker {
                 try {
                     CommentRef reply = sink.replyInThread(command.repo(), command.prId(), thread,
                             renderVerdictReply(verdict, command.commit()));
-                    idempotency.markPosted(command.reviewId(), command.commit(), replyKey, reply.commentId());
+                    idempotency.markPosted(command.reviewId(), ClaimSpace.of(command), replyKey, reply.commentId());
                     return reply.commentId();
                 } catch (RuntimeException e) {
                     LOG.warnf(WorkerFailures.unwrap(e), "reply in %s failed", thread.value());
@@ -454,7 +454,7 @@ public class ReviewWorker {
             return;
         }
         String key = anchor.get().anchorKey();
-        switch (idempotency.claim(command.reviewId(), command.commit(), key)) {
+        switch (idempotency.claim(command.reviewId(), ClaimSpace.of(command), key)) {
             case CommentIdempotencyStore.Claim.AlreadyPosted already -> {
                 LOG.debugf("Skipping already-posted inline %s for %s", key, command.reviewId());
                 posted.add(new CommentsPosted.PostedInline(already.postedRef(),
@@ -471,7 +471,7 @@ public class ReviewWorker {
                     // The THREAD is what gets recorded — the id a human's reply arrives under, and the only
                     // thing the core does with a posted finding. What that id IS stays the adapter's
                     // business: a comment id on GitHub and Bitbucket, a discussion id on GitLab.
-                    idempotency.markPosted(command.reviewId(), command.commit(), key, ref.thread().value());
+                    idempotency.markPosted(command.reviewId(), ClaimSpace.of(command), key, ref.thread().value());
                     posted.add(new CommentsPosted.PostedInline(ref.thread().value(),
                             finding.path(), finding.range().startLine()));
                     pace();
@@ -577,7 +577,7 @@ public class ReviewWorker {
     /** @return the summary THREAD ref, or null when posting it failed (ReviewFailed emitted). */
     private String postSummary(CommentSink commentSink, PostComments command, ReviewResult review,
                                List<Finding> unanchored, List<Finding> failed) {
-        return switch (idempotency.claim(command.reviewId(), command.commit(), SUMMARY_KEY)) {
+        return switch (idempotency.claim(command.reviewId(), ClaimSpace.of(command), SUMMARY_KEY)) {
             case CommentIdempotencyStore.Claim.AlreadyPosted already -> {
                 LOG.debugf("Skipping already-posted summary for %s", command.reviewId());
                 yield already.postedRef();
@@ -591,7 +591,7 @@ public class ReviewWorker {
                     // conversation key AND what updateComment rewrites next round. Recording the
                     // comment id instead left core casting a comment id to a ThreadRef — the same
                     // "a comment is its own thread root" assumption that broke inline replies.
-                    idempotency.markPosted(command.reviewId(), command.commit(), SUMMARY_KEY,
+                    idempotency.markPosted(command.reviewId(), ClaimSpace.of(command), SUMMARY_KEY,
                             summary.thread().value());
                     yield summary.thread().value();
                 } catch (RuntimeException e) {

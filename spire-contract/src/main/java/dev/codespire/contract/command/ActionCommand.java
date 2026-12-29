@@ -214,11 +214,22 @@ public sealed interface ActionCommand {
                           int attempt, String providerOverride, String scmCredential,
                           String llmCredential, PriorRun priorRun,
                           PromptTemplate reviewPrompt, PromptTemplate reconcilePrompt,
-                          LensAdditions lensAdditions, ReviewAgents agents, ReviewRound reviewRound)
+                          LensAdditions lensAdditions, ReviewAgents agents, ReviewRound reviewRound,
+                          int claimRound)
             implements ActionCommand {
 
         public GenerateReview {
             agents = agents == null ? ReviewAgents.DEFAULT : agents;
+        }
+
+        // 15-arg: on the claims that every round of the commit shares (an orchestrator from before claim rounds).
+        public GenerateReview(String reviewId, RepoRef repo, long prId, String commit, String contextRef,
+                              int attempt, String providerOverride, String scmCredential,
+                              String llmCredential, PriorRun priorRun,
+                              PromptTemplate reviewPrompt, PromptTemplate reconcilePrompt,
+                              LensAdditions lensAdditions, ReviewAgents agents, ReviewRound reviewRound) {
+            this(reviewId, repo, prId, commit, contextRef, attempt, providerOverride, scmCredential, llmCredential,
+                    priorRun, reviewPrompt, reconcilePrompt, lensAdditions, agents, reviewRound, 0);
         }
 
         // 14-arg: without the review round (an orchestrator from before rounds; reviewed as today).
@@ -270,21 +281,28 @@ public sealed interface ActionCommand {
         public GenerateReview withLensAdditions(LensAdditions replacement) {
             return new GenerateReview(reviewId, repo, prId, commit, contextRef, attempt, providerOverride,
                     scmCredential, llmCredential, priorRun, reviewPrompt, reconcilePrompt, replacement, agents,
-                    reviewRound);
+                    reviewRound, claimRound);
         }
 
         /** The same command with other agent settings; every other component carried through (the wither rule). */
         public GenerateReview withAgents(ReviewAgents replacement) {
             return new GenerateReview(reviewId, repo, prId, commit, contextRef, attempt, providerOverride,
                     scmCredential, llmCredential, priorRun, reviewPrompt, reconcilePrompt, lensAdditions, replacement,
-                    reviewRound);
+                    reviewRound, claimRound);
         }
 
         /** The same command in another review round; every other component carried through (the wither rule). */
         public GenerateReview withReviewRound(ReviewRound replacement) {
             return new GenerateReview(reviewId, repo, prId, commit, contextRef, attempt, providerOverride,
                     scmCredential, llmCredential, priorRun, reviewPrompt, reconcilePrompt, lensAdditions, agents,
-                    replacement);
+                    replacement, claimRound);
+        }
+
+        /** The same command on the claims of this round (artyomsv/code-spire#783); every other component carried through. */
+        public GenerateReview withClaimRound(int replacement) {
+            return new GenerateReview(reviewId, repo, prId, commit, contextRef, attempt, providerOverride,
+                    scmCredential, llmCredential, priorRun, reviewPrompt, reconcilePrompt, lensAdditions, agents,
+                    reviewRound, replacement);
         }
     }
 
@@ -363,7 +381,7 @@ public sealed interface ActionCommand {
      */
     record MergeFindings(String reviewId, RepoRef repo, long prId, String commit, int run, List<String> answered,
                          List<FailedAgent> failed, PriorRun priorRun, List<FindingVerdict> verdicts,
-                         String scmCredential, boolean harness, ReviewRound reviewRound) implements ActionCommand {
+                         String scmCredential, boolean harness, ReviewRound reviewRound, int claimRound) implements ActionCommand {
 
         public MergeFindings {
             answered = answered == null ? List.of() : List.copyOf(answered);
@@ -376,6 +394,14 @@ public sealed interface ActionCommand {
                              List<FailedAgent> failed, PriorRun priorRun, List<FindingVerdict> verdicts,
                              String scmCredential) {
             this(reviewId, repo, prId, commit, run, answered, failed, priorRun, verdicts, scmCredential, false);
+        }
+
+        /** On the claims that every round of the commit shares (an orchestrator from before claim rounds). */
+        public MergeFindings(String reviewId, RepoRef repo, long prId, String commit, int run, List<String> answered,
+                             List<FailedAgent> failed, PriorRun priorRun, List<FindingVerdict> verdicts,
+                             String scmCredential, boolean harness, ReviewRound reviewRound) {
+            this(reviewId, repo, prId, commit, run, answered, failed, priorRun, verdicts, scmCredential, harness,
+                    reviewRound, 0);
         }
 
         /** Without the review round (an orchestrator from before rounds; merged as today). */
@@ -391,13 +417,19 @@ public sealed interface ActionCommand {
          */
         public MergeFindings withHarness() {
             return new MergeFindings(reviewId, repo, prId, commit, run, answered, failed, priorRun, verdicts,
-                    scmCredential, true, reviewRound);
+                    scmCredential, true, reviewRound, claimRound);
         }
 
         /** The same merge in another review round; every other component carried through (the wither rule). */
         public MergeFindings withReviewRound(ReviewRound replacement) {
             return new MergeFindings(reviewId, repo, prId, commit, run, answered, failed, priorRun, verdicts,
-                    scmCredential, harness, replacement);
+                    scmCredential, harness, replacement, claimRound);
+        }
+
+        /** The same command on the claims of this round (artyomsv/code-spire#783); every other component carried through. */
+        public MergeFindings withClaimRound(int replacement) {
+            return new MergeFindings(reviewId, repo, prId, commit, run, answered, failed, priorRun, verdicts,
+                    scmCredential, harness, reviewRound, replacement);
         }
     }
 
@@ -420,7 +452,7 @@ public sealed interface ActionCommand {
                         List<FindingVerdict> verdicts, String priorSummaryRef,
                         int suppressedCount, ReviewVerdict assessment, ReviewVerdict verdict,
                         Boolean reviewerMayApprove, String runToken, Boolean verdictLabels,
-                        List<DecidedFinding> declined) implements ActionCommand {
+                        List<DecidedFinding> declined, int claimRound) implements ActionCommand {
 
         public PostComments {
             verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
@@ -440,11 +472,21 @@ public sealed interface ActionCommand {
                     suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels, List.of());
         }
 
+        /** On the claims that every round of the commit shares (an orchestrator from before claim rounds). */
+        public PostComments(String reviewId, RepoRef repo, long prId, String commit,
+                            ReviewResult findings, String scmCredential,
+                            List<FindingVerdict> verdicts, String priorSummaryRef, int suppressedCount,
+                            ReviewVerdict assessment, ReviewVerdict verdict, Boolean reviewerMayApprove,
+                            String runToken, Boolean verdictLabels, List<DecidedFinding> declined) {
+            this(reviewId, repo, prId, commit, findings, scmCredential, verdicts, priorSummaryRef,
+                    suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels, declined, 0);
+        }
+
         /** The pull request's declined findings for the body (slice 3), enumerated once, next to the record. */
         public PostComments withDeclined(List<DecidedFinding> replacement) {
             return new PostComments(reviewId, repo, prId, commit, findings, scmCredential, verdicts,
                     priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels,
-                    replacement);
+                    replacement, claimRound);
         }
 
         public PostComments(String reviewId, RepoRef repo, long prId, String commit,
@@ -493,13 +535,13 @@ public sealed interface ActionCommand {
          */
         public PostComments withSuppressedCount(int replacement) {
             return new PostComments(reviewId, repo, prId, commit, findings, scmCredential, verdicts,
-                    priorSummaryRef, replacement, assessment, verdict, reviewerMayApprove, runToken, verdictLabels, declined);
+                    priorSummaryRef, replacement, assessment, verdict, reviewerMayApprove, runToken, verdictLabels, declined, claimRound);
         }
 
         /** The orchestrator's decision (ADR-047 D4), enumerated once, next to the record. */
         public PostComments withVerdict(ReviewVerdict assessment, ReviewVerdict verdict, boolean reviewerMayApprove) {
             return new PostComments(reviewId, repo, prId, commit, findings, scmCredential, verdicts,
-                    priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels, declined);
+                    priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels, declined, claimRound);
         }
 
         /**
@@ -510,13 +552,13 @@ public sealed interface ActionCommand {
          */
         public PostComments withRunToken(String runToken) {
             return new PostComments(reviewId, repo, prId, commit, findings, scmCredential, verdicts,
-                    priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels, declined);
+                    priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels, declined, claimRound);
         }
 
         /** The repository's "Verdict labels" setting (V120), enumerated once, next to the record. */
         public PostComments withVerdictLabels(boolean replacement) {
             return new PostComments(reviewId, repo, prId, commit, findings, scmCredential, verdicts,
-                    priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, replacement, declined);
+                    priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, replacement, declined, claimRound);
         }
 
         /**
@@ -526,7 +568,14 @@ public sealed interface ActionCommand {
         public PostComments withScmCredential(String replacement) {
             return new PostComments(reviewId, repo, prId, commit, findings, replacement, verdicts,
                     priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels,
-                    declined);
+                    declined, claimRound);
+        }
+
+        /** The same command on the claims of this round (artyomsv/code-spire#783); every other component carried through. */
+        public PostComments withClaimRound(int replacement) {
+            return new PostComments(reviewId, repo, prId, commit, findings, scmCredential, verdicts,
+                    priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels,
+                    declined, replacement);
         }
     }
 

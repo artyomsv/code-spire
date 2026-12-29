@@ -41,6 +41,21 @@ class ReviewWorkerKeptReviewTest {
         assertEquals(1, forge.finds, "nothing is missing, so it is not looked for again");
     }
 
+    /** The older round posted after the newer one was admitted: its marks are not the newer round's (artyomsv/code-spire#783). */
+    @Test
+    void aRoundThatStartsAfreshPostsItsOwnReviewBesideALateOneOfAnOlderRound() {
+        fx.postOneFinding(sink);
+        fx.claimRound = 2;
+        fx.runToken = "run-3";
+
+        fx.postOneFinding(sink);
+        assertEquals(2, sink.reviewPosts.size(), "the newer round posts its own review");
+        assertEquals(1, fx.lastCommentsPosted().inline().size());
+
+        fx.postOneFinding(sink);
+        assertEquals(2, sink.reviewPosts.size(), "sent again, it finds its own mark");
+    }
+
     /** Its thread is not known: it is looked for again, and the finding is not posted a second time. */
     @Test
     void aMarkedReviewWithAnUnknownThreadIsLookedForAndKept() {

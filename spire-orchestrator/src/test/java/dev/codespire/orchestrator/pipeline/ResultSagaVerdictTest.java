@@ -55,6 +55,16 @@ class ResultSagaVerdictTest {
         assertEquals(Boolean.FALSE, post.reviewerMayApprove());
     }
 
+    /** The worker posts under the claims of the round that started afresh (artyomsv/code-spire#783). */
+    @Test
+    void thePostNamesItsClaimRound() {
+        ResultSaga saga = fx.saga();
+        saga.lifecycle = ClaimRoundFakes.startedAfresh(saga.lifecycle);
+        saga.on(generated());
+        assertEquals(ClaimRoundFakes.CLAIM_ROUND,
+                assertInstanceOf(ActionCommand.PostComments.class, fx.emitted.getLast()).claimRound());
+    }
+
     @Test
     void aReviewerWithoutIdentityNeverGetsAnApprove() {
         fx.identityKnown = false;

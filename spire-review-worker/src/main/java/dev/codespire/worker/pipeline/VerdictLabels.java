@@ -56,7 +56,7 @@ final class VerdictLabels {
         }
         CommentIdempotencyStore.Claim claim;
         try {
-            claim = idempotency.claim(command.reviewId(), command.commit(), CLAIM_KEY);
+            claim = idempotency.claim(command.reviewId(), ClaimSpace.of(command), CLAIM_KEY);
         } catch (RuntimeException e) {
             // Unknown whether this run labelled already: calling the forge could overwrite a label set since.
             LOG.warnf(e, "review %s: could not read the verdict label claim; no label call", command.reviewId());
@@ -71,7 +71,7 @@ final class VerdictLabels {
     /** The outcome kept for a redelivery; when it cannot be kept, a redelivery labels again, and the report says so. */
     private String record(PostComments command, String failure) {
         try {
-            idempotency.markPosted(command.reviewId(), command.commit(), CLAIM_KEY, failure == null ? APPLIED : FAILED + failure);
+            idempotency.markPosted(command.reviewId(), ClaimSpace.of(command), CLAIM_KEY, failure == null ? APPLIED : FAILED + failure);
             return failure;
         } catch (RuntimeException e) {
             LOG.warnf(e, "review %s: could not record the verdict label outcome", command.reviewId());

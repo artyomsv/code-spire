@@ -62,6 +62,25 @@ class MergeWorkerReconcileTest {
         return worker;
     }
 
+    /** The lead stored its reconcile in the claims of its round, so the merge looks there (artyomsv/code-spire#783). */
+    @Test
+    void readsTheReconcileOfItsClaimRound() {
+        List<String> read = new ArrayList<>();
+        MergeWorker worker = workerFailingWith(new UnreadablePayloadException("TEST"));
+        InMemoryIdempotency stored = (InMemoryIdempotency) worker.idempotency;
+        worker.idempotency = new InMemoryIdempotency() {
+            @Override
+            public String payload(String reviewId, String commit, String anchorKey) {
+                read.add(commit + " " + anchorKey);
+                return stored.payload(reviewId, commit, anchorKey);
+            }
+        };
+
+        worker.merge(MERGE.withClaimRound(3));
+
+        assertEquals(List.of(COMMIT + "#3 " + ReconcileCall.RECONCILE_KEY), read);
+    }
+
     @Test
     void anUnreadableReconcileReportsNothingFinished() {
         workerFailingWith(new UnreadablePayloadException("TEST could not be opened")).merge(MERGE);

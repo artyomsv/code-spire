@@ -2,6 +2,7 @@ package dev.codespire.contract.lifecycle;
 
 import dev.codespire.contract.scm.RepoRef;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 
@@ -16,6 +17,7 @@ import java.util.Set;
  * for failed checks ({@code CHECKS_FAILED}) may be revived when they pass, an operator's stop or a close never.
  * {@code runTrigger} is the trigger of the {@code ReviewRequested} that started the current run, null before any: a
  * revival's crash recovery takes a round as its own only when it was started by a revival ({@code checks-passed}).
+ * {@code claimRounds} holds, for each commit, the last round that started afresh on it (artyomsv/code-spire#783).
  */
 public record ReviewState(String reviewId,
                           RepoRef repo,
@@ -28,11 +30,20 @@ public record ReviewState(String reviewId,
                           Set<String> raisedFindingComments,
                           int round,
                           String cancelReason,
-                          String runTrigger) {
+                          String runTrigger,
+                          Map<String, Integer> claimRounds) {
 
     public enum Status { IDLE, REVIEWING, COMPLETED, FAILED, CANCELLED }
 
     public record ThreadState(String status, String lastCommentId) {
+    }
+
+    /** Callers from before the claim rounds were folded: no round started afresh. */
+    public ReviewState(String reviewId, RepoRef repo, long prId, Status status, String currentCommit,
+                       Set<String> reviewedCommits, String summaryCommentId, Map<String, ThreadState> threads,
+                       Set<String> raisedFindingComments, int round, String cancelReason, String runTrigger) {
+        this(reviewId, repo, prId, status, currentCommit, reviewedCommits, summaryCommentId, threads,
+                raisedFindingComments, round, cancelReason, runTrigger, Map.of());
     }
 
     /** Callers from before the run's trigger was folded. */
@@ -66,19 +77,35 @@ public record ReviewState(String reviewId,
     /** The same state one run later: a {@code ReviewRequested} was folded. */
     public ReviewState nextRound() {
         return new ReviewState(reviewId, repo, prId, status, currentCommit, reviewedCommits, summaryCommentId, threads,
-                raisedFindingComments, round + 1, cancelReason, runTrigger);
+                raisedFindingComments, round + 1, cancelReason, runTrigger, claimRounds);
     }
 
     /** The same state with the trigger of the run that just started. */
     public ReviewState withRunTrigger(String trigger) {
         return new ReviewState(reviewId, repo, prId, status, currentCommit, reviewedCommits, summaryCommentId, threads,
-                raisedFindingComments, round, cancelReason, trigger);
+                raisedFindingComments, round, cancelReason, trigger, claimRounds);
     }
 
     /** The same state with the reason of the cancel that ended the current run, or null for none. */
     public ReviewState withCancelReason(String reason) {
         return new ReviewState(reviewId, repo, prId, status, currentCommit, reviewedCommits, summaryCommentId, threads,
-                raisedFindingComments, round, reason, runTrigger);
+                raisedFindingComments, round, reason, runTrigger, claimRounds);
+    }
+
+    /** The same state in which the current round started afresh on {@code commit}. */
+    public ReviewState withClaimRound(String commit) {
+        Map<String, Integer> replacement = new HashMap<>(claimRounds);
+        replacement.put(commit, round);
+        return new ReviewState(reviewId, repo, prId, status, currentCommit, reviewedCommits, summaryCommentId, threads,
+                raisedFindingComments, round, cancelReason, runTrigger, Map.copyOf(replacement));
+    }
+
+    /**
+     * Whose claims the worker uses for {@code commit}: those since the last round that started afresh on it, or 0 when
+     * none did. An older round's command has a lower number, so nothing it stores late is found by the newer round.
+     */
+    public int claimRound(String commit) {
+        return claimRounds.getOrDefault(commit, 0);
     }
 
     public boolean isReviewing() {

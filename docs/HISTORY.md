@@ -6038,13 +6038,25 @@ review found that a late post still replaced the shown verdict of the new round,
 other reviews, and that a lock that failed to end made a stored result count twice. A third found that the thread of a late post could be given
 to the finding of the new round on the same line (`EarlierPostThreads`).
 
-**One path is left in the review worker,** found by reading the code. Its claims of a model call (`LLM`, `LLM:reconcile`) and of the native review
+**One path is left in the review worker** (closed after 0.9.2, see the next section), found by reading the code. Its claims of a model call (`LLM`, `LLM:reconcile`) and of the native review
 (`REVIEW`) name the commit and not the round. A Continue or a Re-run removes the claims once. A command of the older round that takes its claim after that
 stores its answer or its post under the new round, and the new round then uses it. No stop is needed. So wait for the end of a running review
 before Continue or Re-run. After a Stop, wait too: it does not end a worker command that already runs.
 
 **Upgrading.** No setting and no migration. Roll the orchestrator, then the review worker. A message of an older version has no `run` and is
 taken as before, so the protection starts when both are new and the messages of the older version are done.
+
+## A late command of an older round leaves nothing for a new one (2026-12-29)
+
+This is the path that was left in the review worker (artyomsv/code-spire#783). The orchestrator removed the claims of a commit once, and a command
+of the older round could claim again after that. Now a round that starts afresh on a commit has claims of its own: `GenerateReview`,
+`MergeFindings` and `PostComments` name the round (`claimRound`, folded by the aggregate from the triggers), and the worker keeps the claims under
+the commit and that round (`ClaimSpace`). A push back to a commit still finds the answer that was paid for. The removal stays, for a worker of
+an older version. Also, a run token that cannot be read now fails the step, which is then replayed. Before, the post went out with no token
+and counted as the current round's.
+
+**Upgrading.** No setting and no migration. Roll the orchestrator, then the review worker. The protection starts when both are new. A Re-run or
+a Continue that is at work during the upgrade can call the model once more, because its first answer is under the old claims.
 
 ## The browser asks for the dashboard page again (2026-12-29)
 

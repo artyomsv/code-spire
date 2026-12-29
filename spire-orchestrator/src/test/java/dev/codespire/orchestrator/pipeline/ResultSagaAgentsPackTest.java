@@ -52,6 +52,17 @@ class ResultSagaAgentsPackTest {
         assertEquals(new ReviewAgents(3, ReviewDepth.ECONOMY, 2).withSeparateRuns(), generate.agents());
     }
 
+    /** The worker calls the model under the claims of the round that started afresh (artyomsv/code-spire#783). */
+    @Test
+    void generateReviewNamesItsClaimRound() {
+        ResultSaga saga = saga(5, 2);
+        saga.lifecycle = ClaimRoundFakes.startedAfresh(saga.lifecycle);
+        saga.on(CONTEXT);
+
+        assertEquals(ClaimRoundFakes.CLAIM_ROUND,
+                assertInstanceOf(ActionCommand.GenerateReview.class, emitted.getLast()).claimRound());
+    }
+
     /** Review agents 2b: the repository's "Review depth" (V130) rides on the GenerateReview. */
     @Test
     void depthComesFromTheRepository() {
