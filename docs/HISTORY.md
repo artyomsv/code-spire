@@ -5434,6 +5434,16 @@ If you come from an older version, follow the sections above too.
 
   Then stop the new orchestrator and the new review worker, and set `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true` on the old orchestrator (chart: `orchestrator.extraEnv`). The run worker does not need it. This comes from reading the code and was not tried.
 
+## Upgrading from v0.9.1
+
+If you come from an older version, follow the sections above too.
+
+- **There is no migration and no new setting.** Update the orchestrator first, then the review worker. The gateway and the run worker have no change that needs an order.
+- **It is better to let running reviews end before the update.** A message of v0.9.1 does not name its round, so it is taken as the current one.
+- **Scripts that read `GET /api/work-items` or the search:** `events`, `people` and `operators` of a row are empty now, and `land`, `pullRequest`, `refusalDecision` and `pushes` are null. Read them from the item itself.
+- **Reload an open dashboard once.** A browser that kept the page before this update can need it too.
+- **To go back to v0.9.1,** let running reviews end, then update the review worker first and the orchestrator after it. No setting and no query is needed. This comes from reading the code and was not tried.
+
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 
 Until now two variables of the orchestrator named the harness and the model of every `/fix`, and only an API key could pay. A repository
@@ -6047,11 +6057,11 @@ The second read stays: it catches what changed before the live connection opened
 
 The Approvals entry left the menu until the operator decides what such a page must do.
 
-**Items without a title or a profile.** 8 of the 17 items showed a number only. They ended before titles were kept (V172), so no list names their closed tickets,
+**Items without a title or a profile.** 8 of the 17 items showed a number only. They ended before titles were kept (V172), so no list names their closed tickets on GitHub,
 and `WorkTitleRecheck` read only items that had a title already. Now such an item has its turn too, 3 in each round: first the ones never checked, then the ones checked longest ago. Three items showed no profile, because
-their label was removed later. The screens now show the profile that the item was admitted with (`WorkItemRows.profileOf`).
+their label was removed later. The screens now show the profile that the item was admitted with when no label selects one (`WorkItemRows.profileOf`).
 
-## An older round of the same commit no longer acts on a new one (2026-12-29)
+## Late steps of an older round no longer end or start a new one (2026-12-29)
 
 This is the path that was left above. An older round could end a new one with its late post or its late failure, send its old post again
 from a planned retry, or start the new round before its checks ended with a late diff or context. The cause is one: the round is stored
@@ -6063,8 +6073,13 @@ review found that a late post still replaced the shown verdict of the new round,
 other reviews, and that a lock that failed to end made a stored result count twice. A third found that the thread of a late post could be given
 to the finding of the new round on the same line (`EarlierPostThreads`).
 
+**One path is left in the review worker,** found by reading the code. Its claims of a model call (`LLM`, `LLM:reconcile`) and of the native review
+(`REVIEW`) name the commit and not the round. A Continue or a Re-run removes the claims once. A command of the older round that takes its claim after that
+stores its answer or its post under the new round, and the new round then uses it. No stop is needed. So wait for the end of a running review
+before Continue or Re-run. After a Stop, wait too: it does not end a worker command that already runs.
+
 **Upgrading.** No setting and no migration. Roll the orchestrator, then the review worker. A message of an older version has no `run` and is
-taken as before, so the full protection starts when both are new.
+taken as before, so the protection starts when both are new and the messages of the older version are done.
 
 ## Recovery after an interrupted review post (2026-12-29)
 

@@ -53,6 +53,8 @@ That is so when no wait for the checks was stored; the sweep goes on with a stor
 retry of the older round could go on in its place. While the review worker is still the older version, its late diff or context has no round
 and is taken as the current one's. A due retry that could not be sent and not be put back (the database is down) is kept in memory for the next
 sweep, so a stop of the orchestrator at that moment loses it, and a person must Re-run.
+A path is open in the review worker: its claims of a model call and of the native review do not name the round, so a command of the older
+round that claims after a Continue or a Re-run gives its answer or its post to the new round. It was read in the code and not reproduced.
 
 ## Failed checks that run again (2026-12-28)
 
@@ -64,6 +66,7 @@ sentence on the page names the permission only.
 
 ## Large reviews and refused posts (2026-12-28)
 
+<<<<<<< HEAD
 Live verification remains pending. Check a coordinated upgrade with pre-V7 receipts, loss of a worker
 result after command acknowledgement and rollback of a failed terminal transition. Verify that a delayed
 remote match preserves every anchor and that a throttled lookup waits for its deadline. An interrupted
@@ -71,6 +74,20 @@ write that never becomes visible may exhaust retries and still need operator inv
 posting failures are excluded from automatic restart. The live check below requires over 80 findings.
 Check a throttle before planning, concurrent Retry-After and exhausted quota deadlines, and recovery
 of a legacy standalone comment after a lost response. Confirm cancellation retires the matching hold.
+=======
+Partly live-proven (artyomsv/code-spire#721). On 2026-12-29 a deployment on 0.9.1 posted a review with 114 findings on GitHub
+(artyomsv/code-spire#735), and more comments followed one by one for about three minutes. 104 comments with a thread of their own were counted. They were
+not compared with the findings one by one. After the update to 0.9.1 `RefusedPostUpgrade` scheduled the failed review of that pull
+request, and the restart came at its time. That round was skipped, because a check was red. Fakes prove the limit of 50 comments, that the others follow one by one with a
+thread each, how a refusal is classified, the wait and the dropped late refusal. The steps from the refusal to a new round are
+proven apart, never in one run. That the number of comments was the cause is an assumption: 101 were refused on every try and 69
+were taken. `RefusedPostUpgrade` is proven over errors with
+GitHub's words as the client writes them. No refusal of GitHub was seen since the change.
+
+Accepted limits: a comment that follows alone is posted twice when the worker dies between the post and its mark, as on the older
+paths that post one by one. Comments that do not fit into the four minutes are named in the body, which is cut at GitHub's size.
+A failure event that Kafka delivers twice counts as two tries. A pull request with more than 2,000 reviews is not searched whole.
+>>>>>>> spire-base-7d34eb19920726d938d2abbe6a4ff88728e8067c
 
 ## The work item page, one step at a time (2026-12-28)
 
