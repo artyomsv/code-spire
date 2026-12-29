@@ -1,3 +1,4 @@
+import type { PillTone } from './SoftPill';
 import type { StepItem } from './StepEvidence';
 import type { PullRequestState } from './workItemDetailTypes';
 import { deliveredPullRequest } from './workReviewApi';
@@ -6,14 +7,14 @@ import { deliveredPullRequest } from './workReviewApi';
 const MOST_FAILED = 20;
 
 export interface Standing {
-  label: string;
-  pill: string;
+  label: 'Open' | 'Draft' | 'Merged' | 'Closed';
+  tone: PillTone;
   /** The forge can still change it, so its conflict, its checks and the time of the read matter. */
   isOpen: boolean;
 }
 
-const MERGED: Standing = { label: 'Merged', pill: 'completed', isOpen: false };
-const CLOSED: Standing = { label: 'Closed', pill: 'superseded', isOpen: false };
+const MERGED: Standing = { label: 'Merged', tone: 'iris', isOpen: false };
+const CLOSED: Standing = { label: 'Closed', tone: 'crit', isOpen: false };
 
 /**
  * How the pull request stands. What the item recorded wins: after a merge or a close the server reads it no more, so its last
@@ -27,12 +28,34 @@ export function standingOf(item: StepItem): Standing | null {
   const isClosed = item.events.some(event => event.type === 'PULL_REQUEST_CLOSED' && event.generation === item.generation);
   if (isClosed || read?.state === 'closed') return CLOSED;
   if (!read) return null;
-  if (read.draft === null) return { label: 'Open', pill: 'observed', isOpen: true };
-  return read.draft ? { label: 'Draft', pill: 'cancelled', isOpen: true } : { label: 'Ready for review', pill: 'observed', isOpen: true };
+  return read.draft ? { label: 'Draft', tone: 'muted', isOpen: true } : { label: 'Open', tone: 'good', isOpen: true };
+}
+
+type Checks = NonNullable<PullRequestState['checks']>;
+
+export interface CheckPart {
+  kind: 'passed' | 'inconclusive' | 'failed' | 'running';
+  count: number;
+}
+
+/** The checks of the head, in parts that add up to the total. Null when the parts are not known: not all were read, or more failed than the server names. */
+export function checkParts({ state, done, total, failed, inconclusive }: Checks): CheckPart[] | null {
+  if (state === 'INCOMPLETE' || failed >= MOST_FAILED || total === 0) return null;
+  const parts: CheckPart[] = [{ kind: 'passed', count: done - failed - inconclusive }, { kind: 'inconclusive', count: inconclusive },
+    { kind: 'failed', count: failed }, { kind: 'running', count: total - done }];
+  return parts.filter(({ count }) => count > 0);
+}
+
+/** The checks in a few words, for a pill: what failed, else what passed. */
+export function shortChecks(checks: Checks): { label: string; tone: PillTone } {
+  const { state, done, total, failed, inconclusive } = checks;
+  if (state === 'INCOMPLETE' || failed >= MOST_FAILED || total === 0) return { label: checksWords(checks), tone: failed > 0 ? 'crit' : 'muted' };
+  if (failed > 0) return { label: `${failed} of ${total} checks failed`, tone: 'crit' };
+  return { label: `${done - inconclusive} of ${total} checks passed`, tone: done < total ? 'iris' : state === 'PASSED' && done > inconclusive ? 'good' : 'muted' };
 }
 
 /** The checks of the head in numbers that add up to the total. */
-export function checksWords({ state, done, total, failed, inconclusive }: NonNullable<PullRequestState['checks']>): string {
+export function checksWords({ state, done, total, failed, inconclusive }: Checks): string {
   if (state === 'INCOMPLETE') return `Not all checks could be read${failed > 0 ? `, ${failed} or more failed` : ''}`;
   if (failed >= MOST_FAILED) return `${failed} or more of ${total} checks failed`;
   const running = total - done;

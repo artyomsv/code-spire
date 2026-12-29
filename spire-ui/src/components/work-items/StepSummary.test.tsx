@@ -27,6 +27,21 @@ it('counts what blocks and what else is open, and leaves closed findings out', a
   expect(screen.getByTestId('line')).toHaveTextContent('1 blocks approval2 more findings');
 });
 
+it('says how the pull request stands and what its checks say, and nothing before the first read', () => {
+  const pullRequest = { number: 901, url: 'https://forge.example.test/TEST/901', draft: true };
+  const read = { number: 901, state: 'open' as const, merged: false, draft: false, headSha: 'a'.repeat(40), headBranch: 'TEST-head', baseBranch: 'main', conflict: null,
+    checks: { state: 'PENDING', done: 28, total: 33, failed: 0, inconclusive: 0 }, size: null, readAt: '1970-01-01T00:00:00Z' };
+  const line = (pullRequestState: typeof read | null) => {
+    cleanup();
+    render(<p data-testid="line"><StepSummary item={{ ...BARE_ITEM, pullRequest, pullRequestState }} phase="deliver" /></p>, { wrapper: queryWrapper() });
+    return screen.getByTestId('line').textContent;
+  };
+  expect(line(read)).toBe('Pull request #901 is open and ready for review · 28 of 33 checks passed');
+  expect(line({ ...read, draft: true })).toBe('Pull request #901 is open as a draft · 28 of 33 checks passed');
+  expect(line({ ...read, merged: true })).toBe('Pull request #901 is merged');
+  expect(line(null)).toBe('');
+});
+
 it('calls nothing clean before the review is complete', async () => {
   await show(review({ status: 'waiting_for_checks' }));
   expect(await screen.findByText('waits for CI')).toBeInTheDocument();

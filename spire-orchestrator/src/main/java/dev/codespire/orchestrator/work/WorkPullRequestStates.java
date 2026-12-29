@@ -3,9 +3,11 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.port.PullRequestLander.CheckSummary;
 import dev.codespire.contract.port.PullRequestLander.LandState;
 import dev.codespire.contract.port.PullRequestLander.Size;
+import dev.codespire.encryption.EncryptionService;
 import dev.codespire.secrets.WithoutText;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -17,7 +19,7 @@ import javax.sql.DataSource;
 import org.jboss.logging.Logger;
 
 /**
- * What {@link WorkPullRequestWatch} read of an item's pull request last (V198), for the Deliver step of the item page.
+ * What {@link WorkPullRequestWatch} and {@link WorkFinishedPullRequests} read of an item's pull request last (V198, V199), for the Deliver step of the item page.
  * Nothing decides on it: land and the automatic tries read the forge themselves.
  */
 @ApplicationScoped
@@ -31,20 +33,24 @@ class WorkPullRequestStates {
     private static final String UPSERT = """
             INSERT INTO work_pull_request_state AS stored (work_item_id, pr_number, state, merged, draft, head_sha, head_branch,
                 base_branch, conflict, checks_state, checks_done, checks_total, checks_failed, checks_inconclusive,
-                additions, deletions, changed_files, commits, opened_at, read_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                additions, deletions, changed_files, commits, opened_at, read_at,
+                title, merged_at, is_final)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (work_item_id, pr_number) DO UPDATE SET state = EXCLUDED.state, merged = EXCLUDED.merged,
                 draft = EXCLUDED.draft, head_sha = EXCLUDED.head_sha, head_branch = EXCLUDED.head_branch,
                 base_branch = EXCLUDED.base_branch, conflict = EXCLUDED.conflict, checks_state = EXCLUDED.checks_state,
                 checks_done = EXCLUDED.checks_done, checks_total = EXCLUDED.checks_total,
                 checks_failed = EXCLUDED.checks_failed, checks_inconclusive = EXCLUDED.checks_inconclusive,
                 additions = EXCLUDED.additions, deletions = EXCLUDED.deletions, changed_files = EXCLUDED.changed_files,
-                commits = EXCLUDED.commits, opened_at = EXCLUDED.opened_at, read_at = EXCLUDED.read_at
+                commits = EXCLUDED.commits, opened_at = EXCLUDED.opened_at, read_at = EXCLUDED.read_at,
+                title = EXCLUDED.title, merged_at = EXCLUDED.merged_at, is_final = EXCLUDED.is_final
             WHERE stored.read_at <= EXCLUDED.read_at
             """;
 
     @Inject
     DataSource dataSource;
+    @Inject
+    EncryptionService encryption;
 
     /** One read of pull request {@code number} that began at {@code began}, by the database's clock ({@link #now}). */
     record Read(long number, LandState pullRequest, Instant began) {
@@ -58,9 +64,9 @@ class WorkPullRequestStates {
     record Checks(String state, int done, int total, int failed, int inconclusive) {
     }
 
-    /** {@code draft}, {@code conflict}, {@code checks} and {@code size} are null when the read did not say. */
+    /** {@code draft}, {@code conflict}, {@code checks}, {@code size}, {@code title} and {@code mergedAt} are null when the read did not say. */
     record State(long number, String state, boolean merged, Boolean draft, String headSha, String headBranch, String baseBranch,
-                 Boolean conflict, Checks checks, Size size, Instant readAt) {
+                 Boolean conflict, Checks checks, Size size, Instant readAt, String title, Instant mergedAt) {
     }
 
     /** The time to take before a read of the forge begins; null when the database does not say it, and then nothing is kept. */
@@ -84,6 +90,7 @@ class WorkPullRequestStates {
             bindChecks(ps, read.pullRequest().checks());
             bindSize(ps, read.pullRequest().size());
             ps.setTimestamp(20, Timestamp.from(read.began()));
+            bindHeading(ps, read.pullRequest(), sealedTitle(c, workItemId, read));
             ps.executeUpdate();
         } catch (SQLException failure) {
             // The database quotes the whole row, and a branch name is a person's text.
@@ -126,24 +133,76 @@ class WorkPullRequestStates {
         ps.setTimestamp(19, size == null || size.openedAt() == null ? null : Timestamp.from(size.openedAt()));
     }
 
-    /** What is kept of this pull request, or null before its first read. */
-    static State read(Connection c, String workItemId, long number) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT * FROM work_pull_request_state WHERE work_item_id = ? AND pr_number = ?")) {
+    /** {@code is_final} ends the reads of {@link WorkFinishedPullRequests}. Only a merge does: a closed pull request can be opened again. */
+    private static void bindHeading(PreparedStatement ps, LandState pr, byte[] title) throws SQLException {
+        Instant merged = pr.heading() == null ? null : pr.heading().mergedAt();
+        ps.setBytes(21, title);
+        ps.setTimestamp(22, merged == null ? null : Timestamp.from(merged));
+        ps.setBoolean(23, title != null && pr.merged());
+    }
+
+    private static String aad(String workItemId, long number) {
+        return "work-item:" + workItemId + ":pull-request:" + number + ":title";
+    }
+
+    /**
+     * The title to store. An unchanged one keeps its bytes: a new ciphertext of the same words is a change of the row, and
+     * each open page would read again every 2 minutes.
+     */
+    private byte[] sealedTitle(Connection c, String workItemId, Read read) throws SQLException {
+        String title = read.pullRequest().heading() == null ? null : read.pullRequest().heading().title();
+        if (title == null) return null;
+        String aad = aad(workItemId, read.number());
+        byte[] kept = storedTitle(c, workItemId, read.number());
+        if (kept != null && title.equals(open(kept, aad))) return kept;
+        try {
+            return encryption.encrypt(title.getBytes(StandardCharsets.UTF_8), aad);
+        } catch (IllegalStateException failure) {
+            LOG.warnf(WithoutText.of(failure), "Work item %s: the title of pull request %d was not kept for its page", workItemId, read.number());
+            return null;
+        }
+    }
+
+    private static byte[] storedTitle(Connection c, String workItemId, long number) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT title FROM work_pull_request_state WHERE work_item_id = ? AND pr_number = ?")) {
             ps.setString(1, workItemId);
             ps.setLong(2, number);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? state(rs) : null;
+                return rs.next() ? rs.getBytes(1) : null;
             }
         }
     }
 
-    private static State state(ResultSet rs) throws SQLException {
+    /** Null for a title that cannot be read: the page then shows the number alone. */
+    private String open(byte[] title, String aad) {
+        if (title == null) return null;
+        try {
+            return new String(encryption.decrypt(title, aad), StandardCharsets.UTF_8);
+        } catch (IllegalStateException failure) {
+            LOG.warnf(WithoutText.of(failure), "A stored title cannot be read: %s", aad);
+            return null;
+        }
+    }
+
+    /** What is kept of this pull request, or null before its first read. */
+    State read(Connection c, String workItemId, long number) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT * FROM work_pull_request_state WHERE work_item_id = ? AND pr_number = ?")) {
+            ps.setString(1, workItemId);
+            ps.setLong(2, number);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? state(rs, open(rs.getBytes("title"), aad(workItemId, number))) : null;
+            }
+        }
+    }
+
+    private static State state(ResultSet rs, String title) throws SQLException {
         String checks = rs.getString("checks_state");
+        Timestamp merged = rs.getTimestamp("merged_at");
         return new State(rs.getLong("pr_number"), rs.getString("state"), rs.getBoolean("merged"), rs.getObject("draft", Boolean.class),
                 rs.getString("head_sha"), rs.getString("head_branch"), rs.getString("base_branch"), rs.getObject("conflict", Boolean.class),
                 checks == null ? null : new Checks(checks, rs.getInt("checks_done"), rs.getInt("checks_total"),
                         rs.getInt("checks_failed"), rs.getInt("checks_inconclusive")),
-                size(rs), rs.getTimestamp("read_at").toInstant());
+                size(rs), rs.getTimestamp("read_at").toInstant(), title, merged == null ? null : merged.toInstant());
     }
 
     private static Size size(ResultSet rs) throws SQLException {

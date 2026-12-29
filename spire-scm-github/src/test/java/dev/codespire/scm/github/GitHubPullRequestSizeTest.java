@@ -3,6 +3,8 @@ package dev.codespire.scm.github;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import dev.codespire.contract.port.PullRequestHeading;
+import dev.codespire.contract.port.PullRequestLander.LandState;
 import dev.codespire.contract.port.PullRequestLander.Size;
 import dev.codespire.contract.scm.RepoRef;
 import org.junit.jupiter.api.AfterEach;
@@ -42,10 +44,14 @@ class GitHubPullRequestSizeTest {
     }
 
     private Size read(String more) {
+        return state(more).size();
+    }
+
+    private LandState state(String more) {
         api.stubFor(get(urlPathEqualTo(REPO + "/pulls/42")).willReturn(okJson("{\"number\":42,\"state\":\"open\",\"merged\":false,"
                 + "\"head\":{\"sha\":\"" + HEAD + "\",\"ref\":\"TEST-head\"},\"base\":{\"sha\":\"" + "c".repeat(40) + "\",\"ref\":\"main\"}"
                 + more + "}")));
-        return lander.read(new RepoRef("TEST-owner", "TEST-repo"), 42).size();
+        return lander.read(new RepoRef("TEST-owner", "TEST-repo"), 42);
     }
 
     /** The pull request, its statuses and its check runs: the size asks for nothing of its own. */
@@ -53,6 +59,24 @@ class GitHubPullRequestSizeTest {
     void aPullRequestReadCarriesItsSizeWithoutAnotherRequest() {
         assertEquals(new Size(12, 3, 4, 2, Instant.EPOCH), read("," + COUNTS + ",\"created_at\":\"1970-01-01T00:00:00Z\""));
         assertEquals(3, api.findAll(anyRequestedFor(anyUrl())).size());
+    }
+
+    @Test
+    void aPullRequestReadCarriesItsTitleAndTheTimeOfItsMerge() {
+        assertEquals(new PullRequestHeading("TEST-title", Instant.EPOCH), state(",\"title\":\"TEST-title\",\"merged_at\":\"1970-01-01T00:00:00Z\"").heading());
+        assertEquals(new PullRequestHeading(null, null), state(",\"title\":null,\"merged_at\":null").heading());
+        assertEquals("PullRequestHeading[mergedAt=null]", new PullRequestHeading("TEST-title", null).toString());
+    }
+
+    /** The page of a finished pull request shows no checks, so an account that may not read them is still answered. */
+    @Test
+    void aReadForDisplayAsksForThePullRequestOnly() {
+        state(",\"title\":\"TEST-title\"");
+        api.resetRequests();
+        LandState shown = lander.readForDisplay(new RepoRef("TEST-owner", "TEST-repo"), 42);
+        assertEquals("TEST-title", shown.heading().title());
+        assertNull(shown.checks());
+        assertEquals(1, api.findAll(anyRequestedFor(anyUrl())).size());
     }
 
     @Test

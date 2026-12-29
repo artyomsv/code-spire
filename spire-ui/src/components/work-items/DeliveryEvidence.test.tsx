@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import DeliveryEvidence from './DeliveryEvidence';
 import * as preparationApi from './workPreparationApi';
+import { formatShortTime } from '../../format';
 import type { DeliveredPush, PullRequestState } from './workItemDetailTypes';
 import { queryWrapper } from '../../test/queryWrapper';
 import { AllSteps, BARE_ITEM, type StepItem } from '../../test/workItemSteps';
@@ -58,16 +59,29 @@ const closed = (generation: number) => ({ sequence: 1, type: 'PULL_REQUEST_CLOSE
 describe('the pull request card', () => {
   it('says that the pull request is ready although it was delivered as a draft', () => {
     const card = show(read());
-    expect(card).toHaveTextContent('Ready for review');
-    expect(card).not.toHaveTextContent('Draft');
-    expect(card).toHaveTextContent('TEST-head into main');
-    expect(card).toHaveTextContent('+12 −3 in 4 files, 1 commit');
+    expect(within(card).getByText('Open')).toBeInTheDocument();
+    expect(card).toHaveTextContent('DraftNo, ready for review');
+    expect(card).toHaveTextContent('TEST-headmain no conflicts');
+    expect(card).toHaveTextContent('Size+12 −3 in 4 filesCommits1Opened');
     expect(card).toHaveTextContent('28 of 33 checks passed, 5 running');
-    expect(card).toHaveTextContent(/Read .+\.$/);
+    expect(card).not.toHaveTextContent('can be old');
+  });
+
+  it('has its title with the number, and the number alone from an older server', () => {
+    expect(within(show(read({ title: 'TEST-title' }))).getByRole('heading')).toHaveTextContent('TEST-title #901');
+    cleanup();
+    expect(within(show(read())).getByRole('heading')).toHaveTextContent(/^Pull request #901$/);
+  });
+
+  it('says how many of the commits the factory pushed, and when it was merged in place of the draft', () => {
+    const card = show(read({ state: 'closed', merged: true, mergedAt: '1970-01-01T00:00:00Z' }), { pushes: [] });
+    expect(card).toHaveTextContent('Commits1, 0 pushes by the factory');
+    expect(card).toHaveTextContent(`Merged${formatShortTime('1970-01-01T00:00:00Z')}`);
+    expect(card).not.toHaveTextContent(/Draft|conflict/);
   });
 
   it.each([['Draft', { draft: true }], ['Open', { draft: null }], ['Merged', { state: 'closed', merged: true }], ['Closed', { state: 'closed' }]] as const)('says %s', (label, overrides) => {
-    expect(within(show(read(overrides))).getByText(label)).toBeInTheDocument();
+    expect(within(show(read(overrides))).getByText(label, { selector: '.soft-pill' })).toBeInTheDocument();
   });
 
   it('never says Draft, or anything else, before the first read', () => {
@@ -80,8 +94,8 @@ describe('the pull request card', () => {
     const landing = { pullRequest, mergeCommit: 'e'.repeat(40), method: 'merge' as const, mergedBy: 'factory', landedAt: '1970-01-01T00:00:00Z' };
     const card = show(read(), { progress: { execution: { ...execution, landing } }, events: [closed(2)] });
     expect(card).toHaveTextContent('Merged');
-    expect(card).not.toHaveTextContent(/checks|Conflict|can be old/);
-    expect(card).toHaveTextContent(/1 commit.*Read .+\.$/);
+    expect(card).not.toHaveTextContent(/checks|conflict|can be old/);
+    expect(card).toHaveTextContent(`Merge recorded${formatShortTime(landing.landedAt)}`);
   });
 
   it('lets the recorded close win over an older read, and says that a later change does not show', () => {
@@ -93,13 +107,13 @@ describe('the pull request card', () => {
   it('shows a close that was found without any read, and none of an earlier attempt', () => {
     expect(show(null, { events: [closed(2)] })).toHaveTextContent('Closed');
     cleanup();
-    expect(show(read(), { events: [closed(1)] })).toHaveTextContent('Ready for review');
+    expect(show(read(), { events: [closed(1)] })).toHaveTextContent('No, ready for review');
   });
 
   it('names a conflict, and says nothing of one that is not known', () => {
-    expect(show(read({ conflict: true }))).toHaveTextContent('Conflicts with main');
+    expect(show(read({ conflict: true }))).toHaveTextContent('conflicts with main');
     cleanup();
-    expect(show(read({ conflict: null }))).not.toHaveTextContent('Conflict');
+    expect(show(read({ conflict: null }))).not.toHaveTextContent('conflict');
   });
 
   it('leaves the size out when the forge did not say it', () => {
@@ -142,25 +156,25 @@ describe('the pushes', () => {
   const push = (number: number): DeliveredPush => ({ head: sha(number), runId: `TEST-run-${number}`, kind: number === 0 ? 'BUILD' : 'REVIEW_FIX', request: number === 0 ? null : `TEST-${number}`,
     at: '1970-01-01T00:00:00Z', landFix: null });
   const repaired = { events: [{ sequence: 1, type: 'REVIEW_FIX_REQUESTED', reason: 'TEST', occurredAt: '1970-01-01T00:00:00Z', generation: 2 }] };
-  const rows = () => within(screen.getByRole('table', { name: 'Pushes' })).getAllByRole('row').slice(1).map(row =>
-    within(row).getAllByRole('cell').filter((_, index) => index !== 2).map(cell => cell.textContent).join(' | '));
+  const rows = () => within(screen.getByRole('list', { name: 'Pushes' })).getAllByRole('listitem').map(row =>
+    [...row.children].filter(part => part.tagName !== 'TIME').map(part => part.textContent).join(' | '));
 
   it('shows the newest three, and the earlier ones on request', async () => {
     vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue({ inProgress: true, handedOver: false, stoppable: false, rounds: [1, 2, 3, 4, 5].map(round) });
     show(read({ headSha: sha(5) }), { ...repaired, pushes: [0, 1, 2, 3, 4, 5].map(push) });
-    await screen.findByText('Round 5: findings');
+    await screen.findByText('Repair round 5');
     expect(rows()).toHaveLength(3);
     fireEvent.click(screen.getByRole('button', { name: 'Show 3 earlier pushes' }));
     expect(rows()).toHaveLength(6);
-    expect(rows()[0]).toBe('Round 5: findings | 5555555 | 28 of 33 checks passed, 5 running');
-    expect(rows()[5]).toBe('Build | 0000000 | Reviewed');
+    expect(rows()[0]).toBe('5555555 | Repair round 5 | 28 of 33 checks passed');
+    expect(rows()[5]).toBe('0000000 | Build | Reviewed');
     expect(screen.queryByRole('button', { name: /earlier/ })).toBeNull();
     expect(screen.queryByText(/when Spire read it/)).toBeNull();
   });
 
   it('gives the checks of another commit to no push, and says where that commit can be from', () => {
     show(read({ headSha: 'c'.repeat(40) }), { pushes: [push(0)] });
-    expect(rows()).toEqual(['Build | 0000000 | —']);
+    expect(rows()).toEqual(['0000000 | Build']);
     expect(screen.getByText(/when Spire read it/)).toHaveTextContent('was at ccccccc when Spire read it. A person pushed that commit');
   });
 
@@ -168,12 +182,12 @@ describe('the pushes', () => {
     vi.spyOn(preparationApi, 'workReviewFixes').mockRejectedValue(new Error('TEST-failed read'));
     show(read(), { ...repaired, pushes: [push(0), push(1)] });
     expect(await screen.findByRole('alert')).toHaveTextContent('without its round or its result: TEST-failed read');
-    expect(rows()).toEqual(['Repair | 1111111 | —', 'Build | 0000000 | —']);
+    expect(rows()).toEqual(['1111111 | Repair', '0000000 | Build']);
   });
 
   it('says nothing of the pushes when the server does not know them, and says when there is none', () => {
     show(read());
-    expect(screen.queryByText('Pushes')).toBeNull();
+    expect(screen.queryByText('What the factory pushed')).toBeNull();
     cleanup();
     show(read(), { pushes: [] });
     expect(screen.getByText('No push of this attempt is recorded.')).toBeInTheDocument();

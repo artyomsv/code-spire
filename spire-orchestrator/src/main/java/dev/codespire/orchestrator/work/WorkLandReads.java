@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.port.ActorDirectory;
 import dev.codespire.contract.port.PullRequestLander;
 import dev.codespire.contract.port.PullRequestLander.LandState;
+import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.orchestrator.provider.ProviderClients;
@@ -158,12 +159,20 @@ public class WorkLandReads {
      * token is never asked to merge (code-quality review of the branch).
      */
     PullRequestLander.LandState readPullRequest(WorkItemEvent item,long pullRequest) {
+        return readPullRequest(item,pullRequest,PullRequestLander::read);
+    }
+    /** The same without its checks, for a page only. */
+    PullRequestLander.LandState readForDisplay(WorkItemEvent item,long pullRequest) {
+        return readPullRequest(item,pullRequest,PullRequestLander::readForDisplay);
+    }
+    private interface PullRequestRead { LandState of(PullRequestLander reader,RepoRef repository,long pullRequest); }
+    private LandState readPullRequest(WorkItemEvent item,long pullRequest,PullRequestRead read) {
         Optional<ScmProvider> account=readingAccount(item.repositoryId());
         if(account.isEmpty())return null;
         try {
             PullRequestLander reader=clients.pullRequestReader(account.orElseThrow());
             if(!reader.available())return null;
-            return reader.read(sources.get(item.sourceId()).orElseThrow(NotFoundException::new).repository(),pullRequest);
+            return read.of(reader,sources.get(item.sourceId()).orElseThrow(NotFoundException::new).repository(),pullRequest);
         }catch(RuntimeException unreadable) {
             LOG.warnf("Work item %s: pull request #%d could not be read (%s)",item.workItemId(),pullRequest,WorkLandTarget.cause(unreadable));
             return null;

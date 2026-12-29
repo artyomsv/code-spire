@@ -83,6 +83,9 @@ theme. An open decision, a stopped item and a failed item were seen with changed
 by a person is in no record, and neither is a push that was first seen after the pull request was merged or closed. GitLab and Bitbucket have no such read, so their page shows the number and
 the link only.
 
+**The Deliver step as designed (2026-12-28).** Built, not live-proven: compared with the picture in a browser, with a local stand-in server. The one read of a completed item's pull request (V199) is
+proven against a fake GitHub only. Check on a deployment that a completed item shows its title, "Merged" and the time, and that the requests of the first hour stay small.
+
 ## Work item filters (2026-12-21)
 
 Live verification is pending. On a deployment with mixed statuses, compare the All and Not eligible

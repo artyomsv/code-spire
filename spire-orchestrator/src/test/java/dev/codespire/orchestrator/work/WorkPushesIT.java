@@ -41,7 +41,7 @@ class WorkPushesIT extends WorkReviewFixFixture {
         pushed(id, fix, attempt);
         assertEquals(List.of(HEAD, FIXED), heads(id), "it waits for its review");
         Push repair = pushes(id).getLast();
-        assertEquals(new Push(FIXED, fix.runId(), Kind.REVIEW_FIX, UUID.fromString(batchColumn(id, 1, "fix_id")), repair.at(), null), repair);
+        assertEquals(new Push(FIXED, fix.runId(), Kind.REVIEW_FIX, UUID.fromString(batchColumn(id, 1, "fix_id")), repair.at(), null, null), repair);
     }
 
     @Test
