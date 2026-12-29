@@ -194,7 +194,7 @@ class ReviewStartGateTest extends ChecksWaitFixture {
     /** Whoever stops between the accepted round of a Continue and its wait, the old answer goes before anybody can start it. */
     @Test
     void clearsTheOldAnswerBeforeTheWaitOfAContinueIsStored() {
-        ReviewState seen = lifecycle().currentState(REVIEW_ID);
+        ReviewState seen = gate().lifecycle.currentState(REVIEW_ID);
         ReviewStartGate.Admission continued = new ReviewStartGate.Admission(REVIEW_ID, new RecordCommand.ContinueReview(NEXT_HEAD,
                 RecordCommand.ContinueReview.TRIGGER_PREFIX + "TEST-attempt", seen.round(), seen.currentCommit()), true);
         waits.registerFailure = new IllegalStateException("TEST-database-unavailable");
