@@ -38,7 +38,7 @@ it('refreshes the review posting deadline and clears it as the run changes', asy
   for (const [reason, words] of [
     ['review_in_progress', /reviewing this build now/],
     ['review_post_failed', /available for recovery/],
-    ['review_post_unavailable', /missing or unreadable/],
+    ['review_post_unavailable', /round is ineligible or the saved review is missing or unreadable/],
     ['review_head_not_observed', /do not both cover this build/],
   ] as const) {
     refresh(review(reason));

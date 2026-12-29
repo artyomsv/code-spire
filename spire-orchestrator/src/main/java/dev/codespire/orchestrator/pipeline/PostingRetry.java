@@ -20,12 +20,20 @@ public class PostingRetry {
 
         Refused(String reason) {
             super(reason);
-            operatorMessage = reason;
+            operatorMessage = switch (reason) {
+                case MISSING -> MISSING;
+                case UNREADABLE -> UNREADABLE;
+                case CLOSED -> CLOSED;
+                case UNVERIFIED -> UNVERIFIED;
+                default -> STALE;
+            };
         }
 
         public String operatorMessage() { return operatorMessage; }
     }
 
+    private static final String CLOSED = "The pull request is closed or its head changed.";
+    private static final String UNVERIFIED = "Cannot verify the live pull request. Check the provider connection.";
     static final String STALE = "This posting failure is no longer current. Refresh the review.";
     static final String MISSING = "Posting cannot resume because the saved review is missing.";
     static final String UNREADABLE = "Posting cannot resume because the saved review is unreadable.";
@@ -47,7 +55,7 @@ public class PostingRetry {
             PostRun run = new PostRun(id, expected.head(), expected.runToken());
             posts.checkFailure(run, expected.revision());
             if (!openAt(repo, pr, expected.head())) {
-                throw new Refused("The pull request is closed or its head changed.");
+                throw new Refused(CLOSED);
             }
             posts.resume(run, expected.revision(), round -> {
                 if (lifecycle.handle(id, new RecordCommand.ResumePosting(run.commit(), round)).isEmpty()) {
@@ -65,7 +73,7 @@ public class PostingRetry {
                     .map(provider -> clients.diffSource(provider).fetchPullRequest(repo, pr).openAt(head))
                     .orElseThrow();
         } catch (RuntimeException unavailable) {
-            throw new Refused("Cannot verify the live pull request. Check the provider connection.");
+            throw new Refused(UNVERIFIED);
         }
     }
 }

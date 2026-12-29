@@ -73,6 +73,12 @@ class LargeReviewRoundTest extends LargeRoundFixture {
     @Inject dev.codespire.orchestrator.lifecycle.ReviewLifecycleService lifecycle;
     @Inject dev.codespire.orchestrator.review.run.ReviewRoundLock rounds;
 
+    @Test
+    void conflictResponsesOnlyExposeKnownOperatorMessages() {
+        assertEquals(PostingRetry.STALE, new PostingRetry.Refused("TEST database diagnostics").operatorMessage());
+        assertEquals(PostingRetry.UNREADABLE, new PostingRetry.Refused(PostingRetry.UNREADABLE).operatorMessage());
+    }
+
     private enum Pull { OPEN, CLOSED }
 
     private PostingRetry recovery(Pull state) {

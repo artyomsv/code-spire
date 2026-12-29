@@ -75,6 +75,33 @@ class ReviewTransportTest extends ReviewWorkerFixture {
         }
     }
 
+    @Test
+    void aContentRefusalHonorsAnHttpDate() {
+        server = new com.github.tomakehurst.wiremock.WireMockServer(
+                com.github.tomakehurst.wiremock.core.WireMockConfiguration.options().dynamicPort());
+        server.start();
+        try {
+            useAdapter(server);
+            server.stubFor(WireMock.get(reviews + query).willReturn(WireMock.okJson("[]")));
+            String date = java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(
+                    java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).plusHours(2));
+            server.stubFor(WireMock.post(reviews).willReturn(WireMock.aResponse().withStatus(403)
+                    .withHeader("Retry-After", date).withBody("secondary rate limit for content creation")));
+            PostComments post = nativeCommand(List.of(finding("src/A.java", 2)), ReviewVerdict.APPROVE, true)
+                    .withRunToken("http-date");
+            at(START);
+            worker.postComments(post);
+            ReviewFailed failure = assertInstanceOf(ReviewFailed.class, emitted.getLast());
+            assertTrue(failure.contentCreationLimited());
+            assertTrue(failure.retryAfterSeconds() > 7100);
+            at(START.plusSeconds(7000));
+            worker.postComments(post.withDispatchRevision(1));
+            server.verify(1, writes);
+        } finally {
+            server.stop();
+        }
+    }
+
     private void useAdapter(com.github.tomakehurst.wiremock.WireMockServer server) {
         dev.codespire.scm.github.GitHubConfig config = new dev.codespire.scm.github.GitHubConfig(server.baseUrl(), "TEST-token", null);
         dev.codespire.scm.github.GitHubCommentSink adapter = new dev.codespire.scm.github.GitHubCommentSink(

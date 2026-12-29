@@ -33,14 +33,14 @@ abstract class DeliveredReviewFixture extends WorkPreparedFixture {
         QuarkusMock.installMockForType(new WorkPublicationTransport(){@Override public RunLaunch.Outcome publish(RunCommand.PublishWorkRun command){return new RunLaunch.Dispatched();}},WorkPublicationTransport.class);
         reviewer=UUID.fromString(providers.create(new ProviderInput("TEST-reviewer-"+UUID.randomUUID(),"github",forge.baseUrl(),
                 "bearer",null,"TEST-reviewer-secret","TEST-reviewer",true,List.of(),"TEST-reviewer",null,"REVIEWER")).id());
-        var repositoryRow=repositories.get(repository).orElseThrow();var repo=sources.get(source).orElseThrow().repository();
+        dev.codespire.orchestrator.repository.RepositoryView repositoryRow=repositories.get(repository).orElseThrow();dev.codespire.contract.scm.RepoRef repo=sources.get(source).orElseThrow().repository();
         repositories.update(repository,repositoryRow.revision(),new RepositoryInput("github",forge.baseUrl(),repo.workspace(),repo.slug(),true,reviewer,account));
         forge.stubFor(get(urlPathEqualTo("/repos/"+scope+"/pulls")).willReturn(okJson("[]")));
         forge.stubFor(post(urlPathEqualTo("/repos/"+scope+"/pulls")).willReturn(okJson("{\"number\":901,\"html_url\":\"https://forge.example.test/TEST-pull/901\",\"draft\":false}")));
     }
     String delivered() throws Exception { return delivered("autonomous"); }
     String delivered(String profile) throws Exception {
-        String id=admit(profile,55);register(id);dispatcher.drain();var command=heldCommands.getLast();
+        String id=admit(profile,55);register(id);dispatcher.drain();RunCommand.ExecuteWorkRun command=heldCommands.getLast();
         saga.on(new RunResult.RunWorkReady(command.runId(),command.work(),"b".repeat(40),List.of("TEST-file"),Map.of("INPUT",7L),9));
         UUID attempt=verifyPassed(id);delivery.advance(attempt);
         saga.on(new RunResult.RunFinished(command.runId(),"refs/heads/"+command.execution().branch(),List.of("TEST-file"),List.of(),Map.of("INPUT",7L),false, List.of()));
@@ -52,18 +52,18 @@ abstract class DeliveredReviewFixture extends WorkPreparedFixture {
         assertEquals("active",store.load(id).workflowStatus(),store.load(id).reason());return id;
     }
     void reviewResult(String id,String head,boolean degraded,boolean blocker) {
-        var findings=blocker?List.of(new Finding("TEST-file",null,Severity.BLOCKER,"TEST unresolved blocker",null)):List.<Finding>of();
+        List<Finding> findings=blocker?List.of(new Finding("TEST-file",null,Severity.BLOCKER,"TEST unresolved blocker",null)):List.<Finding>of();
         recordReview(id,head,new ReviewResult(findings,"TEST measured review",ModelUsage.of("TEST-review-model",1,1),false,degraded));
     }
     /** A completed, non-degraded review at the delivered head whose one open finding has this severity. */
     void reviewedWith(String id,Severity severity) {
-        var findings=List.of(new Finding("TEST-file",null,severity,"TEST unresolved "+severity,null));
+        List<Finding> findings=List.of(new Finding("TEST-file",null,severity,"TEST unresolved "+severity,null));
         recordReview(id,"b".repeat(40),new ReviewResult(findings,"TEST measured review",ModelUsage.of("TEST-review-model",1,1),false,false));
     }
     void recordReview(String id,String head,ReviewResult result) {
-        var execution=store.load(id).progress().execution();var repo=sources.get(source).orElseThrow().repository();
+        WorkExecution execution=store.load(id).progress().execution();dev.codespire.contract.scm.RepoRef repo=sources.get(source).orElseThrow().repository();
         review=ReviewIds.reviewId(repo,execution.pullRequest().number());
-        var run=runs.find(execution.runId()).orElseThrow();
+        FactoryRunProjection.RunView run=runs.find(execution.runId()).orElseThrow();
         assertTrue(reviews.claimRepository(review,repository,repo,901));
         reviews.registerHeader(review,repo,901,"TEST proposed work","TEST author","900123",run.branch(),run.baseBranch(),head,
                 execution.pullRequest().url(),"github","reviewing",1);
@@ -83,7 +83,7 @@ abstract class DeliveredReviewFixture extends WorkPreparedFixture {
      */
     void fixStarted(String id,int targets) throws Exception {
         observer.advance(id);
-        var item=store.load(id);
+        WorkItemEvent item=store.load(id);
         assertEquals("build",item.phase(),item.reason());assertEquals("active",item.workflowStatus(),item.reason());
         assertTrue(store.history(id).stream().anyMatch(event->WorkReviewFixLifecycle.REVIEW_FIX_REQUESTED.equals(((WorkItemEvent)event.payload()).milestone())));
         assertEquals(1,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=? AND state='fixing'",id));
