@@ -281,6 +281,9 @@ public interface PullRequestLander {
         return MergeBlocks.unreadable();
     }
 
+    /** Runs failed checks again; {@link CheckReruns#NONE} where the forge offers no such thing here. */
+    default CheckReruns checkReruns() { return CheckReruns.NONE; }
+
     default AllowedMethods allowedMethods(RepoRef repo) {
         throw new UnsupportedOperationException("land unavailable");
     }

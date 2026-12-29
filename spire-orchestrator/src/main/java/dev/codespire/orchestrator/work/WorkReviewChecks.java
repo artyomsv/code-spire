@@ -25,7 +25,11 @@ public class WorkReviewChecks {
         /** A check could not be read, or the failed checks are not a set one repair can take. */
         INSUFFICIENT,
         /** Every log and annotation was read, and none names a file with a line, or a test. */
-        UNLOCATED
+        UNLOCATED,
+        /** As one of the two above, and the forge refused to run the checks again. */
+        RERUN_REFUSED,
+        /** The checks pass now and no review started: the restart of skipped reviews is off, or something else refuses it. */
+        NOT_RESTARTED
     }
     /** @param logs how the fetched logs compare with the CI log limit, whatever the outcome; null when that is not known */
     record Evidence(Outcome outcome, List<WorkReviewFixPrompt.Target> targets, CheckLogNotice logs) {

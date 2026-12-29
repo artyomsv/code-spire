@@ -35,10 +35,19 @@ evidence would settle it**.
 
 ## The order of database migrations (2026-12-28)
 
-The check in `fast tests` runs on every pull request (artyomsv/code-spire#732). `migration-order.yml` has not run on GitHub yet: its
-first run is the first push to master that has it. That a red status beside a green check of one required name stops a merge is
-GitHub's documented rule, not seen here. To settle both: find the status on a pull request with a late migration and read its merge
-box. That an agent follows the new rule in the prompt of a conflict repair is not measured.
+The check in `fast tests` runs on every pull request (artyomsv/code-spire#732), and the first run of `migration-order.yml` put the
+red status on artyomsv/code-spire#735 (2026-12-28). That a red status beside a green check of one required name stops a merge is
+GitHub's documented rule, not seen here. To settle it: read the merge box of such a pull request. That an agent follows the new rule
+in the prompt of a conflict repair is not measured. The status has no log, so a work item whose pull request has it and no conflict
+goes to a person: a repair is not told the text of a status, and the check cannot run again.
+
+## Failed checks that run again (2026-12-28)
+
+Built, not live-proven (artyomsv/code-spire#788). WireMock proves the two tries, the wait, a refusal and a lost answer. Not seen on
+GitHub: that `rerun-failed-jobs` works with the token of the factory account, and how long the old result stays visible after it (2
+minutes are assumed). To settle it: a work item whose check fails on a download; its history shows `review_checks_run_again` and the
+job has a second attempt. A run older than 30 days is refused by GitHub with the same status as a missing permission, so the
+sentence on the page names the permission only.
 
 ## Large reviews and refused posts (2026-12-28)
 

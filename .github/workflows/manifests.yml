@@ -135,13 +135,18 @@ jobs:
       # location: postgresql.cnpg.io/cluster_v1.json and database_v1.json), NOT skipped with
       # -ignore-missing-schemas: a wrong field name in the example must fail here. -strict rejects an
       # unknown field.
+      #
+      # The schemas come from the internet, so they are kept between runs (artyomsv/code-spire#788).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/kubeconform
+          key: kubeconform-${{ hashFiles('deploy/k8s/*/spire.yaml', 'deploy/examples/cloudnative-pg/cluster.yaml') }}
+          restore-keys: kubeconform-
       - name: Schemas
-        run: |
-          kubeconform -strict -summary \
-            -schema-location default \
-            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
-            deploy/k8s/simple/spire.yaml deploy/k8s/production/spire.yaml \
-            deploy/examples/cloudnative-pg/cluster.yaml
+        run: bash ./deploy/check-schemas.sh
+
+      - name: The schema check tries only a failed download again
+        run: bash ./deploy/check-schemas.sh --self-test
 
   kind-install:
     name: kind install (simple preset)

@@ -195,6 +195,7 @@ class WorkItemChangeCoverageTest {
                 + " the end of that run changes factory_run, which notifies");
         exempt.put("repository_fix_settings", "not a work-item read: the bell's row for a /fix that cannot run, reached through"
                 + " AttentionBroadcaster; no work-item screen shows the switch");
+        exempt.put("work_check_rerun", "not shown: the wait for checks that run again, and the hand-off after it, are work_item events");
         exempt.put("review_restart", "not a work-item read: the bell and the review page read a failed review's restart");
         exempt.put("work_run_hold_outbox", "accepted staleness: the Raise limits preview reads it once when its panel opens, no notice"
                 + " repeats that read, and the raise checks the row again under the item lock; resume also checks the hold again. "

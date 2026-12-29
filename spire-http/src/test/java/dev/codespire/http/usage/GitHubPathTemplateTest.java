@@ -13,6 +13,12 @@ class GitHubPathTemplateTest {
     }
 
     @Test
+    void aRequestToRunFailedJobsAgainIsNamed() {
+        assertEquals("/repos/{}/{}/actions/runs/{}/rerun-failed-jobs",
+                GitHubPathTemplate.of("/repos/acme/web/actions/runs/17/rerun-failed-jobs"));
+    }
+
+    @Test
     void aFilePathOfAnyDepthIsOnePlaceholder() {
         assertEquals("/repos/{}/{}/contents/{}",
                 GitHubPathTemplate.of("/repos/acme/web/contents/src/main/Secret.java?ref=feature/x"));
