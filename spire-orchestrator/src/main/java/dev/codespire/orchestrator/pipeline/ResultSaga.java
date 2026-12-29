@@ -400,11 +400,11 @@ public class ResultSaga {
             case CommentsPosted e -> {
                 projection.appendEvent(e.reviewId(), "result", "CommentsPosted", e.inline().size() + " inline comments");
                 projection.updateStage(e.reviewId(), ReviewProjection.STAGE_POSTING);
-                if (!EarlierRunPosts.isEarlier(projection, e)) { // a re-run's late post completes no round (slice 4)
+                earlierRuns.whileNoReRunStarts(e.reviewId(), () -> EarlierRunPosts.unlessEarlier(projection, e, () -> {
                     lifecycle.handle(e.reviewId(), new RecordCommand.RecordCommentsPosted(
                             e.commit(), e.summaryThreadRef(), e.inline().size()));
                     PostPendingStore.release(postPending, e.reviewId()); // after it: a failure above keeps it held
-                }
+                }));
                 // Scope A: every inline finding's comment id is a thread we own — a reply there engages the bot.
                 // Record its (path, line) too so the review detail can nest that finding's conversation.
                 // (The partial-retry reconstruction branch in the worker emits (anchorKey, 0); such a row simply

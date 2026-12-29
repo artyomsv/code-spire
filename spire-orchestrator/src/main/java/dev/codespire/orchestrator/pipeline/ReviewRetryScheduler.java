@@ -6,13 +6,13 @@ import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
+import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.Optional;
 
 /**
@@ -57,6 +57,9 @@ public class ReviewRetryScheduler {
     @Inject
     ReviewLifecycleService lifecycle;
 
+    @Inject
+    ReviewRoundLock rounds;
+
     /**
      * Every 5s: fine-grained enough for a 5s minimum backoff, and the query is a partial-index lookup on
      * "anything due?", which is empty almost always. {@code concurrentExecution = SKIP} keeps a slow
@@ -65,42 +68,57 @@ public class ReviewRetryScheduler {
     @Scheduled(every = "5s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
             skipExecutionIf = Scheduled.ApplicationNotRunning.class)
     void dispatchDueRetries() {
-        List<String> due = projection.claimDueRetries(Instant.now());
-        for (String reviewId : due) {
-            dispatch(reviewId);
-        }
+        projection.claimDueRetries(Instant.now()).forEach(this::dispatch);
     }
 
     /**
      * One claimed review. A failure here must not abandon the rest of the batch, and it must not leave the
      * review waiting on a retry that will never arrive: the claim already cleared {@code retry_at}, so the
      * run would sit in {@code reviewing} forever. Re-scheduling one tick later lets the next sweep try
-     * again, bounded by the attempt budget the saga already applied.
+     * again, bounded by the attempt budget the saga already applied. Under the round lock, so no Re-run or Continue starts
+     * between the check of the round and the send.
      */
-    private void dispatch(String reviewId) {
+    private void dispatch(String reviewId, Integer round) {
         try {
-            ReviewIds.Parsed parsed = ReviewIds.parse(reviewId);
-            Optional<String> commit = projection.commitOf(reviewId);
-            Optional<String> credential = workerCredentials.packForReview(reviewId);
-            if (commit.isEmpty() || credential.isEmpty()) {
-                // The provider was removed, or the row lost its commit: nothing to retry against. Leave
-                // it alone — the operator can re-run, and inventing a dispatch here would fail anyway.
-                LOG.warnf("Skipping due retry for %s — %s", reviewId,
-                        commit.isEmpty() ? "no current commit on the review" : "no provider credential");
-                return;
-            }
-            String head = commit.orElseThrow(() -> new IllegalStateException("No current commit on " + reviewId));
-            String packed = credential.orElseThrow(
-                    () -> new IllegalStateException("No provider credential for " + reviewId));
-            retryFor(new Due(reviewId, parsed, head, packed)).ifPresent(retry -> {
-                LOG.infof("Dispatching due retry for %s at commit %s as %s", reviewId, head,
-                        retry.getClass().getSimpleName());
-                commands.emit(retry);
+            rounds.holding(reviewId, () -> {
+                if (!isReplaced(reviewId, round)) send(reviewId);
+                return true;
             });
         } catch (RuntimeException e) {
             LOG.warnf(e, "Could not dispatch the due retry for %s — re-scheduling for the next sweep", reviewId);
-            projection.rescheduleRetry(reviewId, Instant.now().plusSeconds(5));
+            projection.rescheduleRetry(reviewId, round, Instant.now().plusSeconds(5));
         }
+    }
+
+    /**
+     * A later round has its own start, which may wait for the checks, and must not get the post of the round before
+     * (artyomsv/code-spire#783). A row from before rounds were stored has no answer, and its retry is sent.
+     */
+    private boolean isReplaced(String reviewId, Integer round) {
+        if (round == null || lifecycle.currentState(reviewId).round() == round) return false;
+        LOG.infof("Dropping the due retry of round %d of %s: a later round took its place", round, reviewId);
+        return true;
+    }
+
+    private void send(String reviewId) {
+        ReviewIds.Parsed parsed = ReviewIds.parse(reviewId);
+        Optional<String> commit = projection.commitOf(reviewId);
+        Optional<String> credential = workerCredentials.packForReview(reviewId);
+        if (commit.isEmpty() || credential.isEmpty()) {
+            // The provider was removed, or the row lost its commit: nothing to retry against. Leave
+            // it alone — the operator can re-run, and inventing a dispatch here would fail anyway.
+            LOG.warnf("Skipping due retry for %s — %s", reviewId,
+                    commit.isEmpty() ? "no current commit on the review" : "no provider credential");
+            return;
+        }
+        String head = commit.orElseThrow(() -> new IllegalStateException("No current commit on " + reviewId));
+        String packed = credential.orElseThrow(
+                () -> new IllegalStateException("No provider credential for " + reviewId));
+        retryFor(new Due(reviewId, parsed, head, packed)).ifPresent(retry -> {
+            LOG.infof("Dispatching due retry for %s at commit %s as %s", reviewId, head,
+                    retry.getClass().getSimpleName());
+            commands.emit(retry);
+        });
     }
 
     /** A claimed retry: the review, its current head and the credential packed for it now. */

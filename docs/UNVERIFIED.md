@@ -47,6 +47,10 @@ Built, not live-proven (artyomsv/code-spire#783). Tests on a real database stop 
 webhook of the same head come first, let green checks start the round, and look at what the worker would find. The new model call and
 the new post of the worker were not run in that sequence, and no real process was stopped at that moment.
 
+The late post and the planned retry of the round before are proven the same way: on a real database, with the stop made by the test.
+Accepted limit: after a stop between a round and its header, a Re-run from the dashboard stays at "reviewing" until a person asks again.
+Before, the retry of the older round could go on in its place. A Continue is resumed by the next pass.
+
 ## Failed checks that run again (2026-12-28)
 
 Built, not live-proven (artyomsv/code-spire#788). WireMock proves the two tries, the wait, a refusal and a lost answer. Not seen on

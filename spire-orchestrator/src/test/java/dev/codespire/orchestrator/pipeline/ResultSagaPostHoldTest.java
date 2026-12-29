@@ -57,6 +57,17 @@ class ResultSagaPostHoldTest {
         assertTrue(posts.released.isEmpty(), posts.released.toString());
     }
 
+    /** The new round is stored and its header is not: the row still has the token of the earlier run. */
+    @Test
+    void aCommentsPostedWhileTheHeaderIsBehind_completesNothing() {
+        fixture.headerBehind = true;
+
+        saga().on(commentsPosted(CURRENT_RUN));
+
+        assertTrue(fixture.handledCommands.isEmpty(), fixture.handledCommands.toString());
+        assertTrue(posts.released.isEmpty(), posts.released.toString());
+    }
+
     @Test
     void aTerminalFailure_releasesTheHeldPost() {
         ResultSaga saga = endingSaga(3);

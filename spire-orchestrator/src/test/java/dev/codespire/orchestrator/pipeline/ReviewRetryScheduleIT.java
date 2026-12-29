@@ -9,7 +9,7 @@ import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
-import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -46,9 +46,9 @@ class ReviewRetryScheduleIT {
         String reviewId = seedReview(9001L);
         projection.scheduleRetry(reviewId, 2, "waiting", Instant.now().plusSeconds(3600));
 
-        assertFalse(projection.claimDueRetries(Instant.now()).contains(reviewId),
+        assertFalse(projection.claimDueRetries(Instant.now()).containsKey(reviewId),
                 "not due yet — an early sweep must leave it alone");
-        assertTrue(projection.claimDueRetries(Instant.now().plusSeconds(7200)).contains(reviewId),
+        assertTrue(projection.claimDueRetries(Instant.now().plusSeconds(7200)).containsKey(reviewId),
                 "claimable once the due time has passed");
     }
 
@@ -57,11 +57,11 @@ class ReviewRetryScheduleIT {
         String reviewId = seedReview(9002L);
         projection.scheduleRetry(reviewId, 2, "waiting", testClock.minusSeconds(1));
 
-        List<String> first = projection.claimDueRetries(testClock);
-        List<String> second = projection.claimDueRetries(testClock);
+        Map<String, Integer> first = projection.claimDueRetries(testClock);
+        Map<String, Integer> second = projection.claimDueRetries(testClock);
 
-        assertTrue(first.contains(reviewId), "the first sweep claims it");
-        assertFalse(second.contains(reviewId), "the second finds nothing — the claim cleared the due time");
+        assertTrue(first.containsKey(reviewId), "the first sweep claims it");
+        assertFalse(second.containsKey(reviewId), "the second finds nothing — the claim cleared the due time");
     }
 
     @Test
@@ -70,7 +70,7 @@ class ReviewRetryScheduleIT {
         projection.scheduleRetry(reviewId, 2, "waiting", testClock.minusSeconds(1));
         projection.clearScheduledRetry(reviewId);
 
-        assertFalse(projection.claimDueRetries(testClock).contains(reviewId),
+        assertFalse(projection.claimDueRetries(testClock).containsKey(reviewId),
                 "a run that went terminal before its retry came due must not be resurrected");
     }
 
@@ -78,12 +78,12 @@ class ReviewRetryScheduleIT {
     void aFailedDispatchCanBePutBackOnTheClock() {
         String reviewId = seedReview(9004L);
         projection.scheduleRetry(reviewId, 2, "waiting", testClock.minusSeconds(1));
-        assertTrue(projection.claimDueRetries(testClock).contains(reviewId));
+        assertTrue(projection.claimDueRetries(testClock).containsKey(reviewId));
 
         // The claim already cleared the due time, so a dispatch failing afterwards would otherwise leave
         // the review waiting on a retry nobody sends.
-        projection.rescheduleRetry(reviewId, testClock.minusSeconds(1));
-        assertTrue(projection.claimDueRetries(testClock).contains(reviewId), "claimable again");
+        projection.rescheduleRetry(reviewId, null, testClock.minusSeconds(1));
+        assertTrue(projection.claimDueRetries(testClock).containsKey(reviewId), "claimable again");
     }
 
     @Test

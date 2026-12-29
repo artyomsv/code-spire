@@ -5960,3 +5960,8 @@ The orchestrator could stop between the round of a Continue and its wait for the
 the wait and left the old answer of the worker and the old run token, so the old review could come again (artyomsv/code-spire#783).
 The claims now go before the wait is stored, and a recovered wait gives the header its round and a new token. The first version
 removed the claims of every recovered round; the review showed that a push back to an older commit would then pay twice.
+
+A second part was found by reading, after the first was merged. The older round of the same commit could still act: its late post
+completed the new round, and its planned retry sent the old post again or started the new round before its checks ended. The cause is one:
+the round is stored before the header, and only the header has the run token. A post and a retry are now also compared with the round of
+the history, and the header write of a new round removes a planned retry. No setting and no migration.

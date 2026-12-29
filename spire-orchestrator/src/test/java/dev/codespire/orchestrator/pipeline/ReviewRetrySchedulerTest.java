@@ -10,12 +10,15 @@ import dev.codespire.orchestrator.factory.FixTargets;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
+import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -32,6 +35,7 @@ class ReviewRetrySchedulerTest {
     private static final String REVIEW_ID = ReviewIds.reviewId(REPO, 7L);
     private static final String COMMIT = "0123456789abcdef0123456789abcdef01234567";
     private static final String RUN_TOKEN = "TEST-run";
+    private static final int CLAIMED_ROUND = 1;
 
     private final List<ActionCommand> emitted = new ArrayList<>();
     private final List<String> asked = new ArrayList<>();
@@ -40,6 +44,7 @@ class ReviewRetrySchedulerTest {
     /** What the aggregate says: in progress on {@link #COMMIT} unless a test ends it. */
     private ReviewState.Status status = ReviewState.Status.REVIEWING;
     private String currentCommit = COMMIT;
+    private int currentRound = CLAIMED_ROUND;
 
     @Test
     void aHeldPostOfThisRunIsSentAgainWithTheCredentialOfNow() {
@@ -86,6 +91,18 @@ class ReviewRetrySchedulerTest {
         assertEquals(COMMIT, fetch.commit());
     }
 
+    /** The process stopped after it stored a new round of this commit: the header, and so the token, is the older round's. */
+    @Test
+    void sendsNothingForARoundThatALaterOneReplaced() {
+        currentRound = CLAIMED_ROUND + 1;
+
+        scheduler(Optional.of(post())).dispatchDueRetries();
+        scheduler(Optional.empty()).dispatchDueRetries();
+
+        assertTrue(emitted.isEmpty(), "neither the old post nor a start that skips the wait for the checks: " + emitted);
+        assertTrue(released.isEmpty(), released.toString());
+    }
+
     private static ActionCommand.PostComments post() {
         return new ActionCommand.PostComments(REVIEW_ID, REPO, 7L, COMMIT,
                 new ReviewResult(List.of(), "TEST-summary", ModelUsage.of("TEST-model", 1, 1)), "TEST-old")
@@ -96,8 +113,8 @@ class ReviewRetrySchedulerTest {
         ReviewRetryScheduler scheduler = new ReviewRetryScheduler();
         scheduler.projection = new ReviewProjection() {
             @Override
-            public List<String> claimDueRetries(Instant now) {
-                return List.of(REVIEW_ID);
+            public Map<String, Integer> claimDueRetries(Instant now) {
+                return Map.of(REVIEW_ID, CLAIMED_ROUND);
             }
 
             @Override
@@ -111,7 +128,7 @@ class ReviewRetrySchedulerTest {
             }
 
             @Override
-            public void rescheduleRetry(String reviewId, Instant dueAt) {
+            public void rescheduleRetry(String reviewId, Integer round, Instant dueAt) {
                 throw new AssertionError("the dispatch failed: " + reviewId);
             }
         };
@@ -149,7 +166,13 @@ class ReviewRetrySchedulerTest {
             @Override
             public ReviewState currentState(String reviewId) {
                 return new ReviewState(reviewId, REPO, 7L, status, currentCommit, java.util.Set.of(), null,
-                        java.util.Map.of(), java.util.Set.of(), 1);
+                        java.util.Map.of(), java.util.Set.of(), currentRound);
+            }
+        };
+        scheduler.rounds = new ReviewRoundLock() {
+            @Override
+            public <T> T holding(String reviewId, Supplier<T> work) {
+                return work.get();
             }
         };
         return scheduler;

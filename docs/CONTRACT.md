@@ -417,6 +417,11 @@ An API review's answer (`ReviewGenerated`, `FindingsVerified`) is charged first.
 and everything it then does, happen under the review's round lock, which a forced re-run takes too. The current run is the
 round of the loaded history.
 
+A post (`CommentsPosted`, or a `ReviewFailed` with a run token) belongs to the current run when its token is the one in the
+header and the header names the last round of the history. A round is stored before its header, so a stop in between leaves the older
+token: a post with it completes and ends nothing. A due retry is sent under the round lock and only when the last round is the one it was
+planned for, and each header write of a new round removes a planned retry (artyomsv/code-spire#783).
+
 `WorkItemEvent` gains the component `draft` (`WorkDraft`, M4 slice 3, A4), carried by every wither:
 `mode` (`generated`), the stored `specification` and `plan` references (`STORED` only), the revision counts (at most
 3 per phase), the two approvals, the `baseCommit` the specification read and the `setupRevision` it was written

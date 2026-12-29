@@ -9,8 +9,9 @@ import org.jboss.logging.Logger;
  * A post of an earlier run on the same head (round-aware re-review slice 4): a forced re-run replaced the run token after
  * that run's post was sent. The aggregate guards a completion by commit only, so the late post would complete the new
  * run and count as a round after a Re-run as full review, which would then review only the delta. Its comments were
- * posted and are kept; it completes nothing. An older worker sends no token, and an unreadable token is no answer:
- * both keep today's behaviour.
+ * posted and are kept; it completes nothing. The same holds while the header is behind its review: the process stopped
+ * after it stored the new round, and the row still has the earlier run's token (artyomsv/code-spire#783). An older worker
+ * sends no token, and an unreadable token is no answer: both keep today's behaviour.
  */
 final class EarlierRunPosts {
 
@@ -19,14 +20,17 @@ final class EarlierRunPosts {
     private EarlierRunPosts() {
     }
 
-    /** Whether {@code posted} belongs to an earlier run than the review's current one; said in the log when it does. */
-    static boolean isEarlier(ReviewProjection projection, CommentsPosted posted) {
-        boolean earlier = isReplaced(projection, posted.reviewId(), posted.runToken());
-        if (earlier) {
+    /**
+     * Runs {@code step}, which completes the round, unless {@code posted} belongs to an earlier run. The caller holds the
+     * round lock, or a re-run could start between the check and the step.
+     */
+    static void unlessEarlier(ReviewProjection projection, CommentsPosted posted, Runnable step) {
+        if (isReplaced(projection, posted.reviewId(), posted.runToken())) {
             LOG.infof("A post of an earlier run of %s on %s completes no round: a re-run took its place",
                     posted.reviewId(), posted.commit());
+            return;
         }
-        return earlier;
+        step.run();
     }
 
     /**
@@ -48,9 +52,10 @@ final class EarlierRunPosts {
             return false;
         }
         try {
-            return projection.runTokenOf(reviewId).map(t -> !t.equals(runToken)).orElse(false);
+            return projection.headerIsBehind(reviewId)
+                    || projection.runTokenOf(reviewId).map(t -> !t.equals(runToken)).orElse(false);
         } catch (RuntimeException unreadable) { // the result is recorded: it was the behaviour before the token
-            LOG.errorf(unreadable, "Could not read the run token of %s -- recording its result", reviewId);
+            LOG.errorf(unreadable, "Could not read the current run of %s -- recording its result", reviewId);
             return false;
         }
     }

@@ -72,6 +72,8 @@ class ResultSagaVerdictFixture {
     int round = FIRST_RUN;
     /** The prior run the projection reports (round-aware re-review, slice 3: its declined findings). */
     PriorRun prior = new PriorRun(COMMIT, "sum-prior-1", List.of());
+    /** Whether the header still names the round before the review's current one. */
+    boolean headerBehind;
     /** Each command the aggregate was asked to decide. */
     final List<RecordCommand> handledCommands = new ArrayList<>();
 
@@ -143,6 +145,11 @@ class ResultSagaVerdictFixture {
             @Override
             public Optional<PriorRun> priorRunFor(String reviewId) {
                 return Optional.of(prior);
+            }
+
+            @Override
+            public boolean headerIsBehind(String reviewId) {
+                return headerBehind;
             }
 
             @Override

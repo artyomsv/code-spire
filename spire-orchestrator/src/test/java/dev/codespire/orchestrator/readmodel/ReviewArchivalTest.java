@@ -99,7 +99,7 @@ class ReviewArchivalTest {
         assertEquals(ArchiveOutcome.ARCHIVED, projection.archiveReview(WS, REPO, pr));
 
         // NOT isEmpty(): this module shares one database, and a sweep would claim other tests' due rows.
-        assertFalse(projection.claimDueRetries(Instant.now().plusSeconds(120)).contains(id));
+        assertFalse(projection.claimDueRetries(Instant.now().plusSeconds(120)).containsKey(id));
         assertFalse(projection.loadDetail(WS, REPO, pr).orElseThrow().answering());
     }
 
