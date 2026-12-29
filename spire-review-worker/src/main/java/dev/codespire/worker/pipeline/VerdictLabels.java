@@ -56,6 +56,7 @@ final class VerdictLabels {
         }
         CommentIdempotencyStore.Claim claim;
         try {
+            if (command.runToken() != null) new LegacyReviewClaims(idempotency, command).actions();
             claim = idempotency.claim(command.reviewId(), command.commit(), claimKey(command));
         } catch (RuntimeException e) {
             // Unknown whether this run labelled already: calling the forge could overwrite a label set since.

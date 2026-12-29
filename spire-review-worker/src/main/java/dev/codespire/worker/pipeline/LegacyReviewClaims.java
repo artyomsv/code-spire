@@ -41,6 +41,13 @@ record LegacyReviewClaims(CommentIdempotencyStore store, PostComments command) {
             String thread = read(key);
             if (thread != null) receipt.threads.putIfAbsent(key, thread);
         }
+        actions();
+        return true;
+    }
+
+    // Older workers acted on threads before the POST. There may be no REVIEW mark yet.
+    void actions() {
+        if (command.runToken() == null || command.runToken().isBlank()) return;
         for (dev.codespire.contract.review.FindingVerdict verdict : command.verdicts()) {
             if (verdict.threadRef() == null) continue;
             for (String prefix : List.of("resolve:", "reply:")) {
@@ -48,14 +55,24 @@ record LegacyReviewClaims(CommentIdempotencyStore store, PostComments command) {
             }
         }
         copy(VerdictLabels.CLAIM_KEY, VerdictLabels.CLAIM_KEY + ":" + command.runToken());
-        return true;
     }
 
     private void copy(String oldKey, String newKey) {
         String value = read(oldKey);
-        if (value != null && store.claim(command.reviewId(), command.commit(), newKey)
+        if (value == null || !owns(oldKey)) return;
+        if (store.claim(command.reviewId(), command.commit(), newKey)
                 instanceof CommentIdempotencyStore.Claim.Post) {
             store.markPosted(command.reviewId(), command.commit(), newKey, value);
         }
+    }
+
+    private boolean owns(String key) {
+        String owner = "LABEL:legacy-owner:" + key;
+        if (store.claim(command.reviewId(), command.commit(), owner)
+                instanceof CommentIdempotencyStore.Claim.AlreadyPosted taken) {
+            return command.runToken().equals(taken.postedRef());
+        }
+        store.markPosted(command.reviewId(), command.commit(), owner, command.runToken());
+        return true;
     }
 }

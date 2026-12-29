@@ -38,6 +38,23 @@ class ReviewPostRefusedTest {
         assertNull(new ReviewPostRefused(new GitHubApiException(429, "POST", "/reviews")).retryAfterSeconds());
     }
 
+    @Test
+    void boundedPostsHonorHttpDatesAndQuotaReset() {
+        Instant future = Instant.now().plusSeconds(7200);
+        String date = java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(
+                future.atZone(java.time.ZoneOffset.UTC));
+        for (Response response : List.of(new Response(Map.of("Retry-After", List.of(date))),
+                new Response(Map.of("x-ratelimit-remaining", List.of("0"),
+                        "x-ratelimit-reset", List.of(Long.toString(future.getEpochSecond())))))) {
+            GitHubApiException refusal = HttpRateLimit.mark(
+                    new GitHubApiException(403, "POST", "/reviews", "TEST", true, null), response);
+            dev.codespire.contract.command.ActionCommand.PostComments command =
+                    new dev.codespire.contract.command.ActionCommand.PostComments("review",
+                            new dev.codespire.contract.scm.RepoRef("owner", "repo"), 1, "head", null, null);
+            assertTrue(ReviewDelivery.postFailure(command, refusal).retryAfterSeconds() > 7100);
+        }
+    }
+
     /** Only the status, the headers and the body are read. */
     private record Response(Map<String, List<String>> named) implements HttpResponse<String> {
         @Override

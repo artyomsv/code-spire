@@ -166,6 +166,16 @@ class ReviewWorkerVerdictLabelTest {
     }
 
     @Test
+    void aLegacyLabelReceiptBelongsToOnlyOneTaggedRun() {
+        fx.idempotency.markPosted(REVIEW_ID, COMMIT, "LABEL", "applied");
+        PostComments command = labelled(ReviewVerdict.APPROVE).withRunToken("upgrade");
+        worker.postComments(command);
+        assertTrue(fx.sink.labelCalls.isEmpty());
+        worker.postComments(command.withRunToken("fresh"));
+        assertEquals(List.of(APPROVED), fx.sink.labelCalls);
+    }
+
+    @Test
     void completedRunReplaysAfterAnotherRunOnTheSameHeadWithoutRelabelling() {
         PostComments command = labelled(ReviewVerdict.APPROVE).withRunToken("first");
         worker.postComments(command);

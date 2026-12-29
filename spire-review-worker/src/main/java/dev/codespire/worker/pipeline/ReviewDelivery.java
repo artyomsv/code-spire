@@ -186,7 +186,7 @@ final class ReviewDelivery {
         }
         dev.codespire.contract.scm.PostedReview primary = state.accepted;
         CommentsPosted result = new CommentsPosted(command.reviewId(), command.prId(), command.commit(),
-                NativeReviewPost.REF_PREFIX + primary.reviewRef(), state.inline, new ReviewThreads(idempotency).actOnVerdicts(commentSink, command))
+                NativeReviewPost.REF_PREFIX + primary.reviewRef(), state.inline, new ReviewThreadActions(idempotency).actOnVerdicts(commentSink, command))
                 .withPostedReview(primary.verdict(), primary.reviewRef(), primary.reviewUrl())
                 .withLabelFailure(new VerdictLabels(idempotency, commentSink).apply(command))
                 .withRunToken(command.runToken()).withDispatchRevision(command.dispatchRevision());

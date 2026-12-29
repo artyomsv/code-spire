@@ -45,7 +45,6 @@ final class NativeReviewPost {
         String render(List<Finding> unanchored, List<Finding> failed);
     }
 
-    /** What the worker renders and posts for this path: the summary, one finding's body, the legacy inline post. */
     record Rendering(BodyRenderer summary, Function<Finding, String> inline, InlinePoster poster) {
     }
 
@@ -56,7 +55,6 @@ final class NativeReviewPost {
     record Outcome(List<CommentsPosted.PostedInline> inline, List<ReviewPlan.Page> overflow) {
     }
 
-    // Sinks without a multipart policy keep the original one-by-one overflow path.
     private Set<String> rest = Set.of();
     private final ReviewPart primary;
     private final ReviewPart part;

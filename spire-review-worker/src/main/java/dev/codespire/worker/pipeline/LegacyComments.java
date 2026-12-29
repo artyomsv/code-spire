@@ -35,7 +35,7 @@ final class LegacyComments {
         ReviewResult review = command.findings();
         BackoffBudget backoffBudget = new BackoffBudget(worker.rateLimitBudgetSeconds);
         Map<String, String> previouslyPosted = idempotency.postedFor(command.reviewId(), command.commit());
-        List<CommentsPosted.ThreadOutcome> outcomes = new ReviewThreads(idempotency).actOnVerdicts(commentSink, command);
+        List<CommentsPosted.ThreadOutcome> outcomes = new ReviewThreadActions(idempotency).actOnVerdicts(commentSink, command);
         List<CommentsPosted.PostedInline> posted = new ArrayList<>();
         List<Finding> unanchored = new ArrayList<>();
         List<Finding> failed = new ArrayList<>();

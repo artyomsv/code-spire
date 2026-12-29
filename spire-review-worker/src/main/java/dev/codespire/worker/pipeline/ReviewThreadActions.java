@@ -12,10 +12,13 @@ import org.jboss.logging.Logger;
 import java.util.ArrayList;
 import java.util.List;
 
-record ReviewThreads(CommentIdempotencyStore idempotency) {
+record ReviewThreadActions(CommentIdempotencyStore idempotency) {
     private static final Logger LOG = Logger.getLogger(ReviewWorker.class);
 
     List<CommentsPosted.ThreadOutcome> actOnVerdicts(CommentSink sink, PostComments command) {
+        if (command.runToken() != null && !command.verdicts().isEmpty()) {
+            new LegacyReviewClaims(idempotency, command).actions();
+        }
         List<CommentsPosted.ThreadOutcome> outcomes = new ArrayList<>();
         for (FindingVerdict verdict : command.verdicts()) {
             // UNCHANGED means the follow-up never touched this finding — no reply, no resolve,
