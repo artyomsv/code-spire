@@ -8,11 +8,13 @@ import dev.codespire.orchestrator.caps.CapRefusal;
 import dev.codespire.orchestrator.policy.ReviewPolicy;
 import dev.codespire.orchestrator.review.restart.FailureOutlook;
 import dev.codespire.orchestrator.review.run.HarnessReviewStart;
+import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import static dev.codespire.orchestrator.pipeline.ResultSagaVerdictFixture.COMMIT;
 import static dev.codespire.orchestrator.pipeline.ResultSagaVerdictFixture.REVIEW_ID;
@@ -54,6 +56,23 @@ class ResultSagaPostHoldTest {
     void anEarlierRunsCommentsPosted_keepsTheHeldPost() {
         saga().on(commentsPosted("TEST-earlier-run"));
 
+        assertTrue(posts.released.isEmpty(), posts.released.toString());
+    }
+
+    /** A re-run cannot start between the check of the run and the end of the round: all of it is the work of the lock. */
+    @Test
+    void commentsPosted_completesTheRoundOnlyUnderTheRoundLock() {
+        ResultSaga saga = saga();
+        saga.earlierRuns = HarnessSagaFakes.earlierRuns(saga, new ReviewRoundLock() {
+            @Override
+            public <T> T holding(String reviewId, Supplier<T> neverRun) {
+                return null;
+            }
+        });
+
+        saga.on(commentsPosted(CURRENT_RUN));
+
+        assertTrue(fixture.handledCommands.isEmpty(), fixture.handledCommands.toString());
         assertTrue(posts.released.isEmpty(), posts.released.toString());
     }
 

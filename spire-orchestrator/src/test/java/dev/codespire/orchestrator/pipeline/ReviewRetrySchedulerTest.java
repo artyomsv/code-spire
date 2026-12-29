@@ -45,6 +45,8 @@ class ReviewRetrySchedulerTest {
     private ReviewState.Status status = ReviewState.Status.REVIEWING;
     private String currentCommit = COMMIT;
     private int currentRound = CLAIMED_ROUND;
+    /** False: the lock never runs its work, so what still happens was done without it. */
+    private boolean lockIsFree = true;
 
     @Test
     void aHeldPostOfThisRunIsSentAgainWithTheCredentialOfNow() {
@@ -101,6 +103,16 @@ class ReviewRetrySchedulerTest {
 
         assertTrue(emitted.isEmpty(), "neither the old post nor a start that skips the wait for the checks: " + emitted);
         assertTrue(released.isEmpty(), released.toString());
+    }
+
+    /** A re-run cannot start between the check of the round and the send. */
+    @Test
+    void sendsOnlyUnderTheRoundLock() {
+        lockIsFree = false;
+
+        scheduler(Optional.empty()).dispatchDueRetries();
+
+        assertTrue(emitted.isEmpty(), emitted.toString());
     }
 
     private static ActionCommand.PostComments post() {
@@ -172,7 +184,7 @@ class ReviewRetrySchedulerTest {
         scheduler.rounds = new ReviewRoundLock() {
             @Override
             public <T> T holding(String reviewId, Supplier<T> work) {
-                return work.get();
+                return lockIsFree ? work.get() : null;
             }
         };
         return scheduler;
