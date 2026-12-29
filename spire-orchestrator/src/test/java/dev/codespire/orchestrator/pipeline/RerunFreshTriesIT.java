@@ -138,7 +138,7 @@ class RerunFreshTriesIT {
     }
 
     private PostRun dispatch(String reviewId, long pr, String commit) {
-        var post = new PostComments(reviewId, ReviewFixtures.REPO_REF, pr, commit,
+        PostComments post = new PostComments(reviewId, ReviewFixtures.REPO_REF, pr, commit,
                 new ReviewResult(List.of(), "TEST-summary", ModelUsage.of("TEST-model", 1, 1)), null)
                 .withRunToken(projection.runTokenOf(reviewId).orElseThrow());
         assertTrue(posts.hold(post));
