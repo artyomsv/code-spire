@@ -10,7 +10,6 @@ import dev.codespire.orchestrator.repository.RepositoryInput;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.pipeline.DomainEventSink;
 import io.quarkus.test.junit.*;
-import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.*;
 import java.util.*;

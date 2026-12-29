@@ -33,7 +33,6 @@ final class ReviewText {
         return cut < 0 ? body + "\n\n" + line : body.substring(0, cut + 2) + line + body.substring(cut + 2);
     }
 
-
     String renderInline(Finding finding) {
         StringBuilder sb = new StringBuilder();
         sb.append("**").append(finding.severity()).append("** ").append(finding.message());

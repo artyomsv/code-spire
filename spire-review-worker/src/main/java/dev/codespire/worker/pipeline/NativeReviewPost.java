@@ -190,6 +190,11 @@ final class NativeReviewPost {
         if (accepted != null && (receipt.bodyOnly || !rest.isEmpty() || complete(accepted)) && (!legacy() || receipt.finished)) {
             return accepted;
         }
+        // A replay after a crash must remain read-only even if the first lookup itself fails.
+        if (accepted == null && limits != null && Integer.valueOf(command.dispatchRevision()).equals(receipt.writeRevision)) {
+            receipt.awaitingConfirmation = true;
+            part.save();
+        }
         ReviewSubmission intended = submission(receipt.posting, receipt.bodyOnly ? List.of() : comments);
         try {
             accepted = lookup(intended, accepted);
@@ -243,11 +248,7 @@ final class NativeReviewPost {
             comments = comments();
         }
         if (limits != null) {
-            if (receipt.awaitingConfirmation || Integer.valueOf(command.dispatchRevision()).equals(receipt.writeRevision)) {
-                receipt.awaitingConfirmation = true;
-                part.save();
-                throw new CommentSink.LookupIncomplete();
-            }
+            if (receipt.awaitingConfirmation) throw new CommentSink.LookupIncomplete();
             receipt.writeRevision = command.dispatchRevision();
             part.save();
         }

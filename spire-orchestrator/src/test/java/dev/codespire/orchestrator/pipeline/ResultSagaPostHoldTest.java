@@ -5,8 +5,6 @@ import dev.codespire.contract.event.IntegrationEvent.CommentsPosted;
 import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
 import dev.codespire.orchestrator.TestRepositoryProjection;
 import dev.codespire.orchestrator.caps.CapRefusal;
-import dev.codespire.contract.review.ReviewVerdict;
-import dev.codespire.orchestrator.policy.ReviewPolicy;
 import dev.codespire.orchestrator.readmodel.CurrentRunHeader;
 import dev.codespire.orchestrator.review.restart.FailureOutlook;
 import dev.codespire.orchestrator.review.run.HarnessReviewStart;

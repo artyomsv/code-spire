@@ -133,13 +133,28 @@ class ReviewRefusalTest extends ReviewWorkerFixture {
         part.receipt.failure = null;
         part.save();
         restartPoster();
+        failFirstLookup(command);
         sink.hiddenLooks = 1;
-        worker.postComments(command);
-        assertTrue(assertInstanceOf(ReviewFailed.class, emitted.getLast()).retryable());
         worker.postComments(command.withDispatchRevision(1));
+        assertTrue(assertInstanceOf(ReviewFailed.class, emitted.getLast()).retryable());
+        worker.postComments(command.withDispatchRevision(2));
         assertEquals(2, lastCommentsPosted().inline().size());
         assertEquals(1, sink.attempts.size());
         assertEquals(1, sink.reviewPosts.size());
+    }
+
+    private void failFirstLookup(PostComments command) {
+        ReviewWorkerTest.RecordingSink remote = sink;
+        sink = new ReviewWorkerTest.RecordingSink() {
+            @Override public java.util.Optional<dev.codespire.contract.scm.PostedReview> findReview(
+                    dev.codespire.contract.scm.RepoRef repo, long pr, String head,
+                    dev.codespire.contract.scm.ReviewSubmission review) {
+                throw new CommentSink.LookupIncomplete();
+            }
+        };
+        sink.nativeReviews = sink.bounded = true;
+        worker.postComments(command);
+        sink = remote;
     }
 
     @Test

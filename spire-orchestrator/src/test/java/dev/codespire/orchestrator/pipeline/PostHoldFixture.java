@@ -4,27 +4,14 @@ import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.event.IntegrationEvent.CommentsPosted;
 import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
 import dev.codespire.orchestrator.TestRepositoryProjection;
-import dev.codespire.orchestrator.caps.CapRefusal;
 import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.orchestrator.policy.ReviewPolicy;
-import dev.codespire.orchestrator.readmodel.CurrentRunHeader;
-import dev.codespire.orchestrator.review.restart.FailureOutlook;
-import dev.codespire.orchestrator.review.run.HarnessReviewStart;
-import dev.codespire.orchestrator.review.run.ReviewRoundLock;
-import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.BooleanSupplier;
-import java.util.function.Supplier;
 
 import static dev.codespire.orchestrator.pipeline.ResultSagaVerdictFixture.COMMIT;
 import static dev.codespire.orchestrator.pipeline.ResultSagaVerdictFixture.REVIEW_ID;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 abstract class PostHoldFixture {

@@ -23,7 +23,6 @@ abstract class GitHubNativeReviews implements CommentSink {
         return Optional.of(new ReviewLimits(50, GitHubReviewApi.BODY_LIMIT, java.time.Duration.ofSeconds(60)));
     }
 
-
     @Override
     public Optional<PostedReview> findReview(RepoRef repo, long prId, String headCommit, ReviewSubmission review) {
         return reviews.find(repo, prId, headCommit, review, login.toFindReviews());

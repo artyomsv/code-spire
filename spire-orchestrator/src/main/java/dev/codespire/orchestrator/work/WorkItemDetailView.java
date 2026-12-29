@@ -2,18 +2,11 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.work.*;
-import dev.codespire.orchestrator.factory.WorkItemCostReader.Costs;
-import dev.codespire.orchestrator.web.ListPage;
 import dev.codespire.worksource.*;
-import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.*;
-import jakarta.ws.rs.core.MediaType;
-import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.function.Function;
-import org.jboss.logging.Logger;
 
 import dev.codespire.orchestrator.work.WorkItemResource.View;
 

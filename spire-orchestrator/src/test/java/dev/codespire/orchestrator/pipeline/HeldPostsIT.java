@@ -1,27 +1,12 @@
 package dev.codespire.orchestrator.pipeline;
 
 import dev.codespire.contract.command.ActionCommand.PostComments;
-import dev.codespire.contract.event.ReviewIds;
-import dev.codespire.encryption.EncryptionService;
-import dev.codespire.orchestrator.readmodel.ReviewProjection;
-import dev.codespire.contract.review.Finding;
-import dev.codespire.contract.review.LineRange;
-import dev.codespire.contract.review.ModelUsage;
-import dev.codespire.contract.review.ReviewResult;
-import dev.codespire.contract.review.ReviewVerdict;
-import dev.codespire.contract.review.Severity;
 import io.quarkus.test.junit.QuarkusTest;
-import jakarta.inject.Inject;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;

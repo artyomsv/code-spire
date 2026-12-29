@@ -22,7 +22,6 @@ import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.review.run.HarnessReviewLaunch;
 import dev.codespire.orchestrator.review.run.HarnessReviewStart;
 import dev.codespire.orchestrator.review.run.RealHarnessResults;
-import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -34,10 +33,6 @@ import java.util.function.Consumer;
 import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.COMMIT;
 import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.PR;
 import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.REVIEW_ID;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 abstract class HarnessResultFixture {
     static final String OLD_COMMIT = "fedcba9876543210fedcba9876543210fedcba98";
