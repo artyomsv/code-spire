@@ -682,7 +682,7 @@ leaves out a ticket; a read without labels beside an older one with them; and a 
 - **Labels of existing items** are found when the ticket is observed after the upgrade. A list of changes leaves out an unchanged ticket, so it gets its labels from the next full pass (the first scan
   when V179 arrives with the same upgrade, else at most about six hours later). A scan does not read a ticket without a factory label, so the list page is all that has its labels. A full GitHub pass lists open tickets only: a closed one gets its labels when its turn
   comes in `WorkTitleRecheck` (3 in each round, see "Ticket titles on work items"), when a label is added or removed, or when it is opened again. A closed ticket that has no title
-  has no turn there.
+  has its turn there too (2026-12-29); not seen live.
 - **A label that was added or removed** is seen at the next observation of the ticket, normally within about 5 minutes. A label that the tracker renames counts as changed only
   when the ticket is read again; whether a rename moves the ticket's own time does not matter, because equal times still compare the names.
 - **Words in logs.** That no log line has the words follows from the request, which has them in its body only, and is read from the code. No test reads a log.
@@ -712,8 +712,8 @@ and a window that begins in the middle of a scan does not cost the round; hidden
 - **Nothing ran live.** V172 ran on no real database, and no real rename was followed.
 - **GitLab and Jira.** Their list pages give the title too, since a scan no longer reads their unchanged tickets (artyomsv/code-spire#638). That a rename
   alone puts a ticket in their list of changes is taken from their documents. The full list, every six hours, has it in any case.
-- **Closed tickets.** On GitHub a full pass lists open tickets only. So scans leave the item of a closed ticket that has no title with its
-  number, until a label delivery observes it or the ticket is opened again. A title that it has is read again in its turn, as below.
+- **Closed tickets.** On GitHub a full pass lists open tickets only. So the item of a closed ticket that has no title shows its
+  number until its turn, as below, or until something else reads the ticket. A ticket that was never checked goes before the others.
 - **Access that is taken away in the tracker.** A title is hidden when the source gets another account, or its account another bot or a new
   token (`WorkItemTitleAccountTest`), and while the tracker refuses a read: 401, 404, a 403 that is no rate limit, or a 410 of a ticket or of the list (`WorkTitleAccessTest`, with a
   stand-in for GitHub; `GitLabAccessLostTest` and `JiraAccessLostTest` hold only that those adapters report it). What is not seen is access that is
@@ -722,7 +722,7 @@ and a window that begins in the middle of a scan does not cost the round; hidden
   - a ticket that a list only leaves out gives no refusal: a deleted one, or a GitLab issue made confidential while its project and list still
     answer 200. After each scan pass that ended normally, `WorkTitleRecheck` reads 3 tickets of the source again that the pass did not return, the
     one checked longest ago first. A refusal hides the title; any other answer sends the ticket to the end of the line.
-    **The worst delay** is about the number of stored titles of the source, hidden ones and those of deleted tickets too, divided by 3, times the time between two passes, which is about
+    **The worst delay** is about the number of items of the source that the lists show or that have a title, hidden titles and those of deleted tickets too, divided by 3, times the time between two passes, which is about
     5 minutes: 30 titles give 50 minutes, 1000 give 28 hours. A busy source is not much slower: 30 titles take about an hour, 1000 about 31 hours. While
     its pass is open or fails, a round goes before the first scan that starts 5 minutes or more after the last round ended, or earlier when a new window of the budget
     has begun. A scan starts every 30 seconds, so that is a round every 5 and a half minutes. With a tracker so slow that a scan or a round takes longer than 30 seconds,

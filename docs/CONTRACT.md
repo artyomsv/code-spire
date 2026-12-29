@@ -228,12 +228,15 @@ the counts of `FactorySlots`, read as `FactoryQueue` reads them before it sends.
 returns `{slots, inUse, waiting, workers: [{arm, slots, seenAt}]}`: `slots` is null when no worker ever reported, `waiting`
 is every row in the line, and `workers` are those that `slots` is the sum of: seen in the last 90 s, with slots, and with a partition while any worker has one. Each answer is one database snapshot
 (`ReadSnapshot`): the counts, the rows and the workers, and for the items the page, their histories and their builds. An
-item's names, land row, preparation health and settings are read a moment later. `GET /api/work-items` (each row) and
+item's names, land row, preparation health and settings are read a moment later. A row of the list or of a search is made from the item's newest event:
+`events`, `people` and `operators` are empty, `land`, `refusalDecision`, `pullRequest`, `pullRequestState`, `automaticRetry` and `pushes` are null,
+`pushObservedAfterStop` is false, and `limitStop` is set only for a review that was handed over at a limit. The item's page has them all.
+`profile`, in both, is what the ticket's labels select now, else the profile that the item was admitted with. `GET /api/work-items` (each row) and
 `GET /api/work-items/{id}` have `title`, the ticket's title as it was last observed, from the same snapshot; it is null until then,
 when it cannot be decrypted, when the source's account or its token has changed since, while the source, its repository or its account is
 switched off, and from the moment the tracker refuses that account the ticket or its repository until the account has seen that ticket again: a read of it, or a list
 that names it, which began after the refusal. A refusal is noticed when the tracker is read, and a refused ticket makes that client ask the ticket list once: each scan pass
-reads 3 tickets again that its list left out, hidden ones too (`WorkTitleRecheck`); a list of changes leaves out the unchanged ones too. The list then shows `issueKey`; the item's page shows
+reads 3 tickets again that its list left out, hidden ones and items with no title too: first the ones never checked, then the ones checked longest ago (`WorkTitleRecheck`); a list of changes leaves out the unchanged ones too. The list then shows `issueKey`; the item's page shows
 the title that `GET /api/work-items/{id}/tracker` reads, and `issueKey` when that read gives none (artyomsv/code-spire#643).
 Both also have `costs.runs`, the runs of all attempts in the order they started, each with `runId`, `kind`, `cost`, `listCost`, `paid` (`costMillicents` and `seatCost`: the known part of its cost, with the calls that have no price counted; the item's cost is their sum), `status`, `generation` (from the attempt the run is linked to), `stepIndex` (the plan step it was
 dispatched for, from 0; null for a run of no plan step), `startedAt`, `endedAt` (null while it has not ended, a finished build that waits for its delivery included) and `failure` (the cause in words, null
@@ -247,8 +250,8 @@ code units) are left it is a 400, and when none are left it is no search. `total
 counts what was found. An item that the list leaves out (artyomsv/code-spire#638) is in neither the search nor its counts. `counts` ignores the search, as on `GET /api/reviews`: it says how many items each filter holds in that repository.
 The label names are all those of the ticket when it was last observed, also of labels that no policy maps. They are stored and hidden as the title is, so an item
 whose `title` is null for a reason of access is found by its number only. The answer does not give them.
-A found item whose history cannot be read, or whose events lack something that the item's view needs, keeps its place on the page and in `total`: it has what its row knows, the `reason` `history_unreadable`, no
-`events` and no policy, gate or progress. The `GET` fails on a page with such an item. Four searches run at the same time; one more waits up to 3 seconds and
+A found item whose newest event cannot be read, or lacks something that the row needs, keeps its place on the page and in `total`: it has what its row knows, the `reason` `history_unreadable`, no
+`events` and no policy, gate or progress. The `GET` fails on a page with such an item. An older event that cannot be read changes neither; only the item's page needs it. Four searches run at the same time; one more waits up to 3 seconds and
 is then a 503 with `Retry-After` and a sentence. The list and the item have `queue: {position, waiting, reason}`. `position` counts from 1 over every kind and repository.
 `reason` is `no_run_worker` when workers are known and give no slot, `held_on_another_host` when workers give slots and none of them can read the build of
 the row (artyomsv/code-spire#680), else `waiting_for_slot`; it is derived at each read. A row that waits for its host takes no slot from the rows behind it. The wait has a limit, `SPIRE_FACTORY_HOST_WAIT`

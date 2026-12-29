@@ -61,6 +61,18 @@ class WorkItemIntakeIT extends WorkSourceParityCases {
         assertEquals(1,store.history(itemId).size());
         assertEquals("tracker_unavailable",sources.get(source).orElseThrow().health());
     }
+    /** The profile is what the item used, so a label that is removed later does not take it from the screens. */
+    @Test void anItemKeepsTheNameOfItsProfileAfterItsLabelIsRemoved() throws Exception {
+        intake.accept(signed("900123"));
+        WorkItemResource.Profile used=resource.get(itemId).profile();
+        assertEquals(profile,used.id());
+        com.fasterxml.jackson.databind.node.ObjectNode changed=ticket();changed.putArray("labels");
+        forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(changed.toString())));
+        intake.reconcile(sources.get(source).orElseThrow(),issue,null,"TEST-label-removed");
+        assertNull(store.load(itemId).policy().selected());
+        assertEquals(used,resource.get(itemId).profile());
+        assertEquals(used,list("100","not_eligible").items().stream().filter(item->item.id().equals(itemId)).findFirst().orElseThrow().profile());
+    }
     @Test void aRescanUsesTheSamePolicyAndDoesNotDuplicateTheItem() throws Exception {
         intake.accept(signed("900123"));
         forge.stubFor(get(urlEqualTo("/repos/"+scope+"/issues?state=open&sort=created&direction=asc&per_page=100&page=1"))

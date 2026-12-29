@@ -12,6 +12,7 @@ import jakarta.ws.rs.core.MediaType;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.Function;
 import org.jboss.logging.Logger;
 
 @Path("/api/work-items")
@@ -207,22 +208,24 @@ public class WorkItemResource {
     private ListPage<View> listed(WorkItemSnapshot.Query query) {
         var moment = snapshot.page(query);
         ListPage<WorkItemSnapshot.Facts> items = moment.read();
-        return new ListPage<>(items.items().stream().map(item -> listed(item, moment.places())).toList(), items.total(),
+        Map<UUID, WorkSourceRegistry.Source> read = new HashMap<>();
+        Function<UUID, WorkSourceRegistry.Source> bySource = id -> read.computeIfAbsent(id, this::sourceOf);
+        return new ListPage<>(items.items().stream().map(item -> listed(item, moment.places(), bySource)).toList(), items.total(),
                 items.offset(), items.limit(), items.counts());
     }
 
     /** One row of the list. A search shows the item's row when no view can be made of its history, whatever is wrong with it. */
-    private View listed(WorkItemSnapshot.Facts facts, Map<String, FactoryQueueView.Place> places) {
+    private View listed(WorkItemSnapshot.Facts facts, Map<String, FactoryQueueView.Place> places, Function<UUID, WorkSourceRegistry.Source> bySource) {
         UnreadableWorkItem fallback = facts.fallback();
-        if (fallback == null) return view(facts, places, null);
+        if (fallback == null) return WorkItemRows.row(facts, places, bySource);
         if (!facts.events().isEmpty()) {
-            try { return UnreadableWorkItem.whole(view(facts, places, null)); }
+            try { return UnreadableWorkItem.whole(WorkItemRows.row(facts, places, bySource)); }
             catch (RuntimeException damaged) {
                 // Without the exception: its message can quote the event.
                 LOG.warnf("Work item %s has a damaged history (%s), so a search shows its row alone", facts.id(), damaged.getClass().getSimpleName());
             }
         }
-        return fallback.view(facts, sourceOf(fallback.sourceId()).repository().full());
+        return fallback.view(facts, bySource.apply(fallback.sourceId()).repository().full());
     }
 
     @GET @Path("/{id}")
@@ -240,14 +243,21 @@ public class WorkItemResource {
         if (events.isEmpty()) throw new NotFoundException();
         WorkItemEvent item = (WorkItemEvent) events.getLast().payload();
         WorkSourceRegistry.Source source = sourceOf(item.sourceId());
+<<<<<<< HEAD
         WorkPolicy.Profile selected = item.policy().selected();
         var display = reviewStatuses.display(item);
+=======
+>>>>>>> spire-base-b243ced2bb10dad4d2b7e96bdb4fb7465b24c637
         return new View(id, item.sourceId(), item.repositoryId(), source.repository().full(), item.issue().issueKey(), item.issue().link().toString(),
+<<<<<<< HEAD
                 item.generation(), item.phase(), item.workflowStatus(), display.reason(),
                 selected == null ? null : new Profile(selected.id(), selected.name(), selected.version()), events.size(), events.getLast().occurredAt(),
+=======
+                item.generation(), item.phase(), item.workflowStatus(), item.reason(),
+                WorkItemRows.profileOf(item), events.size(), events.getLast().occurredAt(),
+>>>>>>> spire-base-b243ced2bb10dad4d2b7e96bdb4fb7465b24c637
                 item.policy().ignored(), WorkItemMilestones.of(events),
-                item.policy().effective(), item.admittedModes(), item.policy().reason(), item.policy().ceiling() == null ? null
-                        : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
+                item.policy().effective(), item.admittedModes(), item.policy().reason(), WorkItemRows.profile(item.policy().ceiling()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
                 facts.preparationHealth(),land.of(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
                 item.draft()!=null,store.pushObservedAfterStop(item),refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title(),WorkLimitRaises.stopShown(events),retry,item.maxRepairs(),display.postNextAttemptAt(),facts.pullRequest(),WorkPushes.of(events));

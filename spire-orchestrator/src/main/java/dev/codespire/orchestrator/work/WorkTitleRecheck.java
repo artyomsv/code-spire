@@ -37,7 +37,9 @@ import org.jboss.logging.Logger;
  * shows whether the account may still see its title. {@link WorkTitleAccess} hides the title, and the labels with it, when that
  * read is refused.
  *
- * <p>The ticket that was checked longest ago is first, so every stored title has its turn. A hidden one has it too: after a
+ * <p>The ticket that was checked longest ago is first, so every item has its turn, and one that
+ * was never checked goes before them. So an item that ended before titles were kept gets its title, although its ticket is
+ * closed and no list names it. Only an item with no title that the lists leave out has no turn. A hidden title has its turn too: after a
  * refusal of the whole source, or a new token, this is what brings back the title of a ticket that no list names. A pass that
  * asks for changes does not return the unchanged tickets, so they have a turn too; after a full pass the ones it left out are
  * first again. Only titles and labels are written: no decision and no event.
@@ -57,7 +59,7 @@ class WorkTitleRecheck {
             + " WHERE id = ? AND scan_batch IS NULL AND scan_cursor IS NULL AND health = 'healthy'";
     /** A ticket checked after the previous round was returned by this pass, or read by something else since. */
     private static final String LINE = "SELECT w.id, w.issue_id, w.issue_key, w.tracker_url FROM work_item w"
-            + " WHERE w.source_id = ? AND w.title IS NOT NULL AND (w.title_checked_at IS NULL OR w.title_checked_at <= ?)"
+            + " WHERE w.source_id = ? AND (w.title IS NOT NULL OR NOT w.left_out) AND (w.title_checked_at IS NULL OR w.title_checked_at <= ?)"
             + " ORDER BY w.title_checked_at NULLS FIRST, w.id LIMIT " + TICKETS_PER_PASS;
 
     @Inject

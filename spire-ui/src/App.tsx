@@ -1,7 +1,7 @@
 import WorkPolicies from './components/work-items/WorkPolicies';
 import { useEffect, useState, type ReactElement } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { Bot, Brain, ClipboardCheck, FileText, GitPullRequest, LayoutDashboard, KeyRound, ListTodo, SlidersHorizontal, UsersRound } from 'lucide-react';
+import { Bot, Brain, FileText, GitPullRequest, LayoutDashboard, KeyRound, ListTodo, SlidersHorizontal, UsersRound } from 'lucide-react';
 import Tooltip from './components/Tooltip';
 import AttentionBell from './components/AttentionBell';
 import SessionMenu from './components/SessionMenu';
@@ -48,11 +48,7 @@ export default function App() {
   const onPrompts = location.pathname.startsWith('/settings/prompts');
   const onMemory = location.pathname.startsWith('/settings/memory');
   const onRuns = location.pathname.startsWith('/runs');
-  // Approvals is the "needs you" view of the work items list, not a page of its own, so the rail
-  // lights exactly one of the two entries for the same path.
-  const onApprovals = location.pathname.startsWith('/approvals')
-    || location.pathname === '/work-items' && new URLSearchParams(location.search).get('filter') === 'needs-you';
-  const onWorkItems = location.pathname.startsWith('/work-items') && !onApprovals;
+  const onWorkItems = location.pathname.startsWith('/work-items');
   // Reviews owns the list and every review detail page -- a POSITIVE test. It used to be styled as
   // "not settings", which was right while the rail had two sections and silently wrong the moment
   // a third entry arrived: both lit up at once.
@@ -177,13 +173,6 @@ export default function App() {
             <ListTodo className="ic" size={16} />
             Work items
           </a>
-          {/* Item, then decision, then execution: an approval belongs to the work item above it,
-              and the run below it carries out what was approved. Every entry carries an icon — an
-              entry without one reads as unfinished, which is how Approvals shipped. */}
-          <a className={onApprovals ? 'active' : ''} href="#/work-items?filter=needs-you">
-            <ClipboardCheck className="ic" size={16} />
-            Approvals
-          </a>
           {/* Viewer-readable for the same reason: GET /api/runs is viewer-and-admin, matching the
               run detail endpoint beside it. Dispatching is the privilege that matters and stays
               admin-only on the POST. */}
@@ -307,6 +296,7 @@ export default function App() {
           <Route path="/r/:workspace/:slug/:pr" element={<ReviewDetail />} />
           <Route path="/runs" element={<Runs />} />
           <Route path="/runs/*" element={<RunDetail />} />
+          {/* Not a page: old bookmarks lead to the items that need a person. */}
           <Route path="/approvals" element={<Navigate to="/work-items?filter=needs-you" replace />} />
           <Route path="/settings/profiles" element={configure(<WorkPolicies />)} />
           <Route path="/settings/work-policy" element={<RedirectKeepingQuery to="/settings/profiles" />} />
