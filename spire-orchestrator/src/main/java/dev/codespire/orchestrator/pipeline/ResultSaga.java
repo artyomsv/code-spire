@@ -270,8 +270,9 @@ public class ResultSaga {
         // MDC (observability rule): the handler is @Blocking-synchronous, so
         // put/remove happen on the same worker thread.
         MDC.put("reviewId", reviewIdOf(event));
-        try {
-            handle(event);
+        try { // an earlier round's step on the same head starts and ends nothing
+            EarlierRunAnswers.stepOf(event).ifPresentOrElse(step -> earlierRuns.unlessEarlier(step, () -> handle(event)),
+                    () -> handle(event));
         } finally {
             MDC.remove("reviewId");
         }
@@ -313,7 +314,7 @@ public class ResultSaga {
                         // holds no SCM credential and so cannot fetch it itself.
                         e.repoRules(), e.codeReferences()).withRuleFiles(e.ruleFiles())
                         // The CI state and scanning alerts, read at diff-fetch with the SCM credential (6a).
-                        .withCiContext(e.ciContext()));
+                        .withCiContext(e.ciContext()).withRun(e.run()));
             });
             case ContextAssembled e -> ifCurrentRun(e.reviewId(), e.commit(), "ContextAssembled", () -> {
                 projection.appendEvent(e.reviewId(), "result", "ContextAssembled", "context assembled");
@@ -399,12 +400,12 @@ public class ResultSaga {
             }
             case CommentsPosted e -> {
                 projection.appendEvent(e.reviewId(), "result", "CommentsPosted", e.inline().size() + " inline comments");
-                projection.updateStage(e.reviewId(), ReviewProjection.STAGE_POSTING);
-                earlierRuns.whileNoReRunStarts(e.reviewId(), () -> EarlierRunPosts.unlessEarlier(projection, e, () -> {
+                earlierRuns.unlessEarlier(e, () -> {
+                    projection.updateStage(e.reviewId(), ReviewProjection.STAGE_POSTING);
                     lifecycle.handle(e.reviewId(), new RecordCommand.RecordCommentsPosted(
                             e.commit(), e.summaryThreadRef(), e.inline().size()));
                     PostPendingStore.release(postPending, e.reviewId()); // after it: a failure above keeps it held
-                }));
+                });
                 // Scope A: every inline finding's comment id is a thread we own — a reply there engages the bot.
                 // Record its (path, line) too so the review detail can nest that finding's conversation.
                 // (The partial-retry reconstruction branch in the worker emits (anchorKey, 0); such a row simply
@@ -537,8 +538,7 @@ public class ResultSaga {
             case IntegrationEvent.AgentsPlanned e -> agentResults.planned(e);
             case IntegrationEvent.AgentReviewGenerated e -> agentResults.answered(e);
             case IntegrationEvent.FindingsMerged e -> agentResults.merged(e); // verified once, then posted
-            case ReviewFailed e when e.runToken() != null -> earlierRuns.whileNoReRunStarts(e.reviewId(),
-                    () -> EarlierRunPosts.unlessEarlier(projection, e, () -> reviewFailed(e)));
+            case ReviewFailed e when e.runToken() != null -> earlierRuns.unlessPostEarlier(e, () -> reviewFailed(e));
             case ReviewFailed e -> reviewFailed(e);
             default -> LOG.debugf("No result reaction for %s", event.getClass().getSimpleName());
         }

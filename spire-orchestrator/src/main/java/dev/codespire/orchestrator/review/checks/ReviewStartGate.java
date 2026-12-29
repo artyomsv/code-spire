@@ -72,7 +72,7 @@ public class ReviewStartGate {
      */
     public void begin(FetchDiff fetch, AcceptedRun run) {
         if (!run.waits()) {
-            commands.emit(fetch);
+            commands.emit(fetch.withRun(run.round()));
             return;
         }
         if (!waits.ready(new ChecksWait.Run(fetch.reviewId(), fetch.commit(), run.round()))) {

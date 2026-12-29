@@ -236,12 +236,14 @@ public sealed interface IntegrationEvent {
      * <p>{@code linkSources} says who wrote each link (step 8b), sent only for an untrusted pull request: the
      * orchestrator keeps the links of authors with push access. Empty for a same-repository pull request and for
      * every event serialized before this field existed, which an untrusted review reads as "no trusted link".
+     *
+     * <p>{@code run} is the review round whose command this answers: an earlier one is dropped. Null from an older worker.
      */
     record DiffFetched(String reviewId, long prId, String commit, int changedFiles,
                        List<String> languages, long sizeBytes, boolean truncated,
                        Set<String> references, String repoRules,
                        CodeReferences codeReferences, List<LinkSource> linkSources,
-                       List<RuleFile> ruleFiles, List<ContextItem> ciContext) implements IntegrationEvent {
+                       List<RuleFile> ruleFiles, List<ContextItem> ciContext, Integer run) implements IntegrationEvent {
 
         public DiffFetched {
             languages = languages == null ? null : List.copyOf(languages);
@@ -258,7 +260,13 @@ public sealed interface IntegrationEvent {
                            Set<String> references, String repoRules, CodeReferences codeReferences,
                            List<LinkSource> linkSources, List<RuleFile> ruleFiles) {
             this(reviewId, prId, commit, changedFiles, languages, sizeBytes, truncated,
-                    references, repoRules, codeReferences, linkSources, ruleFiles, List.of());
+                    references, repoRules, codeReferences, linkSources, ruleFiles, List.of(), null);
+        }
+
+        /** This event as the answer to a round's command; every other component is carried over. */
+        public DiffFetched withRun(Integer answeredRun) {
+            return new DiffFetched(reviewId, prId, commit, changedFiles, languages, sizeBytes, truncated,
+                    references, repoRules, codeReferences, linkSources, ruleFiles, ciContext, answeredRun);
         }
 
         /**
@@ -267,7 +275,7 @@ public sealed interface IntegrationEvent {
          */
         public DiffFetched withCiContext(List<ContextItem> items) {
             return new DiffFetched(reviewId, prId, commit, changedFiles, languages, sizeBytes, truncated,
-                    references, repoRules, codeReferences, linkSources, ruleFiles, items);
+                    references, repoRules, codeReferences, linkSources, ruleFiles, items, run);
         }
 
         // Without rule files — every construction site before increment 4a, and any replayed record.
@@ -285,7 +293,7 @@ public sealed interface IntegrationEvent {
          */
         public DiffFetched withRuleFiles(List<RuleFile> files) {
             return new DiffFetched(reviewId, prId, commit, changedFiles, languages, sizeBytes, truncated,
-                    references, repoRules, codeReferences, linkSources, files, ciContext);
+                    references, repoRules, codeReferences, linkSources, files, ciContext, run);
         }
 
         // Without link sources — a same-repository pull request, and any replayed record.
@@ -299,7 +307,7 @@ public sealed interface IntegrationEvent {
         /** This event with the given link sources; every other component is carried over. */
         public DiffFetched withLinkSources(List<LinkSource> sources) {
             return new DiffFetched(reviewId, prId, commit, changedFiles, languages, sizeBytes, truncated,
-                    references, repoRules, codeReferences, sources, ruleFiles, ciContext);
+                    references, repoRules, codeReferences, sources, ruleFiles, ciContext, run);
         }
 
         // Without code references — every existing construction site and any replayed record.
@@ -318,11 +326,23 @@ public sealed interface IntegrationEvent {
     record ContextContributed(String reviewId, ContextContribution contribution) implements IntegrationEvent {
     }
 
+    /** {@code run} is the review round whose command this answers: an earlier one is dropped. Null from an older worker. */
     record ContextAssembled(String reviewId, long prId, String commit, String contextRef,
-                            Set<String> contributingSources, Set<String> missingSources) implements IntegrationEvent {
+                            Set<String> contributingSources, Set<String> missingSources,
+                            Integer run) implements IntegrationEvent {
         public ContextAssembled {
             contributingSources = contributingSources == null ? null : Set.copyOf(contributingSources);
             missingSources = missingSources == null ? null : Set.copyOf(missingSources);
+        }
+
+        public ContextAssembled(String reviewId, long prId, String commit, String contextRef,
+                                Set<String> contributingSources, Set<String> missingSources) {
+            this(reviewId, prId, commit, contextRef, contributingSources, missingSources, null);
+        }
+
+        /** This event as the answer to a round's command; every other component is carried over. */
+        public ContextAssembled withRun(Integer answeredRun) {
+            return new ContextAssembled(reviewId, prId, commit, contextRef, contributingSources, missingSources, answeredRun);
         }
     }
 
@@ -483,16 +503,18 @@ public sealed interface IntegrationEvent {
      * @param runToken           the token of the run whose posting failed ({@code PostComments.runToken}); null for any
      *                           other phase and from an older worker
      * @param retryAfterSeconds  how long the forge that refused the review asked to wait; null when it did not
+     * @param run                the review round whose diff or model call failed; null for a post, which has its token, and
+     *                           from an older worker
      */
     record ReviewFailed(String reviewId, String commit, String phase, String error,
                         boolean retryable, int attempt, boolean credentialRejected, String llmKeyId,
-                        String runToken, Integer retryAfterSeconds)
+                        String runToken, Integer retryAfterSeconds, Integer run)
             implements IntegrationEvent {
 
         /** Every failure that is not about an API key. */
         public ReviewFailed(String reviewId, String commit, String phase, String error,
                             boolean retryable, int attempt, boolean credentialRejected) {
-            this(reviewId, commit, phase, error, retryable, attempt, credentialRejected, null, null, null);
+            this(reviewId, commit, phase, error, retryable, attempt, credentialRejected, null, null, null, null);
         }
 
         /** Call sites and in-flight records from before the credential signal existed. */
@@ -503,13 +525,19 @@ public sealed interface IntegrationEvent {
 
         public ReviewFailed withLlmKeyId(String keyId) {
             return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected, keyId,
-                    runToken, retryAfterSeconds);
+                    runToken, retryAfterSeconds, run);
+        }
+
+        /** This failure as the answer to a round's command; every other component is carried. */
+        public ReviewFailed withRun(Integer answeredRun) {
+            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected, llmKeyId,
+                    runToken, retryAfterSeconds, answeredRun);
         }
 
         /** The posting run and the forge's own wait; every other component is carried. */
         public ReviewFailed withPosting(String token, Integer waitSeconds) {
             return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected, llmKeyId,
-                    token, waitSeconds);
+                    token, waitSeconds, run);
         }
     }
 

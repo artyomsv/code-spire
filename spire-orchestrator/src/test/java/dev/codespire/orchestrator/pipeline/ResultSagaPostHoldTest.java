@@ -6,6 +6,7 @@ import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
 import dev.codespire.orchestrator.TestRepositoryProjection;
 import dev.codespire.orchestrator.caps.CapRefusal;
 import dev.codespire.orchestrator.policy.ReviewPolicy;
+import dev.codespire.orchestrator.readmodel.CurrentRunHeader;
 import dev.codespire.orchestrator.review.restart.FailureOutlook;
 import dev.codespire.orchestrator.review.run.HarnessReviewStart;
 import dev.codespire.orchestrator.review.run.ReviewRoundLock;
@@ -14,12 +15,15 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 import static dev.codespire.orchestrator.pipeline.ResultSagaVerdictFixture.COMMIT;
 import static dev.codespire.orchestrator.pipeline.ResultSagaVerdictFixture.REVIEW_ID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -59,16 +63,19 @@ class ResultSagaPostHoldTest {
         assertTrue(posts.released.isEmpty(), posts.released.toString());
     }
 
-    /** A re-run cannot start between the check of the run and the end of the round: all of it is the work of the lock. */
+    /** The re-run that got the round lock first replaced this run: the check is made under the lock, not before it. */
     @Test
-    void commentsPosted_completesTheRoundOnlyUnderTheRoundLock() {
+    void aPostWhoseRunWasReplacedBeforeTheLock_completesNothing() {
+        AtomicBoolean replaced = new AtomicBoolean();
         ResultSaga saga = saga();
         saga.earlierRuns = HarnessSagaFakes.earlierRuns(saga, new ReviewRoundLock() {
             @Override
-            public <T> T holding(String reviewId, Supplier<T> neverRun) {
-                return null;
+            public <T> T holding(String reviewId, Supplier<T> work) {
+                replaced.set(true);
+                return work.get();
             }
         });
+        saga.earlierRuns.header = headerThatSays(replaced::get);
 
         saga.on(commentsPosted(CURRENT_RUN));
 
@@ -76,15 +83,26 @@ class ResultSagaPostHoldTest {
         assertTrue(posts.released.isEmpty(), posts.released.toString());
     }
 
-    /** The new round is stored and its header is not: the row still has the token of the earlier run. */
+    /** A guess would let an earlier run's post end the current round: the event is replayed instead. */
     @Test
-    void aCommentsPostedWhileTheHeaderIsBehind_completesNothing() {
-        fixture.headerBehind = true;
+    void aPostWhoseRunCannotBeRead_completesNothing() {
+        ResultSaga saga = saga();
+        saga.earlierRuns.header = headerThatSays(() -> {
+            throw new IllegalStateException("TEST no database");
+        });
 
-        saga().on(commentsPosted(CURRENT_RUN));
+        assertThrows(IllegalStateException.class, () -> saga.on(commentsPosted(CURRENT_RUN)));
 
         assertTrue(fixture.handledCommands.isEmpty(), fixture.handledCommands.toString());
-        assertTrue(posts.released.isEmpty(), posts.released.toString());
+    }
+
+    private static CurrentRunHeader headerThatSays(BooleanSupplier replaced) {
+        return new CurrentRunHeader() {
+            @Override
+            public boolean isReplaced(String reviewId, String runToken) {
+                return replaced.getAsBoolean();
+            }
+        };
     }
 
     @Test

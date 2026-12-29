@@ -34,7 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DiffWorkerTest {
 
     private static final RepoRef REPO = new RepoRef("sandbox", "demo-repo");
-    private static final FetchDiff COMMAND = new FetchDiff("review::sandbox/demo-repo#7", REPO, 7, "abc123", null, false);
+    private static final FetchDiff COMMAND = new FetchDiff("review::sandbox/demo-repo#7", REPO, 7, "abc123", null, false, 3);
 
     private DiffWorker worker;
     private List<IntegrationEvent> emitted;
@@ -160,7 +160,7 @@ class DiffWorkerTest {
         worker.fetchDiff(COMMAND);
         DiffFetched fetched = assertInstanceOf(DiffFetched.class, emitted.getFirst());
         assertEquals(1, fetched.changedFiles());
-        assertEquals("abc123", fetched.commit());
+        assertEquals("abc123 in round 3", fetched.commit() + " in round " + fetched.run());
     }
 
     /**
@@ -234,10 +234,9 @@ class DiffWorkerTest {
 
     @Test
     void clientErrorIsTerminal() {
-        failure = new BitbucketApiException(403, "GET", "/diff");
-        worker.fetchDiff(COMMAND);
-        ReviewFailed failed = assertInstanceOf(ReviewFailed.class, emitted.getFirst());
+        ReviewFailed failed = assertInstanceOf(ReviewFailed.class, runDiffFetchFailing(403).getFirst());
         assertFalse(failed.retryable());
+        assertEquals(COMMAND.run(), failed.run());
     }
 
     @Test

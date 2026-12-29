@@ -18,7 +18,6 @@ import dev.codespire.orchestrator.attention.AttentionBroadcaster;
 import dev.codespire.orchestrator.llm.ChargeCall;
 import dev.codespire.orchestrator.llm.ChargeSubject;
 import dev.codespire.orchestrator.llm.ChargeLine;
-import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.llm.catalog.LlmModelCatalog;
 import dev.codespire.orchestrator.repository.BlockApprovalAt;
 import dev.codespire.orchestrator.repository.BlockingRule;
@@ -40,7 +39,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -453,60 +451,10 @@ public class ReviewProjection {
         broadcast(reviewId);
     }
 
-    /**
-     * Claim every review whose retry has come due, clearing {@code retry_at} in the SAME statement that
-     * reads it. Only one caller can win a given row, so replicas (or an overlapping sweep) cannot both
-     * dispatch the same attempt — the claim IS the dispatch permit.
-     *
-     * <p>Skips archived reviews. {@link #archiveReview} already clears {@code retry_at}, and this is
-     * the second of the two defences on purpose: a due time can arrive AFTER the archive lands — from
-     * a result still in flight, or a replica mid-dispatch — and resurrecting a retired review minutes
-     * later is exactly the outcome archival promises will not happen.
-     *
-     * @return for each claimed review the round whose retry it is, null for a row from before rounds were stored
-     */
-    public Map<String, Integer> claimDueRetries(Instant now) {
-        Map<String, Integer> claimed = new LinkedHashMap<>();
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("""
-                     UPDATE review_status SET retry_at = NULL, updated_at = now()
-                      WHERE retry_at IS NOT NULL AND retry_at <= ? AND archived_at IS NULL
-                      RETURNING review_id, run_round
-                     """)) {
-            ps.setTimestamp(1, Timestamp.from(now));
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    claimed.put(rs.getString(1), rs.getObject(2, Integer.class));
-                }
-            }
-        } catch (SQLException e) {
-            // A sweep that cannot read the DB must not kill the scheduler: the next tick tries again,
-            // and the rows stay claimable because nothing was cleared.
-            LOG.warnf(e, "Could not claim due review retries");
-            return Map.of();
-        }
-        claimed.keySet().forEach(this::broadcast);
-        return claimed;
-    }
-
     /** Cancel a scheduled retry — the run reached a terminal state before it came due. */
     public void clearScheduledRetry(String reviewId) {
         update("UPDATE review_status SET retry_at = NULL WHERE review_id = ? AND retry_at IS NOT NULL",
                 ps -> ps.setString(1, reviewId));
-    }
-
-    /**
-     * Put a claimed retry back on the clock. The claim already cleared the due time, so a dispatch that
-     * fails afterwards would otherwise leave the review waiting on a retry nobody will send. Not when a later round than
-     * the claimed one started meanwhile: the retry is not its own.
-     */
-    public void rescheduleRetry(String reviewId, Integer round, Instant dueAt) {
-        update("UPDATE review_status SET retry_at = ?, updated_at = now() WHERE review_id = ?"
-                + " AND run_round IS NOT DISTINCT FROM ?", ps -> {
-            ps.setTimestamp(1, Timestamp.from(dueAt));
-            ps.setString(2, reviewId);
-            ps.setObject(3, round, java.sql.Types.INTEGER);
-        });
     }
 
     /** Record the generated review's findings against the row. Usage/cost live on the ledger
@@ -1334,7 +1282,7 @@ public class ReviewProjection {
     /**
      * The archiving transaction itself.
      *
-     * <p>Clears {@code retry_at} because {@link #claimDueRetries} sweeps every five seconds and would
+     * <p>Clears {@code retry_at} because {@link DueRetries#claim} sweeps every five seconds and would
      * otherwise resurrect the review minutes later, and {@code answering} so an archived review does
      * not display a responding pill forever.
      *
@@ -1681,25 +1629,6 @@ public class ReviewProjection {
         } catch (SQLException e) {
             LOG.warnf(e, "runTokenOf read failed for %s", reviewId);
             return Optional.empty();
-        }
-    }
-
-    /**
-     * Whether the review has a later round than its header names. A round is stored before its header, so a process that
-     * stopped in between leaves the token of the round before, and a result with that token is not the new round's. A
-     * header from before rounds were stored names none and is never behind.
-     */
-    public boolean headerIsBehind(String reviewId) {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("SELECT s.run_round < (SELECT count(*) FROM event_log e"
-                     + " WHERE e.stream_id = s.review_id AND e.event_type = ?) FROM review_status s WHERE s.review_id = ?")) {
-            ps.setString(1, ReviewRuns.REQUEST_EVENT);
-            ps.setString(2, reviewId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() && rs.getBoolean(1);
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("The round of the header of review " + reviewId + " could not be read", e);
         }
     }
 

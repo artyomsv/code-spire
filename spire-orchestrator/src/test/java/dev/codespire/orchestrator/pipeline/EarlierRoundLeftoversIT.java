@@ -1,15 +1,23 @@
 package dev.codespire.orchestrator.pipeline;
 
+import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.contract.event.IntegrationEvent.CommentsPosted;
+import dev.codespire.contract.event.IntegrationEvent.ContextAssembled;
+import dev.codespire.contract.event.IntegrationEvent.DiffFetched;
+import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
+import dev.codespire.contract.event.ReviewFailurePhase;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
+import dev.codespire.orchestrator.readmodel.CurrentRunHeader;
+import dev.codespire.orchestrator.readmodel.DueRetries;
 import dev.codespire.orchestrator.readmodel.ReviewFixtures;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.review.checks.ChecksWait;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStore;
 import dev.codespire.orchestrator.review.checks.RevivalHeader;
+import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,16 +27,21 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * What a round leaves behind when a later round of the same commit starts (artyomsv/code-spire#783): its late post and its
- * planned retry. The aggregate checks the commit only, so both must be told apart by the round. The real row is used.
+ * What a round leaves behind when a later round of the same commit starts (artyomsv/code-spire#783): its late steps, its late
+ * post and its planned retry. The aggregate checks the commit only, so both must be told apart by the round. The real row is used.
  */
 @QuarkusTest
 class EarlierRoundLeftoversIT {
@@ -43,6 +56,12 @@ class EarlierRoundLeftoversIT {
 
     @Inject
     ReviewProjection projection;
+
+    @Inject
+    DueRetries retries;
+
+    @Inject
+    CurrentRunHeader header;
 
     @Inject
     ReviewLifecycleService lifecycle;
@@ -66,31 +85,88 @@ class EarlierRoundLeftoversIT {
         lifecycle.handle(reviewId, new RecordCommand.RequestReview(commit, "OPENED", false));
         projection.markRerunStarted(reviewId, OLDER);
         projection.scheduleRetry(reviewId, 2, "TEST waits", FAR.minusSeconds(1));
-        assertFalse(projection.headerIsBehind(reviewId));
+        assertFalse(header.isReplaced(reviewId, token()));
         lifecycle.handle(reviewId, new RecordCommand.RequestReview(commit, ReviewRerunService.RERUN, true));
     }
 
     @Test
     void completesTheLaterRoundOnlyWithItsOwnPost() {
-        String older = projection.runTokenOf(reviewId).orElseThrow();
+        String older = token();
         saga.on(posted(older));
         assertEquals(ReviewState.Status.REVIEWING, lifecycle.currentState(reviewId).status(), "the header still has the older token");
 
         projection.markRerunStarted(reviewId, LATER);
         saga.on(posted(older));
         assertEquals(ReviewState.Status.REVIEWING, lifecycle.currentState(reviewId).status());
-        saga.on(posted(projection.runTokenOf(reviewId).orElseThrow()));
+        saga.on(posted(token()));
         assertEquals(ReviewState.Status.COMPLETED, lifecycle.currentState(reviewId).status());
     }
 
     @Test
     void namesTheRoundOfAClaimedRetryAndNeverGivesItToALaterOne() {
-        assertEquals(OLDER, projection.claimDueRetries(FAR).get(reviewId));
+        assertEquals(OLDER, retries.claim(FAR).get(reviewId));
+        assertFalse(retries.isCurrent(reviewId, OLDER), "the later round is stored, its header is not");
         projection.markRerunStarted(reviewId, LATER);
-        projection.rescheduleRetry(reviewId, OLDER, FAR.minusSeconds(1));
-        assertFalse(projection.claimDueRetries(FAR).containsKey(reviewId), "its dispatch failed after the later round started");
-        projection.rescheduleRetry(reviewId, LATER, FAR.minusSeconds(1));
-        assertTrue(projection.claimDueRetries(FAR).containsKey(reviewId));
+        retries.putBack(reviewId, OLDER, FAR.minusSeconds(1));
+        assertFalse(retries.claim(FAR).containsKey(reviewId), "its dispatch failed after the later round started");
+        retries.putBack(reviewId, LATER, FAR.minusSeconds(1));
+        assertTrue(retries.claim(FAR).containsKey(reviewId));
+    }
+
+    /** A header from before rounds were stored: its retry is its own until a round takes the header. */
+    @Test
+    void takesTheRetryOfAHeaderWithNoRoundUntilARoundTakesIt() {
+        long legacy = ReviewFixtures.newPr();
+        String legacyId = ReviewFixtures.reviewIdFor(legacy);
+        ReviewFixtures.seedReviewingReview(projection, legacy);
+        projection.scheduleRetry(legacyId, 2, "TEST waits", FAR.minusSeconds(1));
+
+        Map<String, Integer> claimed = retries.claim(FAR);
+
+        assertTrue(claimed.containsKey(legacyId));
+        assertNull(claimed.get(legacyId));
+        assertTrue(retries.isCurrent(legacyId, null));
+        projection.markRerunStarted(legacyId, OLDER);
+        assertFalse(retries.isCurrent(legacyId, null));
+    }
+
+    /** A refusal of the older post would end the later round and plan one more. */
+    @Test
+    void keepsTheLaterRoundWhenAnOlderPostFails() {
+        saga.on(new ReviewFailed(reviewId, commit, ReviewFailurePhase.POST_REFUSED, "TEST-limit", false, 1)
+                .withPosting(token(), null));
+
+        assertEquals(ReviewState.Status.REVIEWING, lifecycle.currentState(reviewId).status());
+    }
+
+    /** The later round may wait for its checks: a step of the older one must neither start nor end it. */
+    @Test
+    void dropsTheStepsOfTheOlderRound() {
+        List<ActionCommand> sent = new ArrayList<>();
+        QuarkusMock.installMockForType(new CommandsEmitter() {
+            @Override
+            public void emit(ActionCommand command) {
+                sent.add(command);
+            }
+        }, CommandsEmitter.class);
+
+        saga.on(diff().withRun(OLDER));
+        saga.on(new ContextAssembled(reviewId, pr, commit, null, Set.of(), Set.of()).withRun(OLDER));
+        saga.on(new ReviewFailed(reviewId, commit, "fetch-diff", "TEST-fault", false, 1).withRun(OLDER));
+
+        assertTrue(sent.isEmpty(), sent.toString());
+        assertEquals(ReviewState.Status.REVIEWING, lifecycle.currentState(reviewId).status());
+
+        saga.on(diff().withRun(LATER));
+        assertEquals(LATER, assertInstanceOf(ActionCommand.GatherContext.class, sent.getFirst()).run());
+    }
+
+    private DiffFetched diff() {
+        return new DiffFetched(reviewId, pr, commit, 1, List.of("java"), 10, false, Set.of(), null);
+    }
+
+    private String token() {
+        return projection.runTokenOf(reviewId).orElseThrow();
     }
 
     /** Every write that gives a header its round. */
@@ -100,8 +176,9 @@ class EarlierRoundLeftoversIT {
     @EnumSource(HeaderWrite.class)
     void dropsThePlannedRetryWhenTheLaterRoundGetsItsHeader(HeaderWrite write) {
         writeHeader(write);
-        assertFalse(projection.headerIsBehind(reviewId));
-        assertFalse(projection.claimDueRetries(FAR).containsKey(reviewId));
+        assertFalse(header.isReplaced(reviewId, token()));
+        assertTrue(retries.isCurrent(reviewId, LATER));
+        assertFalse(retries.claim(FAR).containsKey(reviewId));
     }
 
     private void writeHeader(HeaderWrite write) {

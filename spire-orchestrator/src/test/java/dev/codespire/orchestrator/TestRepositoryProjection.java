@@ -12,8 +12,6 @@ public class TestRepositoryProjection extends ReviewProjection {
     @Override public Optional<UUID> repositoryIdOf(String reviewId) { return Optional.of(REPOSITORY_ID); }
     /** Read on every ReviewGenerated for PostComments.runToken; the real one opens a database. */
     @Override public Optional<String> runTokenOf(String reviewId) { return Optional.of("TEST-run"); }
-    /** Read for every post that names its run; the real one opens a database. */
-    @Override public boolean headerIsBehind(String reviewId) { return false; }
     @Override public boolean claimRepository(String reviewId, UUID repositoryId, RepoRef repo, long prId) {
         return REPOSITORY_ID.equals(repositoryId);
     }

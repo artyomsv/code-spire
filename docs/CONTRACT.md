@@ -417,10 +417,16 @@ An API review's answer (`ReviewGenerated`, `FindingsVerified`) is charged first.
 and everything it then does, happen under the review's round lock, which a forced re-run takes too. The current run is the
 round of the loaded history.
 
+The steps before that answer name their round too: `FetchDiff` and `GatherContext` carry `run`, and `DiffFetched`, `ContextAssembled` and
+the `ReviewFailed` of a diff or a model call give it back. One of an earlier round is dropped under the round lock. One with no `run` (an
+older version) is taken as the current round's (artyomsv/code-spire#783).
+
 A post (`CommentsPosted`, or a `ReviewFailed` with a run token) belongs to the current run when its token is the one in the
 header and the header names the last round of the history. A round is stored before its header, so a stop in between leaves the older
-token: a post with it completes and ends nothing. A due retry is sent under the round lock and only when the last round is the one it was
-planned for, and each header write of a new round removes a planned retry (artyomsv/code-spire#783).
+token: a post with it completes and ends nothing. When the header cannot be read, nothing is recorded and the event fails, for a replay. A
+post with no token (an older worker) is taken as the current run's. A due retry is sent under the round lock and only when the header still
+names the round it was planned for and that is the last one of the history; a header from before rounds were stored has none, and its
+retry is sent while that stays so. Each header write of a new round removes a planned retry.
 
 `WorkItemEvent` gains the component `draft` (`WorkDraft`, M4 slice 3, A4), carried by every wither:
 `mode` (`generated`), the stored `specification` and `plan` references (`STORED` only), the revision counts (at most

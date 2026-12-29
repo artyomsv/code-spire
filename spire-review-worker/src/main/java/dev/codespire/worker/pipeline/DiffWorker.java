@@ -73,7 +73,7 @@ public class DiffWorker {
                     // The head commit's CI state and scanning alerts; a fork gets check names and conclusions only.
                     .withCiContext(RepoCiInputs.read(diffSource, new RepoCiInputs.Request(command.repo(),
                             command.prId(), command.commit(), changedPaths(diff), command.untrustedPullRequest()
-                            ? RepoCiInputs.Trust.UNTRUSTED : RepoCiInputs.Trust.SAME_REPOSITORY)))));
+                            ? RepoCiInputs.Trust.UNTRUSTED : RepoCiInputs.Trust.SAME_REPOSITORY)))).withRun(command.run()));
         } catch (RuntimeException e) {
             // ScmApiException is the provider-neutral shape both adapters implement.
             if (e instanceof ScmApiException api && api.isNotFound()) {
@@ -108,7 +108,7 @@ public class DiffWorker {
             results.emit(new ReviewFailed(command.reviewId(), command.commit(), "fetch-diff",
                     "PR diff exceeds the provider's diff-generation limit — the PR is too large "
                             + "to review as one unit; split it or exclude generated files",
-                    false, 1));
+                    false, 1).withRun(command.run()));
             return;
         }
         // retryable=true lets the orchestrator's ResultSaga re-run the pipeline under its
@@ -122,7 +122,7 @@ public class DiffWorker {
                         : e instanceof java.io.UncheckedIOException);
         boolean credentialRejected = e instanceof ScmApiException api && api.isUnauthorized();
         results.emit(new ReviewFailed(command.reviewId(), command.commit(), "fetch-diff",
-                e.getMessage(), retryable, 1, credentialRejected));
+                e.getMessage(), retryable, 1, credentialRejected).withRun(command.run()));
     }
 
     /**

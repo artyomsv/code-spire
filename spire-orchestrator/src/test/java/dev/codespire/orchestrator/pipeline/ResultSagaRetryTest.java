@@ -352,7 +352,6 @@ class ResultSagaRetryTest {
         };
         saga.labelFailures = SagaRepositoryFakes.silentLabelFailures();
         saga.earlierRuns = HarnessSagaFakes.earlierRuns(saga);
-
         saga.on(new dev.codespire.contract.event.IntegrationEvent.CommentsPosted(
                 REVIEW_ID, 412L, COMMIT, "summary-1",
                 List.of(new dev.codespire.contract.event.IntegrationEvent.CommentsPosted.PostedInline(

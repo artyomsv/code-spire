@@ -5,6 +5,7 @@ import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
+import dev.codespire.orchestrator.readmodel.DueRetries;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import io.quarkus.scheduler.Scheduled;
@@ -14,6 +15,7 @@ import org.jboss.logging.Logger;
 
 import java.time.Instant;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Dispatches review retries once their backoff has elapsed.
@@ -24,7 +26,7 @@ import java.util.Optional;
  * already sent its post, into that {@code PostComments} again.
  *
  * <p>Because the wait lives in the database rather than on a thread, a retry survives an orchestrator
- * restart, and {@link ReviewProjection#claimDueRetries} clears the due time in the same statement that
+ * restart, and {@link DueRetries#claim} clears the due time in the same statement that
  * reads it — so overlapping sweeps, or replicas, cannot dispatch one attempt twice.
  */
 @ApplicationScoped
@@ -60,6 +62,9 @@ public class ReviewRetryScheduler {
     @Inject
     ReviewRoundLock rounds;
 
+    @Inject
+    DueRetries retries;
+
     /**
      * Every 5s: fine-grained enough for a 5s minimum backoff, and the query is a partial-index lookup on
      * "anything due?", which is empty almost always. {@code concurrentExecution = SKIP} keeps a slow
@@ -68,7 +73,7 @@ public class ReviewRetryScheduler {
     @Scheduled(every = "5s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
             skipExecutionIf = Scheduled.ApplicationNotRunning.class)
     void dispatchDueRetries() {
-        projection.claimDueRetries(Instant.now()).forEach(this::dispatch);
+        retries.claim(Instant.now()).forEach(this::dispatch);
     }
 
     /**
@@ -79,28 +84,34 @@ public class ReviewRetryScheduler {
      * between the check of the round and the send.
      */
     private void dispatch(String reviewId, Integer round) {
+        AtomicBoolean dispatched = new AtomicBoolean();
         try {
             rounds.holding(reviewId, () -> {
-                if (!isReplaced(reviewId, round)) send(reviewId);
+                if (isCurrent(reviewId, round)) send(reviewId, round);
+                dispatched.set(true);
                 return true;
             });
         } catch (RuntimeException e) {
+            if (dispatched.get()) { // sent: a second one would run beside the first
+                LOG.warnf(e, "The due retry for %s was dispatched, but its round lock did not end cleanly", reviewId);
+                return;
+            }
             LOG.warnf(e, "Could not dispatch the due retry for %s — re-scheduling for the next sweep", reviewId);
-            projection.rescheduleRetry(reviewId, round, Instant.now().plusSeconds(5));
+            retries.putBack(reviewId, round, Instant.now().plusSeconds(5));
         }
     }
 
     /**
      * A later round has its own start, which may wait for the checks, and must not get the post of the round before
-     * (artyomsv/code-spire#783). A row from before rounds were stored has no answer, and its retry is sent.
+     * (artyomsv/code-spire#783).
      */
-    private boolean isReplaced(String reviewId, Integer round) {
-        if (round == null || lifecycle.currentState(reviewId).round() == round) return false;
-        LOG.infof("Dropping the due retry of round %d of %s: a later round took its place", round, reviewId);
-        return true;
+    private boolean isCurrent(String reviewId, Integer round) {
+        if (retries.isCurrent(reviewId, round)) return true;
+        LOG.debugf("Dropping the due retry of round %s of %s: another round took its place", round, reviewId);
+        return false;
     }
 
-    private void send(String reviewId) {
+    private void send(String reviewId, Integer round) {
         ReviewIds.Parsed parsed = ReviewIds.parse(reviewId);
         Optional<String> commit = projection.commitOf(reviewId);
         Optional<String> credential = workerCredentials.packForReview(reviewId);
@@ -114,15 +125,15 @@ public class ReviewRetryScheduler {
         String head = commit.orElseThrow(() -> new IllegalStateException("No current commit on " + reviewId));
         String packed = credential.orElseThrow(
                 () -> new IllegalStateException("No provider credential for " + reviewId));
-        retryFor(new Due(reviewId, parsed, head, packed)).ifPresent(retry -> {
+        retryFor(new Due(reviewId, parsed, head, packed, round)).ifPresent(retry -> {
             LOG.infof("Dispatching due retry for %s at commit %s as %s", reviewId, head,
                     retry.getClass().getSimpleName());
             commands.emit(retry);
         });
     }
 
-    /** A claimed retry: the review, its current head and the credential packed for it now. */
-    private record Due(String reviewId, ReviewIds.Parsed parsed, String head, String packed) {
+    /** A claimed retry: the review, its current head, the credential packed for it now and the round that planned it. */
+    private record Due(String reviewId, ReviewIds.Parsed parsed, String head, String packed, Integer round) {
     }
 
     /**
@@ -142,7 +153,7 @@ public class ReviewRetryScheduler {
         }
         return Optional.of(held.<ActionCommand>map(post -> post.withScmCredential(due.packed()))
                 .orElseGet(() -> new ActionCommand.FetchDiff(due.reviewId(), due.parsed().repo(), due.parsed().prId(),
-                        due.head(), due.packed(), targets.isUntrustedReview(due.reviewId()))));
+                        due.head(), due.packed(), targets.isUntrustedReview(due.reviewId()), due.round())));
     }
 
     /** The saga's current-run guard: the review is in progress, on this very commit. */
