@@ -66,16 +66,7 @@ sentence on the page names the permission only.
 
 ## Large reviews and refused posts (2026-12-28)
 
-<<<<<<< HEAD
-Live verification remains pending. Check a coordinated upgrade with pre-V7 receipts, loss of a worker
-result after command acknowledgement and rollback of a failed terminal transition. Verify that a delayed
-remote match preserves every anchor and that a throttled lookup waits for its deadline. An interrupted
-write that never becomes visible may exhaust retries and still need operator investigation. Historical
-posting failures are excluded from automatic restart. The live check below requires over 80 findings.
-Check a throttle before planning, concurrent Retry-After and exhausted quota deadlines, and recovery
-of a legacy standalone comment after a lost response. Confirm cancellation retires the matching hold.
-=======
-Partly live-proven (artyomsv/code-spire#721). On 2026-12-29 a deployment on 0.9.1 posted a review with 114 findings on GitHub
+**Version 0.9.1** was partly live-proven (artyomsv/code-spire#721). On 2026-12-29 a deployment on 0.9.1 posted a review with 114 findings on GitHub
 (artyomsv/code-spire#735), and more comments followed one by one for about three minutes. 104 comments with a thread of their own were counted. They were
 not compared with the findings one by one. After the update to 0.9.1 `RefusedPostUpgrade` scheduled the failed review of that pull
 request, and the restart came at its time. That round was skipped, because a check was red. Fakes prove the limit of 50 comments, that the others follow one by one with a
@@ -84,10 +75,17 @@ proven apart, never in one run. That the number of comments was the cause is an 
 were taken. `RefusedPostUpgrade` is proven over errors with
 GitHub's words as the client writes them. No refusal of GitHub was seen since the change.
 
-Accepted limits: a comment that follows alone is posted twice when the worker dies between the post and its mark, as on the older
+In 0.9.1, a comment that follows alone is posted twice when the worker dies between the post and its mark, as on the older
 paths that post one by one. Comments that do not fit into the four minutes are named in the body, which is cut at GitHub's size.
 A failure event that Kafka delivers twice counts as two tries. A pull request with more than 2,000 reviews is not searched whole.
->>>>>>> spire-base-7d34eb19920726d938d2abbe6a4ff88728e8067c
+
+**Multipart posting and recovery.** Live verification remains pending. Check a coordinated upgrade with pre-V7 receipts, loss of a worker
+result after command acknowledgement and rollback of a failed terminal transition. Verify that a delayed
+remote match preserves every anchor and that a throttled lookup waits for its deadline. An interrupted
+write that never becomes visible may exhaust retries and still need operator investigation. Historical
+posting failures are excluded from automatic restart. The live check below requires over 80 findings.
+Check a throttle before planning, concurrent Retry-After and exhausted quota deadlines, and recovery
+of a legacy standalone comment after a lost response. Confirm cancellation retires the matching hold.
 
 ## The work item page, one step at a time (2026-12-28)
 
