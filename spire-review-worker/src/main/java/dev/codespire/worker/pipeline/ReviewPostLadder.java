@@ -66,6 +66,11 @@ final class ReviewPostLadder {
                         && api.isRateLimited()) throw new ReviewPostRefused(failure);
                 throw failure;
             }
+            // A failed lookup can advance the dispatch revision while acceptance is still unknown.
+            if (hasDeliveryPlan) {
+                part.receipt.awaitingConfirmation = true;
+                part.save();
+            }
             return uncertain.settle(failure, new UncertainPost.Search(command.reviewId(), comments, () ->
                     sink.findReview(command.repo(), command.prId(), command.commit(), submissions.submission(posting, comments))));
         }

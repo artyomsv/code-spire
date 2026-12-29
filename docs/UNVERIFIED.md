@@ -69,6 +69,8 @@ result after command acknowledgement and rollback of a failed terminal transitio
 remote match preserves every anchor and that a throttled lookup waits for its deadline. An interrupted
 write that never becomes visible may exhaust retries and still need operator investigation. Historical
 posting failures are excluded from automatic restart. The live check below requires over 80 findings.
+Check a throttle before planning, concurrent Retry-After and exhausted quota deadlines, and recovery
+of a legacy standalone comment after a lost response. Confirm cancellation retires the matching hold.
 
 ## The work item page, one step at a time (2026-12-28)
 

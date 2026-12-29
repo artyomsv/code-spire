@@ -89,14 +89,21 @@ final class ReviewDelivery {
         try {
             return deliver(command, part);
         } catch (RuntimeException e) {
-            if (e instanceof CheckpointFailure || part.receipt.pages == null) throw e;
+            if (e instanceof CheckpointFailure) throw e;
+            Throwable cause = WorkerFailures.unwrap(e);
+            if (part.receipt.pages == null && !(cause instanceof ScmApiException api && api.isRateLimited())
+                    && ReviewPostRefused.delay(cause) == null) throw e;
             // Reload the last committed cursor. A failed checkpoint may have mutated the in-memory queue.
             ReviewPart saved = new ReviewPart(mapper, idempotency.parts(), key);
             if (saved.receipt.result != null) return saved.receipt.result;
             if (saved.receipt.revision > revision) return progress(command, saved.receipt);
-            saved.receipt.failure = postFailure(command, WorkerFailures.unwrap(e));
+            saved.receipt.failure = postFailure(command, cause);
             rememberDeadline(saved.receipt);
-            saved.save();
+            try {
+                saved.save();
+            } catch (RuntimeException unavailable) {
+                throw new CheckpointFailure(unavailable);
+            }
             return saved.receipt.failure;
         }
     }
@@ -112,15 +119,10 @@ final class ReviewDelivery {
         DiffSource diffSource = clients.diff();
         CommentSink commentSink = clients.comments();
         PullRequest pr = diffSource.fetchPullRequest(command.repo(), command.prId());
-        if (!pr.open() || (command.dispatchRevision() > 0 && !pr.openAt(command.commit()))) {
+        if (!pr.openAt(command.commit())) {
             return new ReviewFailed(command.reviewId(), command.commit(), "post-comments",
                     "Pull request is no longer open on this head.", false, 1)
                     .withRunToken(command.runToken()).withDispatchRevision(command.dispatchRevision());
-        }
-        if (!Commits.matches(pr.headCommit(), command.commit())) {
-            LOG.infof("Abandoning PostComments for %s: PR head moved past %s",
-                    command.reviewId(), command.commit());
-            return null;
         }
         Diff diff = null;
         if (part == null || part.receipt.pages == null) {
@@ -147,7 +149,8 @@ final class ReviewDelivery {
             outcome = nativePost.run();
         } catch (RuntimeException failure) {
             Throwable cause = WorkerFailures.unwrap(failure);
-            if (part.receipt.pages != null && cause instanceof ScmApiException api && api.isContentCreationLimited()) {
+            if (commentSink.reviewLimits().isPresent() && (part.receipt.pages != null || part.receipt.uncertainAnchor != null)
+                    && cause instanceof ScmApiException api && api.isContentCreationLimited()) {
                 return refused(command, nativePost, cause);
             }
             throw failure;

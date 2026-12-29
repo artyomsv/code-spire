@@ -107,12 +107,18 @@ valid Retry-After delay (seconds or HTTP date) and primary quota reset have all 
 Missing or malformed headers leave the bounded policy in force. Bounded native posting yields to the scheduler.
 The ordered consumer can still sleep while pacing legacy comments.
 
+Before each dispatch, including the first, the worker checks that the pull request is open on the
+requested head. A missing or moved head ends the attempt with a failure. Throttles while reading
+the pull request or diff persist the same deadline as throttles during delivery.
+
 For a native submission the worker adds `<!-- code-spire-run:<token> -->` and
 `<!-- code-spire-part:N -->` to the first line, starting at 1. Recovery requires the same pull request, bot,
 head and exact first line. Part 1 also accepts the older header with just the matching run token.
 The worker reads root comments by review ID and intended anchor. An incomplete lookup or a missing
 thread leaves delivery unsettled. A throttled lookup stops immediately and preserves its deadline.
 An empty lookup after an interrupted write leaves membership frozen until acceptance is confirmed. Only an explicit anchor rejection selects the body-only fallback.
+This rule also covers scheduled retries after lost responses and remaining standalone comments
+from older reviews. A definite refusal allows a fresh attempt after the applicable wait.
 Each separate inline then carries `<!-- code-spire-inline:<reviewId> -->` on its first line so an
 interrupted write can be found by bot, head, marker and anchor before retrying. A rejected fallback
 anchor moves to the updated body. Labels, replies and the completion event wait for every finding.

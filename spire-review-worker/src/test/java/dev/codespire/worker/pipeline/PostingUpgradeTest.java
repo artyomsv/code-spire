@@ -20,21 +20,68 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class PostingUpgradeTest extends ReviewWorkerFixture {
     @Test
     void oldStandaloneAnchorIsPartOfTheRecoveredReview() {
+        PostComments command = oldReview();
+        idempotency.markPosted(REVIEW_ID, COMMIT, "src/New.java:51:NEW", "standalone");
+        worker.postComments(command);
+        assertEquals(51, lastCommentsPosted().inline().size());
+        assertEquals("standalone", lastCommentsPosted().inline().getLast().threadRef());
+        assertTrue(sink.calls.isEmpty());
+    }
+
+    @Test
+    void upgradeRecoversAnUnacknowledgedOverflowCommentByMarker() {
+        PostComments command = oldReview();
+        sink.loseInline = true;
+        worker.postComments(command);
+        assertInstanceOf(ReviewFailed.class, emitted.getLast());
+        assertTrue(sink.inlineBodies.getFirst().startsWith("<!-- code-spire-inline:old -->"));
+        restartPoster();
+        worker.postComments(command.withDispatchRevision(1));
+        assertEquals(51, lastCommentsPosted().inline().size());
+        assertEquals(1, sink.inlineAttempts);
+        assertTrue(sink.updatedReviewBodies.isEmpty());
+    }
+
+    @Test
+    void partialLegacyReviewMustRecoverTheFirstCommentsBeforePostingOverflow() {
+        PostComments command = oldReview();
+        Optional<PostedReview> complete = sink.foundReview;
+        sink.foundReview = Optional.of(new PostedReview("old", ReviewVerdict.APPROVE, Map.of()));
+        worker.postComments(command);
+        assertInstanceOf(ReviewFailed.class, emitted.getLast());
+        sink.foundReview = complete;
+        worker.postComments(command.withDispatchRevision(1));
+        assertEquals(51, lastCommentsPosted().inline().size());
+        assertEquals(1, sink.inlineAttempts);
+        assertTrue(sink.updatedReviewBodies.isEmpty());
+    }
+
+    @Test
+    void upgradePropagatesStandaloneThrottle() {
+        PostComments command = oldReview();
+        sink.failInlineTimes = 1;
+        sink.inlineFailure = new dev.codespire.scm.github.GitHubApiException(429, "POST", "/comments", null, true, 120);
+        at(START);
+        worker.postComments(command);
+        assertEquals(120, assertInstanceOf(ReviewFailed.class, emitted.getLast()).retryAfterSeconds());
+        assertTrue(sink.updatedReviewBodies.isEmpty());
+        at(START.plusSeconds(120));
+        worker.postComments(command.withDispatchRevision(1));
+        assertEquals(51, lastCommentsPosted().inline().size());
+    }
+
+    private PostComments oldReview() {
         sink.nativeReviews = sink.bounded = true;
         diffText = NEW_FILE_DIFF.replace("+1,3", "+1,51") + "+added\n".repeat(48);
         List<Finding> findings = IntStream.rangeClosed(1, 51).mapToObj(i -> finding("src/New.java", i)).toList();
         PostComments command = nativeCommand(findings, ReviewVerdict.APPROVE, true).withRunToken("run-2");
         idempotency.markPosted(REVIEW_ID, COMMIT, "REVIEW", "review:old:APPROVE");
         idempotency.markPosted(REVIEW_ID, COMMIT, ReviewForm.KEY, "WITH_FIRST_COMMENTS");
-        idempotency.markPosted(REVIEW_ID, COMMIT, "src/New.java:51:NEW", "standalone");
         Map<String, String> threads = new java.util.HashMap<>();
         for (int i = 1; i <= 50; i++) threads.put("src/New.java:" + i + ":NEW", "old-" + i);
         sink.foundReview = Optional.of(new PostedReview("old", ReviewVerdict.APPROVE, threads));
         sink.foundReviewBody = HEADER + RUN_MARKER;
-        worker.postComments(command);
-        assertEquals(51, lastCommentsPosted().inline().size());
-        assertEquals("standalone", lastCommentsPosted().inline().getLast().threadRef());
-        assertTrue(sink.calls.isEmpty());
+        return command;
     }
 
     @Test

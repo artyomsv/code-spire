@@ -37,19 +37,10 @@ final class StandaloneComments {
         boolean follows = !rest.isEmpty() && new ReviewForm(ports.idempotency(), command).is(ReviewForm.Form.WITH_FIRST_COMMENTS);
         for (Group group : receipt.groups) {
             String key = group.anchor().anchorKey();
-            if (!receipt.bodyOnly && !rest.isEmpty() && !receipt.threads.containsKey(key)) {
-                if (follows && rest.contains(key)) {
-                    String posted = single.post(group.anchor(), ReviewPlan.inline(group, ports.rendering()));
-                    if (posted != null) {
-                        receipt.threads.put(key, posted);
-                        part.save();
-                    }
-                }
-            } else if (!receipt.threads.containsKey(key)) {
-                if (!receipt.bodyOnly) throw new CommentSink.LookupIncomplete();
-                receipt.threads.put(key, fallback(group, review.reviewRef()));
-                receipt.uncertainAnchor = null;
-                part.save();
+            if (!receipt.threads.containsKey(key)) {
+                if (receipt.bodyOnly) settle(group, review);
+                else if (follows && rest.contains(key)) follow(group, review, single);
+                else if (rest.isEmpty() || limits != null) throw new CommentSink.LookupIncomplete();
             }
             String thread = receipt.threads.get(key);
             if (thread == null) {
@@ -63,6 +54,24 @@ final class StandaloneComments {
             inline.add(new CommentsPosted.PostedInline(thread, first.path(), first.range().startLine()));
         }
         return inline;
+    }
+
+    private void follow(Group group, PostedReview review, SingleComments single) {
+        if (limits != null) {
+            settle(group, review);
+            return;
+        }
+        String posted = single.post(group.anchor(), ReviewPlan.inline(group, ports.rendering()));
+        if (posted != null) {
+            receipt.threads.put(group.anchor().anchorKey(), posted);
+            part.save();
+        }
+    }
+
+    private void settle(Group group, PostedReview review) {
+        receipt.threads.put(group.anchor().anchorKey(), fallback(group, review.reviewRef()));
+        receipt.uncertainAnchor = null;
+        part.save();
     }
 
     /** Only a definitive rejection moves this anchor to the updated body. Unknown outcomes need a GET. */
@@ -82,7 +91,14 @@ final class StandaloneComments {
         try {
             return ports.rendering().poster().post(group.anchor(), text).thread().value();
         } catch (RuntimeException e) {
-            if (WorkerFailures.unwrap(e) instanceof ScmApiException api && api.status() == 422) return null;
+            Throwable cause = WorkerFailures.unwrap(e);
+            if (cause instanceof ScmApiException api && !UncertainPost.mayBeSaved(cause)) {
+                if (api.status() == 422) return null;
+                if (!api.isContentCreationLimited()) {
+                    receipt.uncertainAnchor = null;
+                    part.save();
+                }
+            }
             LOG.warnf(UncertainPost.diagnostic(e), "Inline post failed for %s: %s", command.reviewId(), UncertainPost.reason(e));
             throw e;
         }

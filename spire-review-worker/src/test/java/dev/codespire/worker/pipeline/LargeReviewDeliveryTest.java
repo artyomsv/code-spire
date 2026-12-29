@@ -24,6 +24,18 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 class LargeReviewDeliveryTest extends LargeDeliveryFixture {
     @Test
+    void firstDispatchRequiresTheCurrentHead() {
+        for (String head : new String[] {null, "", "  ", "moved"}) {
+            liveHead = head;
+            ReviewFailed failure = assertInstanceOf(ReviewFailed.class, dispatch(0));
+            assertFalse(failure.retryable());
+            assertEquals(0, failure.dispatchRevision());
+            assertEquals(post.runToken(), failure.runToken());
+            assertTrue(github.accepted.isEmpty());
+        }
+    }
+
+    @Test
     void cleanDelivery() {
         pace(0, 1);
         verifyCompletion(1, List.of(50, 50));

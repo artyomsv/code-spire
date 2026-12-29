@@ -15,8 +15,8 @@ import dev.codespire.worker.pipeline.ReviewPart.Group;
 import org.jboss.logging.Logger;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Set;
 import java.util.Optional;
 import java.util.function.Function;
@@ -24,8 +24,7 @@ import java.util.function.Function;
 /**
  * The forge-native review path of PostComments (ADR-047, spec §5.1): claim, find, post, mark at once,
  * read back, fall back, update the body, dismiss a hold. Package-private; {@link ReviewWorker} owns it
- * and supplies the rendering and the legacy inline poster it already has. The posting ladder itself is
- * {@link ReviewPostLadder}.
+ * and supplies the rendering and legacy inline poster. See {@link ReviewPostLadder}.
  */
 final class NativeReviewPost {
 
@@ -98,8 +97,8 @@ final class NativeReviewPost {
     }
 
     private void finish(PostedReview review) {
-        if (receipt.bodyOnly && !failed.isEmpty()) {
-            // A body-only receipt from before bounded posting already owns all of its anchors.
+        if ((receipt.bodyOnly || limits != null) && !failed.isEmpty()) {
+            // An upgraded review already owns its anchors. Only pack the outstanding body entries.
             if (limits != null && primary.receipt.pages == null) planPrimary(new ArrayList<>());
             String updated = body(review.verdict());
             if (primary.receipt.pages != null) {
@@ -110,7 +109,7 @@ final class NativeReviewPost {
             }
             sink.updateReviewBody(command.repo(), command.prId(), review.reviewRef(), updated);
         }
-        if (!receipt.bodyOnly && !rest.isEmpty() && !failed.isEmpty()) {
+        if (limits == null && !receipt.bodyOnly && !rest.isEmpty() && !failed.isEmpty()) {
             try {
                 sink.updateReviewBody(command.repo(), command.prId(), review.reviewRef(), body(review.verdict()));
             } catch (RuntimeException failure) {
@@ -137,7 +136,7 @@ final class NativeReviewPost {
 
     boolean reduce() {
         if (receipt.accepted != null) {
-            if (!receipt.bodyOnly || receipt.uncertainAnchor == null) return false;
+            if (receipt.uncertainAnchor == null) return false;
             // The review already exists. Fold outstanding standalone comments into its update.
             primary.receipt.fallbackToBodyPart = part.number();
             return true;
@@ -187,7 +186,7 @@ final class NativeReviewPost {
             comments = comments.stream().filter(c -> !rest.contains(c.anchor().anchorKey())).toList();
         }
         PostedReview accepted = receipt.accepted;
-        if (accepted != null && (receipt.bodyOnly || !rest.isEmpty() || complete(accepted)) && (!legacy() || receipt.finished)) {
+        if (accepted != null && (receipt.bodyOnly || (limits == null && !rest.isEmpty()) || complete(accepted, comments)) && (!legacy() || receipt.finished)) {
             return accepted;
         }
         // A replay after a crash must remain read-only even if the first lookup itself fails.
@@ -205,7 +204,7 @@ final class NativeReviewPost {
         }
         if (accepted == null) return null;
         retain(accepted);
-        if (!receipt.bodyOnly && rest.isEmpty() && !complete(accepted)) throw new CommentSink.LookupIncomplete();
+        if (!receipt.bodyOnly && rest.isEmpty() && !complete(accepted, comments())) throw new CommentSink.LookupIncomplete();
         return accepted;
     }
 
@@ -259,8 +258,8 @@ final class NativeReviewPost {
         return new ReviewPostLadder(ports, command, new ReviewPostLadder.Rung(this::submission, part)).post(comments);
     }
 
-    private boolean complete(PostedReview review) {
-        return receipt.groups.stream().allMatch(group -> {
+    private boolean complete(PostedReview review, List<InlineComment> sent) {
+        return sent.stream().allMatch(group -> {
             String key = group.anchor().anchorKey();
             String thread = receipt.threads.getOrDefault(key, review.inlineThreads().get(key));
             return thread != null && !thread.isBlank();

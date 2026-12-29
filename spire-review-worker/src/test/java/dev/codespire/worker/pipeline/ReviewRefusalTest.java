@@ -188,7 +188,7 @@ class ReviewRefusalTest extends ReviewWorkerFixture {
     @Test
     void failedDispatchCannotWriteAgainUntilANewRevisionArrives() {
         sink.nativeReviews = sink.bounded = true;
-        sink.reviewFailures.add(new BitbucketApiException(503, "POST", "/reviews"));
+        sink.reviewFailures.add(new BitbucketApiException(403, "POST", "/reviews"));
         PostComments command = nativeCommand(oneNewFinding(), ReviewVerdict.APPROVE, true).withRunToken("retry");
         worker.postComments(command);
         ReviewFailed failure = assertInstanceOf(ReviewFailed.class, emitted.getLast());
