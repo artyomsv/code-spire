@@ -201,7 +201,9 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
     private static ReviewState requested(ReviewState state, ReviewRequested e) {
         ReviewState next = with(state, Status.REVIEWING, e.commit(), state.reviewedCommits(), state.summaryCommentId(),
                 state.threads()).nextRound().withCancelReason(null).withRunTrigger(e.trigger());
-        return e.ownClaims() ? next.withClaimRound(e.commit()) : next;
+        if (e.ownClaims()) return next.withClaimRound(e.commit());
+        // A fresh round of a version from before the field works under the shared claims, whatever a newer version did first.
+        return RequestReview.startsAfresh(e.trigger()) ? next.withSharedClaims(e.commit()) : next;
     }
 
     private static ReviewState with(ReviewState s, Status status, String currentCommit,

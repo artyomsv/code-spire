@@ -6,6 +6,7 @@ import dev.codespire.contract.command.ActionCommand.MergeFindings;
 import dev.codespire.contract.event.IntegrationEvent;
 import dev.codespire.contract.event.IntegrationEvent.FindingsMerged;
 import dev.codespire.contract.review.FailedAgent;
+import dev.codespire.contract.review.FindingVerdict;
 import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.scm.RepoRef;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -91,10 +93,23 @@ class MergeWorkerReconcileTest {
     void aReconcileUnderTheSharedClaimsStillMarksTheReviewAsCut() throws Exception {
         MergeWorker worker = workerWith(new InMemoryIdempotency());
         storeReconcile(worker, COMMIT, "src/Cut.java");
+        FindingVerdict open = new FindingVerdict("TEST-thread", "src/A.java", 12, FindingVerdict.Status.STILL_OPEN, "TEST");
+
+        worker.merge(new MergeFindings(REVIEW_ID, REPO, 7L, COMMIT, 1, List.of("security"), List.of(), null,
+                List.of(open), "TEST-scm").withClaimRound(3));
+
+        assertMergedWithout("src/Cut.java");
+    }
+
+    /** The lead had no open finding to judge, so a reconcile under the shared claims is an older round's. */
+    @Test
+    void aLeadThatMadeNoReconcileTakesNoneOfAnOlderRound() throws Exception {
+        MergeWorker worker = workerWith(new InMemoryIdempotency());
+        storeReconcile(worker, COMMIT, "src/OlderRound.java");
 
         worker.merge(MERGE.withClaimRound(3));
 
-        assertMergedWithout("src/Cut.java");
+        assertFalse(assertInstanceOf(FindingsMerged.class, emitted.getLast()).result().truncated());
     }
 
     private static void storeReconcile(MergeWorker worker, String space, String omitted) throws Exception {

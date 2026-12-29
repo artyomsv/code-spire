@@ -429,7 +429,8 @@ Continue, an automatic restart, checks that passed later), or 0. The review work
 under the commit and that round. So a command of an older round that claims late leaves nothing that the newer round finds. A push
 back to a commit starts nothing afresh: it uses the claims of the last such round, and finds the answer that was paid for. 0, also from
 an older orchestrator, is the claims that every round of the commit shares. `ReviewRequested.ownClaims` says which rounds count: absent, on an
-event from before it, is no. A `PostComments` with a lower `claimRound` than one that posted on the commit is dropped with a log line.
+event from before it, is no. A `PostComments` with a lower `claimRound` than one that posted on the commit is dropped with a log line;
+a Re-run keeps the marks that say so.
 
 A post (`CommentsPosted`, or a `ReviewFailed` with a run token) belongs to the current run when its token is the one in the
 header and the header names the last round of the history. A round is stored before its header, so a stop in between leaves the older

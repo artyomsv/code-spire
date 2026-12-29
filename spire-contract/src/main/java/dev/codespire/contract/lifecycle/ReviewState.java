@@ -96,6 +96,17 @@ public record ReviewState(String reviewId,
     public ReviewState withClaimRound(String commit) {
         Map<String, Integer> replacement = new HashMap<>(claimRounds);
         replacement.put(commit, round);
+        return withClaimRounds(replacement);
+    }
+
+    /** The same state in which {@code commit} is back on the claims that all its rounds share. */
+    public ReviewState withSharedClaims(String commit) {
+        Map<String, Integer> replacement = new HashMap<>(claimRounds);
+        replacement.remove(commit);
+        return withClaimRounds(replacement);
+    }
+
+    private ReviewState withClaimRounds(Map<String, Integer> replacement) {
         return new ReviewState(reviewId, repo, prId, status, currentCommit, reviewedCommits, summaryCommentId, threads,
                 raisedFindingComments, round, cancelReason, runTrigger, Map.copyOf(replacement));
     }

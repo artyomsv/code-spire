@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.readmodel;
 
 import dev.codespire.contract.command.ActionCommand.LabelChecksFailed;
+import dev.codespire.contract.command.ActionCommand.PostComments;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.scm.RepoRef;
 import io.quarkus.test.junit.QuarkusTest;
@@ -42,13 +43,16 @@ class RerunKeepsLabelReceiptsTest {
     void aRerunDropsTheCachedResultButKeepsTheRunsLabelReceipt() throws SQLException {
         String id = ReviewIds.reviewId(REPO, 4180L);
         String receipt = LabelChecksFailed.RECEIPT_PREFIX + 3;
+        String posted = PostComments.ROUND_MARK_PREFIX + 2;
         createWorkerTable();
         insertClaim(id, "LLM");
         insertClaim(id, receipt);
+        insertClaim(id, posted);
 
         projection.clearWorkerIdempotency(id);
 
-        assertEquals(List.of(receipt), anchorsOf(id), "only the ci-failed receipt survives the re-run");
+        assertEquals(List.of(receipt, posted), anchorsOf(id),
+                "the ci-failed receipt and the mark of the round that posted survive the re-run, so no older post writes over it");
     }
 
     /** The same shape ReviewProjectionTest creates, so either test may create it first. */

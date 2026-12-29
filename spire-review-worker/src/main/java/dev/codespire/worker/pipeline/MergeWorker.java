@@ -127,12 +127,13 @@ public class MergeWorker {
     }
 
     /**
-     * Under the round's own claims, or the shared ones, where a worker from before claim rounds stored it. What an older
-     * round left there can only add omitted files, and a review with those never approves.
+     * Under the round's own claims. When the lead did judge the prior findings and nothing is there, a worker from before
+     * claim rounds stored it under the shared ones. With no verdict the lead made no reconcile, and one that is there
+     * belongs to an older round.
      */
     private String storedReconcile(MergeFindings command) {
         String own = idempotency.payload(command.reviewId(), ClaimSpace.of(command), ReconcileCall.RECONCILE_KEY);
-        return own != null ? own : idempotency.payload(command.reviewId(), command.commit(), ReconcileCall.RECONCILE_KEY);
+        return own != null || command.verdicts().isEmpty() ? own : idempotency.payload(command.reviewId(), command.commit(), ReconcileCall.RECONCILE_KEY);
     }
 
     /** The lead's reconcile outcome, stored under its claim; null on a first review or for an unreadable blob. */

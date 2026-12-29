@@ -421,6 +421,9 @@ public sealed interface ActionCommand {
                         Boolean reviewerMayApprove, String runToken, Boolean verdictLabels,
                         List<DecidedFinding> declined, int claimRound) implements ActionCommand {
 
+        /** The worker's mark of a claim round that posted on a commit; a dashboard Re-run keeps it. */
+        public static final String ROUND_MARK_PREFIX = "POSTED_ROUND#";
+
         public PostComments {
             verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
             declined = declined == null ? List.of() : List.copyOf(declined);

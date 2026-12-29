@@ -52,6 +52,13 @@ class ReviewLifecycleClaimRoundTest {
         assertEquals(0, fold(stored, requested("c2", PUSH), requested("c1", PUSH)).claimRound("c1"));
     }
 
+    /** After a rollback an older version restarts the commit under the shared claims, and its answer is there. */
+    @Test
+    void aFreshRoundOfAnOlderVersionLeavesTheClaimsOfANewerOne() {
+        assertEquals(0, fold(requested("c1", RequestReview.TRIGGER_RERUN),
+                new ReviewRequested("c1", RestartReview.TRIGGER, false)).claimRound("c1"));
+    }
+
     @Test
     void otherEventsKeepTheClaimRound() {
         assertEquals(1, fold(requested("c1", RequestReview.TRIGGER_RERUN), new ThreadOpened(new ThreadRef("TEST-thread"),
