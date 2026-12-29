@@ -41,12 +41,11 @@ record LegacyReviewClaims(CommentIdempotencyStore store, PostComments command) {
             String thread = read(key);
             if (thread != null) receipt.threads.putIfAbsent(key, thread);
         }
-        actions();
         return true;
     }
 
     // Older workers acted on threads before the POST. There may be no REVIEW mark yet.
-    void actions() {
+    void threads() {
         if (command.runToken() == null || command.runToken().isBlank()) return;
         for (dev.codespire.contract.review.FindingVerdict verdict : command.verdicts()) {
             if (verdict.threadRef() == null) continue;
@@ -54,6 +53,10 @@ record LegacyReviewClaims(CommentIdempotencyStore store, PostComments command) {
                 copy(prefix + verdict.threadRef(), prefix + command.runToken() + ":" + verdict.threadRef());
             }
         }
+    }
+
+    void label() {
+        if (command.runToken() == null || command.runToken().isBlank()) return;
         copy(VerdictLabels.CLAIM_KEY, VerdictLabels.CLAIM_KEY + ":" + command.runToken());
     }
 

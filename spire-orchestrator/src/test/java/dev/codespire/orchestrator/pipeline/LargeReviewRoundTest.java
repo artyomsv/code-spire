@@ -97,14 +97,7 @@ class LargeReviewRoundTest extends LargeRoundFixture {
         saga.acceptHarnessOutcome(generated.toReviewGenerated());
         PostComments original = assertInstanceOf(PostComments.class, fixture.emitted.getFirst());
         assertEquals(TOKEN, original.runToken());
-        for (int i = 0; i < 3; i++) {
-            saga.postClock = Clock.fixed(START.plusSeconds(120L * i), ZoneOffset.UTC);
-            saga.on(new ReviewFailed(id, COMMIT, "post-comments", "limited", true, 1)
-                    .withRunToken(TOKEN).withDispatchRevision(i).withPostingLimit(true, 120));
-            if (i < 2) sweep(START.plusSeconds(120L * (i + 1)), saga);
-        }
-        assertEquals(3, fixture.emitted.size());
-        assertEquals("post-comments", lifecycle.currentState(id).failurePhase());
+        exhaust(saga);
         dev.codespire.orchestrator.readmodel.ReviewDetail detail = projection.loadDetail(repo.workspace(), repo.slug(), 412).orElseThrow();
         PostingRetry.Binding binding = new PostingRetry.Binding(id, COMMIT, TOKEN, 2);
         assertEquals(binding, detail.postingRetry());
@@ -117,6 +110,17 @@ class LargeReviewRoundTest extends LargeRoundFixture {
         assertNull(projection.loadDetail(repo.workspace(), repo.slug(), 412).orElseThrow().postingRetry());
         saga.acceptHarnessOutcome(generated.toReviewGenerated());
         verifyRecovery(saga, original, binding);
+    }
+
+    private void exhaust(ResultSaga saga) {
+        for (int i = 0; i < 3; i++) {
+            saga.postClock = Clock.fixed(START.plusSeconds(120L * i), ZoneOffset.UTC);
+            saga.on(new ReviewFailed(id, COMMIT, "post-comments", "limited", true, 1)
+                    .withRunToken(TOKEN).withDispatchRevision(i).withPostingLimit(true, 120));
+            if (i < 2) sweep(START.plusSeconds(120L * (i + 1)), saga);
+        }
+        assertEquals(3, fixture.emitted.size());
+        assertEquals("post-comments", lifecycle.currentState(id).failurePhase());
     }
 
     private void retryConcurrently(PostingRetry action, PostingRetry.Binding binding) throws Exception {

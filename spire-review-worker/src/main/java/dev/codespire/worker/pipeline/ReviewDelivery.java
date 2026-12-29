@@ -139,20 +139,7 @@ final class ReviewDelivery {
     private IntegrationEvent nativeReview(PostComments command, ReviewPart part, Target target) {
         CommentSink commentSink = target.sink();
         Diff diff = target.diff();
-        ReviewResult review = command.findings();
-        LegacyComments.BackoffBudget backoffBudget = new LegacyComments.BackoffBudget(worker.rateLimitBudgetSeconds);
-        NativeReviewPost.Rendering rendering = new NativeReviewPost.Rendering(
-                (unanchored, failed) -> text.renderSummary(review, unanchored, failed, command.commit(), command.suppressedCount())
-                        + DeclinedSection.after(command),
-                text::renderInline,
-                (anchor, body) -> {
-                    if (commentSink.reviewLimits().isPresent()) {
-                        return commentSink.postInline(command.repo(), command.prId(), command.commit(), anchor, body);
-                    }
-                    CommentRef ref = legacy.postInlineWithBackoff(commentSink, command, diff, anchor, body, backoffBudget);
-                    legacy.pace();
-                    return ref;
-                });
+        NativeReviewPost.Rendering rendering = rendering(command, target);
         NativeReviewPost nativePost = new NativeReviewPost(
                 new NativeReviewPost.Ports(idempotency, commentSink, rendering, part, worker.uncertain), command, diff);
         Optional<NativeReviewPost.Outcome> outcome;
@@ -166,6 +153,25 @@ final class ReviewDelivery {
             throw failure;
         }
         return outcome.isEmpty() ? null : advance(command, nativePost, outcome.orElseThrow());
+    }
+
+    private NativeReviewPost.Rendering rendering(PostComments command, Target target) {
+        CommentSink commentSink = target.sink();
+        Diff diff = target.diff();
+        ReviewResult review = command.findings();
+        LegacyComments.BackoffBudget backoffBudget = new LegacyComments.BackoffBudget(worker.rateLimitBudgetSeconds);
+        return new NativeReviewPost.Rendering(
+                (unanchored, failed) -> text.renderSummary(review, unanchored, failed, command.commit(), command.suppressedCount())
+                        + DeclinedSection.after(command),
+                text::renderInline,
+                (anchor, body) -> {
+                    if (commentSink.reviewLimits().isPresent()) {
+                        return commentSink.postInline(command.repo(), command.prId(), command.commit(), anchor, body);
+                    }
+                    CommentRef ref = legacy.postInlineWithBackoff(commentSink, command, diff, anchor, body, backoffBudget);
+                    legacy.pace();
+                    return ref;
+                });
     }
 
     private IntegrationEvent advance(PostComments command, NativeReviewPost post, NativeReviewPost.Outcome outcome) {

@@ -17,7 +17,7 @@ record ReviewThreadActions(CommentIdempotencyStore idempotency) {
 
     List<CommentsPosted.ThreadOutcome> actOnVerdicts(CommentSink sink, PostComments command) {
         if (command.runToken() != null && !command.verdicts().isEmpty()) {
-            new LegacyReviewClaims(idempotency, command).actions();
+            new LegacyReviewClaims(idempotency, command).threads();
         }
         List<CommentsPosted.ThreadOutcome> outcomes = new ArrayList<>();
         for (FindingVerdict verdict : command.verdicts()) {

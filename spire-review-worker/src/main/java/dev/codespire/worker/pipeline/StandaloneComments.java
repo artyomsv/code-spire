@@ -56,7 +56,9 @@ final class StandaloneComments {
                 failed.addAll(group.findings());
                 continue;
             }
-            if (command.runToken() == null || command.runToken().isBlank()) ports.idempotency().markPosted(command.reviewId(), command.commit(), key, thread);
+            if (part.number() == 1 && (command.runToken() == null || command.runToken().isBlank())) {
+                ports.idempotency().markPosted(command.reviewId(), command.commit(), key, thread);
+            }
             Finding first = group.findings().getFirst();
             inline.add(new CommentsPosted.PostedInline(thread, first.path(), first.range().startLine()));
         }

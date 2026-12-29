@@ -35,7 +35,6 @@ import java.util.UUID;
  * plain unit tests with no datasource, and an un-overridden concrete method opens a real connection.
  */
 class ResultSagaVerdictFixture {
-
     static final RepoRef REPO = new RepoRef("acme", "web");
     static final String REVIEW_ID = ReviewIds.reviewId(REPO, 412L);
     static final String COMMIT = "cafe123";
@@ -89,8 +88,8 @@ class ResultSagaVerdictFixture {
             @Override
             public List<DomainEvent> handle(String reviewId, RecordCommand command) {
                 handledCommands.add(command);
-                return command instanceof RecordCommand.RecordFailure failure
-                        ? List.of(new DomainEvent.ReviewFailedTerminally(failure.commit(), failure.phase())) : List.of();
+                if (command instanceof RecordCommand.RecordFailure f) return List.of(new DomainEvent.ReviewFailedTerminally(f.commit(), f.phase()));
+                return List.of();
             }
 
             @Override

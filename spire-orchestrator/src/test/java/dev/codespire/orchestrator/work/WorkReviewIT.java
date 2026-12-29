@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user="TEST-review-admin",roles="spire-admin")
 class WorkReviewIT extends DeliveredReviewFixture {
+    /** The reviewer skips drafts, so a draft delivery is marked ready once, and then reviewed (item #41, 2026-10-08). */
     @Test void aDraftDeliveryIsMarkedReadyOnceAndThenReviewed() throws Exception {
         openedAsDraft();
         forge.stubFor(post(urlEqualTo("/graphql")).willReturn(okJson("{\"data\":{\"markPullRequestReadyForReview\":{\"pullRequest\":{\"isDraft\":false}}}}")));
