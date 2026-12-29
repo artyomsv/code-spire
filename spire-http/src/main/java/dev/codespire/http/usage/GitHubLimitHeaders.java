@@ -32,7 +32,7 @@ public final class GitHubLimitHeaders {
 
     /** The Retry-After header in seconds; null when it is absent or not a whole number. */
     public static Integer retryAfterSeconds(HttpHeaders headers) {
-        var values = headers.allValues("Retry-After");
+        java.util.List<String> values = headers.allValues("Retry-After");
         if (values.size() != 1 || !values.getFirst().strip().matches("[0-9]+")) return null;
         Long seconds = parseOrNull(values.getFirst());
         return seconds == null || seconds > Integer.MAX_VALUE || seconds < 0 ? null : seconds.intValue();

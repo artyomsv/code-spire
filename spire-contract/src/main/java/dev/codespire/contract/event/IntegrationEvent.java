@@ -511,6 +511,13 @@ public sealed interface IntegrationEvent {
                         int attempt, boolean credentialRejected, String llmKeyId, String runToken, int dispatchRevision,
                         boolean contentCreationLimited, Integer retryAfterSeconds, Integer run)
             implements IntegrationEvent {
+        public ReviewFailed(String reviewId, String commit, String phase, String error,
+                            boolean retryable, int attempt, boolean credentialRejected, String llmKeyId,
+                            String runToken, Integer retryAfterSeconds, Integer run) {
+            this(reviewId, commit, phase, error, retryable, attempt, credentialRejected, llmKeyId,
+                    runToken, 0, false, retryAfterSeconds, run);
+        }
+
         public ReviewFailed(String reviewId, String commit, String phase, String error, boolean retryable,
                             int attempt, boolean credentialRejected, String llmKeyId, String runToken, int dispatchRevision) {
             this(reviewId, commit, phase, error, retryable, attempt, credentialRejected, llmKeyId, runToken,
