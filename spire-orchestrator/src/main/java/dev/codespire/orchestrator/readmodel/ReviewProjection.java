@@ -176,7 +176,7 @@ public class ReviewProjection {
         boolean claimRun = claimRound != REFRESH;
         String outcomeColumns = claimRun
                 ? "status = EXCLUDED.status, stage = EXCLUDED.stage, attempt = 1, "
-                        + "error_detail = NULL, answering = FALSE, "
+                        + "error_detail = NULL, answering = FALSE, retry_at = NULL, "
                         + "posted_verdict = NULL, posted_review_ref = NULL, posted_review_url = NULL, "
                         + "run_token = EXCLUDED.run_token,"
                         + (claimRound > NO_ROUND ? " run_round = EXCLUDED.run_round," : "")
@@ -486,6 +486,7 @@ public class ReviewProjection {
         broadcast(reviewId);
     }
 
+<<<<<<< HEAD
     public record RetryClaim(String reviewId, String commit, String token, String postState, Timestamp lease,
                              int revision, int round) {
         public RetryClaim(String reviewId, String commit, String token, String postState, Timestamp lease, int revision) {
@@ -552,12 +553,15 @@ public class ReviewProjection {
         return claimed;
     }
 
+=======
+>>>>>>> spire-base-1cff836e40eed4732f9d0020e870418c81932198
     /** Cancel a scheduled retry — the run reached a terminal state before it came due. */
     public void clearScheduledRetry(String reviewId) {
         update("UPDATE review_status SET retry_at = NULL WHERE review_id = ? AND retry_at IS NOT NULL",
                 ps -> ps.setString(1, reviewId));
     }
 
+<<<<<<< HEAD
     /** A failed dispatch can restore only its own claim, never a later wait or another run. */
     public void rescheduleRetry(RetryClaim run, Instant dueAt) {
         update("""
@@ -575,6 +579,8 @@ public class ReviewProjection {
         });
     }
 
+=======
+>>>>>>> spire-base-1cff836e40eed4732f9d0020e870418c81932198
     /** Record the generated review's findings against the row. Usage/cost live on the ledger
      *  ({@code llm_charge}), written separately — see roadmap item 11. */
     public void recordOutcome(String reviewId, ReviewResult result, int stage) {
@@ -1400,7 +1406,7 @@ public class ReviewProjection {
     /**
      * The archiving transaction itself.
      *
-     * <p>Clears {@code retry_at} because {@link #claimDueRetries} sweeps every five seconds and would
+     * <p>Clears {@code retry_at} because {@link DueRetries#claim} sweeps every five seconds and would
      * otherwise resurrect the review minutes later, and {@code answering} so an archived review does
      * not display a responding pill forever.
      *
@@ -1710,7 +1716,7 @@ public class ReviewProjection {
         // A fresh run_token, so the worker's look-first does not take the earlier run's review (spire-test PR 55).
         update("""
                 UPDATE review_status SET status = 'reviewing', stage = ?, attempt = 1, error_detail = NULL,
-                       commit_sha = COALESCE(?, commit_sha), note = 'Re-run requested.', run_token = %s, run_round = ?, updated_at = now()
+                       retry_at = NULL, commit_sha = COALESCE(?, commit_sha), note = 'Re-run requested.', run_token = %s, run_round = ?, updated_at = now()
                 WHERE review_id = ? AND COALESCE(run_round, 0) < ?
                 """.formatted(NEW_RUN_TOKEN), ps -> {
             ps.setInt(1, STAGE_DIFF);
@@ -2220,12 +2226,16 @@ public class ReviewProjection {
 
     // ---- broadcast ---------------------------------------------------------
 
+<<<<<<< HEAD
     /** Posting owns its status synchronously. A late domain event only refreshes observers. */
     public void postingChanged(String reviewId) {
         broadcast(reviewId);
     }
 
     private void broadcast(String reviewId) {
+=======
+    public void broadcast(String reviewId) {
+>>>>>>> spire-base-1cff836e40eed4732f9d0020e870418c81932198
         // Every review write funnels through here, so it is the one place the attention panel needs
         // to learn that a review's status changed — a failure appearing, or a stall resolving. The
         // broadcaster pushes only if the condition set actually differs, so this is cheap on the

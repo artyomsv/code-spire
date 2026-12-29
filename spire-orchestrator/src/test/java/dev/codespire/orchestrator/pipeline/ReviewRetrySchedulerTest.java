@@ -11,14 +11,27 @@ import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.factory.FixTargets;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
+import dev.codespire.orchestrator.readmodel.DueRetries;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
+<<<<<<< HEAD
 import dev.codespire.orchestrator.readmodel.ReviewProjection.RetryClaim;
+=======
+import dev.codespire.orchestrator.review.run.ReviewRoundLock;
+>>>>>>> spire-base-1cff836e40eed4732f9d0020e870418c81932198
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -33,8 +46,10 @@ class ReviewRetrySchedulerTest {
 
     private static final RepoRef REPO = new RepoRef("TEST-ws", "TEST-repo");
     private static final String REVIEW_ID = ReviewIds.reviewId(REPO, 7L);
+    private static final String OTHER_REVIEW_ID = ReviewIds.reviewId(REPO, 8L);
     private static final String COMMIT = "0123456789abcdef0123456789abcdef01234567";
     private static final String RUN_TOKEN = "TEST-run";
+    private static final int CLAIMED_ROUND = 1;
 
     private final List<ActionCommand> emitted = new ArrayList<>();
     private final List<String> asked = new ArrayList<>();
@@ -49,6 +64,9 @@ class ReviewRetrySchedulerTest {
     private final List<RecordCommand> recorded = new ArrayList<>();
     private ReviewState.Status status = ReviewState.Status.REVIEWING;
     private String currentCommit = COMMIT;
+    private Integer claimedRound = CLAIMED_ROUND;
+    private Integer currentRound = CLAIMED_ROUND;
+    private final List<String> putBack = new ArrayList<>();
 
     @Test
     void continuationUsesTheClaimedRevisionAndFreshCredentialAfterRestart() {
@@ -128,6 +146,117 @@ class ReviewRetrySchedulerTest {
         ActionCommand.FetchDiff fetch = assertInstanceOf(ActionCommand.FetchDiff.class, emitted.getFirst());
         assertEquals(1, emitted.size());
         assertEquals(COMMIT, fetch.commit());
+        assertEquals(CLAIMED_ROUND, fetch.run(), "its result names the round that planned it");
+        assertTrue(putBack.isEmpty(), putBack.toString());
+    }
+
+    /** The process stopped after it stored a new round of this commit: the header, and so the token, is the older round's. */
+    @Test
+    void sendsNothingForARoundThatALaterOneReplaced() {
+        currentRound = CLAIMED_ROUND + 1;
+
+        scheduler(Optional.of(post())).dispatchDueRetries();
+        scheduler(Optional.empty()).dispatchDueRetries();
+
+        assertTrue(emitted.isEmpty(), "neither the old post nor a start that skips the wait for the checks: " + emitted);
+        assertTrue(released.isEmpty(), released.toString());
+        assertTrue(putBack.isEmpty(), putBack.toString());
+    }
+
+    /** The re-run that got the round lock first replaced this round: the check is made under the lock, not before it. */
+    @Test
+    void sendsNothingWhenTheRoundIsReplacedBeforeTheLock() {
+        ReviewRetryScheduler scheduler = scheduler(Optional.empty());
+        scheduler.rounds = new ReviewRoundLock() {
+            @Override
+            public <T> T holding(String reviewId, Supplier<T> work) {
+                currentRound = CLAIMED_ROUND + 1;
+                return work.get();
+            }
+        };
+
+        scheduler.dispatchDueRetries();
+
+        assertTrue(emitted.isEmpty(), emitted.toString());
+    }
+
+    /** A header from before rounds were stored has none: its retry goes on, and its result names the round of now. */
+    @Test
+    void sendsTheRetryOfAHeaderWithNoRound() {
+        claimedRound = null;
+        currentRound = null;
+
+        scheduler(Optional.empty()).dispatchDueRetries();
+
+        assertEquals(CLAIMED_ROUND, assertInstanceOf(ActionCommand.FetchDiff.class, emitted.getFirst()).run());
+        assertTrue(putBack.isEmpty(), putBack.toString());
+    }
+
+    @Test
+    void putsARetryBackThatWasNotSent() {
+        ReviewRetryScheduler scheduler = scheduler(Optional.empty());
+        scheduler.rounds = new ReviewRoundLock() {
+            @Override
+            public <T> T holding(String reviewId, Supplier<T> work) {
+                throw new IllegalStateException("TEST no lock");
+            }
+        };
+
+        scheduler.dispatchDueRetries();
+
+        assertEquals(List.of(REVIEW_ID + "|" + CLAIMED_ROUND), putBack);
+    }
+
+    /** The database is down for the first of two: the second is still handled, and the first is not forgotten. */
+    @Test
+    void keepsARetryThatCouldNotBePutBackForTheNextSweep() {
+        ReviewRetryScheduler scheduler = scheduler(Optional.empty());
+        scheduler.rounds = new ReviewRoundLock() {
+            @Override
+            public <T> T holding(String reviewId, Supplier<T> work) {
+                throw new IllegalStateException("TEST no lock");
+            }
+        };
+        Map<String, Integer> two = new LinkedHashMap<>();
+        two.put(REVIEW_ID, null);
+        two.put(OTHER_REVIEW_ID, CLAIMED_ROUND);
+        Deque<Map<String, Integer>> sweeps = new ArrayDeque<>(List.of(two, Map.of()));
+        AtomicBoolean down = new AtomicBoolean(true);
+        scheduler.retries = new DueRetries() {
+            @Override
+            public Map<String, Integer> claim(Instant now) {
+                return sweeps.remove();
+            }
+
+            @Override
+            public void putBack(String reviewId, Integer round, Instant dueAt) {
+                if (down.getAndSet(false)) throw new IllegalStateException("TEST no database");
+                putBack.add(reviewId + "|" + round);
+            }
+        };
+
+        scheduler.dispatchDueRetries();
+        assertEquals(List.of(OTHER_REVIEW_ID + "|" + CLAIMED_ROUND), putBack);
+        scheduler.dispatchDueRetries();
+        assertEquals(List.of(OTHER_REVIEW_ID + "|" + CLAIMED_ROUND, REVIEW_ID + "|null"), putBack);
+    }
+
+    /** The command is out: a second one five seconds later would run beside it. */
+    @Test
+    void doesNotPutASentRetryBackWhenTheLockFailsToEnd() {
+        ReviewRetryScheduler scheduler = scheduler(Optional.empty());
+        scheduler.rounds = new ReviewRoundLock() {
+            @Override
+            public <T> T holding(String reviewId, Supplier<T> work) {
+                work.get();
+                throw new IllegalStateException("TEST the commit of the lock failed");
+            }
+        };
+
+        scheduler.dispatchDueRetries();
+
+        assertEquals(1, emitted.size());
+        assertTrue(putBack.isEmpty(), putBack.toString());
     }
 
     @Test
@@ -174,7 +303,37 @@ class ReviewRetrySchedulerTest {
 
     private ReviewRetryScheduler scheduler(Optional<ActionCommand.PostComments> held) {
         ReviewRetryScheduler scheduler = new ReviewRetryScheduler();
+<<<<<<< HEAD
         scheduler.projection = projection();
+=======
+        scheduler.projection = new ReviewProjection() {
+            @Override
+            public Optional<String> commitOf(String reviewId) {
+                return Optional.of(COMMIT);
+            }
+
+            @Override
+            public Optional<String> runTokenOf(String reviewId) {
+                return Optional.of(RUN_TOKEN);
+            }
+        };
+        scheduler.retries = new DueRetries() {
+            @Override
+            public Map<String, Integer> claim(Instant now) {
+                return Collections.singletonMap(REVIEW_ID, claimedRound);
+            }
+
+            @Override
+            public boolean isCurrent(String reviewId, Integer round) {
+                return Objects.equals(round, currentRound);
+            }
+
+            @Override
+            public void putBack(String reviewId, Integer round, Instant dueAt) {
+                putBack.add(reviewId + "|" + round);
+            }
+        };
+>>>>>>> spire-base-1cff836e40eed4732f9d0020e870418c81932198
         scheduler.workerCredentials = new WorkerCredentials() {
             @Override
             public Optional<String> packForReview(String reviewId) {
@@ -245,7 +404,13 @@ class ReviewRetrySchedulerTest {
             @Override
             public ReviewState currentState(String reviewId) {
                 return new ReviewState(reviewId, REPO, 7L, status, currentCommit, java.util.Set.of(), null,
-                        java.util.Map.of(), java.util.Set.of(), 1);
+                        java.util.Map.of(), java.util.Set.of(), CLAIMED_ROUND);
+            }
+        };
+        scheduler.rounds = new ReviewRoundLock() {
+            @Override
+            public <T> T holding(String reviewId, Supplier<T> work) {
+                return work.get();
             }
         };
     }

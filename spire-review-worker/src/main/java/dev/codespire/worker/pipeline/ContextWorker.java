@@ -174,7 +174,7 @@ public class ContextWorker {
 
         String contextRef = items.isEmpty() ? null : persist(command.reviewId(), items, contributing, missing);
         results.emit(new ContextAssembled(command.reviewId(), command.prId(), command.commit(),
-                contextRef, contributing, missing));
+                contextRef, contributing, missing, command.run()));
     }
 
     /**

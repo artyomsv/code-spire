@@ -193,7 +193,7 @@ public class ChecksWaitOutcomes {
         }
         ReviewIds.Parsed review = ReviewIds.parse(claimed.reviewId());
         commands.emit(new ActionCommand.FetchDiff(claimed.reviewId(), review.repo(), review.prId(), claimed.head(),
-                credential, claimed.untrusted()));
+                credential, claimed.untrusted(), claimed.round()));
         waits.finish(claimed);
         return true;
     }

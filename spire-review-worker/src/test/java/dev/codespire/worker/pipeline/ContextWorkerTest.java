@@ -52,7 +52,7 @@ class ContextWorkerTest {
     private static final RepoRef REPO = new RepoRef("sandbox", "demo-repo");
     private static final GatherContext COMMAND = new GatherContext(
             "review::sandbox/demo-repo#7", REPO, 7, "abc123",
-            Set.of("CS-42", "https://issue/42"), null, null, null);
+            Set.of("CS-42", "https://issue/42"), null, null, null).withRun(3);
 
     private ContextWorker worker;
     private List<IntegrationEvent> emitted;
@@ -92,8 +92,7 @@ class ContextWorkerTest {
         assertInstanceOf(ContextRequested.class, emitted.get(0));
         ContextAssembled assembled = assertInstanceOf(ContextAssembled.class, emitted.get(1));
         assertNull(assembled.contextRef(), "nothing to persist → no blob, null ref");
-        assertTrue(assembled.contributingSources().isEmpty());
-        assertTrue(assembled.missingSources().isEmpty());
+        assertEquals(new ContextAssembled(COMMAND.reviewId(), 7, "abc123", null, Set.of(), Set.of(), 3), assembled);
         assertEquals(Set.of(), requestedOf(emitted.get(0)).expectedSources());
     }
 

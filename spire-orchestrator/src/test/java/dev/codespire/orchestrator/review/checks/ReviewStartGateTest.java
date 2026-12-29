@@ -22,15 +22,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ReviewStartGateTest extends ChecksWaitFixture {
 
     /**
-     * "Immediately" takes the pre-V121 path exactly: the aggregate accepts the run and its first command goes out,
-     * unchanged, with no lock and no admission row.
+     * "Immediately" takes the pre-V121 path: the aggregate accepts the run and its first command goes out with its round,
+     * with no lock and no admission row.
      */
     @Test
-    void immediatelySendsTheRunsFirstCommandUnchanged() {
+    void immediatelySendsTheRunsFirstCommandWithItsRound() {
         setting = StartReview.IMMEDIATELY;
         ActionCommand.FetchDiff fetch = fetch(NEXT_HEAD);
-        gate().begin(fetch, admitRun(NEXT_HEAD));
-        assertEquals(List.of(fetch), emitted);
+        ReviewStartGate.AcceptedRun run = admitRun(NEXT_HEAD);
+        gate().begin(fetch, run);
+        assertEquals(List.of(fetch.withRun(run.round())), emitted);
         assertEquals(null, waits.rowOf(REVIEW_ID));
         assertEquals(0, lockedSections, "no round lock");
         assertTrue(statuses.isEmpty(), statuses.toString());

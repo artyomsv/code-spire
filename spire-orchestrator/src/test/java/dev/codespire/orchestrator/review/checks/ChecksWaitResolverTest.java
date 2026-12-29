@@ -44,6 +44,7 @@ class ChecksWaitResolverTest extends ChecksWaitFixture {
         assertEquals(HEAD, started.commit());
         assertEquals("TEST-packed-at-start", started.scmCredential(), "the credential is packed when the review starts");
         assertTrue(started.untrustedPullRequest());
+        assertEquals(waits.rowOf(REVIEW_ID).round(), started.run());
         assertEquals(List.of("reviewing"), statuses);
         assertEquals(ChecksWait.Stage.STARTED, waits.rowOf(REVIEW_ID).stage());
     }
