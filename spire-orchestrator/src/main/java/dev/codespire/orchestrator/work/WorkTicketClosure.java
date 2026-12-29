@@ -64,13 +64,19 @@ class WorkTicketClosure {
         if (history.size() != seen.revision() || history.isEmpty()) return false;
         var facts = WorkItemTransitions.facts(history);
         if (WorkItemLifecycle.ticketClosedExternally(facts).isEmpty()) return false;
-        var pulls = deliveries(facts);
-        if (pulls == null || !pulls.isEmpty() && !closedUnmerged(seen.source(), pulls)) return false;
+        var pulls = confirmedDeliveries(seen.source(), facts);
+        if (pulls == null) return false;
         return QuarkusTransaction.joiningExisting().call(() -> commit(seen, pulls));
     }
 
+    /** Null when any delivery is open, merged or unconfirmed. Read before taking database locks. */
+    Map<Long, String> confirmedDeliveries(WorkSourceRegistry.Source source, List<WorkItemEvent> facts) {
+        var pulls = deliveries(facts);
+        return pulls != null && (pulls.isEmpty() || closedUnmerged(source, pulls)) ? pulls : null;
+    }
+
     // A new build can clear the execution. A stopped proposal can acquire its number after Stop.
-    private static Map<Long, String> deliveries(List<WorkItemEvent> facts) {
+    static Map<Long, String> deliveries(List<WorkItemEvent> facts) {
         Map<Long, String> pulls = new TreeMap<>();
         for (var fact : facts) {
             var execution = fact.progress().execution();

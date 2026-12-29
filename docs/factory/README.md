@@ -10,6 +10,24 @@
 > [`../HISTORY.md`](../HISTORY.md). **Read a design claim here against the code before relying on**
 > **it** — this directory was written before any of it existed.
 
+## Re-admit an item after an external ticket closure
+
+Reopening the ticket or changing its labels leaves the completed generation in history.
+To start work again, an administrator must reopen the ticket in the tracker, check that
+its labels still authorize work under the current policy and verify that any previous
+pull requests are closed without a merge.
+
+1. Read `GET /api/work-items/{id}` and check that the reason is `ticket_closed_externally`.
+   Copy the current `revision`.
+2. As a signed-in administrator, send `POST /api/work-items/{id}/resume` with a JSON body
+   such as `{"expectedRevision":17,"readmit":true}`. Replace `17` with the revision you read.
+   For a generated item, add `"regenerate":true` to write the specification and plan again.
+   Otherwise the usual rules for reusing approved work apply.
+3. Check the new generation and its policy in **Work items**. **Full history** keeps
+   the earlier completion and decisions. If the revision changed, review the item again
+   before retrying. If the tracker or forge cannot confirm the required state, wait
+   until it can. The completed generation stays in place.
+
 ## Stop a stranded work item
 
 As an administrator, open **Work items** and select the item. Enter why work should end

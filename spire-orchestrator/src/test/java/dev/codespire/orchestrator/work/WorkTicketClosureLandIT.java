@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.work.WorkAutomaticRetry;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.orchestrator.factory.LandSettings;
 import io.quarkus.test.junit.QuarkusTest;
@@ -43,6 +44,13 @@ class WorkTicketClosureLandIT extends WorkLandFixture {
         assertFalse(externalClose(id));
         assertEquals(stopped.progress(), store.load(id).progress());
         assertEquals(WorkItemLifecycle.EXTERNAL_CLOSURE, store.load(id).reason());
+        assertTrue(WorkAutomaticRetry.allowed(store.load(id), new WorkAutomaticRetry.Ended(null, false, false)).isEmpty());
+        var completed = store.history(id);
+        proposal("open", false);
+        assertEquals("readmission_unavailable", transitions.resume(id, completed.size(), true).reason());
+        proposal("closed", true);
+        assertEquals("readmission_unavailable", transitions.resume(id, completed.size(), true).reason());
+        assertEquals(completed, store.history(id));
         assertEquals(0, landings(id));
         assertEquals(0, merges());
         assertEquals(0, count("SELECT count(*) FROM work_tracker_outbox WHERE work_item_id=? AND effect_class='post_land'", id));

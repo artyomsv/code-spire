@@ -15,6 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import static com.github.tomakehurst.wiremock.client.WireMock.*;
+import static io.restassured.RestAssured.given;
 import static org.junit.jupiter.api.Assertions.*;
 
 @QuarkusTest
@@ -119,8 +121,74 @@ class WorkTicketClosureTest extends WorkFixture {
             assertEquals(409, raises.raise(new WorkLimitRaises.Command(itemId, revision, false, 1, 0,
                     "TEST-late", null, "TEST-operator")).status());
         }
-        assertEquals(409, selections.resume(itemId, binding.revision() + 1, true).status());
+        forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(ticket().put("state", "closed").toString())));
+        assertEquals("readmission_requires_open_ticket", selections.resume(itemId, binding.revision() + 1, true).reason());
         assertEquals(binding.revision() + 1, store.history(itemId).size());
+    }
+
+    private void readmit(int revision, boolean regenerate, int status) {
+        given().contentType("application/json")
+                .body(Map.of("expectedRevision", revision, "readmit", true, "regenerate", regenerate))
+                .post("/api/work-items/{id}/resume", itemId).then().statusCode(status);
+    }
+
+    @Test
+    @io.quarkus.test.security.TestSecurity(user="TEST-viewer", roles="spire-viewer")
+    void viewerCannotReadmitEitherWay() throws Exception {
+        plan("awaiting_input", "plan_invalid");
+        assertTrue(close(before()));
+        var history = store.history(itemId);
+        forge.resetRequests();
+        readmit(history.size(), false, 403);
+        readmit(history.size(), true, 403);
+        assertTrue(forge.getAllServeEvents().isEmpty());
+        assertEquals(history, store.history(itemId));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans={false, true})
+    void onlyFreshOpenAdmissionStartsOneGenerationUnderCurrentPolicy(boolean regenerate) throws Exception {
+        var prior = plan("stopped", "gate_expired");
+        assertTrue(close(before()));
+        var history = store.history(itemId);
+        int revision = history.size();
+        forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(ticket().put("state", "closed").toString())));
+        readmit(revision, regenerate, 409);
+        forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(ticket().put("state", "TEST-unknown").toString())));
+        readmit(revision, regenerate, 409);
+        forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(ticket().put("id", 50002).toString())));
+        readmit(revision, regenerate, 503);
+        forge.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(503)));
+        readmit(revision, regenerate, 503);
+        forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(ticket().toString())));
+        forge.stubFor(get(urlEqualTo(path + "/timeline?per_page=100&page=1")).willReturn(aResponse().withStatus(503)));
+        readmit(revision, regenerate, 503);
+        audit("900123");
+        readmit(revision - 1, regenerate, 409);
+        readmit(revision, regenerate, 409); // The old profile has no spend authority.
+        var old = policies.get(repository).ceiling();
+        policies.createVersion(new WorkPolicy.Profile(profile, old.name(), 2, old.precedence(), old.modes(),
+                new WorkPolicyLimits(3600, 5, 10, 7200, 100000, 100, Set.of())));
+        var pin = new WorkPolicyRegistry.Pin(profile, 2);
+        policies.save(repository, new WorkPolicyRegistry.Input(1, pin, Map.of()));
+        readmit(revision, regenerate, 409);
+        policies.save(repository, new WorkPolicyRegistry.Input(2, pin, Map.of(LABEL, pin)));
+        intake.reconcile(sources.get(source).orElseThrow(), issue, null, "TEST-reopened");
+        assertEquals(409, selections.resume(itemId, revision, false).status());
+        var observed = selections.observe(store.load(itemId));
+        assertEquals(409, selections.advance(itemId, revision, observed, true, null).status());
+        assertEquals(history, store.history(itemId));
+
+        readmit(revision, regenerate, 200);
+        var next = store.load(itemId);
+        assertEquals(prior.generation() + 1, next.generation());
+        assertEquals(2, next.admittedProfile().version());
+        assertEquals(3, next.policyRevision());
+        assertEquals("specification_to_write", next.reason());
+        assertEquals(history, store.history(itemId).subList(0, revision));
+        readmit(revision, regenerate, 409);
+        assertEquals(1, WorkItemTransitions.facts(store.history(itemId)).stream()
+                .filter(item -> "READMITTED".equals(item.milestone())).count());
     }
 
     @Test void rollbackRestoresTheOpenDecisionAndReservation() throws Exception {

@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.work.*;
 import dev.codespire.worksource.WorkIssueLocation;
+import dev.codespire.worksource.WorkTicket;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import io.quarkus.narayana.jta.QuarkusTransaction;
@@ -18,6 +19,7 @@ import static dev.codespire.orchestrator.work.WorkItemTransitions.*;
 @ApplicationScoped
 class WorkRestart {
     @Inject WorkPhaseProgression phases;
+    @Inject WorkTicketClosure closure;
     @Inject WorkReviewRecheck recheck;
     @Inject WorkItemTransitions transitions;
     @Inject WorkSourceRegistry sources;
@@ -28,20 +30,36 @@ class WorkRestart {
     @Inject WorkArtifacts artifacts;
     @Inject dev.codespire.orchestrator.factory.WorkRunAssembly runAssembly;
     /** Check the same history before remote reads and again under the lock before committing. */
-    record SourceState(WorkItemEvent item, boolean retired) {}
+    record SourceState(WorkItemEvent item, boolean retired, List<EventEnvelope> history) {}
+
+    record Request(WorkItemEvent item, boolean regenerate, Map<Long, String> confirmed) {}
 
     SourceState sourceState(String id) {
         var history = store.history(id);
         if (history.isEmpty()) throw new NotFoundException();
-        return new SourceState((WorkItemEvent) history.getLast().payload(), WorkItemStore.retired(history));
+        return new SourceState((WorkItemEvent) history.getLast().payload(), WorkItemStore.retired(history), history);
     }
 
     public Outcome resume(String id,long expectedRevision,boolean readmit) {
+        return resume(id, expectedRevision, readmit, false);
+    }
+
+    Outcome regenerate(String id, long expectedRevision) {
+        return resume(id, expectedRevision, true, true);
+    }
+
+    private Outcome resume(String id, long expectedRevision, boolean readmit, boolean regenerate) {
         var source = sourceState(id);
         WorkItemEvent item = source.item();
         if (source.retired()) return new Outcome(409, "readmission_unavailable", item);
         if (!readmit && WorkReviewRecheckHistory.retry(item,store)) return recheck.resume(item,expectedRevision,observe(item));
-        return phases.advance(id,expectedRevision,observe(item),readmit,null,item);
+        Observation observed = regenerate ? observe(item.sourceId(), item.issue()) : observe(item);
+        Map<Long, String> confirmed = null;
+        if (readmit && WorkItemLifecycle.EXTERNAL_CLOSURE.equals(item.reason())
+                && expectedRevision == source.history().size() && observed.evidence().failure() == null
+                && observed.evidence().state() == WorkTicket.State.OPEN)
+            confirmed = closure.confirmedDeliveries(observed.source(), facts(source.history()));
+        return phases.advance(id, expectedRevision, observed, readmit, null, new Request(item, regenerate, confirmed));
     }
 
     /**

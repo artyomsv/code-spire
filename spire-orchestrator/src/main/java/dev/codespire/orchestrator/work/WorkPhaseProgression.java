@@ -97,7 +97,9 @@ class WorkPhaseProgression {
         return advance(id,expected,observed,readmit,result,null);
     }
 
-    Outcome advance(String id,long expected,Observation observed,boolean readmit,PhaseResult result,WorkItemEvent seen) {
+    Outcome advance(String id,long expected,Observation observed,boolean readmit,PhaseResult result,WorkRestart.Request request) {
+        WorkItemEvent seen = request == null ? null : request.item();
+        boolean regenerate = request != null && request.regenerate();
         boolean unchanged = !readmit && expected > 0 && seen != null && "review_fix_stopped".equals(seen.reason())
                 && WorkPublicationRecheck.unchanged(WorkReviewRecheckHistory.last(
                         WorkReviewRecheckHistory.handed(store.history(id))), observed, forge);
@@ -107,7 +109,7 @@ class WorkPhaseProgression {
                 lockItem(c,id);
                 var history=store.history(id);WorkItemEvent item=(WorkItemEvent)history.getLast().payload();
                 if((expected>=0 && history.size()!=expected) || (seen!=null && !seen.equals(item)))return new Outcome(409,"work_item_changed",item);
-                if(!Objects.equals(item.preparation(),observed.preparation()))return new Outcome(503,"artifacts_changed_during_read",item);
+                if(!regenerate && !Objects.equals(item.preparation(),observed.preparation()))return new Outcome(503,"artifacts_changed_during_read",item);
                 // Derived here, under the lock, because the decider sees no history (A9).
                 // entered stays how this result's phase was entered; mode moves on with a readmit or a completed step.
                 WorkItemLifecycle.EntryMode mode=entryMode(history),entered=mode;
@@ -128,8 +130,15 @@ class WorkPhaseProgression {
                 WorkPolicy.Selection selection=transitions.select(observed,readmit?null:item);
                 WorkItemEvent next=item.decision(observed.policy().revision(),authority(observed.source()),selection,item.phase(),item.workflowStatus(),item.reason(),"POLICY_CHECKED",item.gate(),item.progress());
                 if(readmit) {
-                    if(observed.evidence().failure()!=null)return new Outcome(503,observed.evidence().failure(),item);
-                    next=next.readmit();
+                    if (regenerate && item.draft() == null) return new Outcome(409, "regenerate_unavailable", item);
+                    if (observed.evidence().failure() != null)
+                        return new Outcome(503, observed.evidence().failure(), null, item, observed.evidence().retryAt());
+                    next = regenerate ? WorkDraftLifecycle.regenerated(next) : next.readmit();
+                    if (WorkItemLifecycle.EXTERNAL_CLOSURE.equals(item.reason())) {
+                        Outcome refused = WorkReadmission.reopenRefusal(c, history, request, observed, next);
+                        if (refused != null) return refused;
+                    }
+                    if (regenerate) return transitions.enterRegenerated(c, history, next, "regenerate:" + UUID.randomUUID());
                     store.appendDecision(c,history,next,"readmit:"+UUID.randomUUID());
                     history=store.history(id);
                     // The readmit rewound the cursor to step 1: a mode read before it would skip step 1's build gate.

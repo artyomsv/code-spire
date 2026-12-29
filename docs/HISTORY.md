@@ -6061,4 +6061,7 @@ The workflow can now record external closure and supersede outstanding decisions
 transaction. A stale ticket read cannot overwrite a newer decision. Active work and uncertain
 delivery or merge outcomes block completion. Fresh forge reads cover pull requests in earlier
 executions and late proposals after Stop. Land retains its result and ticket actions.
+An administrator can re-admit a reopened ticket under current policy. Both ordinary
+readmission and draft regeneration check the ticket and previous deliveries again.
+Passive observations leave the completed generation intact.
 Webhook and scan integration will follow separately.

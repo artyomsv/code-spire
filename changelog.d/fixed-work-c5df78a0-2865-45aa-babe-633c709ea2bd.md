@@ -9,3 +9,5 @@ headline: Ticket reads recognize closed issues even when Jira uses a custom stat
 - Queued or running work, open pull requests and uncertain publication or merge outcomes
   keep their place. A stopped review can finish once the forge confirms its pull request
   closed without merging. A factory merge keeps its usual ticket actions.
+- Reopening a ticket leaves its completed work item in history. An administrator can
+  start a new generation under current policy once the tracker confirms the ticket is open.

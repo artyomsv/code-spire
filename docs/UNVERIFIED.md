@@ -4317,3 +4317,9 @@ build, merge or tracker request as a result of completion. Check a stopped revie
 reopened pull request and again after it closes without a merge. Verify that takeover during
 a plan run preserves its late usage. With the land rule set to close, check that the returning
 ticket notification leaves one landing, one post-land comment and one ticket close.
+
+On test tickets, verify that reopening and relabeling leave the earlier generation
+completed. Try ordinary readmission and regeneration as a viewer and as an administrator.
+Check refusal during a tracker outage and with a reopened pull request. After restoring
+access and closing the pull request without merging, confirm that the administrator can
+start exactly one generation under the current policy and still see the earlier history.

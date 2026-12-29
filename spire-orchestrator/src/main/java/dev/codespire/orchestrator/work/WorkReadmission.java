@@ -5,6 +5,8 @@ import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkReviewFixLifecycle;
+import dev.codespire.contract.work.WorkPolicy;
+import dev.codespire.worksource.WorkTicket;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -22,8 +24,6 @@ final class WorkReadmission {
      * the delivered pull request open, then a merge whose outcome is not recorded yet.
      */
     static WorkItemTransitions.Outcome readmitRefusal(Connection c, List<EventEnvelope> history, WorkItemEvent item) throws SQLException {
-        // External completion requires a fresh, confirmed open ticket before re-admission.
-        if (WorkItemLifecycle.EXTERNAL_CLOSURE.equals(item.reason())) return refused("readmission_unavailable", item);
         if (WorkItemStore.retired(history)) return refused("readmission_unavailable", item);
         WorkItemLifecycle.EntryMode mode = WorkItemTransitions.entryMode(history);
         if (Set.of("active", "waiting_approval", "retired", "suspended").contains(item.workflowStatus()))
@@ -39,6 +39,35 @@ final class WorkReadmission {
         if (reviewFixOpen(history, item)) return refused("readmission_review_fix_pending", item);
         if (publicationUnconfirmed(c, item)) return refused("readmission_publication_unconfirmed", item);
         if (mergeUnconfirmed(c, item)) return refused("readmission_merge_unconfirmed", item);
+        return null;
+    }
+
+    /** The normal readmission checks have passed. Only the explicit restart path supplies fresh delivery evidence. */
+    static WorkItemTransitions.Outcome reopenRefusal(Connection c, List<EventEnvelope> history, WorkRestart.Request request,
+            WorkItemTransitions.Observation observed, WorkItemEvent fresh) throws SQLException {
+        var facts = WorkItemTransitions.facts(history);
+        var item = facts.getLast();
+        var evidence = observed.evidence();
+        if (request == null || !"completed".equals(item.workflowStatus())
+                || !item.sourceId().equals(observed.source().id()) || !item.repositoryId().equals(observed.source().repositoryId())
+                || !item.issue().ref().equals(evidence.issue().ref()) || evidence.state() != WorkTicket.State.OPEN
+                || evidence.ticketDigest() == null) return refused("readmission_requires_open_ticket", item);
+        if (request.confirmed() == null || !request.confirmed().equals(WorkTicketClosure.deliveries(facts))
+                || !WorkClosureSafety.idle(c, observed.source(), facts, request.confirmed()))
+            return refused("readmission_unavailable", item);
+        var policy = fresh.policy();
+        if (policy.selected() == null) return refused(policy.reason(), item);
+        if ("off".equals(policy.effective().get(WorkPolicy.Phase.INTAKE))) return refused("intake_off", item);
+        if ("off".equals(policy.effective().get(WorkPolicy.Phase.SPEC))) return refused("spec_off", item);
+        if (fresh.progress().usageUnknown()) return refused("run_usage_unknown", item);
+        if (fresh.progress().limitReached(policy.limits(), "intake") != null) return refused("policy_cap_reached", item);
+        if (fresh.preparation() != null) {
+            if (observed.artifacts().failure() != null) return refused(observed.artifacts().failure(), item);
+            // Reusing a preparation can reach build in the readmission transaction.
+            if ("off".equals(policy.effective().get(WorkPolicy.Phase.PLAN))) return refused("plan_off", item);
+            if ("off".equals(policy.effective().get(WorkPolicy.Phase.BUILD))) return refused("build_off", item);
+            if (fresh.progress().limitReached(policy.limits(), "build") != null) return refused("policy_cap_reached", item);
+        }
         return null;
     }
 
