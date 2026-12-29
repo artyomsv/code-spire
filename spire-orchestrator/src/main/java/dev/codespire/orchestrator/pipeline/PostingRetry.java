@@ -16,7 +16,14 @@ public class PostingRetry {
     public record Binding(String reviewId, String head, String runToken, Integer revision) {}
 
     public static final class Refused extends RuntimeException {
-        Refused(String reason) { super(reason); }
+        private final String operatorMessage;
+
+        Refused(String reason) {
+            super(reason);
+            operatorMessage = reason;
+        }
+
+        public String operatorMessage() { return operatorMessage; }
     }
 
     static final String STALE = "This posting failure is no longer current. Refresh the review.";

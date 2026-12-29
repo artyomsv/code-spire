@@ -34,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  */
 @QuarkusTest
 class PostPendingStoreIT {
+    @Inject HeldPosts held;
 
     private static final String COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
@@ -110,15 +111,15 @@ class PostPendingStoreIT {
     }
 
     @Test
-    void restartedSchedulerDispatchesHeldPostOnceAtLongRefusalDeadline() {
+    void restartedSchedulerRecoversAnAcknowledgedCommandWithNoResult() {
         var post = start(fixtureId);
         var run = PostRun.of(post);
         assertTrue(store.hold(post));
         store.dispatched(run);
         var due = java.time.Instant.parse("2099-12-24T12:01:00Z");
-        assertTrue(store.schedule(run, 2, due, "content_creation"));
+        assertTrue(store.schedule(run, 2, new PostPendingStore.Pause(due, "content_creation")));
         var emitted = new java.util.ArrayList<dev.codespire.contract.command.ActionCommand>();
-        for (var time : List.of(due.minusMillis(1), due, due.plusSeconds(120))) {
+        for (var time : List.of(due.minusMillis(1), due, due.plusSeconds(119), due.plusSeconds(120))) {
             var scheduler = new ReviewRetryScheduler();
             scheduler.clock = java.time.Clock.fixed(time, java.time.ZoneOffset.UTC);
             scheduler.posts = store;
@@ -143,7 +144,8 @@ class PostPendingStoreIT {
             };
             scheduler.dispatchDueRetries();
             assertEquals(time.isBefore(due) ? List.of()
-                    : List.of(post.withScmCredential("TEST-fresh").withDispatchRevision(1)), emitted);
+                    : java.util.Collections.nCopies(time.isBefore(due.plusSeconds(120)) ? 1 : 2,
+                            post.withScmCredential("TEST-fresh").withDispatchRevision(1)), emitted);
         }
     }
 
@@ -156,12 +158,12 @@ class PostPendingStoreIT {
         var due = java.time.Instant.parse("2099-12-24T12:01:00Z");
         projection.pace(new dev.codespire.contract.event.IntegrationEvent.PostProgress(
                 fixtureId, COMMIT, run.token(), 1, 0, due));
-        assertTrue(store.schedule(run, 2, due.minusSeconds(30), "content_creation"));
+        assertTrue(store.schedule(run, 2, new PostPendingStore.Pause(due.minusSeconds(30), "content_creation")));
         assertFalse(projection.claimDueRetries(due.minusMillis(1)).contains(fixtureId));
         assertEquals(2, claim(fixtureId, due).revision());
         store.dispatched(run);
         var later = due.plusSeconds(86400);
-        assertTrue(store.fail(run, "TEST exhausted", later, "content_creation"));
+        assertTrue(store.fail(run, "TEST exhausted", new PostPendingStore.Pause(later, "content_creation")));
         assertFalse(projection.claimDueRetries(later.plusSeconds(1)).contains(fixtureId));
         try (var c = dataSource.getConnection();
              var ps = c.prepareStatement("SELECT post_wait_reason, post_resume_at FROM review_status WHERE review_id = ?")) {
@@ -178,7 +180,10 @@ class PostPendingStoreIT {
     void crashRollsBackProjectionWritesAndReplayRetiresOnce() throws Exception {
         var post = start(fixtureId);
         var run = PostRun.of(post);
+        projection.setNote(fixtureId, "TEST partial review");
         assertTrue(store.hold(post));
+        store.schedule(run, 2, new PostPendingStore.Pause(java.time.Instant.now(), "backoff"));
+        store.dispatched(run);
         Runnable writes = () -> {
             projection.appendEvent(fixtureId, "result", "CommentsPosted", "TEST");
             projection.recordPosted(fixtureId, COMMIT, "review:1", run.token());
@@ -190,12 +195,21 @@ class PostPendingStoreIT {
             }));
             assertTrue(store.pending(run));
             assertEquals(0, completions());
-            projection.projectCompletion(fixtureId, COMMIT, "review:1", 1);
+            projection.projectCompletion(fixtureId, new dev.codespire.contract.event.DomainEvent.ReviewCompleted(
+                    COMMIT, "review:1"), 1);
             assertEquals("reviewing", status());
             store.complete(run, writes);
             store.complete(run, writes);
             assertEquals(1, completions());
             assertEquals("completed", status());
+            try (Connection c = dataSource.getConnection();
+                 PreparedStatement ps = c.prepareStatement("SELECT note FROM review_status WHERE review_id=?")) {
+                ps.setString(1, fixtureId);
+                try (ResultSet rows = ps.executeQuery()) {
+                    assertTrue(rows.next());
+                    assertEquals("TEST partial review", rows.getString(1));
+                }
+            }
             assertTrue(store.heldFor(run).isEmpty());
         } finally {
             try (Connection c = dataSource.getConnection();
@@ -218,6 +232,23 @@ class PostPendingStoreIT {
         assertEquals("cancelled", status());
         assertTrue(store.heldFor(run).isEmpty());
         assertEquals(0, completions());
+    }
+
+    @Test
+    void failedAggregateAppendRollsBackThePhaseAndKeepsItsLease() throws Exception {
+        PostComments post = start(fixtureId);
+        PostRun run = PostRun.of(post);
+        assertTrue(store.hold(post));
+        store.dispatched(run);
+        assertThrows(IllegalStateException.class, () -> store.terminal(run, new PostPendingStore.Failure("failed"),
+                new dev.codespire.orchestrator.lifecycle.ReviewLifecycleService() {
+                    @Override public List<dev.codespire.contract.event.DomainEvent> handle(
+                            String id, dev.codespire.contract.command.RecordCommand command) {
+                        throw new IllegalStateException("TEST append failed");
+                    }
+                }));
+        assertTrue(store.pending(run));
+        assertTrue(store.current(claim(fixtureId, java.time.Instant.now().plusSeconds(180))));
     }
 
     private String status() throws Exception {
@@ -251,12 +282,12 @@ class PostPendingStoreIT {
         assertTrue(store.fail(run, "Posting failed"));
         assertFalse(store.pending(run));
         assertTrue(store.reached(id, COMMIT));
-        assertFalse(store.schedule(run, 2, java.time.Instant.now(), "backoff"));
+        assertFalse(store.schedule(run, 2, new PostPendingStore.Pause(java.time.Instant.now(), "backoff")));
         assertEquals(Optional.of(sent.withScmCredential(null)), store.heldFor(run));
         String column = stored(id).orElseThrow();
-        assertTrue(store.readable(id, COMMIT, run.token(), column));
-        assertFalse(store.readable(id, COMMIT, "TEST-another-run", column));
-        assertFalse(store.readable(id, COMMIT, run.token(), "TEST-invalid"));
+        assertTrue(held.readable(new PostRun(id, COMMIT, run.token()), column));
+        assertFalse(held.readable(new PostRun(id, COMMIT, "TEST-another-run"), column));
+        assertFalse(held.readable(new PostRun(id, COMMIT, run.token()), "TEST-invalid"));
         assertFalse(column.contains("TEST-plain-finding"));
         String json = encryption.decryptString(column, id);
         assertFalse(json.contains("TEST-credential"));
@@ -277,7 +308,7 @@ class PostPendingStoreIT {
         assertFalse(store.hold(old));
         assertFalse(store.hold(post(id, current.token(), "replay")));
         assertFalse(store.fail(previous, "late"));
-        assertFalse(store.schedule(previous, 2, java.time.Instant.now(), "backoff"));
+        assertFalse(store.schedule(previous, 2, new PostPendingStore.Pause(java.time.Instant.now(), "backoff")));
         store.done(previous);
         assertTrue(store.heldFor(previous).isEmpty());
         assertEquals(Optional.of(replacement.withScmCredential(null)), store.heldFor(current));
@@ -295,7 +326,7 @@ class PostPendingStoreIT {
         store.dispatched(run);
         assertEquals(1, store.failureAttempt(run));
         java.time.Instant due = java.time.Instant.now().plusSeconds(3600);
-        assertTrue(store.schedule(run, 2, due, "backoff"));
+        assertTrue(store.schedule(run, 2, new PostPendingStore.Pause(due, "backoff")));
         assertEquals(0, store.failureAttempt(run));
         ReviewProjection.RetryClaim first = claim(id, due.plusSeconds(1));
         assertTrue(store.current(first));

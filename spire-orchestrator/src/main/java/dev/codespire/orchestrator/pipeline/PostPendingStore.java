@@ -22,8 +22,7 @@ import java.util.Optional;
 @ApplicationScoped
 public class PostPendingStore {
     @Inject DataSource dataSource;
-    @Inject EncryptionService encryption;
-    @Inject ObjectMapper mapper;
+    @Inject HeldPosts held;
     @Inject ReviewRoundLock rounds;
     @Inject DueRetries retries;
 
@@ -34,28 +33,28 @@ public class PostPendingStore {
         });
     }
 
-    /** The deadline covers a crash before broker acknowledgement. A replay cannot replace the first answer. */
+    /** The deadline covers a crash before the worker result arrives. A replay cannot replace the first answer. */
     boolean hold(PostComments post) {
         PostRun run = PostRun.of(post);
         if (run.token() == null) throw new IllegalStateException("Missing posting run token");
-        String encrypted = write(post.withScmCredential(null));
+        String encrypted = held.write(post.withScmCredential(null));
         return update(run, """
                 WITH won AS (
                     UPDATE review_status SET post_state = 'pending', retry_at = now() + interval '2 minutes'
                      WHERE review_id = ? AND commit_sha = ? AND run_token = ? AND post_state IS NULL
                        AND archived_at IS NULL
-                    RETURNING review_id, commit_sha, run_token
+                    RETURNING review_id, commit_sha, run_token, note
                 )
-                INSERT INTO review_post_pending (review_id, commit_sha, run_token, post)
-                SELECT review_id, commit_sha, run_token, ? FROM won
+                INSERT INTO review_post_pending (review_id, commit_sha, run_token, post, outcome_note)
+                SELECT review_id, commit_sha, run_token, ?, note FROM won
                 ON CONFLICT (review_id) DO UPDATE SET commit_sha = EXCLUDED.commit_sha,
-                    run_token = EXCLUDED.run_token, post = EXCLUDED.post, created_at = now()
+                    run_token = EXCLUDED.run_token, post = EXCLUDED.post, outcome_note = EXCLUDED.outcome_note, created_at = now()
                 """, ps -> ps.setString(4, encrypted));
     }
 
     void dispatched(PostRun run) {
         update(run, """
-                UPDATE review_status SET retry_at = NULL, post_wait_reason = NULL, post_resume_at = NULL
+                UPDATE review_status SET post_wait_reason = NULL, post_resume_at = NULL
                  WHERE review_id = ? AND commit_sha = ? AND run_token = ? AND post_state = 'pending'
                 """, ps -> {});
     }
@@ -79,6 +78,9 @@ public class PostPendingStore {
         update(run, """
                 WITH finished AS (
                     UPDATE review_status SET post_state = 'posted', retry_at = NULL, post_wait_reason = NULL, post_resume_at = NULL,
+                           note = (SELECT outcome_note FROM review_post_pending p
+                                   WHERE (p.review_id, p.commit_sha, p.run_token) =
+                                         (review_status.review_id, review_status.commit_sha, review_status.run_token)),
                            status = 'completed', stage = %d, updated_at = now()
                      WHERE review_id = ? AND commit_sha = ? AND run_token = ? AND post_state = 'pending'
                     RETURNING review_id, commit_sha, run_token
@@ -88,7 +90,9 @@ public class PostPendingStore {
                 """.formatted(dev.codespire.orchestrator.readmodel.ReviewProjection.STAGE_DONE), ps -> {});
     }
 
-    boolean schedule(PostRun run, int attempt, java.time.Instant due, String reason) {
+    record Pause(java.time.Instant due, String reason) {}
+
+    boolean schedule(PostRun run, int attempt, Pause pause) {
         return update(run, """
                 WITH target AS (SELECT ?::text AS id, ?::text AS head, ?::text AS token)
                 UPDATE review_status SET post_revision = post_revision + 1, attempt = ?,
@@ -99,17 +103,30 @@ public class PostPendingStore {
                    AND run_token = target.token AND post_state = 'pending' AND archived_at IS NULL
                 """, ps -> {
             ps.setInt(4, attempt);
-            ps.setTimestamp(5, java.sql.Timestamp.from(due));
-            ps.setTimestamp(6, java.sql.Timestamp.from(due));
-            ps.setString(7, reason);
+            ps.setTimestamp(5, java.sql.Timestamp.from(pause.due()));
+            ps.setTimestamp(6, java.sql.Timestamp.from(pause.due()));
+            ps.setString(7, pause.reason());
         });
     }
 
     boolean fail(PostRun run, String note) {
-        return fail(run, note, null, null);
+        return fail(run, note, new Pause(null, null));
     }
 
-    boolean fail(PostRun run, String note, java.time.Instant due, String reason) {
+    record Failure(String note, Pause pause) {
+        Failure(String note) { this(note, new Pause(null, null)); }
+    }
+
+    @jakarta.transaction.Transactional
+    public void terminal(PostRun run, Failure failure, dev.codespire.orchestrator.lifecycle.ReviewLifecycleService lifecycle) {
+        if (!fail(run, failure.note(), failure.pause())) return;
+        if (lifecycle.handle(run.reviewId(), new dev.codespire.contract.command.RecordCommand.RecordFailure(
+                run.commit(), "post-comments", false)).isEmpty()) {
+            throw new IllegalStateException("The round no longer accepts posting failure");
+        }
+    }
+
+    boolean fail(PostRun run, String note, Pause pause) {
         return update(run, """
                 WITH target AS (SELECT ?::text AS id, ?::text AS head, ?::text AS token)
                 UPDATE review_status SET post_state = 'failed', status = 'failed', retry_at = NULL,
@@ -118,8 +135,8 @@ public class PostPendingStore {
                   FROM target WHERE review_id = target.id AND commit_sha = target.head
                    AND run_token = target.token AND post_state = 'pending'
                 """, ps -> {
-            ps.setString(4, reason);
-            ps.setTimestamp(5, due == null ? null : java.sql.Timestamp.from(due));
+            ps.setString(4, pause.reason());
+            ps.setTimestamp(5, pause.due() == null ? null : java.sql.Timestamp.from(pause.due()));
             ps.setString(6, note);
         });
     }
@@ -172,7 +189,7 @@ public class PostPendingStore {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("""
                      SELECT attempt FROM review_status WHERE review_id = ? AND commit_sha = ? AND run_token = ?
-                       AND post_state = 'pending' AND retry_at IS NULL
+                       AND post_state = 'pending' AND post_wait_reason IS NULL
                      """)) {
             run.bind(ps);
             try (ResultSet rs = ps.executeQuery()) {
@@ -225,7 +242,7 @@ public class PostPendingStore {
         } catch (SQLException e) {
             throw new IllegalStateException("Could not check posting failure", e);
         }
-        requirePost(run, false);
+        held.requirePost(run, HeldPosts.HELD);
     }
 
     /** The phase transition, locked ciphertext validation and aggregate append commit together.
@@ -248,84 +265,18 @@ public class PostPendingStore {
         } catch (SQLException e) {
             throw new IllegalStateException("Could not resume posting", e);
         }
-        requirePost(run, true);
+        held.requirePost(run, HeldPosts.LOCK_HELD);
         transition.accept(round);
     }
 
-    private void requirePost(PostRun run, boolean lock) {
-        try {
-            if (heldFor(run, lock).isEmpty()) throw new PostingRetry.Refused(PostingRetry.MISSING);
-        } catch (Unreadable unreadable) {
-            throw new PostingRetry.Refused(PostingRetry.UNREADABLE);
-        }
-    }
+    static final class Unreadable extends RuntimeException {}
 
-    /** Empty means missing. A malformed, substituted or credential-bearing command is never dispatched. */
     Optional<PostComments> heldFor(PostRun run) {
-        return heldFor(run, false);
-    }
-
-    private static final String HELD = """
-            SELECT post FROM review_post_pending WHERE review_id = ? AND commit_sha = ? AND run_token = ?
-            """;
-    private static final String LOCK_HELD = HELD + " FOR UPDATE";
-
-    private Optional<PostComments> heldFor(PostRun run, boolean lock) {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(lock ? LOCK_HELD : HELD)) {
-            run.bind(ps);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(read(run, rs.getString(1))) : Optional.empty();
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("Could not access stored post", e);
-        }
+        return held.heldFor(run);
     }
 
     public String unavailableReason(PostingRetry.Binding binding) {
-        try {
-            requirePost(new PostRun(binding.reviewId(), binding.head(), binding.runToken()), false);
-            return null;
-        } catch (PostingRetry.Refused refused) {
-            return refused.getMessage();
-        }
-    }
-
-    static final class Unreadable extends RuntimeException {
-    }
-
-    /** Validate the failed header's hold without exposing its contents to the work-item API. */
-    public boolean readable(String review, String head, String token, String stored) {
-        if (stored == null || token == null) return false;
-        try {
-            read(new PostRun(review, head, token), stored);
-            return true;
-        } catch (Unreadable invalid) {
-            return false;
-        }
-    }
-
-    private PostComments read(PostRun run, String stored) {
-        try {
-            String json = encryption.decryptString(stored, run.reviewId());
-            if (mapper.readValue(json, ActionCommand.class) instanceof PostComments post
-                    && run.reviewId().equals(ReviewIds.reviewId(post.repo(), post.prId()))
-                    && run.equals(PostRun.of(post)) && post.scmCredential() == null && post.findings() != null) {
-                return post;
-            }
-        } catch (JsonProcessingException | RuntimeException invalid) {
-            // Parser diagnostics can contain source. Never pass them to the operator or log.
-        }
-        throw new Unreadable();
-    }
-
-    private String write(PostComments post) {
-        try {
-            return encryption.encryptString(mapper.writerFor(ActionCommand.class).writeValueAsString(post),
-                    post.reviewId());
-        } catch (JsonProcessingException e) {
-            throw new java.io.UncheckedIOException(e);
-        }
+        return held.unavailableReason(binding);
     }
 
     private interface Binder {

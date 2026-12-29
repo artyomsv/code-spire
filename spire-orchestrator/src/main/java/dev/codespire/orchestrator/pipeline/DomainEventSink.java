@@ -60,7 +60,7 @@ public class DomainEventSink {
         // initial "reviewing" is set by IntegrationSaga, so it's not re-applied here.
         switch (envelope.payload()) {
             case DomainEvent.ReviewCompleted e ->
-                    projection.projectCompletion(reviewId, e.commit(), e.summaryCommentId(), envelope.sequence());
+                    projection.projectCompletion(reviewId, e, envelope.sequence());
             // Not updateStatus: a cap refusal is terminal through this same event, and 'refused' is a
             // read-model refinement of it that must not be coarsened back (see projectTerminalFailure).
             case DomainEvent.ReviewFailedTerminally failure -> {

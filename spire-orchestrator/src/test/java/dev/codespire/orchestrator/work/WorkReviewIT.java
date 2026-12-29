@@ -204,6 +204,9 @@ class WorkReviewIT extends WorkPreparedFixture {
             ps.setString(4,encryption.encryptString(json,review));
             ps.executeUpdate();
         }
+        execute("UPDATE review_status SET run_round=NULL WHERE review_id=?",review);
+        assertEquals("review_post_unavailable",resource.get(id).reason());
+        execute("UPDATE review_status SET run_round=1 WHERE review_id=?",review);
         waiting(id,"review_post_failed");
         var view=resource.get(id);
         assertEquals("review_post_failed",view.reason());

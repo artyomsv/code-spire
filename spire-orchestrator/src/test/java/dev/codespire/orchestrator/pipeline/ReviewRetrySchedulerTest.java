@@ -61,7 +61,7 @@ class ReviewRetrySchedulerTest {
         var due = Instant.parse("2026-12-24T12:01:00Z");
         var held = post().withScmCredential(null);
         for (var now : List.of(due.minusMillis(1), due)) {
-            var restarted = scheduler(Optional.of(held));
+            var restarted = scheduler(held);
             restarted.clock = java.time.Clock.fixed(now, java.time.ZoneOffset.UTC);
             restarted.projection = new ReviewProjection() {
                 @Override public List<RetryClaim> claimRuns(Instant at) {
@@ -78,7 +78,7 @@ class ReviewRetrySchedulerTest {
 
     @Test
     void aClaimFromAnotherRoundOnThisHeadNeverDispatches() {
-        var scheduler = scheduler(Optional.of(post()));
+        var scheduler = scheduler(post());
         scheduler.projection = new ReviewProjection() {
             @Override public List<RetryClaim> claimRuns(Instant now) {
                 return List.of(new RetryClaim(REVIEW_ID, COMMIT, RUN_TOKEN, "pending", null, 4, 2));
@@ -94,7 +94,7 @@ class ReviewRetrySchedulerTest {
     void aHeldPostOfThisRunIsSentAgainWithTheCredentialOfNow() {
         ActionCommand.PostComments held = post().withScmCredential(null);
 
-        scheduler(Optional.of(held)).dispatchDueRetries();
+        scheduler(held).dispatchDueRetries();
 
         ActionCommand.PostComments sent = assertInstanceOf(ActionCommand.PostComments.class, emitted.getFirst());
         assertEquals(1, emitted.size(), "the post alone: no FetchDiff starts the review again");
@@ -109,7 +109,7 @@ class ReviewRetrySchedulerTest {
     void aHeldPostOfACancelledReviewIsDroppedNotSent() {
         status = ReviewState.Status.CANCELLED;
 
-        scheduler(Optional.of(post())).dispatchDueRetries();
+        scheduler(post()).dispatchDueRetries();
 
         assertTrue(emitted.isEmpty(), "nothing is posted on a closed pull request: " + emitted);
         assertEquals(List.of(REVIEW_ID), released);
@@ -120,7 +120,7 @@ class ReviewRetrySchedulerTest {
     void aHeldPostOfAnotherHeadIsDroppedNotSent() {
         currentCommit = "fedcba9876543210fedcba9876543210fedcba98";
 
-        scheduler(Optional.of(post())).dispatchDueRetries();
+        scheduler(post()).dispatchDueRetries();
 
         assertTrue(emitted.isEmpty(), emitted.toString());
         assertEquals(List.of(REVIEW_ID), released);
@@ -129,7 +129,7 @@ class ReviewRetrySchedulerTest {
     @Test
     void onlyAPrePostRetryStartsFromTheDiff() {
         phase = null;
-        scheduler(Optional.empty()).dispatchDueRetries();
+        scheduler(null).dispatchDueRetries();
 
         ActionCommand.FetchDiff fetch = assertInstanceOf(ActionCommand.FetchDiff.class, emitted.getFirst());
         assertEquals(1, emitted.size());
@@ -142,16 +142,16 @@ class ReviewRetrySchedulerTest {
     void sendsTheRetryOfAHeaderWithNoRound() {
         claimedRound = 0;
         phase = null;
-        scheduler(Optional.empty()).dispatchDueRetries();
+        scheduler(null).dispatchDueRetries();
         assertEquals(currentRound, assertInstanceOf(ActionCommand.FetchDiff.class, emitted.getFirst()).run());
     }
 
     @Test
     void sendsNothingWhenTheRoundIsReplacedBeforeTheLock() {
         beforeLock = () -> currentRound = 2;
-        scheduler(Optional.of(post())).dispatchDueRetries();
+        scheduler(post()).dispatchDueRetries();
         phase = null;
-        scheduler(Optional.empty()).dispatchDueRetries();
+        scheduler(null).dispatchDueRetries();
         assertTrue(emitted.isEmpty());
         assertTrue(released.isEmpty());
         assertTrue(deferred.isEmpty());
@@ -159,7 +159,7 @@ class ReviewRetrySchedulerTest {
 
     @Test
     void keepsARetryThatCouldNotBePutBackForTheNextSweep() {
-        var scheduler = scheduler(Optional.empty());
+        var scheduler = scheduler(null);
         beforeLock = () -> { throw new IllegalStateException("TEST no lock"); };
         var first = new RetryClaim(REVIEW_ID, COMMIT, RUN_TOKEN, null, null);
         var second = new RetryClaim(ReviewIds.reviewId(REPO, 8L), COMMIT, RUN_TOKEN, null, null, 0, 1);
@@ -182,14 +182,14 @@ class ReviewRetrySchedulerTest {
     void doesNotPutASentRetryBackWhenTheLockFailsToEnd() {
         phase = null;
         afterLock = () -> { throw new IllegalStateException("TEST lock release failed"); };
-        scheduler(Optional.empty()).dispatchDueRetries();
+        scheduler(null).dispatchDueRetries();
         assertEquals(1, emitted.size());
         assertTrue(deferred.isEmpty());
     }
 
     @Test
     void missingPayloadEndsTheRunWithoutGeneration() {
-        scheduler(Optional.empty()).dispatchDueRetries();
+        scheduler(null).dispatchDueRetries();
         assertTrue(emitted.isEmpty());
         assertTrue(failures.getFirst().contains("missing"));
         assertInstanceOf(RecordCommand.RecordFailure.class, recorded.getFirst());
@@ -199,7 +199,7 @@ class ReviewRetrySchedulerTest {
     @Test
     void unreadablePayloadDoesNotRestartGeneration() {
         readFailure = new PostPendingStore.Unreadable();
-        scheduler(Optional.empty()).dispatchDueRetries();
+        scheduler(null).dispatchDueRetries();
         assertTrue(emitted.isEmpty());
         assertTrue(failures.getFirst().contains("unreadable"));
         assertTrue(deferred.isEmpty());
@@ -208,7 +208,7 @@ class ReviewRetrySchedulerTest {
     @Test
     void transientStorageFailureRestoresOnlyTheClaimedRun() {
         readFailure = new IllegalStateException("database offline");
-        scheduler(Optional.empty()).dispatchDueRetries();
+        scheduler(null).dispatchDueRetries();
         assertEquals(List.of(new RetryClaim(REVIEW_ID, COMMIT, RUN_TOKEN, phase, null, 0, claimedRound)), deferred);
         assertTrue(emitted.isEmpty());
         assertTrue(failures.isEmpty());
@@ -217,7 +217,7 @@ class ReviewRetrySchedulerTest {
     @Test
     void replacementOnSameHeadInvalidatesTheClaim() {
         token = "replacement";
-        scheduler(Optional.of(post())).dispatchDueRetries();
+        scheduler(post()).dispatchDueRetries();
         assertTrue(emitted.isEmpty());
         assertTrue(asked.isEmpty());
         assertTrue(released.isEmpty());
@@ -229,7 +229,7 @@ class ReviewRetrySchedulerTest {
                 .withRunToken(RUN_TOKEN);
     }
 
-    private ReviewRetryScheduler scheduler(Optional<ActionCommand.PostComments> held) {
+    private ReviewRetryScheduler scheduler(ActionCommand.PostComments held) {
         ReviewRetryScheduler scheduler = new ReviewRetryScheduler();
         scheduler.projection = projection();
         scheduler.workerCredentials = new WorkerCredentials() {
@@ -269,7 +269,7 @@ class ReviewRetrySchedulerTest {
         };
     }
 
-    private PostPendingStore store(Optional<ActionCommand.PostComments> held) {
+    private PostPendingStore store(ActionCommand.PostComments held) {
         return new PostPendingStore() {
             @Override void underLock(String id, Runnable work) {
                 beforeLock.run();
@@ -284,11 +284,11 @@ class ReviewRetrySchedulerTest {
             Optional<ActionCommand.PostComments> heldFor(PostRun run) {
                 asked.add(run.reviewId() + "|" + run.commit() + "|" + run.token());
                 if (readFailure != null) throw readFailure;
-                return held;
+                return Optional.ofNullable(held);
             }
 
             @Override
-            boolean fail(PostRun run, String note) {
+            boolean fail(PostRun run, String note, Pause pause) {
                 failures.add(note);
                 return true;
             }
@@ -300,7 +300,8 @@ class ReviewRetrySchedulerTest {
             @Override
             public List<DomainEvent> handle(String id, RecordCommand command) {
                 recorded.add(command);
-                return List.of();
+                return command instanceof RecordCommand.RecordFailure failure
+                        ? List.of(new DomainEvent.ReviewFailedTerminally(failure.commit(), failure.phase())) : List.of();
             }
 
             @Override

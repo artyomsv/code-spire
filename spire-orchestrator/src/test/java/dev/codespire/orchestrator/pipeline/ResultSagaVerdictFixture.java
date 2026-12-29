@@ -89,7 +89,8 @@ class ResultSagaVerdictFixture {
             @Override
             public List<DomainEvent> handle(String reviewId, RecordCommand command) {
                 handledCommands.add(command);
-                return List.of();
+                return command instanceof RecordCommand.RecordFailure failure
+                        ? List.of(new DomainEvent.ReviewFailedTerminally(failure.commit(), failure.phase())) : List.of();
             }
 
             @Override

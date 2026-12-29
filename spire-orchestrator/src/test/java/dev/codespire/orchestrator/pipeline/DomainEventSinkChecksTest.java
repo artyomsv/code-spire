@@ -75,8 +75,8 @@ class DomainEventSinkChecksTest {
             }
 
             @Override
-            public void projectCompletion(String reviewId, String commit, String summary, long sequence) {
-                statuses.add(commit + "/" + summary + "@" + sequence);
+            public void projectCompletion(String reviewId, dev.codespire.contract.event.DomainEvent.ReviewCompleted event, long sequence) {
+                statuses.add(event.commit() + "/" + event.summaryCommentId() + "@" + sequence);
             }
 
             @Override

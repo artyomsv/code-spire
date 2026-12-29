@@ -144,10 +144,7 @@ public class ReviewRetryScheduler {
     }
 
     private void fail(PostRun run, String note) {
-        if (posts.fail(run, note)) {
-            lifecycle.handle(run.reviewId(), new dev.codespire.contract.command.RecordCommand.RecordFailure(
-                    run.commit(), "post-comments", false));
-        }
+        posts.terminal(run, new PostPendingStore.Failure(note), lifecycle);
     }
 
     /** "8s" / "2m 30s", for the retry's note: read by an operator wondering why nothing is happening yet. */

@@ -35,7 +35,7 @@ public class WorkReviewStatusReader {
     private static final String WITH_EVIDENCE = HEADER + DETAILS + SOURCE;
     private static final String LOCKED = WITH_EVIDENCE + " FOR SHARE";
 
-    @Inject dev.codespire.orchestrator.pipeline.PostPendingStore posts;
+    @Inject dev.codespire.orchestrator.pipeline.HeldPosts posts;
 
     /** The repository's "Block approval at" (V115): the level the land gate counts open findings at. */
     @Inject dev.codespire.orchestrator.repository.RepositoryRegistry repositories;
@@ -72,7 +72,7 @@ public class WorkReviewStatusReader {
         WorkExecution execution = item.progress().execution();
         if ("review".equals(item.phase()) && "active".equals(item.workflowStatus())
                 && execution != null && execution.pullRequest() != null) {
-            Observation current = observe(item, false);
+            Observation current = observe(item, DISPLAY);
             if (posting(current.reason()) || posting(item.reason())) {
                 return new Display(current.reason() == null ? "review_result_pending" : current.reason(),
                         current.postNextAttemptAt());
@@ -91,7 +91,7 @@ public class WorkReviewStatusReader {
         if (result.round() >= minimumRound) {
             if (result.reason() != null) return result;
             // A delayed terminal event can mark the new header completed before this round posts.
-            var state = lifecycle.currentState(result.review());
+            dev.codespire.contract.lifecycle.ReviewState state = lifecycle.currentState(result.review());
             if (state.round() == result.round() && state.status() == dev.codespire.contract.lifecycle.ReviewState.Status.COMPLETED
                     && item.progress().execution().head().equals(state.currentCommit())) return result;
         }
@@ -100,36 +100,35 @@ public class WorkReviewStatusReader {
     }
 
     Observation now(WorkItemEvent item) {
-        return observe(item, true);
+        return observe(item, WITH_EVIDENCE);
     }
 
-    private Observation observe(WorkItemEvent item, boolean evidence) {
+    private Observation observe(WorkItemEvent item, String query) {
         try (Connection c = dataSource.getConnection()) {
-            return read(c, item, evidence, false);
+            return read(c, item, query);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 
     /** Whether a later round runs, or was asked for. A delayed result of the round before can say completed on its row. */
     boolean superseded(Observation posted) {
-        var state = lifecycle.currentState(posted.review());
+        dev.codespire.contract.lifecycle.ReviewState state = lifecycle.currentState(posted.review());
         return state.isReviewing() || state.round() > posted.round();
     }
 
     /** {@link #now} under a share lock on the row, held until the caller's transaction ends. */
     Observation locked(Connection c, WorkItemEvent item) throws SQLException {
-        return read(c, item, true, true);
+        return read(c, item, LOCKED);
     }
 
-    private Observation read(Connection c, WorkItemEvent item, boolean evidence, boolean lock) throws SQLException {
-        String query = lock ? LOCKED : evidence ? WITH_EVIDENCE : DISPLAY;
+    private Observation read(Connection c, WorkItemEvent item, String query) throws SQLException {
         WorkExecution execution = item.progress().execution();
         try (PreparedStatement ps = c.prepareStatement(query)) {
             ps.setObject(1, item.repositoryId());
             ps.setLong(2, execution.pullRequest().number());
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) return new Observation(null, null, null, "review_result_pending", null, 0, false, null);
-                String reason = reasonOf(rs, execution.head(), evidence);
-                var next = posting(reason) && "pending".equals(rs.getString("post_state"))
+                String reason = reasonOf(rs, execution.head(), query);
+                java.time.Instant next = posting(reason) && "pending".equals(rs.getString("post_state"))
                         ? rs.getTimestamp("post_resume_at").toInstant() : null;
                 return new Observation(rs.getString("review_id"), rs.getString("workspace"), rs.getString("slug"),
                         reason, rs.getString("run_token"), rs.getInt("run_round"), open(rs), next);
@@ -137,14 +136,16 @@ public class WorkReviewStatusReader {
         }
     }
 
-    private String reasonOf(ResultSet rs, String head, boolean evidence) throws SQLException {
+    private String reasonOf(ResultSet rs, String head, String query) throws SQLException {
         // A review of this head that is still running, or that failed, says so: "the review and its posted
         // result do not both cover this build" is true then, and told the operator nothing (item #41).
         String status = rs.getString("status");
         if (!head.equals(rs.getString("commit_sha"))) return "review_head_not_observed";
         if ("failed".equals(status)) {
             if (!"failed".equals(rs.getString("post_state"))) return "review_failed";
-            return posts.readable(rs.getString("review_id"), head, rs.getString("run_token"), rs.getString("held_post"))
+            return open(rs) && rs.getInt("run_round") > 0 && rs.getTimestamp("retry_at") == null
+                    && posts.readable(new dev.codespire.orchestrator.pipeline.PostRun(
+                            rs.getString("review_id"), head, rs.getString("run_token")), rs.getString("held_post"))
                     ? "review_post_failed" : "review_post_unavailable";
         }
         // retry_at also holds a dispatch lease. Only a scheduled posting pause has a visible deadline.
@@ -166,7 +167,7 @@ public class WorkReviewStatusReader {
         if (!head.equals(rs.getString("last_posted_commit"))) return "review_head_not_observed";
         if (rs.getBoolean("degraded")) return "review_result_pending";
         if (!open(rs)) return "review_pr_not_open";
-        return !evidence || evidenceReadable(rs) ? null : "review_evidence_unreadable";
+        return DISPLAY.equals(query) || evidenceReadable(rs) ? null : "review_evidence_unreadable";
     }
 
     private static boolean open(ResultSet rs) throws SQLException {

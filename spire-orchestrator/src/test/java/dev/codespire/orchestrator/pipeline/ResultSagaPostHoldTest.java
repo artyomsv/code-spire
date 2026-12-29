@@ -384,17 +384,17 @@ class ResultSagaPostHoldTest {
         }
 
         @Override
-        boolean fail(PostRun run, String note, java.time.Instant due, String reason) {
-            deadline = due;
-            waitReason = reason;
+        boolean fail(PostRun run, String note, Pause pause) {
+            deadline = pause.due();
+            waitReason = pause.reason();
             failures.add(note);
             return true;
         }
 
         @Override
-        boolean schedule(PostRun run, int attempt, java.time.Instant due, String reason) {
-            deadline = due;
-            waitReason = reason;
+        boolean schedule(PostRun run, int attempt, Pause pause) {
+            deadline = pause.due();
+            waitReason = pause.reason();
             scheduled.add(attempt);
             return true;
         }

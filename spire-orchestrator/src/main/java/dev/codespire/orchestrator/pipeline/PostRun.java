@@ -6,7 +6,7 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 
 /** Identity shared by a held command and the worker's acknowledgement or failure. */
-record PostRun(String reviewId, String commit, String token) {
+public record PostRun(String reviewId, String commit, String token) {
     static PostRun of(PostComments post) {
         return new PostRun(post.reviewId(), post.commit(), post.runToken());
     }

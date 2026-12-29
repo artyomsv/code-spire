@@ -16,16 +16,21 @@ import jakarta.ws.rs.core.Response;
 public class PostingRetryResource {
     @Inject PostingRetry retry;
 
+    public static class Address {
+        @PathParam("workspace") public String workspace;
+        @PathParam("slug") public String slug;
+        @PathParam("pr") public long pr;
+    }
+
     @POST
     @Consumes(MediaType.APPLICATION_JSON)
-    public Response retry(@PathParam("workspace") String workspace, @PathParam("slug") String slug,
-                          @PathParam("pr") long pr, PostingRetry.Binding expected) {
+    public Response retry(@jakarta.ws.rs.BeanParam Address address, PostingRetry.Binding expected) {
         try {
-            retry.retry(new RepoRef(workspace, slug), pr, expected);
+            retry.retry(new RepoRef(address.workspace, address.slug), address.pr, expected);
             return Response.accepted().build();
         } catch (PostingRetry.Refused refused) {
             return Response.status(Response.Status.CONFLICT).type(MediaType.TEXT_PLAIN)
-                    .entity(refused.getMessage()).build();
+                    .entity(refused.operatorMessage()).build();
         }
     }
 }

@@ -30,7 +30,8 @@ final class PostDelivery {
         Optional<String> credential = saga.workerCredentials.packForReview(post.reviewId());
         if (credential.isEmpty()) {
             saga.timeline.record("result", "skipped:PostComments", post.reviewId(), "Provider unavailable");
-            if (store != null) fail(PostRun.of(post), "Review posting failed because the provider is unavailable.");
+            if (store != null) store.terminal(PostRun.of(post), new PostPendingStore.Failure(
+                    "Review posting failed because the provider is unavailable."), saga.lifecycle);
             return false;
         }
         saga.commands.emit(post.withScmCredential(credential.orElseThrow()));
@@ -59,7 +60,7 @@ final class PostDelivery {
         }
         String reason = failure.contentCreationLimited() ? "content_creation" : "backoff";
         if (failure.retryable() && attempt < budget && saga.workerCredentials.packForReview(run.reviewId()).isPresent()) {
-            store.schedule(run, attempt + 1, due, reason);
+            store.schedule(run, attempt + 1, new PostPendingStore.Pause(due, reason));
         } else {
             String note = failure.retryable() && attempt >= budget
                     ? "Review posting failed after " + attempt + " attempts. Automatic retries have stopped."
@@ -69,19 +70,9 @@ final class PostDelivery {
                         ? "Content creation limited. Automatic retries stopped. Retry posting after the wait."
                         : "Content creation limited. No smaller submission is available. Retry posting after the limit resets.";
             }
-            fail(run, note, due, reason);
+            store.terminal(run, new PostPendingStore.Failure(note, new PostPendingStore.Pause(due, reason)), saga.lifecycle);
         }
         if (failure.credentialRejected()) saga.markCredentialRejected(run.reviewId());
-    }
-
-    private void fail(PostRun run, String note) {
-        fail(run, note, null, null);
-    }
-
-    private void fail(PostRun run, String note, Instant due, String reason) {
-        if (store.fail(run, note, due, reason)) {
-            saga.lifecycle.handle(run.reviewId(), new RecordCommand.RecordFailure(run.commit(), "post-comments", false));
-        }
     }
 
     void posted(CommentsPosted e) {
@@ -91,7 +82,7 @@ final class PostDelivery {
             return;
         }
         if (!store.revision(run, e.dispatchRevision()) || !store.pending(run)) return;
-        var state = saga.lifecycle.currentState(e.reviewId());
+        dev.codespire.contract.lifecycle.ReviewState state = saga.lifecycle.currentState(e.reviewId());
         if (!state.isReviewing() || !e.commit().equals(state.currentCommit())) return;
         store.complete(run, () -> project(e));
     }
