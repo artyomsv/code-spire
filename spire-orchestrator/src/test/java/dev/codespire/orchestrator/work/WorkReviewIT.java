@@ -144,6 +144,11 @@ class WorkReviewIT extends WorkPreparedFixture {
         assertEquals(1,count("SELECT count(*) FROM review_status WHERE review_id=? AND post_wait_reason='pacing'",review));
         waiting(id,"review_post_pacing");
         assertEquals(due,resource.get(id).postNextAttemptAt());
+        var params = new WorkItemListParams();
+        params.repo = repository.toString();
+        var listed = resource.list(params).items().stream().filter(row -> id.equals(row.id())).findFirst().orElseThrow();
+        assertEquals("review_post_pacing", listed.reason());
+        assertNull(listed.postNextAttemptAt(), "the list uses the newest event without reading the live deadline");
         execute("UPDATE review_status SET status='completed',post_state='posted',retry_at=NULL,post_resume_at=NULL,post_wait_reason=NULL WHERE review_id=?",review);
         assertNull(resource.get(id).postNextAttemptAt());
         observer.advance(id);
