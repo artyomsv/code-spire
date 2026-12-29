@@ -278,10 +278,10 @@ public class ReviewWorker {
             CommentSink commentSink = clients.comments();
             PullRequest pr = diffSource.fetchPullRequest(command.repo(), command.prId());
             if (!Commits.matches(pr.headCommit(), command.commit())) {
-                LOG.infof("Abandoning PostComments for %s: PR head moved past %s",
-                        command.reviewId(), command.commit());
+                LOG.infof("Abandoning PostComments for %s: PR head moved past %s", command.reviewId(), command.commit());
                 return;
             }
+            if (!PostingRound.admits(idempotency, command)) return;
             // The target head this review saw, so the next round knows whether the base moved back (PR #535).
             new ReviewBase(idempotency, diffSource, ReviewBase.Target.of(command.reviewId(), pr)).remember(command.commit());
             // Anchors are resolved against the diff — one more idempotent GET.

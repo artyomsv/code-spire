@@ -53,7 +53,7 @@ That is so when no wait for the checks was stored; the sweep goes on with a stor
 retry of the older round could go on in its place. While the review worker is still the older version, its late diff or context has no round
 and is taken as the current one's. A due retry that could not be sent and not be put back (the database is down) is kept in memory for the next
 sweep, so a stop of the orchestrator at that moment loses it, and a person must Re-run.
-The claims of the review worker have the round since 2026-12-29. Tests with an in-memory store prove that a late answer and a late review of the
+The claims of the review worker have the round since 2026-12-29, and an older round's post that comes after a newer one is dropped. Tests with an in-memory store prove that a late answer and a late review of the
 older round are not used by the new one. No real worker ran two rounds at the same time. The older review itself can still reach the forge
 when its post was already on its way: then the pull request shows both, and the new round posts its own.
 

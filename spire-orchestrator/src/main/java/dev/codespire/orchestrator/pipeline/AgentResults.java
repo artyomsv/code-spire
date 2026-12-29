@@ -281,8 +281,7 @@ public class AgentResults {
             return;
         }
         Optional<String> scm = workerCredentials.packForReview(key.reviewId());
-        if (scm.isEmpty()) {
-            // The lease lapses and the sweep sends it again once the account is back.
+        if (scm.isEmpty()) { // the lease lapses, and the sweep sends it again once the account is back
             timeline.record("result", "skipped:MergeFindings", key.reviewId(), "no enabled SCM provider");
             return;
         }

@@ -1,5 +1,6 @@
 package dev.codespire.contract.lifecycle;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.command.RecordCommand.ContinueReview;
 import dev.codespire.contract.command.RecordCommand.RequestReview;
 import dev.codespire.contract.command.RecordCommand.RestartReview;
@@ -41,6 +42,14 @@ class ReviewLifecycleClaimRoundTest {
                 requested("c1", PUSH));
         assertEquals(2, back.claimRound("c1"));
         assertEquals(0, back.claimRound("c2"));
+    }
+
+    /** An answer from before the upgrade is under the shared claims, whatever asked for it. */
+    @Test
+    void aFreshRoundFromBeforeTheFieldSharesTheClaims() throws Exception {
+        ReviewRequested stored = new ObjectMapper().readValue("{\"commit\":\"c1\",\"trigger\":\"rerun\"}", ReviewRequested.class);
+        assertEquals(RequestReview.TRIGGER_RERUN, stored.trigger());
+        assertEquals(0, fold(stored, requested("c2", PUSH), requested("c1", PUSH)).claimRound("c1"));
     }
 
     @Test

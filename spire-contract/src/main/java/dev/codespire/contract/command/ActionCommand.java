@@ -222,26 +222,6 @@ public sealed interface ActionCommand {
             agents = agents == null ? ReviewAgents.DEFAULT : agents;
         }
 
-        // 15-arg: on the claims that every round of the commit shares (an orchestrator from before claim rounds).
-        public GenerateReview(String reviewId, RepoRef repo, long prId, String commit, String contextRef,
-                              int attempt, String providerOverride, String scmCredential,
-                              String llmCredential, PriorRun priorRun,
-                              PromptTemplate reviewPrompt, PromptTemplate reconcilePrompt,
-                              LensAdditions lensAdditions, ReviewAgents agents, ReviewRound reviewRound) {
-            this(reviewId, repo, prId, commit, contextRef, attempt, providerOverride, scmCredential, llmCredential,
-                    priorRun, reviewPrompt, reconcilePrompt, lensAdditions, agents, reviewRound, 0);
-        }
-
-        // 14-arg: without the review round (an orchestrator from before rounds; reviewed as today).
-        public GenerateReview(String reviewId, RepoRef repo, long prId, String commit, String contextRef,
-                              int attempt, String providerOverride, String scmCredential,
-                              String llmCredential, PriorRun priorRun,
-                              PromptTemplate reviewPrompt, PromptTemplate reconcilePrompt,
-                              LensAdditions lensAdditions, ReviewAgents agents) {
-            this(reviewId, repo, prId, commit, contextRef, attempt, providerOverride,
-                    scmCredential, llmCredential, priorRun, reviewPrompt, reconcilePrompt, lensAdditions, agents, null);
-        }
-
         // 13-arg: lens additions without the agents' settings (the default).
         public GenerateReview(String reviewId, RepoRef repo, long prId, String commit, String contextRef,
                               int attempt, String providerOverride, String scmCredential,
@@ -249,7 +229,7 @@ public sealed interface ActionCommand {
                               PromptTemplate reviewPrompt, PromptTemplate reconcilePrompt,
                               LensAdditions lensAdditions) {
             this(reviewId, repo, prId, commit, contextRef, attempt, providerOverride,
-                    scmCredential, llmCredential, priorRun, reviewPrompt, reconcilePrompt, lensAdditions, null);
+                    scmCredential, llmCredential, priorRun, reviewPrompt, reconcilePrompt, lensAdditions, null, null, 0);
         }
 
         // 12-arg: prompt overrides without lens additions.
@@ -393,22 +373,7 @@ public sealed interface ActionCommand {
         public MergeFindings(String reviewId, RepoRef repo, long prId, String commit, int run, List<String> answered,
                              List<FailedAgent> failed, PriorRun priorRun, List<FindingVerdict> verdicts,
                              String scmCredential) {
-            this(reviewId, repo, prId, commit, run, answered, failed, priorRun, verdicts, scmCredential, false);
-        }
-
-        /** On the claims that every round of the commit shares (an orchestrator from before claim rounds). */
-        public MergeFindings(String reviewId, RepoRef repo, long prId, String commit, int run, List<String> answered,
-                             List<FailedAgent> failed, PriorRun priorRun, List<FindingVerdict> verdicts,
-                             String scmCredential, boolean harness, ReviewRound reviewRound) {
-            this(reviewId, repo, prId, commit, run, answered, failed, priorRun, verdicts, scmCredential, harness,
-                    reviewRound, 0);
-        }
-
-        /** Without the review round (an orchestrator from before rounds; merged as today). */
-        public MergeFindings(String reviewId, RepoRef repo, long prId, String commit, int run, List<String> answered,
-                             List<FailedAgent> failed, PriorRun priorRun, List<FindingVerdict> verdicts,
-                             String scmCredential, boolean harness) {
-            this(reviewId, repo, prId, commit, run, answered, failed, priorRun, verdicts, scmCredential, harness, null);
+            this(reviewId, repo, prId, commit, run, answered, failed, priorRun, verdicts, scmCredential, false, null, 0);
         }
 
         /**
@@ -445,7 +410,9 @@ public sealed interface ActionCommand {
      *
      * <p>{@code verdictLabels} is the repository's "Verdict labels" setting (V120): when true, after the native
      * review is posted the worker sets one {@code review: } label from {@code assessment}. Null (a command recorded
-     * before the field existed) is off.
+     * before the field existed) is off. {@code declined} are the pull request's declined findings (slice 3), which the
+     * body names so an approval says what it rests on. {@code claimRound} 0 (an orchestrator from before it) is the
+     * claims that every round of the commit shares, on the other commands too.
      */
     record PostComments(String reviewId, RepoRef repo, long prId, String commit,
                         ReviewResult findings, String scmCredential,
@@ -459,29 +426,6 @@ public sealed interface ActionCommand {
             declined = declined == null ? List.of() : List.copyOf(declined);
         }
 
-        /**
-         * Records from before slice 3: the body lists no declined finding. {@code declined} are the pull request's
-         * declined findings, which the posted body names so an approval says what it rests on.
-         */
-        public PostComments(String reviewId, RepoRef repo, long prId, String commit,
-                            ReviewResult findings, String scmCredential,
-                            List<FindingVerdict> verdicts, String priorSummaryRef, int suppressedCount,
-                            ReviewVerdict assessment, ReviewVerdict verdict, Boolean reviewerMayApprove,
-                            String runToken, Boolean verdictLabels) {
-            this(reviewId, repo, prId, commit, findings, scmCredential, verdicts, priorSummaryRef,
-                    suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels, List.of());
-        }
-
-        /** On the claims that every round of the commit shares (an orchestrator from before claim rounds). */
-        public PostComments(String reviewId, RepoRef repo, long prId, String commit,
-                            ReviewResult findings, String scmCredential,
-                            List<FindingVerdict> verdicts, String priorSummaryRef, int suppressedCount,
-                            ReviewVerdict assessment, ReviewVerdict verdict, Boolean reviewerMayApprove,
-                            String runToken, Boolean verdictLabels, List<DecidedFinding> declined) {
-            this(reviewId, repo, prId, commit, findings, scmCredential, verdicts, priorSummaryRef,
-                    suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels, declined, 0);
-        }
-
         /** The pull request's declined findings for the body (slice 3), enumerated once, next to the record. */
         public PostComments withDeclined(List<DecidedFinding> replacement) {
             return new PostComments(reviewId, repo, prId, commit, findings, scmCredential, verdicts,
@@ -491,13 +435,13 @@ public sealed interface ActionCommand {
 
         public PostComments(String reviewId, RepoRef repo, long prId, String commit,
                             ReviewResult findings, String scmCredential) {
-            this(reviewId, repo, prId, commit, findings, scmCredential, List.of(), null, 0, null, null, null, null);
+            this(reviewId, repo, prId, commit, findings, scmCredential, List.of(), null);
         }
 
         public PostComments(String reviewId, RepoRef repo, long prId, String commit,
                             ReviewResult findings, String scmCredential,
                             List<FindingVerdict> verdicts, String priorSummaryRef) {
-            this(reviewId, repo, prId, commit, findings, scmCredential, verdicts, priorSummaryRef, 0, null, null, null, null);
+            this(reviewId, repo, prId, commit, findings, scmCredential, verdicts, priorSummaryRef, 0);
         }
 
         /** Call sites and in-flight records from before the verdict fields existed (D10). */
@@ -505,26 +449,7 @@ public sealed interface ActionCommand {
                             ReviewResult findings, String scmCredential,
                             List<FindingVerdict> verdicts, String priorSummaryRef, int suppressedCount) {
             this(reviewId, repo, prId, commit, findings, scmCredential, verdicts, priorSummaryRef,
-                    suppressedCount, null, null, null, null);
-        }
-
-        /** Records from before the run token existed: the worker posts without a run marker. */
-        public PostComments(String reviewId, RepoRef repo, long prId, String commit,
-                            ReviewResult findings, String scmCredential,
-                            List<FindingVerdict> verdicts, String priorSummaryRef, int suppressedCount,
-                            ReviewVerdict assessment, ReviewVerdict verdict, Boolean reviewerMayApprove) {
-            this(reviewId, repo, prId, commit, findings, scmCredential, verdicts, priorSummaryRef,
-                    suppressedCount, assessment, verdict, reviewerMayApprove, null);
-        }
-
-        /** Records from before "Verdict labels" existed (V120): no label is set. */
-        public PostComments(String reviewId, RepoRef repo, long prId, String commit,
-                            ReviewResult findings, String scmCredential,
-                            List<FindingVerdict> verdicts, String priorSummaryRef, int suppressedCount,
-                            ReviewVerdict assessment, ReviewVerdict verdict, Boolean reviewerMayApprove,
-                            String runToken) {
-            this(reviewId, repo, prId, commit, findings, scmCredential, verdicts, priorSummaryRef,
-                    suppressedCount, assessment, verdict, reviewerMayApprove, runToken, null);
+                    suppressedCount, null, null, null, null, null, List.of(), 0);
         }
 
         /**

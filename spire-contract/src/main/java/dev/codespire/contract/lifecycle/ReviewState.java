@@ -102,7 +102,8 @@ public record ReviewState(String reviewId,
 
     /**
      * Whose claims the worker uses for {@code commit}: those since the last round that started afresh on it, or 0 when
-     * none did. An older round's command has a lower number, so nothing it stores late is found by the newer round.
+     * none did. Only a fresh start moves it, so what an older round stores late is not found by the fresh one. A push back
+     * to the commit shares the number of the last fresh round, and finds what that round stored.
      */
     public int claimRound(String commit) {
         return claimRounds.getOrDefault(commit, 0);

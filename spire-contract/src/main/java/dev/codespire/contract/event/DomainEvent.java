@@ -1,5 +1,6 @@
 package dev.codespire.contract.event;
 
+import dev.codespire.contract.command.RecordCommand.RequestReview;
 import dev.codespire.contract.review.Decline;
 import dev.codespire.contract.review.Severity;
 import dev.codespire.contract.scm.ThreadRef;
@@ -10,7 +11,17 @@ import dev.codespire.contract.scm.ThreadRef;
  */
 public sealed interface DomainEvent {
 
-    record ReviewRequested(String commit, String trigger) implements DomainEvent {
+    /**
+     * {@code ownClaims}: the worker keeps this round's claims apart from those of earlier rounds of the commit
+     * (artyomsv/code-spire#783). False for a push, and for an event from before the field: that round's answers are under
+     * the claims every round of the commit shares, and must be found there.
+     */
+    record ReviewRequested(String commit, String trigger, boolean ownClaims) implements DomainEvent {
+
+        /** A round requested now: its trigger says whether it starts afresh. */
+        public ReviewRequested(String commit, String trigger) {
+            this(commit, trigger, RequestReview.startsAfresh(trigger));
+        }
     }
 
     /** A newer commit arrived mid-run; the old run is abandoned (workers pre-check staleness, ADR-013). */

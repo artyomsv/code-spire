@@ -1,6 +1,7 @@
 package dev.codespire.worker.pipeline;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.ActionCommand.MergeFindings;
 import dev.codespire.contract.event.IntegrationEvent;
 import dev.codespire.contract.event.IntegrationEvent.FindingsMerged;
@@ -9,6 +10,7 @@ import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.encryption.EncryptionService;
+import dev.codespire.worker.adapters.WorkerScmClients;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -35,12 +37,16 @@ class MergeWorkerReconcileTest {
 
     /** A merge worker whose store holds one agent answer and fails the reconcile read with {@code fault}. */
     private MergeWorker workerFailingWith(IllegalStateException fault) {
-        InMemoryIdempotency idempotency = new InMemoryIdempotency() {
+        return workerWith(new InMemoryIdempotency() {
             @Override
             public String payload(String reviewId, String commit, String anchorKey) {
                 throw fault;
             }
-        };
+        });
+    }
+
+    /** A merge worker on a store that then holds one agent answer. */
+    private MergeWorker workerWith(InMemoryIdempotency idempotency) {
         ObjectMapper mapper = new ObjectMapper();
         AgentReviewWorker agentReviews = new AgentReviewWorker();
         agentReviews.encryption = new EncryptionService(EncryptionService.generateKeysetBase64());
@@ -59,26 +65,48 @@ class MergeWorkerReconcileTest {
                 emitted.add(event);
             }
         };
+        worker.scm = new WorkerScmClients() {
+            @Override
+            public Clients forCommand(ActionCommand command) {
+                return new Clients(null, new ReviewWorkerTest.RecordingSink());
+            }
+        };
         return worker;
     }
 
     /** The lead stored its reconcile in the claims of its round, so the merge looks there (artyomsv/code-spire#783). */
     @Test
-    void readsTheReconcileOfItsClaimRound() {
-        List<String> read = new ArrayList<>();
-        MergeWorker worker = workerFailingWith(new UnreadablePayloadException("TEST"));
-        InMemoryIdempotency stored = (InMemoryIdempotency) worker.idempotency;
-        worker.idempotency = new InMemoryIdempotency() {
-            @Override
-            public String payload(String reviewId, String commit, String anchorKey) {
-                read.add(commit + " " + anchorKey);
-                return stored.payload(reviewId, commit, anchorKey);
-            }
-        };
+    void theMergeNamesTheFilesThatItsOwnReconcileCut() throws Exception {
+        MergeWorker worker = workerWith(new InMemoryIdempotency());
+        storeReconcile(worker, COMMIT, "src/OlderRound.java");
+        storeReconcile(worker, COMMIT + "#3", "src/OwnRound.java");
 
         worker.merge(MERGE.withClaimRound(3));
 
-        assertEquals(List.of(COMMIT + "#3 " + ReconcileCall.RECONCILE_KEY), read);
+        assertMergedWithout("src/OwnRound.java");
+    }
+
+    /** A worker from before claim rounds made the call: a cut review must not look complete, or it can approve. */
+    @Test
+    void aReconcileUnderTheSharedClaimsStillMarksTheReviewAsCut() throws Exception {
+        MergeWorker worker = workerWith(new InMemoryIdempotency());
+        storeReconcile(worker, COMMIT, "src/Cut.java");
+
+        worker.merge(MERGE.withClaimRound(3));
+
+        assertMergedWithout("src/Cut.java");
+    }
+
+    private static void storeReconcile(MergeWorker worker, String space, String omitted) throws Exception {
+        worker.idempotency.markPosted(REVIEW_ID, space, ReconcileCall.RECONCILE_KEY, worker.mapper.writeValueAsString(
+                new ReconcileCall.ReconcileOutcome(List.of(), null, true, List.of(omitted), List.of())));
+    }
+
+    private void assertMergedWithout(String omitted) {
+        FindingsMerged merged = assertInstanceOf(FindingsMerged.class, emitted.getLast());
+        assertEquals(List.of("security"), merged.answered());
+        assertTrue(merged.result().truncated());
+        assertEquals(List.of(omitted), merged.result().omittedFiles());
     }
 
     @Test

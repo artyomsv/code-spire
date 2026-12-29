@@ -6052,11 +6052,15 @@ This is the path that was left in the review worker (artyomsv/code-spire#783). T
 of the older round could claim again after that. Now a round that starts afresh on a commit has claims of its own: `GenerateReview`,
 `MergeFindings` and `PostComments` name the round (`claimRound`, folded by the aggregate from the triggers), and the worker keeps the claims under
 the commit and that round (`ClaimSpace`). A push back to a commit still finds the answer that was paid for. The removal stays, for a worker of
-an older version. Also, a run token that cannot be read now fails the step, which is then replayed. Before, the post went out with no token
-and counted as the current round's.
+an older version. A post of an older round that is sent again after a newer one posted writes nothing (`PostingRound`). The token and the claim
+round are read before a result is applied. A token that cannot be read stops the post; before, it went out with no token and counted as the
+current round's. Such a result is in the dead-letter queue: restore the database connection and replay it there.
 
-**Upgrading.** No setting and no migration. Roll the orchestrator, then the review worker. The protection starts when both are new. A Re-run or
-a Continue that is at work during the upgrade can call the model once more, because its first answer is under the old claims.
+**Upgrading.** No setting and no migration. Roll the review worker first, then the orchestrator: only a new orchestrator gives a round its own
+claims (`ReviewRequested.ownClaims`), and a new worker understands them. A round that was requested before the upgrade keeps the shared claims,
+so its paid answer is found. When both roll at the same time, a round that the old worker starts for the new orchestrator can pay once more
+or repeat a comment. Roll both back together: an old orchestrator names no round, and a new worker then takes its Re-run of a commit that a
+later round posted on for an older one, and posts nothing.
 
 ## The browser asks for the dashboard page again (2026-12-29)
 

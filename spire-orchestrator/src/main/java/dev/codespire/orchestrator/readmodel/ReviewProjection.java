@@ -1616,8 +1616,7 @@ public class ReviewProjection {
     private static final String NEW_RUN_TOKEN = "md5(random()::text || clock_timestamp()::text)";
 
     /**
-     * The token of the row's current run, for {@code PostComments.runToken}: a claimed run and a re-run
-     * start one, a retry continues one. Empty for a row written before V89 that has not run since.
+     * The current run's token: a claim and a re-run start one, a retry continues one. Empty for a row from before V89.
      */
     public Optional<String> runTokenOf(String reviewId) {
         try (Connection c = dataSource.getConnection();
@@ -1628,7 +1627,8 @@ public class ReviewProjection {
             }
         } catch (SQLException e) {
             // Not "no token": a post without one counts as the current run's, whichever run it is of.
-            throw new IllegalStateException("The run token of " + reviewId + " could not be read", e);
+            throw new IllegalStateException("The run token of " + reviewId + " could not be read; check the database"
+                    + " connection, then replay the dead-lettered result", e);
         }
     }
 

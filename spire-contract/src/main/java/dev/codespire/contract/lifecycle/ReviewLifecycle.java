@@ -201,7 +201,7 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
     private static ReviewState requested(ReviewState state, ReviewRequested e) {
         ReviewState next = with(state, Status.REVIEWING, e.commit(), state.reviewedCommits(), state.summaryCommentId(),
                 state.threads()).nextRound().withCancelReason(null).withRunTrigger(e.trigger());
-        return RequestReview.startsAfresh(e.trigger()) ? next.withClaimRound(e.commit()) : next;
+        return e.ownClaims() ? next.withClaimRound(e.commit()) : next;
     }
 
     private static ReviewState with(ReviewState s, Status status, String currentCommit,

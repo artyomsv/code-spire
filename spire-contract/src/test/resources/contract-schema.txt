@@ -38,7 +38,7 @@ ReviewCancelled(reason: java.lang.String)
 ReviewCompleted(commit: java.lang.String, summaryCommentId: java.lang.String)
 ReviewFailedTerminally(commit: java.lang.String, phase: java.lang.String)
 ReviewOutcomeRecorded(commit: java.lang.String, findingsCount: int, summaryDigest: java.lang.String)
-ReviewRequested(commit: java.lang.String, trigger: java.lang.String)
+ReviewRequested(commit: java.lang.String, trigger: java.lang.String, ownClaims: boolean)
 ReviewSuperseded(commit: java.lang.String)
 ThreadOpened(threadRef: dev.codespire.contract.scm.ThreadRef, parentCommentId: java.lang.String)
 

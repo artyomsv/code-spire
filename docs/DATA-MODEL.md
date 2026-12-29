@@ -847,7 +847,8 @@ Operational state (not projections — ADR-013 guards):
 - `comment_idempotency(review_id TEXT, commit TEXT, anchor_key TEXT, posted_ref TEXT NULL,
   posted_at TIMESTAMPTZ NULL, attempt INT NULL, PRIMARY KEY(review_id, commit, anchor_key))` — owned by
   `spire-review-worker` (`comment_id` was renamed `posted_ref` by V4). `commit` is `<commit>#<round>` for the model calls and the post
-  of a round that started afresh on a commit (`ClaimSpace`, artyomsv/code-spire#783). Row inserted **before** the external post;
+  of a round that started afresh on a commit (`ClaimSpace`, artyomsv/code-spire#783), and `<commit>#posting` for the rounds that
+  posted on it (`PostingRound`). Row inserted **before** the external post;
   `posted_ref` filled on success. A row that holds a review payload rather than a ref (`LLM`, `LLM@<head>`,
   `LLM:reconcile`, `harness:prepare#`, `harness:finish#`, `harness:declined#`) is Tink-sealed, AAD
   `review_id|commit|anchor_key` (`SealedPayloads`, artyomsv/code-spire#529); a plain JSON row from before reads as it
