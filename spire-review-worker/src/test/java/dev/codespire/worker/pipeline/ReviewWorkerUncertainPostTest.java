@@ -177,7 +177,7 @@ class ReviewWorkerUncertainPostTest {
         sink.reviewFailures.add(ioFailure());
         fx.postOneFinding(sink);
         assertEquals(1, sink.looks, "a review without comments is whole at once");
-        assertEquals(List.of("inline", "body"), sink.calls);
+        assertEquals(List.of("inline"), sink.calls);
         assertEquals("rv-saved", fx.lastCommentsPosted().reviewRef());
     }
 

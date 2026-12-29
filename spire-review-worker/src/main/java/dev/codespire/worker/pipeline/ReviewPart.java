@@ -25,6 +25,7 @@ final class ReviewPart {
         public ReviewVerdict posting;
         public boolean bodyOnly;
         public Integer writeRevision;
+        public boolean awaitingConfirmation;
         public int fallbackToBodyPart;
         public PostedReview accepted;
         public Map<String, String> threads = new LinkedHashMap<>();

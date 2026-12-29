@@ -81,8 +81,8 @@ final class UncertainPostFixture {
     /** Restore the point after acceptance but before the thread or result was saved. */
     void forgetTheThread() {
         ReviewPart part = part();
-        var receipt = part.receipt;
-        var accepted = receipt.accepted;
+        ReviewPart.Receipt receipt = part.receipt;
+        dev.codespire.contract.scm.PostedReview accepted = receipt.accepted;
         receipt.accepted = new dev.codespire.contract.scm.PostedReview(accepted.reviewRef(), accepted.verdict(), Map.of());
         receipt.threads.clear();
         receipt.inline.clear();

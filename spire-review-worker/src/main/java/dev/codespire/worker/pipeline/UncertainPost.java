@@ -112,6 +112,20 @@ final class UncertainPost {
         }
     }
 
+    /** A provider message can quote source. Retain the failing stack without its message or cause. */
+    static Throwable diagnostic(Throwable failure) {
+        RuntimeException safe = new RuntimeException(failure.getClass().getName());
+        safe.setStackTrace(failure.getStackTrace());
+        return safe;
+    }
+
+    static boolean limited(Throwable failure) {
+        for (Throwable t = failure; t != null && t.getCause() != t; t = t.getCause()) {
+            if (t instanceof ScmApiException api && api.isRateLimited()) return true;
+        }
+        return false;
+    }
+
     static String safeMessage(Throwable failure) {
         if (failure instanceof Retryable || failure instanceof Refused) return failure.getMessage();
         if (failure instanceof ScmApiException api) return "Review posting failed (HTTP " + api.status() + ")";
@@ -150,6 +164,7 @@ final class UncertainPost {
     PostedReview settle(RuntimeException failure, Search search) {
         LOG.infof("review %s: the forge did not confirm the review with its threads (%s) — looking for it",
                 search.reviewId(), reason(failure));
+        if (limited(failure)) throw failure;
         long deadline = nanoTime.getAsLong() + Duration.ofMillis(LlmTimeoutBudget.REVIEW_LOOK_MS).toNanos();
         Looks looks = new Looks(search, failure);
         long waitMs = firstWaitMs;
@@ -210,6 +225,10 @@ final class UncertainPost {
             } catch (RuntimeException e) {
                 if (e instanceof ReviewThreadsUnread confirmed) {
                     keep(confirmed.review());
+                }
+                if (limited(e)) {
+                    if (held != null) throw new ReviewThreadsUnread(held, e);
+                    throw e;
                 }
                 unread = e;
                 LOG.warnf("review %s: look %d of %d for the posted review failed: %s", search.reviewId(), number, LOOKS,

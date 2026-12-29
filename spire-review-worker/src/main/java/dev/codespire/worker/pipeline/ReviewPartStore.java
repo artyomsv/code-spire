@@ -9,6 +9,8 @@ import java.sql.SQLException;
 
 /** Separate from the resettable anchor slots. Completed results must survive a forced re-run. */
 class ReviewPartStore {
+    static final class Busy extends RuntimeException {}
+
     record Key(String reviewId, String head, String token, int part) {
         String aad() {
             return AgentReviewWorker.aad(reviewId, head, "review-part:" + part + ":" + token);
@@ -36,9 +38,9 @@ class ReviewPartStore {
             c.setAutoCommit(false);
             try (PreparedStatement ps = c.prepareStatement("SELECT pg_try_advisory_xact_lock(hashtextextended(?, 0))")) {
                 ps.setString(1, key.aad());
-                try (var rows = ps.executeQuery()) {
+                try (java.sql.ResultSet rows = ps.executeQuery()) {
                     rows.next();
-                    if (!rows.getBoolean(1)) return null;
+                    if (!rows.getBoolean(1)) throw new Busy();
                 }
                 return work.get();
             } finally {
@@ -55,7 +57,7 @@ class ReviewPartStore {
                 SELECT receipt FROM review_part WHERE review_id = ? AND head = ? AND run_token = ? AND part = ?
                 """)) {
             key.bind(ps);
-            try (var rows = ps.executeQuery()) {
+            try (java.sql.ResultSet rows = ps.executeQuery()) {
                 return rows.next() ? encryption.decryptString(rows.getString(1), key.aad()) : null;
             }
         } catch (SQLException e) {

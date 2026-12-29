@@ -126,7 +126,7 @@ class ReviewWorkerKeptReviewTest {
 
     @Test
     void aLimitedLookupKeepsItsDeadlineWithoutResizingThePost() {
-        var forge = new ReviewWorkerTest.RecordingSink() {
+        ReviewWorkerTest.RecordingSink forge = new ReviewWorkerTest.RecordingSink() {
             @Override
             public Optional<PostedReview> findReview(RepoRef repo, long prId, String head, ReviewSubmission review) {
                 throw new GitHubApiException(403, "GET", "/reviews", "TEST-private", true, 7200);
@@ -134,7 +134,7 @@ class ReviewWorkerKeptReviewTest {
         };
         forge.bounded = forge.nativeReviews = true;
         fx.postOneFinding(forge);
-        var failed = assertInstanceOf(ReviewFailed.class, fx.emitted.getLast());
+        ReviewFailed failed = assertInstanceOf(ReviewFailed.class, fx.emitted.getLast());
         assertTrue(failed.retryable());
         assertEquals(7200, failed.retryAfterSeconds());
         assertFalse(failed.contentCreationLimited());

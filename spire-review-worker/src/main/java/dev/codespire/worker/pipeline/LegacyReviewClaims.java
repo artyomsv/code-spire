@@ -1,0 +1,61 @@
+package dev.codespire.worker.pipeline;
+
+import dev.codespire.contract.command.ActionCommand.PostComments;
+import dev.codespire.contract.scm.PostedReview;
+import dev.codespire.worker.pipeline.ReviewPart.Group;
+
+import java.util.List;
+
+/** Resettable slots predate run tokens. Import them only after matching the remote
+ * run header AND its review id, never on a fresh submission to the same head. */
+record LegacyReviewClaims(CommentIdempotencyStore store, PostComments command) {
+    void restoreUntagged(ReviewPart.Receipt receipt) {
+        receipt.bodyOnly = new ReviewForm(store, command).is(ReviewForm.Form.BODY_ONLY);
+        if (store.claim(command.reviewId(), command.commit(), NativeReviewPost.REVIEW_KEY)
+                instanceof CommentIdempotencyStore.Claim.AlreadyPosted old) {
+            receipt.accepted = ReviewMark.parse(old.postedRef());
+        }
+        for (Group group : receipt.groups) {
+            String key = group.anchor().anchorKey();
+            if (store.claim(command.reviewId(), command.commit(), key)
+                    instanceof CommentIdempotencyStore.Claim.AlreadyPosted old) {
+                receipt.threads.put(key, old.postedRef());
+            }
+        }
+    }
+
+    private String read(String key) {
+        return store.payload(command.reviewId(), command.commit(), key);
+    }
+
+    boolean present() {
+        return command.runToken() != null && read(NativeReviewPost.REVIEW_KEY) != null;
+    }
+
+    boolean restore(PostedReview remote, ReviewPart.Receipt receipt) {
+        String mark = read(NativeReviewPost.REVIEW_KEY);
+        if (mark == null || !remote.reviewRef().equals(ReviewMark.parse(mark).reviewRef())) return false;
+        receipt.bodyOnly = new ReviewForm(store, command).is(ReviewForm.Form.BODY_ONLY);
+        for (Group group : receipt.groups) {
+            String key = group.anchor().anchorKey();
+            String thread = read(key);
+            if (thread != null) receipt.threads.putIfAbsent(key, thread);
+        }
+        for (dev.codespire.contract.review.FindingVerdict verdict : command.verdicts()) {
+            if (verdict.threadRef() == null) continue;
+            for (String prefix : List.of("resolve:", "reply:")) {
+                copy(prefix + verdict.threadRef(), prefix + command.runToken() + ":" + verdict.threadRef());
+            }
+        }
+        copy(VerdictLabels.CLAIM_KEY, VerdictLabels.CLAIM_KEY + ":" + command.runToken());
+        return true;
+    }
+
+    private void copy(String oldKey, String newKey) {
+        String value = read(oldKey);
+        if (value != null && store.claim(command.reviewId(), command.commit(), newKey)
+                instanceof CommentIdempotencyStore.Claim.Post) {
+            store.markPosted(command.reviewId(), command.commit(), newKey, value);
+        }
+    }
+}

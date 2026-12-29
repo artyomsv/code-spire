@@ -167,7 +167,7 @@ class ReviewWorkerVerdictLabelTest {
 
     @Test
     void completedRunReplaysAfterAnotherRunOnTheSameHeadWithoutRelabelling() {
-        var command = labelled(ReviewVerdict.APPROVE).withRunToken("first");
+        PostComments command = labelled(ReviewVerdict.APPROVE).withRunToken("first");
         worker.postComments(command);
         CommentsPosted first = posted();
         worker.postComments(command.withRunToken("second"));

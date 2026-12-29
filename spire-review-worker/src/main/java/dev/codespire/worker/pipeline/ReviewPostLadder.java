@@ -38,11 +38,14 @@ final class ReviewPostLadder {
     private boolean refused;
     private boolean bodyOnly;
 
-    ReviewPostLadder(NativeReviewPost.Ports ports, PostComments command, Submissions submissions, ReviewPart part) {
+    record Rung(Submissions submissions, ReviewPart part) {}
+
+    ReviewPostLadder(NativeReviewPost.Ports ports, PostComments command, Rung rung) {
+        ReviewPart part = rung.part();
         this.sink = ports.sink();
         this.uncertain = ports.uncertain();
         this.command = command;
-        this.submissions = submissions;
+        this.submissions = rung.submissions();
         this.part = part;
         // Only the primary receipt owns the plan, including when this ladder posts a continuation.
         this.hasDeliveryPlan = ports.part().receipt.pages != null;

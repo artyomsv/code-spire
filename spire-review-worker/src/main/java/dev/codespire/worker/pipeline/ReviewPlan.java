@@ -42,13 +42,13 @@ final class ReviewPlan {
     }
 
     static List<Group> resolve(PostComments command, Diff diff, List<Finding> unanchored) {
-        var anchored = new LinkedHashMap<String, Group>();
+        LinkedHashMap<String, Group> anchored = new LinkedHashMap<String, Group>();
         for (Finding finding : command.findings().findings()) {
             if (finding.range() == null || finding.path() == null) {
                 unanchored.add(finding);
                 continue;
             }
-            var resolved = Anchors.resolveLine(diff.files(), finding.path(), finding.range().startLine(),
+            java.util.Optional<InlineAnchor> resolved = Anchors.resolveLine(diff.files(), finding.path(), finding.range().startLine(),
                     finding.range().endLine());
             if (resolved.isEmpty()) {
                 unanchored.add(finding);
@@ -66,7 +66,7 @@ final class ReviewPlan {
                 .map(Finding::severity).min(Comparator.naturalOrder()).orElseThrow()));
         String summary = rendering.summary().render(List.of(), List.of());
         int header = summary.indexOf('\n');
-        start(1, NativeReviewPost.withRunMarker(summary.substring(0, header), command.runToken()) + "\n");
+        start(1, ReviewText.withRunMarker(summary.substring(0, header), command.runToken()) + "\n");
         if (command.assessment() != ReviewVerdict.COMMENT) {
             reserveVerdict();
         }
@@ -97,11 +97,11 @@ final class ReviewPlan {
     }
 
     /** Repack only outstanding work. The actual refused count may already be below the prior ceiling. */
-    boolean shrink(ReviewPart.Receipt state, boolean bodyOnly) {
+    boolean shrink(ReviewPart.Receipt state, ReviewPart.Receipt part) {
         int index = state.current - 1;
         pages.addAll(state.pages);
         Page refused = pages.get(index);
-        int count = bodyOnly ? 0 : refused.groups().size();
+        int count = part.bodyOnly ? 0 : refused.groups().size();
         if (count > 1) {
             List<Group> pending = pages.subList(index, pages.size()).stream()
                     .flatMap(page -> page.groups().stream()).toList();
@@ -130,7 +130,7 @@ final class ReviewPlan {
     }
 
     private void reserveVerdict() {
-        remaining -= bytes(NativeReviewPost.withVerdictLine("\n\n", command.assessment())) - 2;
+        remaining -= bytes(ReviewText.withVerdictLine("\n\n", command.assessment())) - 2;
     }
 
     private boolean splitBody(int index, Page page) {
@@ -143,13 +143,36 @@ final class ReviewPlan {
             return false;
         }
         pages.set(index, new Page(page.body().substring(0, cut), page.groups(), offsets.subList(0, keep)));
-        start(pages.size() + 1, continuation(pages.size() + 1));
+        // Insert immediately after the refusal. The next page may begin halfway through
+        // the very entry moved here. No later part has been sent yet.
+        List<Page> tail = new ArrayList<>(pages.subList(index + 1, pages.size()));
+        pages.subList(index + 1, pages.size()).clear();
+        nextBody();
         for (int i = keep; i < offsets.size(); i++) {
             int end = i + 1 == offsets.size() ? page.body().length() : offsets.get(i + 1);
             appendEntry(page.body().substring(offsets.get(i), end));
         }
         finish();
+        for (int i = 0; i < tail.size(); i++) renumber(tail.get(i), index + 2 + i);
         return true;
+    }
+
+    private void nextBody() {
+        start(pages.size() + 1, continuation(pages.size() + 1));
+    }
+
+    private void renumber(Page old, int previous) {
+        int first = pages.size();
+        nextBody();
+        int from = continuation(previous).length();
+        for (int offset : old.entryStarts() == null ? List.<Integer>of() : old.entryStarts()) {
+            split(old.body().substring(from, offset));
+            starts.add(body.length());
+            from = offset;
+        }
+        split(old.body().substring(from));
+        finish();
+        pages.set(first, pages.get(first).withGroups(old.groups()));
     }
 
     /** The accepted body stays intact. Only append failed entries and allocate fresh numbers after the plan. */
@@ -176,9 +199,12 @@ final class ReviewPlan {
                     + (finding.range() == null ? "" : ":" + finding.range().startLine())) + " — ";
             String line = "- " + place
                     + rendering.inline().apply(finding) + "\n";
-            // A code span or fence may cross a page break. Escape markup independently of that context.
-            line = line.replace("<", "&lt;");
             String title = "\n\n" + heading + ":\n";
+            // Preserve literal code in intact entries. A fragment cannot rely on the
+            // previous page's opening fence for sanitization.
+            String escaped = MarkdownHtmlEscape.outsideCode(line);
+            line = bytes(escaped) + bytes(title) + bytes(continuation(number + 1)) <= limits.bodyBytes()
+                    ? escaped : line.replace("<", "&lt;");
             int entryBytes = bytes(line);
             int titleBytes = bytes(title);
             // Move a whole entry if a fresh body can hold it. For larger text use the space here too.
@@ -217,7 +243,7 @@ final class ReviewPlan {
 
     private String continuation(int part) {
         String header = "### Code Spire review continued (" + part + ")";
-        return NativeReviewPost.withRunMarker(header, command.runToken(), part) + "\n\n";
+        return ReviewText.withRunMarker(header, command.runToken(), part) + "\n\n";
     }
 
     private void finish() {
