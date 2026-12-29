@@ -177,8 +177,13 @@ public class ReviewProjection {
             outcomeColumns = "commit_sha = COALESCE(review_status.commit_sha, EXCLUDED.commit_sha),";
         } else if (claimRound == NO_ROUND && "observed".equals(status)) {
             // Check ownership on the locked row. Rotating a run's token would retire its saved post (V201).
-            outcomeColumns = "commit_sha = CASE WHEN review_status.status = 'observed' THEN EXCLUDED.commit_sha "
-                    + "ELSE review_status.commit_sha END,";
+            // claimRepository inserts a received placeholder before the first observation.
+            String unowned = "review_status.status = 'observed' OR (review_status.status = 'received' "
+                    + "AND review_status.run_token IS NULL AND review_status.run_round IS NULL)";
+            outcomeColumns = """
+                    commit_sha = CASE WHEN %1$s THEN EXCLUDED.commit_sha ELSE review_status.commit_sha END,
+                    status = CASE WHEN %1$s THEN EXCLUDED.status ELSE review_status.status END,
+                    """.formatted(unowned);
         } else {
             outcomeColumns = "commit_sha = EXCLUDED.commit_sha, status = EXCLUDED.status, stage = EXCLUDED.stage, attempt = 1, "
                     + "error_detail = NULL, answering = FALSE, retry_at = NULL, "

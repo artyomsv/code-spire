@@ -2299,6 +2299,7 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
   encrypted retention after exhausted retries, fresh credentials on retry and a safe stop after a
   missing or unreadable command. During a posting wait, redeliver an older commit and repeat in
   observe-only mode. Verify that the current post resumes at its original deadline in both cases.
+  For a new observe-only PR, check that the reviews list shows `observed` and tracks the head after a push.
   Check that a same-head Re-run replaces the original hold and that
   late results, cancellations and terminal failures cannot affect the replacement. Verify recovery
   after a failed initial connection for both reviews and standalone comments.
