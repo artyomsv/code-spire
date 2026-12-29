@@ -416,6 +416,7 @@ and appends `ReviewPostingResumed` in the same transaction. A refusal rolls back
 The winner sets `post_state=pending`, `status=reviewing`, `attempt=1`, increments `post_revision`
 and schedules `retry_at` no earlier than `post_resume_at`. The run token, settled part, wait
 reason and worker receipts (including the smaller plan) survive. Completion or replacement retires the matching command.
+A metadata refresh for a previously reviewed commit keeps the current run’s commit, token and posting deadline.
 The scheduler also discards a matching pending command when its round has ended.
 V204 saves the original outcome in `review_post_pending.outcome_note` so completion can restore it. A dispatch lease can outlast the displayed minimum.
 

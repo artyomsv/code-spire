@@ -43,6 +43,29 @@ class PostPendingStoreIT extends PostStoreFixture {
     }
 
     @Test
+    void refreshingAnOlderCommitKeepsTheCurrentPostAndRetryDeadline() {
+        PostComments post = start(fixtureId);
+        PostRun run = PostRun.of(post);
+        assertTrue(store.hold(post));
+        store.dispatched(run);
+        java.time.Instant due = java.time.Instant.parse("2099-12-24T12:01:00Z");
+        assertTrue(store.schedule(run, 2, new PostPendingStore.Pause(due, "content_creation")));
+        String encrypted = stored(fixtureId).orElseThrow();
+
+        projection.refreshHeader(fixtureId, post.repo(), post.prId(), "TEST-updated", "alice", "TEST-id",
+                "feature", "main", "abcdef0123456789abcdef0123456789abcdef01", "https://example.test/pr/7", "github");
+
+        assertEquals(encrypted, stored(fixtureId).orElseThrow());
+        assertFalse(projection.claimDueRetries(due.minusMillis(1)).contains(fixtureId));
+        ReviewProjection.RetryClaim retry = claim(fixtureId, due);
+        assertEquals(COMMIT, retry.commit());
+        assertEquals(run.token(), retry.token());
+        assertEquals("pending", retry.postState());
+        assertEquals(1, retry.revision());
+        assertTrue(store.current(retry));
+    }
+
+    @Test
     void progressSurvivesLeaseRecoveryAndOnlyTheCurrentRevisionCanMoveIt() {
         PostComments sent = start(fixtureId);
         PostRun run = PostRun.of(sent);

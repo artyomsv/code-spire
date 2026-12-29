@@ -171,16 +171,16 @@ public class ReviewProjection {
     private void upsertHeader(String reviewId, RepoRef repo, long prId, String title, String author,
                               String authorId, String sourceBranch, String destBranch, String sha,
                               String htmlUrl, String providerType, String status, int stage, int claimRound) {
-        // A new run clears what the forge held for the previous head (ADR-047) and gets a fresh run_token (runTokenOf);
-        // a refresh keeps the row's token as it keeps its outcome.
+        // A new run clears what the forge held for the previous head (ADR-047) and gets a fresh run_token (runTokenOf).
+        // A refresh can describe an older commit. Keep the commit and token together for posting retries.
         boolean claimRun = claimRound != REFRESH;
         String outcomeColumns = claimRun
-                ? "status = EXCLUDED.status, stage = EXCLUDED.stage, attempt = 1, "
+                ? "commit_sha = EXCLUDED.commit_sha, status = EXCLUDED.status, stage = EXCLUDED.stage, attempt = 1, "
                         + "error_detail = NULL, answering = FALSE, retry_at = NULL, "
                         + "posted_verdict = NULL, posted_review_ref = NULL, posted_review_url = NULL, "
                         + "run_token = EXCLUDED.run_token,"
                         + (claimRound > NO_ROUND ? " run_round = EXCLUDED.run_round," : "")
-                : "";
+                : "commit_sha = COALESCE(review_status.commit_sha, EXCLUDED.commit_sha),";
         String sql = """
                 INSERT INTO review_status (review_id, workspace, slug, pr_id, title, author, author_id,
                         source_branch, dest_branch, commit_sha, html_url, provider_type, status, stage,
@@ -189,7 +189,7 @@ public class ReviewProjection {
                 ON CONFLICT (review_id) DO UPDATE SET
                         title = EXCLUDED.title, author = EXCLUDED.author, author_id = EXCLUDED.author_id,
                         source_branch = EXCLUDED.source_branch, dest_branch = EXCLUDED.dest_branch,
-                        commit_sha = EXCLUDED.commit_sha, html_url = EXCLUDED.html_url,
+                        html_url = EXCLUDED.html_url,
                         provider_type = EXCLUDED.provider_type,
                         %s updated_at = now() %s
                 """.formatted(NEW_RUN_TOKEN, outcomeColumns, claimRound > NO_ROUND ? ONCE_PER_ROUND : "");

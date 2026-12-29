@@ -2297,7 +2297,8 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
   and the recovery explanation after failure with and without a readable saved post.
 - **Recovery of a failed review post** (V201, 2026-12-24). Live verification remains pending for
   encrypted retention after exhausted retries, fresh credentials on retry and a safe stop after a
-  missing or unreadable command. Check that a same-head Re-run replaces the original hold and that
+  missing or unreadable command. Redeliver an older commit during a posting wait and verify that the
+  current post resumes at its original deadline. Check that a same-head Re-run replaces the original hold and that
   late results, cancellations and terminal failures cannot affect the replacement. Verify recovery
   after a failed initial connection for both reviews and standalone comments.
   No live large-review evidence yet. Record the GitHub

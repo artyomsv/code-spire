@@ -11,7 +11,7 @@ UPDATE review_status SET post_state = 'pending'
  WHERE post_state IS NULL AND retry_at IS NOT NULL AND lower(status) = 'reviewing'
    AND note LIKE 'Transient failure at post-comments — retrying%';
 
--- A new header or forced re-run supersedes the previous claim in the same transaction.
+-- Only a new run token supersedes the previous claim. A metadata refresh keeps the token.
 CREATE FUNCTION retire_review_post() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     DELETE FROM review_post_pending
@@ -22,6 +22,6 @@ BEGIN
 END;
 $$;
 
-CREATE TRIGGER retire_review_post BEFORE UPDATE OF commit_sha, run_token ON review_status
-FOR EACH ROW WHEN (OLD.commit_sha IS DISTINCT FROM NEW.commit_sha OR OLD.run_token IS DISTINCT FROM NEW.run_token)
+CREATE TRIGGER retire_review_post BEFORE UPDATE OF run_token ON review_status
+FOR EACH ROW WHEN (OLD.run_token IS DISTINCT FROM NEW.run_token)
 EXECUTE FUNCTION retire_review_post();
