@@ -60,8 +60,20 @@ final class GitHubCheckReruns implements CheckReruns {
             runs.merge(id, stateOf(run, job), GitHubCheckReruns::worse);
         }
         State state = runs.values().stream().reduce(State.POSSIBLE, GitHubCheckReruns::worse);
+        if (state == State.POSSIBLE && !runs.keySet().stream().allMatch(id -> nothingCancelled(repo, id))) return Possible.not(State.IMPOSSIBLE);
         return new Possible(state, state != State.POSSIBLE ? List.of()
                 : runs.keySet().stream().map(id -> new Run(id, attemptOf(read.get(id)))).toList());
+    }
+
+    /** The request starts each failed job of the run and what depends on it, also one that the review gate does not count. */
+    private boolean nothingCancelled(RepoRef repo, String run) {
+        JsonNode page = client.getIdentityJson(actions(repo) + "runs/" + run + "/jobs?filter=latest&per_page=100");
+        JsonNode jobs = page.path("jobs");
+        if (!jobs.isArray() || jobs.isEmpty() || jobs.size() != page.path("total_count").asInt()) return false;
+        for (JsonNode job : jobs) {
+            if ("cancelled".equals(job.path("conclusion").asText(""))) return false;
+        }
+        return true;
     }
 
     private static State worse(State one, State other) {

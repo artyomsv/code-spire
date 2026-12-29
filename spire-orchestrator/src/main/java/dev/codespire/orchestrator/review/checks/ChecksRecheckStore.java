@@ -82,6 +82,29 @@ public class ChecksRecheckStore {
         return move(skipped, Stage.SKIPPED, Stage.REVIVING, ChecksWaitDecision.SWEEP.toSeconds());
     }
 
+    /**
+     * {@link #claimRevival} in the caller's transaction, for a caller that decides under its own locks. After the commit it
+     * finishes with {@link #reviving}; the sweep does it for a caller that stopped.
+     */
+    static boolean claimRevival(Connection c, ChecksWait.Run run) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE review_checks_wait SET state = 'reviving', revival_waits = NULL,"
+                + " next_read_at = now() + make_interval(secs => ?)" + RUN + " AND head_commit = ? AND state = 'skipped'")) {
+            ps.setDouble(1, ChecksWaitDecision.SWEEP.toSeconds());
+            ps.setString(2, run.reviewId());
+            ps.setInt(3, run.round());
+            ps.setString(4, run.head());
+            return ps.executeUpdate() == 1;
+        }
+    }
+
+    /** The claimed revival of the run, or empty when somebody finished it. */
+    Optional<ChecksWait> reviving(ChecksWait.Run run) {
+        return query("SELECT " + COLUMNS + " FROM review_checks_wait" + RUN + " AND state = 'reviving'", statement -> {
+            statement.setString(1, run.reviewId());
+            statement.setInt(2, run.round());
+        }).stream().findFirst();
+    }
+
     /** Fixes how the claimed revival's round starts, before the aggregate is asked: what its recovery uses. */
     public void recordStartMode(ChecksWait reviving, boolean waits) {
         update("UPDATE review_checks_wait SET revival_waits = ?" + RUN + " AND state = 'reviving'", statement -> {

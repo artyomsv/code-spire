@@ -21,6 +21,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
@@ -70,6 +71,13 @@ class GitHubCheckRerunsTest {
     private void run(String id, String status, String conclusion, int attempt) {
         api.stubFor(get(urlEqualTo(ACTIONS + "runs/" + id)).willReturn(okJson("{\"id\":" + id + ",\"status\":\"" + status
                 + "\",\"conclusion\":\"" + conclusion + "\",\"run_attempt\":" + attempt + "}")));
+        jobs(id, 2, "failure", "success");
+    }
+
+    private void jobs(String run, int total, String... conclusions) {
+        String jobs = Stream.of(conclusions).map(end -> "{\"conclusion\":\"" + end + "\"}").collect(Collectors.joining(","));
+        api.stubFor(get(urlEqualTo(ACTIONS + "runs/" + run + "/jobs?filter=latest&per_page=100"))
+                .willReturn(okJson("{\"total_count\":" + total + ",\"jobs\":[" + jobs + "]}")));
     }
 
     private void again(String run, int status) {
@@ -111,6 +119,17 @@ class GitHubCheckRerunsTest {
         job("11", "1", HEAD);
         run("1", "completed", "cancelled", 2);
         assertEquals(NOT_POSSIBLE, reruns.possible(repo, HEAD, List.of(failed("11", "failure"))));
+    }
+
+    /** GitHub starts what depends on a failed job too, so a cancelled job outside the review gate counts. */
+    @Test
+    void aRunWithACancelledJobIsLeftAlone() {
+        job("11", "1", HEAD);
+        run("1", "completed");
+        jobs("1", 2, "failure", "cancelled");
+        assertEquals(NOT_POSSIBLE, reruns.possible(repo, HEAD, List.of(failed("11", "failure"))));
+        jobs("1", 101, "failure", "success");
+        assertEquals(NOT_POSSIBLE, reruns.possible(repo, HEAD, List.of(failed("11", "failure"))), "a list that is not complete");
     }
 
     @Test

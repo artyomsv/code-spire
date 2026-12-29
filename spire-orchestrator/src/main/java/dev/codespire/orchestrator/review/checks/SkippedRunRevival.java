@@ -13,6 +13,8 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
 
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -79,9 +81,13 @@ public class SkippedRunRevival {
         resume(skipped.at(Stage.REVIVING));
     }
 
-    /** {@link #revive} for a caller that knows the skipped run and not its row. Nothing happens when the run is no longer skipped. */
-    public void reviveSkipped(UUID repositoryId, ChecksWait.Run run) {
-        rechecks.skippedOn(repositoryId, run.head()).stream().filter(row -> run.equals(row.run())).findFirst().ifPresent(this::revive);
+    /** Claims the revival in the caller's transaction, under the caller's locks; {@link #resumeClaimed} makes it after the commit. */
+    public static boolean claim(Connection c, ChecksWait.Run run) throws SQLException {
+        return ChecksRecheckStore.claimRevival(c, run);
+    }
+
+    public void resumeClaimed(ChecksWait.Run run) {
+        rechecks.reviving(run).ifPresent(this::resume);
     }
 
     /** Makes a claimed revival, or finishes one a process left; the sweep calls it for a {@code reviving} row. */
