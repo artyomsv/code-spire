@@ -243,19 +243,10 @@ public class WorkItemResource {
         if (events.isEmpty()) throw new NotFoundException();
         WorkItemEvent item = (WorkItemEvent) events.getLast().payload();
         WorkSourceRegistry.Source source = sourceOf(item.sourceId());
-<<<<<<< HEAD
-        WorkPolicy.Profile selected = item.policy().selected();
         var display = reviewStatuses.display(item);
-=======
->>>>>>> spire-base-b243ced2bb10dad4d2b7e96bdb4fb7465b24c637
         return new View(id, item.sourceId(), item.repositoryId(), source.repository().full(), item.issue().issueKey(), item.issue().link().toString(),
-<<<<<<< HEAD
                 item.generation(), item.phase(), item.workflowStatus(), display.reason(),
-                selected == null ? null : new Profile(selected.id(), selected.name(), selected.version()), events.size(), events.getLast().occurredAt(),
-=======
-                item.generation(), item.phase(), item.workflowStatus(), item.reason(),
                 WorkItemRows.profileOf(item), events.size(), events.getLast().occurredAt(),
->>>>>>> spire-base-b243ced2bb10dad4d2b7e96bdb4fb7465b24c637
                 item.policy().ignored(), WorkItemMilestones.of(events),
                 item.policy().effective(), item.admittedModes(), item.policy().reason(), WorkItemRows.profile(item.policy().ceiling()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
