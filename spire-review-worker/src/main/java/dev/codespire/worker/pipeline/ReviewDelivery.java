@@ -91,7 +91,7 @@ final class ReviewDelivery {
         } catch (RuntimeException e) {
             if (e instanceof CheckpointFailure) throw e;
             Throwable cause = WorkerFailures.unwrap(e);
-            if (part.receipt.pages == null && !(cause instanceof ScmApiException api && api.isRateLimited())
+            if (part.receipt.pages == null && !UncertainPost.limited(cause)
                     && ReviewPostRefused.delay(cause) == null) throw e;
             // Reload the last committed cursor. A failed checkpoint may have mutated the in-memory queue.
             ReviewPart saved = new ReviewPart(mapper, idempotency.parts(), key);

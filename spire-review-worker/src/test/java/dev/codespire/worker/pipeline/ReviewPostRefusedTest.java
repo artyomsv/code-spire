@@ -33,6 +33,15 @@ class ReviewPostRefusedTest {
     }
 
     @Test
+    void shorterRetryAfterCannotHideTheSpentWindowReset() {
+        long reset = Instant.now().getEpochSecond() + 3600;
+        GitHubApiException refusal = HttpRateLimit.mark(new GitHubApiException(403, "POST", "/reviews", "TEST", true, 90),
+                new Response(Map.of("Retry-After", List.of("90"), "x-ratelimit-remaining", List.of("0"),
+                        "x-ratelimit-reset", List.of(Long.toString(reset)))));
+        assertTrue(ReviewPostRefused.delay(refusal) > 3500);
+    }
+
+    @Test
     void aRefusalThatWasNotMarkedKeepsItsOwnSeconds() {
         assertEquals(90, new ReviewPostRefused(new GitHubApiException(403, "POST", "/reviews", "TEST", true, 90)).retryAfterSeconds());
         assertNull(new ReviewPostRefused(new GitHubApiException(429, "POST", "/reviews")).retryAfterSeconds());

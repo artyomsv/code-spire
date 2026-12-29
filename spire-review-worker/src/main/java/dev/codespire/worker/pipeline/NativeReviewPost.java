@@ -15,8 +15,8 @@ import dev.codespire.worker.pipeline.ReviewPart.Group;
 import org.jboss.logging.Logger;
 
 import java.util.ArrayList;
-import java.util.List;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Set;
 import java.util.Optional;
 import java.util.function.Function;
@@ -39,7 +39,6 @@ final class NativeReviewPost {
         CommentRef post(InlineAnchor anchor, String bodyMd);
     }
 
-    /** Renders the summary body for the given unanchored and failed lists. */
     interface BodyRenderer {
         String render(List<Finding> unanchored, List<Finding> failed);
     }
@@ -47,7 +46,6 @@ final class NativeReviewPost {
     record Rendering(BodyRenderer summary, Function<Finding, String> inline, InlinePoster poster) {
     }
 
-    /** The stores and the forge this path goes through. */
     record Ports(CommentIdempotencyStore idempotency, CommentSink sink, Rendering rendering, ReviewPart part, UncertainPost uncertain) {
     }
 
@@ -182,11 +180,12 @@ final class NativeReviewPost {
     private PostedReview findOrPost() {
         List<InlineComment> comments = comments();
         ReviewForm form = new ReviewForm(idempotency, command);
-        if (!rest.isEmpty() && form.is(ReviewForm.Form.WITH_FIRST_COMMENTS)) {
+        boolean follows = !rest.isEmpty() && form.is(ReviewForm.Form.WITH_FIRST_COMMENTS);
+        if (follows) {
             comments = comments.stream().filter(c -> !rest.contains(c.anchor().anchorKey())).toList();
         }
         PostedReview accepted = receipt.accepted;
-        if (accepted != null && (receipt.bodyOnly || (limits == null && !rest.isEmpty()) || complete(accepted, comments)) && (!legacy() || receipt.finished)) {
+        if (accepted != null && (!legacy() || receipt.finished) && complete(accepted, follows)) {
             return accepted;
         }
         // A replay after a crash must remain read-only even if the first lookup itself fails.
@@ -204,7 +203,7 @@ final class NativeReviewPost {
         }
         if (accepted == null) return null;
         retain(accepted);
-        if (!receipt.bodyOnly && rest.isEmpty() && !complete(accepted, comments())) throw new CommentSink.LookupIncomplete();
+        if (!complete(accepted, follows)) throw new CommentSink.LookupIncomplete();
         return accepted;
     }
 
@@ -258,9 +257,11 @@ final class NativeReviewPost {
         return new ReviewPostLadder(ports, command, new ReviewPostLadder.Rung(this::submission, part)).post(comments);
     }
 
-    private boolean complete(PostedReview review, List<InlineComment> sent) {
-        return sent.stream().allMatch(group -> {
+    private boolean complete(PostedReview review, boolean follows) {
+        if (receipt.bodyOnly || (limits == null && !rest.isEmpty())) return true;
+        return receipt.groups.stream().allMatch(group -> {
             String key = group.anchor().anchorKey();
+            if (follows && rest.contains(key)) return true;
             String thread = receipt.threads.getOrDefault(key, review.inlineThreads().get(key));
             return thread != null && !thread.isBlank();
         });
