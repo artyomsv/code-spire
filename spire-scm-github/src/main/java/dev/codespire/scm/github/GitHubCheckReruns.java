@@ -60,7 +60,8 @@ final class GitHubCheckReruns implements CheckReruns {
             runs.merge(id, stateOf(run, job), GitHubCheckReruns::worse);
         }
         State state = runs.values().stream().reduce(State.POSSIBLE, GitHubCheckReruns::worse);
-        return new Possible(state, state == State.POSSIBLE ? List.copyOf(runs.keySet()) : List.of());
+        return new Possible(state, state != State.POSSIBLE ? List.of()
+                : runs.keySet().stream().map(id -> new Run(id, attemptOf(read.get(id)))).toList());
     }
 
     private static State worse(State one, State other) {
@@ -71,24 +72,33 @@ final class GitHubCheckReruns implements CheckReruns {
     private static State stateOf(JsonNode run, JsonNode job) {
         String status = run.path("status").asText("");
         if (GOES_ON.contains(status)) return State.NOT_YET;
-        boolean ended = ENDED.equals(status) && CAN_PASS_LATER.contains(run.path("conclusion").asText(""));
-        boolean newest = job.path("run_attempt").asInt(0) > 0 && job.path("run_attempt").asInt() == run.path("run_attempt").asInt();
-        return ended && newest ? State.POSSIBLE : State.IMPOSSIBLE;
+        return attemptOf(job) > 0 && failedAt(run, attemptOf(job)) ? State.POSSIBLE : State.IMPOSSIBLE;
+    }
+
+    private static int attemptOf(JsonNode runOrJob) {
+        return runOrJob.path("run_attempt").asInt(0);
+    }
+
+    private static boolean failedAt(JsonNode run, int attempt) {
+        return ENDED.equals(run.path("status").asText("")) && CAN_PASS_LATER.contains(run.path("conclusion").asText(""))
+                && attemptOf(run) == attempt;
     }
 
     @Override
-    public Answer start(RepoRef repo, List<String> runs) {
+    public Answer start(RepoRef repo, List<Run> runs) {
         Set<Answer> answers = EnumSet.noneOf(Answer.class);
-        for (String run : runs) answers.add(start(repo, run));
+        for (Run run : runs) answers.add(start(repo, run));
         if (answers.isEmpty() || answers.equals(EnumSet.of(Answer.REFUSED))) return Answer.REFUSED;
         if (answers.contains(Answer.REFUSED)) return Answer.PARTLY_REFUSED;
         return answers.contains(Answer.STARTED) ? Answer.STARTED : Answer.FAILED;
     }
 
-    private Answer start(RepoRef repo, String run) {
-        if (!ID.matcher(run).matches()) return Answer.REFUSED;
+    private Answer start(RepoRef repo, Run run) {
+        if (!ID.matcher(run.id()).matches()) return Answer.REFUSED;
+        String path = actions(repo) + "runs/" + run.id();
         try {
-            client.postJson(actions(repo) + "runs/" + run + "/rerun-failed-jobs", Map.of());
+            if (!failedAt(client.getIdentityJson(path), run.attempt())) return Answer.FAILED;
+            client.postJson(path + "/rerun-failed-jobs", Map.of());
             return Answer.STARTED;
         } catch (GitHubApiException failure) {
             return failure.isLastingRefusal() ? Answer.REFUSED : Answer.FAILED;

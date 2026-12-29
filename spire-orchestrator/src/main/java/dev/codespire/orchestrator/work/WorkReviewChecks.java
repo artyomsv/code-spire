@@ -28,8 +28,8 @@ public class WorkReviewChecks {
         UNLOCATED,
         /** As one of the two above, and the forge refused to run the checks again. */
         RERUN_REFUSED,
-        /** The checks pass now, and the restart of skipped reviews is off, so no review starts. */
-        RESTART_OFF
+        /** The checks pass now and no review started: the restart of skipped reviews is off, or something else refuses it. */
+        NOT_RESTARTED
     }
     /** @param logs how the fetched logs compare with the CI log limit, whatever the outcome; null when that is not known */
     record Evidence(Outcome outcome, List<WorkReviewFixPrompt.Target> targets, CheckLogNotice logs) {

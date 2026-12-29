@@ -2,10 +2,10 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.port.CheckReruns.Answer;
 import dev.codespire.contract.port.CheckReruns.Possible;
+import dev.codespire.contract.port.CheckReruns.Run;
 import dev.codespire.contract.port.CheckReruns.State;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.work.WorkItemEvent;
-import dev.codespire.orchestrator.settings.AutomaticRestart;
 import dev.codespire.orchestrator.settings.AutomaticRestartSettings;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -37,15 +37,16 @@ public class WorkCheckReruns {
 
     @Inject DataSource dataSource;
     @Inject WorkLandTargets targets;
-    @Inject AutomaticRestartSettings restarts;
 
-    /** @param used the tries made @param refused whether the forge refused a run for good @param fresh whether a run can have started within {@link #PAUSE} */
-    record Tries(int used, boolean refused, boolean fresh) {}
-
-    /** Whether a skipped review starts by itself when its checks turn green (Settings → General). */
-    boolean skippedReviewsRestart() {
-        return restarts.current().filter(AutomaticRestart::skipped).isPresent();
-    }
+    /**
+     * What a decision about a rerun rests on besides the forge; read again under the locks.
+     *
+     * @param used the tries made
+     * @param refused whether the forge refused a run for good
+     * @param fresh whether a run can have started within {@link #PAUSE}
+     * @param restarts whether a skipped review starts by itself when its checks turn green (Settings → General)
+     */
+    record Tries(int used, boolean refused, boolean fresh, boolean restarts) {}
 
     Tries of(UUID attempt) {
         try (Connection c = dataSource.getConnection()) {
@@ -63,7 +64,7 @@ public class WorkCheckReruns {
             ps.setObject(2, attempt);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
-                return new Tries(rs.getInt(1), rs.getBoolean(2), rs.getBoolean(3));
+                return new Tries(rs.getInt(1), rs.getBoolean(2), rs.getBoolean(3), AutomaticRestartSettings.restartsSkipped(c));
             }
         }
     }
@@ -74,7 +75,7 @@ public class WorkCheckReruns {
      */
     Possible next(WorkItemEvent item, List<FailedCheck> red, Tries tries) {
         if (tries.refused()) return Possible.not(State.REFUSED);
-        if (tries.used() >= TRIES || !skippedReviewsRestart()) return Possible.not(State.IMPOSSIBLE);
+        if (tries.used() >= TRIES || !tries.restarts()) return Possible.not(State.IMPOSSIBLE);
         WorkLandTarget target = targets.of(item);
         return target == null ? Possible.not(State.IMPOSSIBLE)
                 : target.lander().checkReruns().possible(target.repo(), item.progress().execution().head(), red);
@@ -93,7 +94,7 @@ public class WorkCheckReruns {
     }
 
     /** Sends the claimed try {@code number}, after its transaction. A lost answer leaves it as asked: it counts, and the next look decides. */
-    void start(WorkItemEvent item, List<String> runs, int number) {
+    void start(WorkItemEvent item, List<Run> runs, int number) {
         WorkLandTarget target = targets.of(item);
         Answer answer = target == null ? Answer.REFUSED : target.lander().checkReruns().start(target.repo(), runs);
         LOG.infof("work item %s: no failed check names a place in the code, so %d CI run(s) of %s were asked to run again (%s)",

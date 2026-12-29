@@ -13,6 +13,7 @@ import dev.codespire.orchestrator.review.checks.ChecksReader;
 import dev.codespire.orchestrator.review.checks.ChecksVerdict;
 import dev.codespire.orchestrator.review.checks.ChecksWait;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
+import dev.codespire.orchestrator.review.checks.SkippedRunRevival;
 import dev.codespire.orchestrator.review.checks.StartReviewSetting;
 import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -42,6 +43,7 @@ public class WorkReviewCheckRepairs {
     @Inject WorkReviewFixModel models;
     @Inject WorkReviewChecks checks;
     @Inject WorkCheckReruns reruns;
+    @Inject SkippedRunRevival revival;
     @Inject ReviewRoundLock rounds;
     @Inject ReviewLifecycleService lifecycle;
     /** The review gate's own read: the live pull request and the checks the repository waits for (V151). */
@@ -100,8 +102,9 @@ public class WorkReviewCheckRepairs {
         if (!selected(authority, item)) return null; // The next intake pass gives the item its new policy.
         ChecksVerdict verdict = gate.read(ChecksWait.admitted(
                 new ChecksWait.Run(review, item.progress().execution().head(), skip.observed().round()), item.repositoryId()));
-        WorkReviewChecks.Evidence evidence = evidence(skip, verdict);
-        WorkReviewFixRows.Base base = verdict.conflicting()
+        boolean passed = !skip.waiting() && verdict.pullRequestOpen() && verdict.kind() == ChecksVerdict.Kind.GREEN;
+        WorkReviewChecks.Evidence evidence = passed ? passed(skip, tries) : evidence(skip, verdict);
+        WorkReviewFixRows.Base base = verdict.conflicting() && !passed
                 ? new WorkReviewFixRows.Base(verdict.merge().baseBranch(), verdict.merge().baseTip()) : null;
         if (evidence == null) return null;
         Possible rerun = base == null && evidence.targets().isEmpty() && !verdict.red().isEmpty()
@@ -113,10 +116,21 @@ public class WorkReviewCheckRepairs {
     }
 
     /**
-     * Null while the checks may still change: one of them runs, all of them pass (the check resolver starts that review,
-     * unless the restart of skipped reviews is off)
-     * or this read failed and the next may answer. A gate the reviewer may no longer read, or whose check list is longer
-     * than one read, never answers, so the operator hears of it.
+     * All checks of a skipped head pass, so a review is next, on a head that conflicts too: that review comes before a
+     * repair. The check resolver starts it (null), but it stops looking after the window of the setting, and a check that
+     * the factory ran again can end later. So the factory starts that one itself. The hand-over is written only when the
+     * skip still stands under the locks: the restart is off, or something else refused the review.
+     */
+    private WorkReviewChecks.Evidence passed(Skip skip, WorkCheckReruns.Tries tries) {
+        if (tries.restarts() && tries.used() == 0) return null;
+        if (tries.restarts()) revival.reviveSkipped(skip.item().repositoryId(), new ChecksWait.Run(skip.observed().review(),
+                skip.item().progress().execution().head(), skip.observed().round()));
+        return new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.NOT_RESTARTED);
+    }
+
+    /**
+     * Null while the checks may still change: one of them runs, or this read failed and the next may answer. A gate the
+     * reviewer may no longer read, or whose check list is longer than one read, never answers, so the operator hears of it.
      *
      * <p>A conflict does not wait for checks that have not finished: they may never start, and the merge gives them a new
      * run. What failed already is repaired with it. A waiting review is repaired for its conflict only, so nothing
@@ -130,8 +144,6 @@ public class WorkReviewCheckRepairs {
         if (verdict.kind() == ChecksVerdict.Kind.RED || conflict && !verdict.red().isEmpty()) {
             return checks.read(skip.item(), verdict.red(), verdict.counts() == null ? null : verdict.counts().scope());
         }
-        if (verdict.kind() == ChecksVerdict.Kind.GREEN && !verdict.conflicting() && !reruns.skippedReviewsRestart())
-            return new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.RESTART_OFF);
         return conflict || verdict.lasting() ? new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.INSUFFICIENT) : null;
     }
 
@@ -151,7 +163,7 @@ public class WorkReviewCheckRepairs {
                 || !transitions.current(c, decision.measured().authority())) return false;
         // Taken before the person's /fix is looked for and held until the batch's row commits.
         WorkReviewFixRows.lock(c, observed.review());
-        // A try of another worker answers this look, a repair included: the checks run now.
+        // A try of another worker answers this look, a repair included: the checks run now. A saved setting asks for a new look.
         if (!WorkCheckReruns.of(c, item.progress().attemptId()).equals(decision.measured().tries())) return false;
         return observed.equals(statuses.locked(c, item)) && stillHeld(c, item, decision) && runStands(item, decision.skip());
     }

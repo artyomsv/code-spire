@@ -44,6 +44,7 @@ final class FreshReviewObserver {
         repairs.models = original.models;
         repairs.checks = checks;
         repairs.reruns = original.reruns;
+        repairs.revival = original.revival;
         repairs.rounds = original.rounds;
         repairs.lifecycle = original.lifecycle;
         repairs.gate = original.gate;

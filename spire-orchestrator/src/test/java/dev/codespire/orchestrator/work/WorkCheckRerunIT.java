@@ -1,20 +1,28 @@
 package dev.codespire.orchestrator.work;
 
 import com.github.tomakehurst.wiremock.http.Fault;
+import dev.codespire.contract.command.ActionCommand;
+import dev.codespire.contract.port.CheckReruns;
 import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.orchestrator.pipeline.CommandsEmitter;
+import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
 import dev.codespire.orchestrator.settings.AutomaticRestart;
 import dev.codespire.orchestrator.settings.AutomaticRestartSettings;
+import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -129,20 +137,74 @@ class WorkCheckRerunIT extends WorkReviewChecksFixture {
         sent(0);
     }
 
-    @Test void greenChecksThatStartNoReviewGoToAPerson() throws Exception {
+    /** The checks ran again and pass; the setting's window for a skipped review is over, so only the factory looks. */
+    private String passedAfterTheWindow() throws Exception {
         String id = failedDownload();
         observer.advance(id);
         theForgeHadTimeToAnswer(id);
+        execute("UPDATE review_checks_wait SET waiting_since=now()-interval '9 days' WHERE review_id=?", review);
         checkRuns(HEAD, """
                 {"id":12,"name":"TEST-types","status":"completed","conclusion":"success","app":{"slug":"github-actions"},
                  "details_url":"https://example.invalid/actions/runs/1/job/12"}""");
+        return id;
+    }
+
+    private void reviewerAccount(Optional<String> credential) {
+        QuarkusMock.installMockForType(new WorkerCredentials() {
+            @Override public Optional<String> packForReview(String reviewId) { return credential; }
+        }, WorkerCredentials.class);
+    }
+
+    @Test void greenChecksStartTheReviewAfterItsWindowToo() throws Exception {
+        String id = passedAfterTheWindow();
+        List<ActionCommand> commands = new ArrayList<>();
+        QuarkusMock.installMockForType(new CommandsEmitter() {
+            @Override public void emit(ActionCommand command) { commands.add(command); }
+        }, CommandsEmitter.class);
+        reviewerAccount(Optional.of("TEST-packed"));
         observer.advance(id);
-        runsAgain(id);
+        assertEquals(List.of(HEAD), commands.stream().map(ActionCommand.FetchDiff.class::cast).map(ActionCommand.FetchDiff::commit).toList());
+        assertEquals("active", store.load(id).workflowStatus());
+        observer.advance(id);
+        assertEquals(1, commands.size());
+        assertEquals("active", store.load(id).workflowStatus());
+        sent(1);
+    }
+
+    @Test void greenChecksWithoutAReviewerAccountGoToAPerson() throws Exception {
+        String id = passedAfterTheWindow();
+        reviewerAccount(Optional.empty());
+        observer.advance(id);
+        handedAtReview(id, "review_fix_checks_not_restarted", HEAD);
+    }
+
+    /** The base branch may have moved into a conflict meanwhile: there is still no review and no repair to wait for. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void greenChecksThatStartNoReviewGoToAPerson(boolean conflicting) throws Exception {
+        String id = passedAfterTheWindow();
+        if (conflicting) dirty(HEAD);
         skippedReviewsStay();
         observer.advance(id);
-        handedAtReview(id, "review_fix_checks_restart_off", HEAD);
+        handedAtReview(id, "review_fix_checks_not_restarted", HEAD);
         assertTrue(WorkReviewRecheckHistory.candidate(store.load(id)));
+        assertTrue(fixResource.get(id).rounds().isEmpty());
         sent(1);
+    }
+
+    @Test void aSettingSavedDuringTheReadsAsksForANewLook() throws Exception {
+        String id = failedDownload();
+        int facts = store.history(id).size();
+        WorkReview late = freshObserver();
+        late.checkRepairs = repairsReading(new WorkReviewChecks() {
+            @Override Evidence read(WorkItemEvent item, List<FailedCheck> red, CheckScope scope) {
+                skippedReviewsStay();
+                return new Evidence(Outcome.UNLOCATED);
+            }
+        });
+        late.advance(id);
+        sent(0);
+        assertEquals(facts, store.history(id).size());
     }
 
     /** Another worker's try is committed between this worker's reads and its locks. */
@@ -172,7 +234,7 @@ class WorkCheckRerunIT extends WorkReviewChecksFixture {
             executeWith("INSERT INTO work_check_rerun(attempt_id,try,work_item_id,head_commit,state) VALUES (?,?,?,?,'asked')",
                     item.progress().attemptId(), number, id, HEAD);
         }
-        reruns.start(item, List.of("1"), 1);
+        reruns.start(item, List.of(new CheckReruns.Run("1", 1)), 1);
         assertEquals(1, count("SELECT count(*) FROM work_check_rerun WHERE work_item_id=? AND try=1 AND state='started'", id));
         assertEquals(1, count("SELECT count(*) FROM work_check_rerun WHERE work_item_id=? AND try=2 AND state='asked'", id));
     }

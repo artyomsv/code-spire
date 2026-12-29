@@ -23,8 +23,12 @@ public interface CheckReruns {
         REFUSED
     }
 
-    /** @param runs the forge's ids of the runs to start again; empty unless {@code state} is {@code POSSIBLE} */
-    record Possible(State state, List<String> runs) {
+    /** A run of the forge's CI in the attempt that was looked at. */
+    record Run(String id, int attempt) {
+    }
+
+    /** @param runs the runs to start again; empty unless {@code state} is {@code POSSIBLE} */
+    record Possible(State state, List<Run> runs) {
         public Possible {
             runs = List.copyOf(runs);
         }
@@ -41,7 +45,7 @@ public interface CheckReruns {
         REFUSED,
         /** Some runs were refused; another one started, or may have. */
         PARTLY_REFUSED,
-        /** No answer, or one that can change. A run may have started. */
+        /** No answer, one that can change, or a run that is no longer the one looked at. A run may have started. */
         FAILED
     }
 
@@ -50,8 +54,8 @@ public interface CheckReruns {
         return Possible.not(State.IMPOSSIBLE);
     }
 
-    /** Runs the failed jobs of {@code runs} again. */
-    default Answer start(RepoRef repo, List<String> runs) {
+    /** Runs the failed jobs of {@code runs} again. A run that has changed since is left alone: a person may have cancelled it. */
+    default Answer start(RepoRef repo, List<Run> runs) {
         return Answer.REFUSED;
     }
 }

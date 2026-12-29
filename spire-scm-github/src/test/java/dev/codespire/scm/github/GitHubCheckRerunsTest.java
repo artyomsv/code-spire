@@ -7,6 +7,7 @@ import com.github.tomakehurst.wiremock.http.Fault;
 import dev.codespire.contract.port.CheckReruns;
 import dev.codespire.contract.port.CheckReruns.Answer;
 import dev.codespire.contract.port.CheckReruns.Possible;
+import dev.codespire.contract.port.CheckReruns.Run;
 import dev.codespire.contract.port.CheckReruns.State;
 import dev.codespire.contract.port.PullRequestLander;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
@@ -20,6 +21,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
@@ -81,7 +83,7 @@ class GitHubCheckRerunsTest {
         job("21", "2", HEAD);
         run("1", "completed");
         run("2", "completed");
-        assertEquals(new Possible(State.POSSIBLE, List.of("1", "2")), reruns.possible(repo, HEAD,
+        assertEquals(new Possible(State.POSSIBLE, List.of(new Run("1", 2), new Run("2", 2))), reruns.possible(repo, HEAD,
                 List.of(failed("11", "failure"), failed("12", "timed_out"), failed("21", "failure"))));
     }
 
@@ -137,7 +139,7 @@ class GitHubCheckRerunsTest {
 
     @Test
     void aRunIdThatIsNoNumberIsNeverSent() {
-        assertEquals(Answer.REFUSED, reruns.start(repo, List.of("1/2")));
+        assertEquals(Answer.REFUSED, reruns.start(repo, List.of(new Run("1/2", 2))));
         api.verify(0, postRequestedFor(anyUrl()));
     }
 
@@ -157,22 +159,39 @@ class GitHubCheckRerunsTest {
     @ParameterizedTest
     @CsvSource({"201,STARTED", "401,REFUSED", "403,REFUSED", "404,REFUSED", "502,FAILED"})
     void theAnswerIsKeptApart(int status, Answer expected) {
+        run("1", "completed");
         again("1", status);
-        assertEquals(expected, reruns.start(repo, List.of("1")));
+        assertEquals(expected, reruns.start(repo, List.of(new Run("1", 2))));
         api.verify(1, postRequestedFor(urlEqualTo(ACTIONS + "runs/1/rerun-failed-jobs")));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"1,2", "2,1"})
     void aRefusalBesideAStartIsKept(String order) {
+        run("1", "completed");
+        run("2", "completed");
         again("1", 201);
         again("2", 403);
-        assertEquals(Answer.PARTLY_REFUSED, reruns.start(repo, List.of(order.split(","))));
+        assertEquals(Answer.PARTLY_REFUSED, reruns.start(repo, Stream.of(order.split(",")).map(id -> new Run(id, 2)).toList()));
+    }
+
+    /** A person ran it again, and cancelled that, after it was looked at. */
+    @ParameterizedTest
+    @CsvSource({"completed,cancelled,2", "completed,failure,3", "in_progress,,2"})
+    void aRunThatChangedSinceIsLeftAlone(String status, String conclusion, int attempt) {
+        run("1", status, conclusion, attempt);
+        run("2", "completed");
+        again("1", 201);
+        again("2", 201);
+        assertEquals(Answer.STARTED, reruns.start(repo, List.of(new Run("1", 2), new Run("2", 2))));
+        api.verify(0, postRequestedFor(urlEqualTo(ACTIONS + "runs/1/rerun-failed-jobs")));
+        assertEquals(Answer.FAILED, reruns.start(repo, List.of(new Run("1", 2))));
     }
 
     @Test
     void aLostAnswerIsNoRefusal() {
+        run("1", "completed");
         api.stubFor(post(urlEqualTo(ACTIONS + "runs/1/rerun-failed-jobs")).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
-        assertEquals(Answer.FAILED, reruns.start(repo, List.of("1")));
+        assertEquals(Answer.FAILED, reruns.start(repo, List.of(new Run("1", 2))));
     }
 }
