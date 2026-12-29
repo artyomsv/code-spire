@@ -154,8 +154,8 @@ const ROUTES: ReadonlyArray<{ path: string; title: string; nav: string }> = [
   { path: '/settings/general', title: 'General', nav: 'General' },
   { path: '/settings/context', title: 'Context', nav: 'Context' },
   { path: '/settings/profiles', title: 'Profiles', nav: 'Profiles' },
-  // Approvals is the needs-you view of Work items; the old address redirects there and lights Approvals.
-  { path: '/approvals', title: 'Work items', nav: 'Approvals' },
+  // There is no Approvals page; its old address leads to the items that need a person.
+  { path: '/approvals', title: 'Work items', nav: 'Work items' },
   { path: '/settings/repositories', title: 'Repositories', nav: 'Repositories' },
   { path: '/settings/ai-providers', title: 'AI providers', nav: 'AI providers' },
   { path: '/settings/ai-providers?tab=models', title: 'AI providers', nav: 'AI providers' },
@@ -338,7 +338,7 @@ describe('App — rail highlighting', () => {
     expect(active).toEqual([expected]);
   });
 
-  // Approvals shipped as the one rail entry without an icon, which reads as an unfinished screen.
+  // An entry without an icon reads as an unfinished screen, and one shipped that way.
   // Asserted over every entry, so the next entry added cannot repeat it.
   it('gives every rail entry an icon', async () => {
     render(
@@ -348,7 +348,7 @@ describe('App — rail highlighting', () => {
       { wrapper: queryWrapper() },
     );
 
-    await waitFor(() => expect(document.querySelector('nav.nav a[href="#/work-items?filter=needs-you"]')).toBeTruthy());
+    await waitFor(() => expect(document.querySelector('nav.nav a[href="#/work-items"]')).toBeTruthy());
     const missing = Array.from(document.querySelectorAll('nav.nav a'))
       .filter((entry) => !entry.querySelector('.ic'))
       .map((entry) => (entry.textContent ?? '').trim());
@@ -364,8 +364,7 @@ describe('App — rail highlighting', () => {
     expect(entries.filter((name) => /LLM|Harness/.test(name))).toEqual([]);
   });
 
-  // The rail reads item, then decision, then execution. A run carries out what was approved.
-  it('lists Work items, Approvals and Runs in that order', async () => {
+  it('lists Work items, then Runs, and no Approvals', async () => {
     render(
       <MemoryRouter initialEntries={['/work-items']}>
         <App />
@@ -373,9 +372,9 @@ describe('App — rail highlighting', () => {
       { wrapper: queryWrapper() },
     );
 
-    await waitFor(() => expect(document.querySelector('nav.nav a[href="#/work-items?filter=needs-you"]')).toBeTruthy());
+    await waitFor(() => expect(document.querySelector('nav.nav a[href="#/work-items"]')).toBeTruthy());
     const entries = Array.from(document.querySelectorAll('nav.nav a')).map((a) => (a.textContent ?? '').trim());
-    expect(entries.filter((name) => ['Work items', 'Approvals', 'Runs'].includes(name))).toEqual(['Work items', 'Approvals', 'Runs']);
+    expect(entries.filter((name) => ['Work items', 'Approvals', 'Runs'].includes(name))).toEqual(['Work items', 'Runs']);
   });
 });
 

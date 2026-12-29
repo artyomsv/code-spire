@@ -62,6 +62,11 @@ public class JdbcEventStore implements EventStore {
         return read(streamId, true).stream().findFirst();
     }
 
+    /** The newest event as {@code c} sees it. A list reads this one: a whole stream costs a decryption for each event. */
+    public Optional<EventEnvelope> latest(Connection c, String streamId) throws SQLException {
+        return read(c, streamId, true).stream().findFirst();
+    }
+
     private List<EventEnvelope> read(String streamId, boolean latestOnly) {
         try (Connection c = dataSource.getConnection()) {
             return read(c, streamId, latestOnly);

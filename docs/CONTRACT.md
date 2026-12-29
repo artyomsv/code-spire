@@ -228,7 +228,9 @@ the counts of `FactorySlots`, read as `FactoryQueue` reads them before it sends.
 returns `{slots, inUse, waiting, workers: [{arm, slots, seenAt}]}`: `slots` is null when no worker ever reported, `waiting`
 is every row in the line, and `workers` are those that `slots` is the sum of: seen in the last 90 s, with slots, and with a partition while any worker has one. Each answer is one database snapshot
 (`ReadSnapshot`): the counts, the rows and the workers, and for the items the page, their histories and their builds. An
-item's names, land row, preparation health and settings are read a moment later. `GET /api/work-items` (each row) and
+item's names, land row, preparation health and settings are read a moment later. A row of the list or of a search is made from the item's newest event:
+`events`, `people` and `operators` are empty, `land`, `refusalDecision`, `pullRequest`, `pullRequestState`, `automaticRetry` and `pushes` are null,
+`pushObservedAfterStop` is false, and `limitStop` is set only for a review that was handed over at a limit. The item's page has them all. `GET /api/work-items` (each row) and
 `GET /api/work-items/{id}` have `title`, the ticket's title as it was last observed, from the same snapshot; it is null until then,
 when it cannot be decrypted, when the source's account or its token has changed since, while the source, its repository or its account is
 switched off, and from the moment the tracker refuses that account the ticket or its repository until the account has seen that ticket again: a read of it, or a list

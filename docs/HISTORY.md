@@ -5994,7 +5994,24 @@ The orchestrator could stop between the round of a Continue and its wait for the
 the wait and left the old answer of the worker and the old run token, so the old review could come again (artyomsv/code-spire#783).
 The claims now go before the wait is stored, and a recovered wait gives the header its round and a new token. The first version
 removed the claims of every recovered round; the review showed that a push back to an older commit would then pay twice.
+<<<<<<< Updated upstream
 
 One path is left, found by reading the code. When Continue starts while the older round of the same commit still posts, or waits for a
 quick try, and the orchestrator stops after it stored the new round and before `markRerunStarted`, the header still has the old run
 token. A late `CommentsPosted` of the older round then completes the new one. So wait for the end of a running review before Continue.
+||||||| Stash base
+=======
+
+## The work items list reads one event for each row (2026-12-29)
+
+On the production site the list took 1.2 seconds on the server and 1 MB, and the open of the live connection asked for it a second time. With 17 items it was as
+slow as with 51, because the time went into the histories: about 1,900 encrypted events, up to 241 for one item, and no row shows them.
+A row is now made from the newest event (`WorkItemSnapshot.ofRow`, `WorkItemResource.row`). Only a review handed over at a limit reads its whole history.
+The second read stays: it catches what changed before the live connection opened.
+
+- **A new field of a row must come from the newest event or from the item's row.** What needs the history belongs to the item's page.
+- **Items of a source that is switched off are not cleaned up.** `WorkIdleItems` runs in a scan. Production kept 573 items of such a source, and 34 more that
+  an old rule had suspended for a comment. The operator had all 627 removed by hand (20 were left out already); none had a label, a run, a cost or a gate.
+
+The Approvals entry left the menu until the operator decides what such a page must do.
+>>>>>>> Stashed changes

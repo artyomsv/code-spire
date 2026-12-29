@@ -9,7 +9,7 @@ export async function getWorkItemRepositories(): Promise<ReviewRepository[]> {
 }
 
 export interface WorkItemPage {
-  /** The list endpoint returns each row's detail view, so a row can draw its journey and next action. */
+  /** How each item stands, so a row can draw its journey and next action. Its history, land and pushes are on its own page only. */
   items: (WorkItemSummary & Partial<Pick<WorkItemDetail, 'effectiveModes' | 'progress' | 'gate' | 'preparationHealth' | 'queue' | 'preparing'>>)[];
   total: number;
   offset: number;

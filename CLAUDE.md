@@ -484,7 +484,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
 - **Server pages** (V125; built, not live-proven). Reviews, Runs and Work items read pages of 50 from the server
   (`PageParams`, `ListPage`); reviews filter, search and count by chip on the server (`ReviewChip`), for one repository or all (`?repo=`), and hold live reviews of open pull requests only until "Show merged and closed" (`?closed=1`; API `openOnly`, artyomsv/code-spire#786); an archived one follows "Show archived" alone. Filter, search
   and page live in the URL (`useListParams`, `Pager`). The reviews and runs sockets send no snapshot; every frame
-  or open re-reads the cached pages (docs/UNVERIFIED.md, "Server pages").
+  or open re-reads the cached pages (docs/UNVERIFIED.md, "Server pages"). A work item row is made from the newest event only
+  (`WorkItemSnapshot.ofRow`, 2026-12-29): never read a whole history for a row, and put what needs one on the item's page.
 
 - **Seat costs on the dashboard** (V124, ADR-023 amended 2026-12-02; built, not live-proven). A seat's charge keeps its
   asserted zero and carries `paid_by` and `list_cost_millicents`, its API price, which is shown in blue and is never part

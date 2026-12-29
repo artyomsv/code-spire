@@ -45,6 +45,22 @@ class WorkItemListIT extends WorkItemListFixture {
         assertUnrestricted(all, List.of(other, newer, older));
     }
 
+    /** An item can have hundreds of events, so a row reads the newest one alone: an older one that nobody can read does not matter. */
+    @Test
+    void aRowIsMadeFromTheNewestEventAlone() throws Exception {
+        String id = seed(source, 1, "active");
+        executeWith("""
+                INSERT INTO event_log (event_id, stream_id, sequence, event_type, event_version, payload, key_id, actor, occurred_at)
+                SELECT ?, stream_id, 1, event_type, event_version, payload, key_id, actor, occurred_at
+                  FROM event_log WHERE stream_id = ? AND sequence = 0
+                """, UUID.randomUUID(), id);
+        executeWith("UPDATE event_log SET payload = decode('00', 'hex') WHERE stream_id = ? AND sequence = 0", id);
+
+        page("/api/work-items?repo=" + repository, 1, Map.of("all", 1, "active", 1))
+                .body("items.id", equalTo(List.of(id))).body("items[0].reason", equalTo("TEST-list"))
+                .body("items[0].revision", equalTo(2)).body("items[0].events", equalTo(List.of()));
+    }
+
     /** Where the projection says an item waits. */
     private record Wait(String mode, String phase, String reason) {
     }

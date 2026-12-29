@@ -110,7 +110,7 @@ class FactoryQueueSnapshotIT extends FactoryQueueFixture {
         WorkItemSnapshot.Facts facts = moment.read().items().stream().filter(item -> second.equals(item.id())).findFirst().orElseThrow();
         assertEquals(List.of("pending"), facts.builds().stream().map(WorkItemResource.Build::state).toList());
         assertEquals(WorkItemCostReader.Costs.EMPTY, facts.costs());
-        assertEquals(events, facts.events().size());
+        assertEquals(events - 1, facts.events().getLast().sequence());
         assertNotEquals("pending", effect("work_run_effect", attempt(second)));
     }
 }

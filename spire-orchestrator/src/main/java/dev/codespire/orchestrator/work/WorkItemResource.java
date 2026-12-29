@@ -12,6 +12,7 @@ import jakarta.ws.rs.core.MediaType;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.Function;
 import org.jboss.logging.Logger;
 
 @Path("/api/work-items")
@@ -99,6 +100,7 @@ public class WorkItemResource {
     public record LimitStop(String limit,Instant buildKeptUntil) {}
     /** @param deliveryReason why the last permit of this build came back, while its delivery is open ({@link WorkDeliveryStores}), or null */
     public record Build(UUID attemptId,String state,String runId,String reason,long generation,String deliveryReason) {}
+    /** One item. A row of the list has the same shape and leaves out what {@link #row} names. */
     public record View(String id, UUID sourceId, UUID repositoryId, String repository, String issueKey, String trackerUrl,
                        long generation, String phase, String workflowStatus, String reason, Profile profile, long revision,
                        Instant updatedAt, List<WorkPolicy.IgnoredLabel> ignoredLabels, List<Milestone> events,
@@ -207,22 +209,49 @@ public class WorkItemResource {
     private ListPage<View> listed(WorkItemSnapshot.Query query) {
         var moment = snapshot.page(query);
         ListPage<WorkItemSnapshot.Facts> items = moment.read();
-        return new ListPage<>(items.items().stream().map(item -> listed(item, moment.places())).toList(), items.total(),
+        Map<UUID, WorkSourceRegistry.Source> read = new HashMap<>();
+        Function<UUID, WorkSourceRegistry.Source> bySource = id -> read.computeIfAbsent(id, this::sourceOf);
+        return new ListPage<>(items.items().stream().map(item -> listed(item, moment.places(), bySource)).toList(), items.total(),
                 items.offset(), items.limit(), items.counts());
     }
 
     /** One row of the list. A search shows the item's row when no view can be made of its history, whatever is wrong with it. */
-    private View listed(WorkItemSnapshot.Facts facts, Map<String, FactoryQueueView.Place> places) {
+    private View listed(WorkItemSnapshot.Facts facts, Map<String, FactoryQueueView.Place> places, Function<UUID, WorkSourceRegistry.Source> bySource) {
         UnreadableWorkItem fallback = facts.fallback();
-        if (fallback == null) return view(facts, places, null);
+        if (fallback == null) return row(facts, places, bySource);
         if (!facts.events().isEmpty()) {
-            try { return UnreadableWorkItem.whole(view(facts, places, null)); }
+            try { return UnreadableWorkItem.whole(row(facts, places, bySource)); }
             catch (RuntimeException damaged) {
                 // Without the exception: its message can quote the event.
                 LOG.warnf("Work item %s has a damaged history (%s), so a search shows its row alone", facts.id(), damaged.getClass().getSimpleName());
             }
         }
-        return fallback.view(facts, sourceOf(fallback.sourceId()).repository().full());
+        return fallback.view(facts, bySource.apply(fallback.sourceId()).repository().full());
+    }
+
+    /**
+     * How the item stands, from its newest event. What only the whole history or a read of its own tells is left out, so a
+     * page of 50 rows stays a small read: the milestones, the land, the pushes, the pull request and the names of people.
+     * The item's page has them.
+     */
+    private static View row(WorkItemSnapshot.Facts facts, Map<String, FactoryQueueView.Place> places, Function<UUID, WorkSourceRegistry.Source> bySource) {
+        if (facts.events().isEmpty()) throw new NotFoundException();
+        EventEnvelope newest = facts.events().getLast();
+        WorkItemEvent item = (WorkItemEvent) newest.payload();
+        WorkPolicy.Selection policy = item.policy();
+        // The snapshot reads the whole history for these reasons only, and a limit read from less can be wrong.
+        LimitStop limitStop = WorkLimitStop.namesReviewLimit(item.reason()) ? WorkLimitRaises.stopShown(facts.events()) : null;
+        return new View(facts.id(), item.sourceId(), item.repositoryId(), bySource.apply(item.sourceId()).repository().full(), item.issue().issueKey(),
+                item.issue().link().toString(), item.generation(), item.phase(), item.workflowStatus(), item.reason(), profile(policy.selected()),
+                newest.sequence() + 1, newest.occurredAt(), policy.ignored(), List.of(), policy.effective(), item.admittedModes(), policy.reason(),
+                profile(policy.ceiling()), policy.applied(), policy.limits(), item.admittedLimits(), item.gate(), item.progress(), item.preparation(),
+                facts.builds(), item.control(), List.of(), facts.preparationHealth(), null, List.of(), item.draft() != null, false, null,
+                places.get(facts.id()), facts.costs(), facts.preparing(), null, facts.title(), limitStop, null,
+                item.maxRepairs(), null, null);
+    }
+
+    private static Profile profile(WorkPolicy.Profile named) {
+        return named == null ? null : new Profile(named.id(), named.name(), named.version());
     }
 
     @GET @Path("/{id}")
@@ -240,13 +269,11 @@ public class WorkItemResource {
         if (events.isEmpty()) throw new NotFoundException();
         WorkItemEvent item = (WorkItemEvent) events.getLast().payload();
         WorkSourceRegistry.Source source = sourceOf(item.sourceId());
-        WorkPolicy.Profile selected = item.policy().selected();
         return new View(id, item.sourceId(), item.repositoryId(), source.repository().full(), item.issue().issueKey(), item.issue().link().toString(),
                 item.generation(), item.phase(), item.workflowStatus(), item.reason(),
-                selected == null ? null : new Profile(selected.id(), selected.name(), selected.version()), events.size(), events.getLast().occurredAt(),
+                profile(item.policy().selected()), events.size(), events.getLast().occurredAt(),
                 item.policy().ignored(), WorkItemMilestones.of(events),
-                item.policy().effective(), item.admittedModes(), item.policy().reason(), item.policy().ceiling() == null ? null
-                        : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
+                item.policy().effective(), item.admittedModes(), item.policy().reason(), profile(item.policy().ceiling()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
                 facts.preparationHealth(),land.of(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
                 item.draft()!=null,store.pushObservedAfterStop(item),refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title(),WorkLimitRaises.stopShown(events),retry,item.maxRepairs(),facts.pullRequest(),WorkPushes.of(events));

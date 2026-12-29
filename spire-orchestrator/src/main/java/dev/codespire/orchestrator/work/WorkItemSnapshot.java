@@ -2,6 +2,8 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.scm.PullRequestRef;
+import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.contract.work.WorkLimitStop;
 import dev.codespire.orchestrator.factory.WorkItemCostReader;
 import dev.codespire.orchestrator.factory.WorkItemCostReader.Costs;
 import dev.codespire.orchestrator.readmodel.ReadSnapshot;
@@ -55,6 +57,7 @@ class WorkItemSnapshot {
      * One item as it stands: its history, builds, run costs and ticket title. The history is empty when there is no such
      * item.
      *
+     * @param events the whole history for one item. For a row of a list the newest event alone ({@link #ofRow})
      * @param preparing the item waits for the factory's own next step, as {@link WorkItemListQuery} decides it
      * @param preparationHealth why the last automatic try failed, or null; while {@code preparing} is set, only a wait for a rate limit
      * @param title the ticket's title, or null when none is stored or it cannot be decrypted
@@ -114,7 +117,7 @@ class WorkItemSnapshot {
             Shared shared = shared(c, ids.items());
             List<Facts> facts = new ArrayList<>();
             for (String id : ids.items()) {
-                facts.add(query.search() == null ? facts(c, id, shared) : found(c, id, shared));
+                facts.add(query.search() == null ? facts(c, id, ofRow(c, id), shared) : found(c, id, shared));
             }
             return new ListPage<>(facts, ids.total(), ids.offset(), ids.limit(), ids.counts());
         });
@@ -122,7 +125,7 @@ class WorkItemSnapshot {
 
     /** @throws IllegalArgumentException when {@code id} is not the id of a work item */
     Moment<Facts> item(String id) {
-        return moment(c -> withPullRequest(c, facts(c, id, shared(c, List.of(id)))));
+        return moment(c -> withPullRequest(c, facts(c, id, store.history(c, id), shared(c, List.of(id)))));
     }
 
     /** The order is made after the transaction, so the connection is not held for it. */
@@ -139,8 +142,19 @@ class WorkItemSnapshot {
                 titles.read(c, ids));
     }
 
-    private Facts facts(Connection c, String id, Shared shared) throws SQLException {
-        return new Facts(id, store.history(c, id), builds(c, id), shared.prices().getOrDefault(id, Costs.EMPTY),
+    /**
+     * What a row of a list needs of the history: how the item stands, which its newest event says alone. An item can have
+     * hundreds of events, each one encrypted, and a page of them took more than a second. Only a review that was handed
+     * over at a limit needs all of them, because the row names the limit.
+     */
+    private List<EventEnvelope> ofRow(Connection c, String id) throws SQLException {
+        List<EventEnvelope> newest = store.newest(c, id);
+        boolean needsAll = !newest.isEmpty() && WorkLimitStop.namesReviewLimit(((WorkItemEvent) newest.getLast().payload()).reason());
+        return needsAll ? store.history(c, id) : newest;
+    }
+
+    private Facts facts(Connection c, String id, List<EventEnvelope> events, Shared shared) throws SQLException {
+        return new Facts(id, events, builds(c, id), shared.prices().getOrDefault(id, Costs.EMPTY),
                 shared.preparing().contains(id), shared.preparationHealth().get(id), shared.titles().get(id), null, null);
     }
 
@@ -153,7 +167,7 @@ class WorkItemSnapshot {
 
     /**
      * An item that a search found. A damaged history must not hide the other items of the page, and leaving the item out would
-     * make the total and the pages disagree with the rows. Whether a history that can be read is whole shows only when
+     * make the total and the pages disagree with the rows. Whether an event that can be read is whole shows only when
      * {@link WorkItemResource} makes the view, so the row is read for every item.
      */
     private Facts found(Connection c, String id, Shared shared) throws SQLException {
@@ -161,10 +175,10 @@ class WorkItemSnapshot {
                 shared.preparationHealth().get(id), shared.titles().get(id), UnreadableWorkItem.read(c, id), null);
     }
 
-    /** The history, or none when it cannot be read. */
+    /** What a row needs of the history, or nothing when it cannot be read. */
     private List<EventEnvelope> readable(Connection c, String id) throws SQLException {
         try {
-            List<EventEnvelope> events = store.history(c, id);
+            List<EventEnvelope> events = ofRow(c, id);
             if (events.isEmpty()) LOG.warnf("Work item %s has no history, so a search shows its row alone", id);
             return events;
         } catch (RuntimeException damaged) {
