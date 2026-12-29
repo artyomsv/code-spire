@@ -28,6 +28,7 @@ import dev.codespire.orchestrator.prompt.WorkerPromptTemplates;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.readmodel.AnsweringMarks;
 import dev.codespire.orchestrator.readmodel.CurrentRunHeader;
+import dev.codespire.orchestrator.readmodel.EarlierPostThreads;
 import dev.codespire.orchestrator.readmodel.ReplyKey;
 import dev.codespire.orchestrator.readmodel.FindingProjection;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
@@ -124,6 +125,11 @@ final class HarnessSagaFakes {
         answers.rounds = lock;
         answers.lifecycle = saga.lifecycle;
         answers.timeline = saga.timeline;
+        answers.earlierThreads = new EarlierPostThreads() {
+            @Override
+            public void attach(CommentsPosted posted, int currentRound) {
+            }
+        };
         answers.header = new CurrentRunHeader() {
             /** By the token that the saga's projection reports; the real one opens a database. */
             @Override

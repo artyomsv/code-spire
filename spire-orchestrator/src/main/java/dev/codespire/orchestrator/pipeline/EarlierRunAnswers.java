@@ -9,6 +9,7 @@ import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
 import dev.codespire.contract.event.IntegrationEvent.ReviewGenerated;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.readmodel.CurrentRunHeader;
+import dev.codespire.orchestrator.readmodel.EarlierPostThreads;
 import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import dev.codespire.orchestrator.view.TimelineBroadcaster;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -41,6 +42,7 @@ public class EarlierRunAnswers {
     @Inject ReviewLifecycleService lifecycle;
     @Inject TimelineBroadcaster timeline;
     @Inject CurrentRunHeader header;
+    @Inject EarlierPostThreads earlierThreads;
 
     /** A result that names the round whose command it answers. */
     record Answer(String reviewId, Integer run, String event) {
@@ -68,12 +70,12 @@ public class EarlierRunAnswers {
     /**
      * The same for a post, which names its run by the token: the aggregate guards a completion by the commit only, so an
      * earlier run's late post would complete the current one, and give it its own verdict. Its comments were posted and
-     * are kept. A post with no token
-     * (an older worker) is taken as the current run's.
+     * are kept, each with a finding of its own time. A post with no token (an older worker) is taken as the current run's.
      */
     void unlessEarlier(CommentsPosted posted, Runnable step) {
-        underLock(new Answer(posted.reviewId(), null, "CommentsPosted"),
+        boolean taken = underLock(new Answer(posted.reviewId(), null, "CommentsPosted"),
                 () -> posted.runToken() != null && header.isReplaced(posted.reviewId(), posted.runToken()), step);
+        if (!taken) earlierThreads.attach(posted, lifecycle.currentState(posted.reviewId()).round());
     }
 
     /**
@@ -100,15 +102,20 @@ public class EarlierRunAnswers {
         return run != null && run < lifecycle.currentState(reviewId).round();
     }
 
-    /** A lock that fails to end after the step is only logged: the step is stored, and a replay would count it twice. */
-    private void underLock(Answer answer, BooleanSupplier earlier, Runnable step) {
+    /**
+     * Whether {@code step} ran. A lock that fails to end after it is only logged: the step is stored, and a replay would
+     * count it twice.
+     */
+    private boolean underLock(Answer answer, BooleanSupplier earlier, Runnable step) {
         AtomicBoolean finished = new AtomicBoolean();
+        AtomicBoolean taken = new AtomicBoolean();
         try {
             rounds.holding(answer.reviewId(), () -> {
                 if (earlier.getAsBoolean()) {
                     timeline.record("result", "dropped:" + answer.event(), answer.reviewId(), "an earlier run's answer");
                 } else {
                     step.run();
+                    taken.set(true);
                 }
                 finished.set(true);
                 return true;
@@ -117,5 +124,6 @@ public class EarlierRunAnswers {
             if (!finished.get()) throw e;
             LOG.warnf(e, "%s of %s is recorded, but its round lock did not end cleanly", answer.event(), answer.reviewId());
         }
+        return taken.get();
     }
 }

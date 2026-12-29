@@ -426,7 +426,8 @@ older version) is taken as the current round's (artyomsv/code-spire#783).
 
 A post (`CommentsPosted`, or a `ReviewFailed` with a run token) belongs to the current run when its token is the one in the
 header and the header names the last round of the history. A round is stored before its header, so a stop in between leaves the older
-token: a post with it completes and ends nothing, and it changes no verdict, summary or label note; its threads are kept. When the header cannot be read, nothing is recorded and the event fails, for a replay. A
+token: a post with it completes and ends nothing, and it changes no verdict, summary or label note; its threads are kept, and
+each gets a finding of a round before the current one, or none when two such rounds wait on that line. When the header cannot be read, nothing is recorded and the event fails, for a replay. A
 post with no token (an older worker) is taken as the current run's. A due retry is sent under the round lock and only when the header still
 names the round it was planned for and that is the last one of the history; a header from before rounds were stored has none, and its
 retry is sent while that stays so, with the round of the history at that time. Each header write of a new round removes a planned retry.

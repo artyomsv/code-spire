@@ -6025,7 +6025,8 @@ before the header, only the header has the run token, and the first messages of 
 retry are compared with the round of the history under the round lock, and each header write of a new round removes a planned retry
 (artyomsv/code-spire#783). The first version compared the posts and retries only; the review found the late diff and that a failed read let an old post through. A second
 review found that a late post still replaced the shown verdict of the new round, that one failed database call could lose the planned retries of
-other reviews, and that a lock that failed to end made a stored result count twice.
+other reviews, and that a lock that failed to end made a stored result count twice. A third found that the thread of a late post could be given
+to the finding of the new round on the same line (`EarlierPostThreads`).
 
 **Upgrading.** No setting and no migration. Roll the orchestrator, then the review worker. A message of an older version has no `run` and is
 taken as before, so the full protection starts when both are new.
