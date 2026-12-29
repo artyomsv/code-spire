@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.attention;
 
 import dev.codespire.contract.attention.AttentionView;
+import dev.codespire.orchestrator.readmodel.DueRetries;
 import dev.codespire.orchestrator.readmodel.ReviewFixtures;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import io.quarkus.test.junit.QuarkusTest;
@@ -39,6 +40,9 @@ class ArchivedReviewAttentionTest {
     ReviewProjection projection;
 
     @Inject
+    DueRetries retries;
+
+    @Inject
     DataSource dataSource;
 
     /**
@@ -71,7 +75,7 @@ class ArchivedReviewAttentionTest {
         // Keep the background wall-clock sweep from claiming this fixture before our assertion.
         Instant testClock = Instant.now().plusSeconds(86_400);
         projection.scheduleRetry(reviewId, 2, "TEST retry", testClock.minusSeconds(1));
-        assertTrue(projection.claimDueRetries(testClock).contains(reviewId),
+        assertTrue(retries.claim(testClock).containsKey(reviewId),
                 "a due review is swept while live");
 
         projection.updateStatus(reviewId, "completed", ReviewProjection.STAGE_DONE);
@@ -81,7 +85,7 @@ class ArchivedReviewAttentionTest {
         setRetryAtDirectly(reviewId, testClock.minusSeconds(1));
 
         // NOT isEmpty(): this module shares one database, and a sweep claims other suites' due rows.
-        assertFalse(projection.claimDueRetries(testClock).contains(reviewId));
+        assertFalse(retries.claim(testClock).containsKey(reviewId));
     }
 
     /** Whether the panel currently names this PR in a REVIEW_FAILED row. */

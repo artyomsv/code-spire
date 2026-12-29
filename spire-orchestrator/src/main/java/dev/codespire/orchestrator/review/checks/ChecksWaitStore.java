@@ -42,7 +42,8 @@ public class ChecksWaitStore {
             + ".review_id AND e.event_type = '" + ReviewRuns.REQUEST_EVENT + "')";
     /** The header columns a run's first header write sets, kept when the locked row already holds the run's round. */
     private static final String UNINITIALISED_HEADER = String.join(", ", once("commit_sha", "r.head_commit"),
-            once("attempt", "1"), once("error_detail", "NULL"), once("answering", "FALSE"), once("posted_verdict", "NULL"),
+            once("attempt", "1"), once("error_detail", "NULL"), once("retry_at", "NULL"),
+            once("answering", "FALSE"), once("posted_verdict", "NULL"),
             once("posted_review_ref", "NULL"), once("posted_review_url", "NULL"),
             once("run_token", "md5(random()::text || clock_timestamp()::text)"), once("run_round", "r.round"));
     private static final String DUE_STAGES = "('admitted', 'waiting', 'starting', 'starting_unfinished', 'skipping')";

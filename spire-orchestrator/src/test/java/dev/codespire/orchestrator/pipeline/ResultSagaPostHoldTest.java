@@ -5,19 +5,26 @@ import dev.codespire.contract.event.IntegrationEvent.CommentsPosted;
 import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
 import dev.codespire.orchestrator.TestRepositoryProjection;
 import dev.codespire.orchestrator.caps.CapRefusal;
+import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.orchestrator.policy.ReviewPolicy;
+import dev.codespire.orchestrator.readmodel.CurrentRunHeader;
 import dev.codespire.orchestrator.review.restart.FailureOutlook;
 import dev.codespire.orchestrator.review.run.HarnessReviewStart;
+import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 import static dev.codespire.orchestrator.pipeline.ResultSagaVerdictFixture.COMMIT;
 import static dev.codespire.orchestrator.pipeline.ResultSagaVerdictFixture.REVIEW_ID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -55,6 +62,77 @@ class ResultSagaPostHoldTest {
         saga().on(commentsPosted("TEST-earlier-run"));
 
         assertTrue(posts.released.isEmpty(), posts.released.toString());
+    }
+
+    /** The same commit, so only the run tells them apart: a late approval must not replace the newer verdict. */
+    @Test
+    void anEarlierRunsCommentsPosted_leavesTheVerdictAndTheLabelNote() {
+        saga().on(approved("TEST-earlier-run"));
+
+        assertTrue(fixture.recordedVerdicts.isEmpty(), fixture.recordedVerdicts.toString());
+        assertTrue(fixture.recordedLabelFailures.isEmpty(), fixture.recordedLabelFailures.toString());
+        saga().on(approved(CURRENT_RUN));
+        assertEquals(1, fixture.recordedVerdicts.size());
+    }
+
+    /** The step is stored: an error here would replay it, and a replayed failure would use up one more attempt. */
+    @Test
+    void aLockThatFailsToEnd_doesNotFailTheRecordedResult() {
+        ResultSaga saga = saga();
+        saga.earlierRuns = HarnessSagaFakes.earlierRuns(saga, new ReviewRoundLock() {
+            @Override
+            public <T> T holding(String reviewId, Supplier<T> work) {
+                work.get();
+                throw new IllegalStateException("TEST the commit of the lock failed");
+            }
+        });
+
+        saga.on(commentsPosted(CURRENT_RUN));
+
+        assertEquals(1, fixture.handledCommands.size());
+        assertEquals(List.of(REVIEW_ID), posts.released);
+    }
+
+    /** The re-run that got the round lock first replaced this run: the check is made under the lock, not before it. */
+    @Test
+    void aPostWhoseRunWasReplacedBeforeTheLock_completesNothing() {
+        AtomicBoolean replaced = new AtomicBoolean();
+        ResultSaga saga = saga();
+        saga.earlierRuns = HarnessSagaFakes.earlierRuns(saga, new ReviewRoundLock() {
+            @Override
+            public <T> T holding(String reviewId, Supplier<T> work) {
+                replaced.set(true);
+                return work.get();
+            }
+        });
+        saga.earlierRuns.header = headerThatSays(replaced::get);
+
+        saga.on(commentsPosted(CURRENT_RUN));
+
+        assertTrue(fixture.handledCommands.isEmpty(), fixture.handledCommands.toString());
+        assertTrue(posts.released.isEmpty(), posts.released.toString());
+    }
+
+    /** A guess would let an earlier run's post end the current round: the event is replayed instead. */
+    @Test
+    void aPostWhoseRunCannotBeRead_completesNothing() {
+        ResultSaga saga = saga();
+        saga.earlierRuns.header = headerThatSays(() -> {
+            throw new IllegalStateException("TEST no database");
+        });
+
+        assertThrows(IllegalStateException.class, () -> saga.on(commentsPosted(CURRENT_RUN)));
+
+        assertTrue(fixture.handledCommands.isEmpty(), fixture.handledCommands.toString());
+    }
+
+    private static CurrentRunHeader headerThatSays(BooleanSupplier replaced) {
+        return new CurrentRunHeader() {
+            @Override
+            public boolean isReplaced(String reviewId, String runToken) {
+                return replaced.getAsBoolean();
+            }
+        };
     }
 
     @Test
@@ -163,6 +241,10 @@ class ResultSagaPostHoldTest {
         return new CommentsPosted(REVIEW_ID, 412L, COMMIT, "summary-1",
                 List.of(new CommentsPosted.PostedInline("discussion-1", "src/App.java", 9)), List.of())
                 .withRunToken(runToken);
+    }
+
+    private static CommentsPosted approved(String runToken) {
+        return commentsPosted(runToken).withPostedReview(ReviewVerdict.APPROVE, "501", "https://forge.example.test/TEST/501");
     }
 
     private static ReviewFailed failure(boolean retryable) {

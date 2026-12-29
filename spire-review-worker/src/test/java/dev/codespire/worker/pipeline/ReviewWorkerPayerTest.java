@@ -77,9 +77,9 @@ class ReviewWorkerPayerTest extends ReviewWorkerInputLimitFixture {
                 new ReviewAgents(run, ReviewDepth.ECONOMY, ReviewAgents.DEFAULT_MAX_REPO_AGENTS));
     }
 
-    /** A failed call has no usage, so the failure names the key itself. */
+    /** A failed call has no usage, so the failure names the key itself; and its round, or a late one ends the next round. */
     @Test
-    void aFailedReviewNamesTheKeyItWasSentWith() {
+    void aFailedReviewNamesTheKeyAndTheRunItWasSentWith() {
         LlmProvider failing = failingLlm(new IllegalStateException("TEST-refused"));
         worker.llm = new WorkerLlmProvider() {
             @Override
@@ -93,9 +93,11 @@ class ReviewWorkerPayerTest extends ReviewWorkerInputLimitFixture {
             }
         };
 
-        worker.generateReview(firstReview());
+        worker.generateReview(inRun(2));
 
-        assertEquals("TEST-first-key", assertInstanceOf(ReviewFailed.class, emitted.getLast()).llmKeyId());
+        ReviewFailed failed = assertInstanceOf(ReviewFailed.class, emitted.getLast());
+        assertEquals("TEST-first-key", failed.llmKeyId());
+        assertEquals(2, failed.run());
     }
 
     private LlmProvider paidBy(String keyId) {

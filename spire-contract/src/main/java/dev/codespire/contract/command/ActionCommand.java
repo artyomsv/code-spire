@@ -101,10 +101,21 @@ public sealed interface ActionCommand {
      * {@code untrustedPullRequest} is the orchestrator's provenance answer (step 8b): true for a fork or unknown
      * provenance, and the worker then also reads the pull request's comments and reports who wrote each link. False
      * for a same-repository pull request and for every command sent before the field existed, so those read no
-     * comments.
+     * comments. {@code run} is the review round that sent it, which its result names again; null from an older orchestrator.
      */
     record FetchDiff(String reviewId, RepoRef repo, long prId, String commit,
-                     String scmCredential, boolean untrustedPullRequest) implements ActionCommand {
+                     String scmCredential, boolean untrustedPullRequest, Integer run) implements ActionCommand {
+
+        // Without the round: the sender sets it with withRun, and any replayed record.
+        public FetchDiff(String reviewId, RepoRef repo, long prId, String commit,
+                         String scmCredential, boolean untrustedPullRequest) {
+            this(reviewId, repo, prId, commit, scmCredential, untrustedPullRequest, null);
+        }
+
+        /** This command as the round's own; every other component is carried over. */
+        public FetchDiff withRun(Integer round) {
+            return new FetchDiff(reviewId, repo, prId, commit, scmCredential, untrustedPullRequest, round);
+        }
     }
 
     /**
@@ -118,7 +129,8 @@ public sealed interface ActionCommand {
      * diff-fetch — where an SCM client already exists — and passed through here.
      *
      * <p>{@code codeReferences} carries the diff's own changed paths and identifiers through from
-     * {@code DiffFetched}, kept apart from {@code references} — see {@link CodeReferences}.
+     * {@code DiffFetched}, kept apart from {@code references} — see {@link CodeReferences}. {@code run} is the review
+     * round, as on {@link FetchDiff}.
      */
     record GatherContext(String reviewId, RepoRef repo, long prId, String commit,
                          Set<String> references,
@@ -127,7 +139,7 @@ public sealed interface ActionCommand {
                          String repoRules,
                          CodeReferences codeReferences,
                          List<RuleFile> ruleFiles,
-                         List<ContextItem> ciContext) implements ActionCommand {
+                         List<ContextItem> ciContext, Integer run) implements ActionCommand {
 
         public GatherContext {
             codeReferences = codeReferences == null ? CodeReferences.empty() : codeReferences;
@@ -144,13 +156,19 @@ public sealed interface ActionCommand {
                              CodeReferences codeReferences,
                              List<RuleFile> ruleFiles) {
             this(reviewId, repo, prId, commit, references, contextCredential, scmType, repoRules, codeReferences,
-                    ruleFiles, List.of());
+                    ruleFiles, List.of(), null);
+        }
+
+        /** This command as the round's own; every other component is carried over. */
+        public GatherContext withRun(Integer round) {
+            return new GatherContext(reviewId, repo, prId, commit, references, contextCredential, scmType, repoRules,
+                    codeReferences, ruleFiles, ciContext, round);
         }
 
         /** This command with the CI context read at diff-fetch (increment 6a); every other component is carried over. */
         public GatherContext withCiContext(List<ContextItem> items) {
             return new GatherContext(reviewId, repo, prId, commit, references, contextCredential, scmType, repoRules,
-                    codeReferences, ruleFiles, items);
+                    codeReferences, ruleFiles, items, run);
         }
 
         // Without rule files — every construction site before increment 4a and any replayed record.
@@ -170,7 +188,7 @@ public sealed interface ActionCommand {
          */
         public GatherContext withRuleFiles(List<RuleFile> files) {
             return new GatherContext(reviewId, repo, prId, commit, references, contextCredential, scmType, repoRules,
-                    codeReferences, files, ciContext);
+                    codeReferences, files, ciContext, run);
         }
 
         // Without code references — every existing construction site and any replayed record.

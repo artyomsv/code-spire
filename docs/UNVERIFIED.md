@@ -45,9 +45,14 @@ goes to a person: a repair is not told the text of a status, and the check canno
 
 Built, not live-proven (artyomsv/code-spire#783). Tests on a real database stop the orchestrator between the round and its wait, let a
 webhook of the same head come first, let green checks start the round, and look at what the worker would find. The new model call and
-the new post of the worker were not run in that sequence, and no real process was stopped at that moment. One path is open: Continue while
-the older round of the same commit still posts, then a stop before the header gets its new token. The late post of the older round then
-completes the new one. It was read in the code and not reproduced.
+the new post of the worker were not run in that sequence, and no real process was stopped at that moment.
+
+The late steps, the late post and the planned retry of the round before are proven the same way: on a real database, with the stop made by the test.
+Accepted limit: after a stop between a round and its header, a Re-run from the dashboard can stay at "reviewing" until a person asks again.
+That is so when no wait for the checks was stored; the sweep goes on with a stored one, and the next pass goes on with a Continue. Before, the
+retry of the older round could go on in its place. While the review worker is still the older version, its late diff or context has no round
+and is taken as the current one's. A due retry that could not be sent and not be put back (the database is down) is kept in memory for the next
+sweep, so a stop of the orchestrator at that moment loses it, and a person must Re-run.
 
 ## Failed checks that run again (2026-12-28)
 

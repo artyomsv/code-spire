@@ -175,7 +175,7 @@ public class ReviewProjection {
         boolean claimRun = claimRound != REFRESH;
         String outcomeColumns = claimRun
                 ? "status = EXCLUDED.status, stage = EXCLUDED.stage, attempt = 1, "
-                        + "error_detail = NULL, answering = FALSE, "
+                        + "error_detail = NULL, answering = FALSE, retry_at = NULL, "
                         + "posted_verdict = NULL, posted_review_ref = NULL, posted_review_url = NULL, "
                         + "run_token = EXCLUDED.run_token,"
                         + (claimRound > NO_ROUND ? " run_round = EXCLUDED.run_round," : "")
@@ -451,55 +451,10 @@ public class ReviewProjection {
         broadcast(reviewId);
     }
 
-    /**
-     * Claim every review whose retry has come due, clearing {@code retry_at} in the SAME statement that
-     * reads it. Only one caller can win a given row, so replicas (or an overlapping sweep) cannot both
-     * dispatch the same attempt — the claim IS the dispatch permit.
-     *
-     * <p>Skips archived reviews. {@link #archiveReview} already clears {@code retry_at}, and this is
-     * the second of the two defences on purpose: a due time can arrive AFTER the archive lands — from
-     * a result still in flight, or a replica mid-dispatch — and resurrecting a retired review minutes
-     * later is exactly the outcome archival promises will not happen.
-     */
-    public List<String> claimDueRetries(Instant now) {
-        List<String> claimed = new ArrayList<>();
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("""
-                     UPDATE review_status SET retry_at = NULL, updated_at = now()
-                      WHERE retry_at IS NOT NULL AND retry_at <= ? AND archived_at IS NULL
-                      RETURNING review_id
-                     """)) {
-            ps.setTimestamp(1, Timestamp.from(now));
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    claimed.add(rs.getString(1));
-                }
-            }
-        } catch (SQLException e) {
-            // A sweep that cannot read the DB must not kill the scheduler: the next tick tries again,
-            // and the rows stay claimable because nothing was cleared.
-            LOG.warnf(e, "Could not claim due review retries");
-            return List.of();
-        }
-        claimed.forEach(this::broadcast);
-        return claimed;
-    }
-
     /** Cancel a scheduled retry — the run reached a terminal state before it came due. */
     public void clearScheduledRetry(String reviewId) {
         update("UPDATE review_status SET retry_at = NULL WHERE review_id = ? AND retry_at IS NOT NULL",
                 ps -> ps.setString(1, reviewId));
-    }
-
-    /**
-     * Put a claimed retry back on the clock. The claim already cleared the due time, so a dispatch that
-     * fails afterwards would otherwise leave the review waiting on a retry nobody will send.
-     */
-    public void rescheduleRetry(String reviewId, Instant dueAt) {
-        update("UPDATE review_status SET retry_at = ?, updated_at = now() WHERE review_id = ?", ps -> {
-            ps.setTimestamp(1, Timestamp.from(dueAt));
-            ps.setString(2, reviewId);
-        });
     }
 
     /** Record the generated review's findings against the row. Usage/cost live on the ledger
@@ -1327,7 +1282,7 @@ public class ReviewProjection {
     /**
      * The archiving transaction itself.
      *
-     * <p>Clears {@code retry_at} because {@link #claimDueRetries} sweeps every five seconds and would
+     * <p>Clears {@code retry_at} because {@link DueRetries#claim} sweeps every five seconds and would
      * otherwise resurrect the review minutes later, and {@code answering} so an archived review does
      * not display a responding pill forever.
      *
@@ -1637,7 +1592,7 @@ public class ReviewProjection {
         // A fresh run_token, so the worker's look-first does not take the earlier run's review (spire-test PR 55).
         update("""
                 UPDATE review_status SET status = 'reviewing', stage = ?, attempt = 1, error_detail = NULL,
-                       commit_sha = COALESCE(?, commit_sha), note = 'Re-run requested.', run_token = %s, run_round = ?, updated_at = now()
+                       retry_at = NULL, commit_sha = COALESCE(?, commit_sha), note = 'Re-run requested.', run_token = %s, run_round = ?, updated_at = now()
                 WHERE review_id = ? AND COALESCE(run_round, 0) < ?
                 """.formatted(NEW_RUN_TOKEN), ps -> {
             ps.setInt(1, STAGE_DIFF);
@@ -2147,7 +2102,7 @@ public class ReviewProjection {
 
     // ---- broadcast ---------------------------------------------------------
 
-    private void broadcast(String reviewId) {
+    public void broadcast(String reviewId) {
         // Every review write funnels through here, so it is the one place the attention panel needs
         // to learn that a review's status changed — a failure appearing, or a stall resolving. The
         // broadcaster pushes only if the condition set actually differs, so this is cheap on the
