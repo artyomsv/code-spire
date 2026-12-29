@@ -53,7 +53,7 @@ That is so when no wait for the checks was stored; the sweep goes on with a stor
 retry of the older round could go on in its place. While the review worker is still the older version, its late diff or context has no round
 and is taken as the current one's. A due retry that could not be sent and not be put back (the database is down) is kept in memory for the next
 sweep, so a stop of the orchestrator at that moment loses it, and a person must Re-run.
-A path is open in the review worker: its claims of a model call and of the native review do not name the round, so a command of the older
+Check model calls separately from V7 posting receipts. The risk identified before multipart posting was as follows. The worker’s claims of a model call and of the native review do not name the round, so a command of the older
 round that claims after a Continue or a Re-run gives its answer or its post to the new round. It was read in the code and not reproduced.
 
 ## Failed checks that run again (2026-12-28)

@@ -5438,11 +5438,11 @@ If you come from an older version, follow the sections above too.
 
 If you come from an older version, follow the sections above too.
 
-- **There is no migration and no new setting.** Update the orchestrator first, then the review worker. The gateway and the run worker have no change that needs an order.
-- **It is better to let running reviews end before the update.** A message of v0.9.1 does not name its round, so it is taken as the current one.
+- **Review posting adds orchestrator migrations V201 through V204 and review worker migration V7.** No new setting is needed. Drain old review traffic and update all orchestrators before enabling the new review workers. The gateway and the run worker have no change that needs an order.
+- **Let running reviews end before the update.** A message of v0.9.1 does not name its round, so it is taken as the current one.
 - **Scripts that read `GET /api/work-items` or the search:** `events`, `people` and `operators` of a row are empty now, and `land`, `pullRequest`, `refusalDecision` and `pushes` are null. Read them from the item itself.
 - **Reload an open dashboard once.** A browser that kept the page before this update can need it too.
-- **To go back to v0.9.1,** let running reviews end, then update the review worker first and the orchestrator after it. No setting and no query is needed. This comes from reading the code and was not tried.
+- **To go back to v0.9.1,** let running reviews end, then update the review worker first and the orchestrator after it. The older services do not know the new posting migrations. Rollback with these migrations has not been verified.
 
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 
@@ -6073,7 +6073,7 @@ review found that a late post still replaced the shown verdict of the new round,
 other reviews, and that a lock that failed to end made a stored result count twice. A third found that the thread of a late post could be given
 to the finding of the new round on the same line (`EarlierPostThreads`).
 
-**One path is left in the review worker,** found by reading the code. Its claims of a model call (`LLM`, `LLM:reconcile`) and of the native review
+**Review worker claims.** The following risk was identified by reading the code before multipart posting. V7 records parts by run, but the model call still needs checking. Its claims of a model call (`LLM`, `LLM:reconcile`) and of the native review
 (`REVIEW`) name the commit and not the round. A Continue or a Re-run removes the claims once. A command of the older round that takes its claim after that
 stores its answer or its post under the new round, and the new round then uses it. No stop is needed. So wait for the end of a running review
 before Continue or Re-run. After a Stop, wait too: it does not end a worker command that already runs.
