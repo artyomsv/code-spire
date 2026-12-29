@@ -6011,3 +6011,7 @@ The second read stays: it catches what changed before the live connection opened
   an old rule had suspended for a comment. The operator had all 627 removed by hand (20 were left out already); none had a label, a run, a cost or a gate.
 
 The Approvals entry left the menu until the operator decides what such a page must do.
+
+**Items without a title or a profile.** 8 of the 17 items showed a number only. They ended before titles were kept (V172), so no list names their closed tickets,
+and `WorkTitleRecheck` read only items that had a title already. Now an item with no title goes first, 3 in each round. Three items showed no profile, because
+their label was removed later. The screens now show the profile that the item was admitted with (`WorkItemResource.profileOf`).

@@ -682,7 +682,7 @@ leaves out a ticket; a read without labels beside an older one with them; and a 
 - **Labels of existing items** are found when the ticket is observed after the upgrade. A list of changes leaves out an unchanged ticket, so it gets its labels from the next full pass (the first scan
   when V179 arrives with the same upgrade, else at most about six hours later). A scan does not read a ticket without a factory label, so the list page is all that has its labels. A full GitHub pass lists open tickets only: a closed one gets its labels when its turn
   comes in `WorkTitleRecheck` (3 in each round, see "Ticket titles on work items"), when a label is added or removed, or when it is opened again. A closed ticket that has no title
-  has no turn there.
+  has its turn there too, before the others (2026-12-29); not seen live.
 - **A label that was added or removed** is seen at the next observation of the ticket, normally within about 5 minutes. A label that the tracker renames counts as changed only
   when the ticket is read again; whether a rename moves the ticket's own time does not matter, because equal times still compare the names.
 - **Words in logs.** That no log line has the words follows from the request, which has them in its body only, and is read from the code. No test reads a log.

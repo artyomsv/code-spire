@@ -3,7 +3,7 @@ import { workReason } from './WorkItems';
 
 export default function WorkItemPolicy({ item }: { item: Pick<WorkItemDetail, 'profile' | 'ceiling' | 'policyReason' | 'effectiveModes' | 'admittedModes' | 'effectiveLimits' | 'progress' | 'maxRepairs'> }) {
   return <section aria-label="Work item policy">
-    <p>{item.profile ? `Selected profile: ${item.profile.name} v${item.profile.version}` : 'No profile selected'}</p>
+    <p>{item.profile ? `Profile: ${item.profile.name} v${item.profile.version}` : 'No profile selected'}</p>
     <p>{item.ceiling ? `Repository ceiling: ${item.ceiling.name} v${item.ceiling.version}` : 'No repository ceiling configured'}</p>
     <p>{workReason(item.policyReason)}</p>
     <table className="prov-table"><thead><tr><th>Phase</th><th>Effective mode</th><th>Mode at admission</th></tr></thead>

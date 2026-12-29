@@ -230,12 +230,13 @@ is every row in the line, and `workers` are those that `slots` is the sum of: se
 (`ReadSnapshot`): the counts, the rows and the workers, and for the items the page, their histories and their builds. An
 item's names, land row, preparation health and settings are read a moment later. A row of the list or of a search is made from the item's newest event:
 `events`, `people` and `operators` are empty, `land`, `refusalDecision`, `pullRequest`, `pullRequestState`, `automaticRetry` and `pushes` are null,
-`pushObservedAfterStop` is false, and `limitStop` is set only for a review that was handed over at a limit. The item's page has them all. `GET /api/work-items` (each row) and
+`pushObservedAfterStop` is false, and `limitStop` is set only for a review that was handed over at a limit. The item's page has them all.
+`profile`, in both, is what the ticket's labels select now, else the profile that the item was admitted with. `GET /api/work-items` (each row) and
 `GET /api/work-items/{id}` have `title`, the ticket's title as it was last observed, from the same snapshot; it is null until then,
 when it cannot be decrypted, when the source's account or its token has changed since, while the source, its repository or its account is
 switched off, and from the moment the tracker refuses that account the ticket or its repository until the account has seen that ticket again: a read of it, or a list
 that names it, which began after the refusal. A refusal is noticed when the tracker is read, and a refused ticket makes that client ask the ticket list once: each scan pass
-reads 3 tickets again that its list left out, hidden ones too (`WorkTitleRecheck`); a list of changes leaves out the unchanged ones too. The list then shows `issueKey`; the item's page shows
+reads 3 tickets again that its list left out, hidden ones too, and first the items that never had a title (`WorkTitleRecheck`); a list of changes leaves out the unchanged ones too. The list then shows `issueKey`; the item's page shows
 the title that `GET /api/work-items/{id}/tracker` reads, and `issueKey` when that read gives none (artyomsv/code-spire#643).
 Both also have `costs.runs`, the runs of all attempts in the order they started, each with `runId`, `kind`, `cost`, `listCost`, `paid` (`costMillicents` and `seatCost`: the known part of its cost, with the calls that have no price counted; the item's cost is their sum), `status`, `generation` (from the attempt the run is linked to), `stepIndex` (the plan step it was
 dispatched for, from 0; null for a run of no plan step), `startedAt`, `endedAt` (null while it has not ended, a finished build that waits for its delivery included) and `failure` (the cause in words, null

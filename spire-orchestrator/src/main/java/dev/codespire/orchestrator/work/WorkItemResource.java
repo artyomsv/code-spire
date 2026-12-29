@@ -242,12 +242,18 @@ public class WorkItemResource {
         // The snapshot reads the whole history for these reasons only, and a limit read from less can be wrong.
         LimitStop limitStop = WorkLimitStop.namesReviewLimit(item.reason()) ? WorkLimitRaises.stopShown(facts.events()) : null;
         return new View(facts.id(), item.sourceId(), item.repositoryId(), bySource.apply(item.sourceId()).repository().full(), item.issue().issueKey(),
-                item.issue().link().toString(), item.generation(), item.phase(), item.workflowStatus(), item.reason(), profile(policy.selected()),
+                item.issue().link().toString(), item.generation(), item.phase(), item.workflowStatus(), item.reason(), profileOf(item),
                 newest.sequence() + 1, newest.occurredAt(), policy.ignored(), List.of(), policy.effective(), item.admittedModes(), policy.reason(),
                 profile(policy.ceiling()), policy.applied(), policy.limits(), item.admittedLimits(), item.gate(), item.progress(), item.preparation(),
                 facts.builds(), item.control(), List.of(), facts.preparationHealth(), null, List.of(), item.draft() != null, false, null,
                 places.get(facts.id()), facts.costs(), facts.preparing(), null, facts.title(), limitStop, null,
                 item.maxRepairs(), null, null);
+    }
+
+    /** What the labels select now, else what the item was admitted with: a label removed later does not change what the item used. */
+    private static Profile profileOf(WorkItemEvent item) {
+        WorkPolicy.Profile selected = item.policy().selected();
+        return profile(selected == null ? item.admittedProfile() : selected);
     }
 
     private static Profile profile(WorkPolicy.Profile named) {
@@ -271,7 +277,7 @@ public class WorkItemResource {
         WorkSourceRegistry.Source source = sourceOf(item.sourceId());
         return new View(id, item.sourceId(), item.repositoryId(), source.repository().full(), item.issue().issueKey(), item.issue().link().toString(),
                 item.generation(), item.phase(), item.workflowStatus(), item.reason(),
-                profile(item.policy().selected()), events.size(), events.getLast().occurredAt(),
+                profileOf(item), events.size(), events.getLast().occurredAt(),
                 item.policy().ignored(), WorkItemMilestones.of(events),
                 item.policy().effective(), item.admittedModes(), item.policy().reason(), profile(item.policy().ceiling()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),

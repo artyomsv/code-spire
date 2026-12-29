@@ -196,6 +196,8 @@ describe('App — routing shell', () => {
 
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(title);
     // The rail marks exactly the screen being shown, so a mismatched title and highlight can't pass.
+    // A moved address lights nothing until its redirect ran.
+    await waitFor(() => expect(document.querySelector('.nav a.active')).not.toBeNull());
     const active = document.querySelector('.nav a.active');
     expect(active).toHaveTextContent(nav);
     // The title and the highlight are both derived from the pathname, so they would still look

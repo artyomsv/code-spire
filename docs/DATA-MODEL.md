@@ -33,7 +33,7 @@ repository or project (401, 404, a 403 that is no rate limit, or a 410 of a tick
 not served while the source, its repository or its account is switched off. On GitHub the scan lists open tickets only, so scans leave the NULL title of a closed
 ticket until a label delivery observes the ticket or it is opened again.
 `work_item.title_checked_at` (V172) is when a scan's list or a read of the ticket last answered for the title, or when its last check failed for another
-reason than access. After each scan pass `WorkTitleRecheck` reads the 3 tickets with a stored title and the oldest time that the pass did not return, or it does so before a scan when a new window of the scan's request budget begins or the last round is 5 minutes ago. A hidden title has its turn too. A refusal also moves this time. It is in the clear and sends no notice.
+reason than access. After each scan pass `WorkTitleRecheck` reads the 3 tickets with the oldest time, or none, that the pass did not return (an item with `left_out` and no title has no turn), or it does so before a scan when a new window of the scan's request budget begins or the last round is 5 minutes ago. A hidden title has its turn too. A refusal also moves this time. It is in the clear and sends no notice.
 
 V180 adds `work_item.labels` (BYTEA, artyomsv/code-spire#644, ADR-043 amended): the names of all labels of the ticket when it was last observed, a JSON array,
 **Tink-encrypted**, AAD `work-item:<id>:labels`. It is no part of a decision: the policy still reads the labels, and who added them, from the tracker. The same reads that give the title give

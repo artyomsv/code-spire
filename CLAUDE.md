@@ -691,7 +691,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   refusal (`TitleReadOrder`): `WorkTitleAccess` notes that around every client of `WorkSourceRegistry.client`, so take no tracker client
   another way, and give a new method of `WorkSource` a place there. A new adapter must pass `AccessLost` on in its fixed reasons,
   `ofTickets` (a 410 counts) for a ticket and the list only. A refused `fetch` asks the list once: a pending batch never reads it.
-  A list only leaves out a ticket that the bot may no longer read, so `WorkTitleRecheck` reads 3 omitted tickets, hidden ones too, after each finished scan pass, by
+  A list only leaves out a ticket that the bot may no longer read, so `WorkTitleRecheck` reads 3 omitted tickets, hidden ones and items with no title too, after each finished scan pass, by
   `title_checked_at`; it may write titles and labels only, and stops at the first answer that is neither the ticket nor a refusal. Its reads are part of the
   scan's budget (`WorkScanWaits.hasRoomFor`, then `spent` before each request), and a rate limit there pauses the scan. The scan stops at `WorkScanWaits.scanShare`, so a round still fits, and a round that
   was left out goes before a scan in the next window or 5 minutes after the last one (`beforeScan`; a window can begin inside a scan, so never ask for its start alone): work that takes from this budget must not be able to starve it.
