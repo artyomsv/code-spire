@@ -145,18 +145,21 @@ final class GitHubReviewApi {
         return id;
     }
 
-    Optional<String> findInline(RepoRef repo, long prId, String head, InlineAnchor anchor, String marker, String bot) {
+    record InlineLookup(String head, InlineAnchor anchor, String marker, String bot) {}
+
+    Optional<String> findInline(RepoRef repo, long prId, InlineLookup lookup) {
+        String bot = lookup.bot();
         if (bot == null || bot.isBlank()) throw new CommentSink.LookupIncomplete();
         for (JsonNode row : reads(repo, prId).comments()) {
             if (!row.hasNonNull("body")) throw new CommentSink.LookupIncomplete();
-            if (!marker.equals(firstLine(row))) continue;
+            if (!lookup.marker().equals(firstLine(row))) continue;
             if (!row.path("user").hasNonNull("login") || !row.hasNonNull("path")
                     || !row.hasNonNull("side") || !(row.hasNonNull("original_commit_id") || row.hasNonNull("commit_id"))) {
                 throw new CommentSink.LookupIncomplete();
             }
             if (!row.hasNonNull("in_reply_to_id") && bot.equals(row.path("user").path("login").asText(""))
-                    && head.equals(row.path("original_commit_id").asText(row.path("commit_id").asText("")))
-                    && GitHubReviewReads.matches(row, anchor)) {
+                    && lookup.head().equals(row.path("original_commit_id").asText(row.path("commit_id").asText("")))
+                    && GitHubReviewReads.matches(row, lookup.anchor())) {
                 return Optional.of(requiredId(row));
             }
         }
