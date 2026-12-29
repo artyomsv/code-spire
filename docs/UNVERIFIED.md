@@ -4313,4 +4313,7 @@ Check that the account can read the Jira category key and that an absent categor
 After webhook and scan integration, verify that overlapping observations of one closed ticket
 add a single completion, remove the approval from attention and keep it in decision history.
 Check that late answers and expiry leave the item completed and that the factory sends no
-build, merge or tracker request as a result of completion.
+build, merge or tracker request as a result of completion. Check a stopped review with a
+reopened pull request and again after it closes without a merge. Verify that takeover during
+a plan run preserves its late usage. With the land rule set to close, check that the returning
+ticket notification leaves one landing, one post-land comment and one ticket close.

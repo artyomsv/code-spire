@@ -6058,5 +6058,7 @@ old release. `location /` now sends `no-cache`: the browser keeps its copy and a
 Work-source adapters now report a confirmed ticket state alongside the tracker's status text.
 Jira uses the status category, so a status named Done can still describe work in progress.
 The workflow can now record external closure and supersede outstanding decisions in one
-transaction. A stale ticket read cannot overwrite a newer decision. Webhook and scan
-integration will follow separately.
+transaction. A stale ticket read cannot overwrite a newer decision. Active work and uncertain
+delivery or merge outcomes block completion. Fresh forge reads cover pull requests in earlier
+executions and late proposals after Stop. Land retains its result and ticket actions.
+Webhook and scan integration will follow separately.

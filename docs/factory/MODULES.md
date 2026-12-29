@@ -309,8 +309,13 @@ For an existing item, `WorkTicketClosure.beforeRead` binds the source, policy re
 ticket identity, item revision and generation before the tracker request. On a matching
 `Fetch.Found` with state `CLOSED`, `reconcile` checks the binding under the authority and item
 locks. Only `awaiting_input`, `waiting_approval`, `suspended`, `stopped`, `failed` and
-`capability_unavailable` qualify. The initial check excludes preparation in progress and
-any execution or pull request history until its safety can be established.
+`capability_unavailable` qualify. The closure check reads each distinct delivered pull request from
+history through `PullRequestSink.readProposal` outside the transaction. Only a matching
+number and URL with a closed, unmerged result qualify. Under the item lock,
+`WorkClosureSafety` checks the current generation's attempts, runs and effects, restart
+closures, review activity and merge observations. Stop can leave an attempt marked
+started after its worker has finished. The effect and run must establish that it has
+settled. A stopped review can retain its observer attempt once the pull request is closed.
 
 `TICKET_CLOSED_EXTERNALLY` records `completed` with reason `ticket_closed_externally`.
 The transaction releases the slot, supersedes open decisions and keeps the phase, attempts,
