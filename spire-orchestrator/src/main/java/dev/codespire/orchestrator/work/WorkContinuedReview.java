@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.command.RecordCommand.ContinueReview;
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.lifecycle.ReviewState;
@@ -204,7 +205,7 @@ class WorkContinuedReview {
     }
 
     private static String key(WorkItemEvent item) {
-        return "resume-review:" + item.progress().attemptId();
+        return ContinueReview.TRIGGER_PREFIX + item.progress().attemptId();
     }
 
     /** The round this attempt started, or 0. */

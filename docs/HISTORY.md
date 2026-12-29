@@ -5953,3 +5953,10 @@ job keeps its schemas between runs and tries a failed download again.
 
 **Upgrading.** Give the token of each factory account on GitHub the permission **Actions: Read and write** (a classic token with
 `repo` has it). Without it nothing breaks: the item goes to a person as before, and the page names the permission.
+
+## Continue gives a new review after a restart (2026-12-29)
+
+The orchestrator could stop between the round of a Continue and its wait for the checks. A webhook of the same commit then recorded
+the wait and left the old answer of the worker and the old run token, so the old review could come again (artyomsv/code-spire#783).
+The claims now go before the wait is stored, and a recovered wait gives the header its round and a new token. The first version
+removed the claims of every recovered round; the review showed that a push back to an older commit would then pay twice.

@@ -41,6 +41,12 @@ GitHub's documented rule, not seen here. To settle it: read the merge box of suc
 in the prompt of a conflict repair is not measured. The status has no log, so a work item whose pull request has it and no conflict
 goes to a person: a repair is not told the text of a status, and the check cannot run again.
 
+## Continue after a restart (2026-12-29)
+
+Built, not live-proven (artyomsv/code-spire#783). Tests on a real database stop the orchestrator between the round and its wait, let a
+webhook of the same head come first, let green checks start the round, and look at what the worker would find. The new model call and
+the new post of the worker were not run in that sequence, and no real process was stopped at that moment.
+
 ## Failed checks that run again (2026-12-28)
 
 Built, not live-proven (artyomsv/code-spire#788). WireMock proves the two tries, the wait, a refusal and a lost answer. Not seen on

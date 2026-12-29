@@ -122,21 +122,6 @@ public class ChecksWaitStore {
         return roundOf("SELECT round FROM review_checks_wait WHERE review_id = ?", reviewId);
     }
 
-    /**
-     * Shows the review as waiting for checks only while {@code round} still waits, in one statement, so a late caller
-     * never overwrites the status a start or a skip of that run, or a later run, has written since.
-     */
-    public boolean markWaiting(String reviewId, int round) {
-        return update("UPDATE review_status SET status = ?, updated_at = now() WHERE review_id = ? AND EXISTS (SELECT 1"
-                + " FROM review_checks_wait WHERE review_id = ? AND round = ? AND state = 'waiting' AND round = "
-                + CURRENT_ROUND + ")", statement -> {
-            statement.setString(1, ChecksWaitStatus.WAITING);
-            statement.setString(2, reviewId);
-            statement.setString(3, reviewId);
-            statement.setInt(4, round);
-        }) == 1;
-    }
-
     public boolean claim(ChecksWait claimed) { return claim(claimed, null); }
 
     /**

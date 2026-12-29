@@ -59,6 +59,13 @@ public sealed interface RecordCommand {
      * @param seenCommit null while the review had no round
      */
     record ContinueReview(String commit, String trigger, int seenRound, String seenCommit) implements RunRequest {
+        /** Starts the {@code ReviewRequested} trigger; the review attempt of the work item follows. */
+        public static final String TRIGGER_PREFIX = "resume-review:";
+
+        /** Whether a round with this trigger is that of a Continue; null for a review without a round. */
+        public static boolean started(String trigger) {
+            return trigger != null && trigger.startsWith(TRIGGER_PREFIX);
+        }
     }
 
     /** Only PR-close/operator actions emit this — NEVER supersede (ADR-013). */
