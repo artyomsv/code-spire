@@ -62,6 +62,10 @@ final class ReviewPostLadder {
         } catch (RuntimeException failure) {
             Throwable cause = WorkerFailures.unwrap(failure);
             if (!UncertainPost.mayBeSaved(cause)) {
+                if (hasDeliveryPlan && UncertainPost.failedToConnect(cause)) {
+                    part.receipt.writeRevision = null;
+                    part.save();
+                }
                 if (!hasDeliveryPlan && cause instanceof dev.codespire.contract.scm.ScmApiException api
                         && api.isRateLimited()) throw new ReviewPostRefused(failure);
                 throw failure;

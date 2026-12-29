@@ -2283,7 +2283,9 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
 - **Recovery of a failed review post** (V201, 2026-12-24). Live verification remains pending for
   encrypted retention after exhausted retries, fresh credentials on retry and a safe stop after a
   missing or unreadable command. Check that a same-head Re-run replaces the original hold and that
-  late results, cancellations and terminal failures cannot affect the replacement. No live large-review evidence yet. Record the GitHub
+  late results, cancellations and terminal failures cannot affect the replacement. Verify recovery
+  after a failed initial connection for both reviews and standalone comments.
+  No live large-review evidence yet. Record the GitHub
   pull request, head, run, part counts, one verdict, every finding appearing once and linked work-item
   completion for a review with more than 80 publishable findings.
   Follow [Recover a failed review post](SMOKE-TEST.md#recover-a-failed-review-post) to verify

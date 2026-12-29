@@ -107,6 +107,8 @@
   body limit. Only the first review carries the summary and verdict. The worker reconciles
   uncertain writes by run and part before replay. It keeps accepted identities when a content
   refusal shrinks outstanding work. At one inline it tries body delivery where possible.
+  If the initial connection fails before sending a review or standalone comment, the worker
+  can retry that write. A response timeout or failed read-back still requires confirmation.
 - **Wait:** `PostProgress` schedules the next part at least 60 seconds after settlement without
   consuming a failure attempt. On refusal, `ReviewFailed` carries the reason and provider delay.
   The latest applicable deadline wins. Both the ceiling and spacing are conservative choices.

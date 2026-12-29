@@ -92,12 +92,13 @@ final class StandaloneComments {
             return ports.rendering().poster().post(group.anchor(), text).thread().value();
         } catch (RuntimeException e) {
             Throwable cause = WorkerFailures.unwrap(e);
-            if (cause instanceof ScmApiException api && !UncertainPost.mayBeSaved(cause)) {
-                if (api.status() == 422) return null;
-                if (!api.isContentCreationLimited()) {
-                    receipt.uncertainAnchor = null;
-                    part.save();
-                }
+            if (cause instanceof ScmApiException api && api.status() == 422) return null;
+            if (UncertainPost.failedToConnect(cause)
+                    || (cause instanceof ScmApiException api && !api.isContentCreationLimited()
+                    && !UncertainPost.mayBeSaved(cause))) {
+                receipt.uncertainAnchor = null;
+                receipt.writeRevision = null;
+                part.save();
             }
             LOG.warnf(UncertainPost.diagnostic(e), "Inline post failed for %s: %s", command.reviewId(), UncertainPost.reason(e));
             throw e;

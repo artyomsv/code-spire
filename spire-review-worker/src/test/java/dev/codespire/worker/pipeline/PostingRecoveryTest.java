@@ -8,6 +8,10 @@ import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.scm.github.GitHubApiException;
 import org.junit.jupiter.api.Test;
 
+import java.io.UncheckedIOException;
+import java.net.ConnectException;
+import java.net.http.HttpConnectTimeoutException;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class PostingRecoveryTest extends ReviewWorkerFixture {
@@ -30,6 +34,34 @@ class PostingRecoveryTest extends ReviewWorkerFixture {
         worker.postComments(command.withDispatchRevision(2));
         assertEquals("rv-100", lastCommentsPosted().reviewRef());
         assertEquals(1, sink.attempts.size());
+    }
+
+    @Test
+    void failedConnectionAllowsTheReviewToBeSentOnRetry() {
+        PostComments command = bounded();
+        sink.reviewFailures.add(new UncheckedIOException(new ConnectException("TEST refused")));
+        worker.postComments(command);
+        assertTrue(assertInstanceOf(ReviewFailed.class, emitted.getLast()).retryable());
+        restartPoster();
+        worker.postComments(command.withDispatchRevision(1));
+        assertEquals(1, lastCommentsPosted().inline().size());
+        assertEquals(2, sink.attempts.size());
+        assertEquals(1, sink.reviewPosts.size());
+    }
+
+    @Test
+    void connectTimeoutAllowsOnlyTheStandaloneCommentToBeRetried() {
+        PostComments command = bounded();
+        sink.reviewFailures.add(new CommentSink.ReviewAnchorRejected("TEST", null));
+        sink.failInlineTimes = 1;
+        sink.inlineFailure = new UncheckedIOException(new HttpConnectTimeoutException("TEST timeout"));
+        worker.postComments(command);
+        assertTrue(assertInstanceOf(ReviewFailed.class, emitted.getLast()).retryable());
+        restartPoster();
+        worker.postComments(command.withDispatchRevision(1));
+        assertEquals(1, lastCommentsPosted().inline().size());
+        assertEquals(2, sink.inlineAttempts);
+        assertEquals(1, sink.reviewPosts.size());
     }
 
     @Test

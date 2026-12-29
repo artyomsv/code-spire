@@ -9,6 +9,10 @@ import org.jboss.logging.Logger;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.UnknownHostException;
+import java.net.http.HttpConnectTimeoutException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -53,11 +57,23 @@ final class UncertainPost {
         this.nanoTime = nanoTime;
     }
 
+    /** A failed connection during thread read-back says nothing about the preceding write. */
+    static boolean failedToConnect(Throwable failure) {
+        for (Throwable t = failure; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if (t instanceof ReviewThreadsUnread || t instanceof ScmApiException
+                    || t instanceof dev.codespire.contract.port.CommentSink.LookupIncomplete) return false;
+            if (t instanceof ConnectException || t instanceof UnknownHostException
+                    || t instanceof NoRouteToHostException || t instanceof HttpConnectTimeoutException) return true;
+        }
+        return false;
+    }
+
     /**
      * Whether the forge may have saved the review although its post failed: no answer (I/O, a timeout), a server error,
      * or an accepted post whose answer could not be used. Any other status is the forge's refusal.
      */
     static boolean mayBeSaved(Throwable failure) {
+        if (failedToConnect(failure)) return false;
         for (Throwable t = failure; t != null; t = t.getCause() == t ? null : t.getCause()) {
             if (t instanceof ReviewThreadsUnread || t instanceof dev.codespire.contract.port.CommentSink.LookupIncomplete) {
                 return true;
