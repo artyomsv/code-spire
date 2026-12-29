@@ -609,7 +609,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   artyomsv/code-spire#694): never ask an agent to merge a base, because it may not change the protected files a merge changes.
   The decisions are in `WorkReviewFixLifecycle` (`spire-contract`). Other Review modes wait as before (docs/CONTRACT.md, "Review fix"; docs/UNVERIFIED.md).
 
-- **Failed checks run again** (artyomsv/code-spire#788, V199; built, not live-proven). Checks of a skipped review that name no place run again before the hand-over
+- **Failed checks run again** (artyomsv/code-spire#788, V200; built, not live-proven). Checks of a skipped review that name no place run again before the hand-over
   (`WorkCheckReruns`), at most 2 times for each review attempt, with the FACTORY account (`Actions: Read and write`). Write the row under the item lock and send after
   the commit; a lost answer counts. Never run a cancelled check or run again: a person may have cancelled it. A look that saw other tries than the lock does decides nothing (docs/CONTRACT.md, "Checks run again first").
 

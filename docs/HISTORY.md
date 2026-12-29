@@ -5948,7 +5948,7 @@ rule. A land fix now makes its merge instructions new each time it is read: a st
 ## Failed checks run again by themselves (2026-12-28)
 
 A schema download failed in CI, the check was red, no line named a place in the code, and the work item waited for a person
-(artyomsv/code-spire#788). The factory now runs such checks again, at most twice, before it asks one (V199, `WorkCheckReruns`). The CI
+(artyomsv/code-spire#788). The factory now runs such checks again, at most twice, before it asks one (V200, `WorkCheckReruns`). The CI
 job keeps its schemas between runs and tries a failed download again.
 
 **Upgrading.** Give the token of each factory account on GitHub the permission **Actions: Read and write** (a classic token with
