@@ -8,6 +8,7 @@ import dev.codespire.contract.work.WorkPolicy;
 import dev.codespire.contract.work.WorkPolicyLimits;
 import dev.codespire.contract.work.WorkProgress;
 import dev.codespire.contract.work.WorkRunBinding;
+import dev.codespire.contract.work.WorkSteps;
 import dev.codespire.orchestrator.work.WorkPushes.Push;
 import dev.codespire.worksource.WorkIssueLocation;
 import dev.codespire.worksource.WorkIssueRef;
@@ -26,6 +27,7 @@ import java.util.UUID;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /** The facts that say a push arrived, one by one. {@link WorkPushesIT} has the histories of the production flow. */
 class WorkPushesTest {
@@ -66,15 +68,28 @@ class WorkPushesTest {
     }
 
     private static List<String> headsOf(WorkItemEvent... facts) {
+        return pushesOf(facts).stream().map(Push::head).toList();
+    }
+
+    private static List<Push> pushesOf(WorkItemEvent... facts) {
         List<EventEnvelope> events = IntStream.range(0, facts.length).mapToObj(index -> new EventEnvelope(UUID.randomUUID(), "TEST", 1, "TEST-item",
                 index + 1, Instant.EPOCH, "TEST-item", null, "system", (Object) facts[index])).toList();
-        return WorkPushes.of(events).stream().map(Push::head).toList();
+        return WorkPushes.of(events);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"PUBLICATION_LINKED", "PUBLICATION_OBSERVED"})
     void anObservedDeliveryIsAPush(String milestone) {
         assertEquals(List.of(BUILT), headsOf(fact(1, new Step("deliver", milestone), BUILD)));
+    }
+
+    /** The page of a viewer has the number too: the steps themselves are for an administrator. */
+    @Test
+    void aBuildSaysHowManyPlanStepsItHolds() {
+        WorkItemEvent built = fact(1, DELIVERED, BUILD);
+        WorkSteps steps = WorkSteps.of(3).completedWith(new WorkSteps.StepResult(0, built.progress().execution(), true, false));
+        assertEquals(1, pushesOf(built.stepped(steps)).getFirst().planSteps());
+        assertNull(pushesOf(built).getFirst().planSteps());
     }
 
     @Test

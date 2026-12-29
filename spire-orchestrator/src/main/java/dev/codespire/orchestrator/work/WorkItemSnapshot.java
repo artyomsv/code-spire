@@ -97,6 +97,9 @@ class WorkItemSnapshot {
     WorkItemTitles titles;
 
     @Inject
+    WorkPullRequestStates pullRequests;
+
+    @Inject
     WorkItemSearchSlots searches;
 
     /** A search waits for its turn before it takes a connection. */
@@ -141,11 +144,11 @@ class WorkItemSnapshot {
                 shared.preparing().contains(id), shared.preparationHealth().get(id), shared.titles().get(id), null, null);
     }
 
-    private static Facts withPullRequest(Connection c, Facts facts) throws SQLException {
+    private Facts withPullRequest(Connection c, Facts facts) throws SQLException {
         PullRequestRef delivered = facts.events().isEmpty() ? null : DeliveredPullRequest.of(facts.events());
         if (delivered == null) return facts;
         return new Facts(facts.id(), facts.events(), facts.builds(), facts.costs(), facts.preparing(), facts.preparationHealth(),
-                facts.title(), facts.fallback(), WorkPullRequestStates.read(c, facts.id(), delivered.number()));
+                facts.title(), facts.fallback(), pullRequests.read(c, facts.id(), delivered.number()));
     }
 
     /**

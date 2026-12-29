@@ -76,17 +76,17 @@ public interface PullRequestLander {
      * {@code mergedBy} is the stable provider id of the account the forge names as the merger, never
      * the webhook sender. {@code mergeable} is null while the forge computes it, and
      * {@code mergeableState} is passed through verbatim ({@code unknown} included). {@code draft} is null when the
-     * read does not say, and {@code size} when it does not say how big the pull request is.
+     * read does not say, and {@code size} and {@code heading} when it does not say them.
      */
     record LandState(String state, boolean merged, String mergeCommitSha, String mergedBy, String headSha,
                      String headBranch, String baseBranch, String baseSha, Boolean mergeable, String mergeableState,
-                     CheckSummary checks, Boolean draft, Size size) {
-        /** A read that does not say how big the pull request is. */
+                     CheckSummary checks, Boolean draft, Size size, PullRequestHeading heading) {
+        /** A read that does not say how big the pull request is or what it is called. */
         public LandState(String state, boolean merged, String mergeCommitSha, String mergedBy, String headSha,
                          String headBranch, String baseBranch, String baseSha, Boolean mergeable, String mergeableState,
                          CheckSummary checks, Boolean draft) {
             this(state, merged, mergeCommitSha, mergedBy, headSha, headBranch, baseBranch, baseSha, mergeable, mergeableState,
-                    checks, draft, null);
+                    checks, draft, null, null);
         }
 
         /** A read that does not say whether the pull request is a draft. */
@@ -94,7 +94,7 @@ public interface PullRequestLander {
                          String headBranch, String baseBranch, String baseSha, Boolean mergeable, String mergeableState,
                          CheckSummary checks) {
             this(state, merged, mergeCommitSha, mergedBy, headSha, headBranch, baseBranch, baseSha, mergeable, mergeableState,
-                    checks, null, null);
+                    checks, null, null, null);
         }
     }
 
@@ -233,6 +233,11 @@ public interface PullRequestLander {
     }
 
     default LandState read(RepoRef repo, long pullRequest) {
+        throw new UnsupportedOperationException("land unavailable");
+    }
+
+    /** {@link #read} for a page only: its checks are null, so an account that may not read the checks can still answer. */
+    default LandState readForDisplay(RepoRef repo, long pullRequest) {
         throw new UnsupportedOperationException("land unavailable");
     }
 

@@ -127,9 +127,12 @@ recovered merge records what was sent; a merge the factory did not make records 
 ## Specification, plan and steps (M4 slice 3, orchestrator V96–V103)
 
 V198 adds `work_pull_request_state`, one row for each item and pull request: what `WorkPullRequestWatch` read of it last (state, `merged`,
-`draft`, head, branches, `conflict`, the counts of the checks, the size, `opened_at`). It holds no title and no text, and it goes with its item. It is
+`draft`, head, branches, `conflict`, the counts of the checks, the size, `opened_at`). It goes with its item. It is
 for the item page only: nothing decides on it. NULL means that the read did not say. `read_at` is when the read began, by the database's
 clock: an older read never replaces a newer one, and a change of `read_at` alone sends no `work_item_changed`.
+
+V199 adds `title` (Tink-encrypted, AAD `work-item:<id>:pull-request:<number>:title`; an unchanged title keeps its bytes), `merged_at` and `is_final` to it.
+`is_final` means that the pull request was merged and the title is kept, so `WorkFinishedPullRequests` does not read the pull request of a completed item again.
 
 V152 adds `work_review_fix`, one row per review fix batch (artyomsv/code-spire#623): `fix_id`, `work_item_id`,
 `generation`, `pr_number`, `review_id`, `reviewed_head`, `state` (`fixing`, `done`, `handed`, `ended`: the item

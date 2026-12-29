@@ -74,6 +74,12 @@ public final class GitHubPullRequestLander implements PullRequestLander {
         return landState(MERGES_BASE.contains(pull.path("mergeable_state").asText("")) ? onCurrentBase(repo, pull) : pull, checks);
     }
 
+    /** One request. */
+    @Override
+    public LandState readForDisplay(RepoRef repo, long pullRequest) {
+        return landState(pulls.read(repo, pullRequest), null);
+    }
+
     /**
      * A land fix merges the base branch, so it needs its commit of now, as {@link #atBaseTip} says for a review. For an open
      * pull request a branch that is not found fails the read, which land tries again: GitHub's older commit would leave the
@@ -163,7 +169,7 @@ public final class GitHubPullRequestLander implements PullRequestLander {
                 pull.path("base").path("sha").asText(""),
                 mergeable.isBoolean() ? Boolean.valueOf(mergeable.asBoolean()) : null,
                 text(pull.path("mergeable_state")), checks, draft.isBoolean() ? Boolean.valueOf(draft.asBoolean()) : null,
-                GitHubPullRequestSize.of(pull));
+                GitHubPullRequestSize.of(pull), GitHubPullRequestSize.headingOf(pull));
     }
 
     /** {@link GitHubMergeBlocks}: each rule is read on its own, and one that cannot be read is named as unread. */

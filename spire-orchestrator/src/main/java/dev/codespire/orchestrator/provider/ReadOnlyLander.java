@@ -37,6 +37,11 @@ public final class ReadOnlyLander implements PullRequestLander {
     }
 
     @Override
+    public LandState readForDisplay(RepoRef repo, long pullRequest) {
+        return lander.readForDisplay(repo, pullRequest);
+    }
+
+    @Override
     public ReviewChecks readForReview(ReviewRead read) {
         return lander.readForReview(read);
     }

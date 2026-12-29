@@ -16,8 +16,8 @@ function useIsOld(readAt: string): boolean {
   return now > oldAt;
 }
 
-/** When the facts of the card were read. Only those of an open pull request can still change. */
-export default function PullRequestReadTime({ readAt, isOpen }: { readAt: string; isOpen: boolean }) {
+/** When the facts of the card were read, once they can be old. A fresh read needs no words. */
+export default function PullRequestReadTime({ readAt }: { readAt: string }) {
   const isOld = useIsOld(readAt);
-  return <p className="prov-sub">Read {formatEventTime(readAt)}.{isOpen && isOld && ' These facts can be old.'}</p>;
+  return isOld ? <p className="factory-note">Read {formatEventTime(readAt)}. These facts can be old.</p> : null;
 }

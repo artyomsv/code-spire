@@ -25,11 +25,12 @@ final class WorkPushes {
     /**
      * @param request the review fix that asked for it, the id of its round; null for the other kinds
      * @param at when the factory recorded the push
+     * @param planSteps how many steps of the plan a build holds; null for a repair, and for a plan that was built as one step
      * @param landFix why this head needed a land fix later, which says how the push ended; null when it needed none
      */
-    record Push(String head, String runId, Kind kind, UUID request, Instant at, String landFix) {
+    record Push(String head, String runId, Kind kind, UUID request, Instant at, String landFix, Integer planSteps) {
         private Push needed(String reason) {
-            return new Push(head, runId, kind, request, at, reason);
+            return new Push(head, runId, kind, request, at, reason, planSteps);
         }
     }
 
@@ -63,7 +64,7 @@ final class WorkPushes {
         }
         if ("deliver".equals(fact.phase())) delivering = execution;
         if (execution.pullRequest() != null && arrived(fact) && pushes.stream().noneMatch(push -> push.head().equals(execution.head())))
-            pushes.add(push(execution, at));
+            pushes.add(push(fact, at));
     }
 
     private boolean arrived(WorkItemEvent fact) {
@@ -74,9 +75,11 @@ final class WorkPushes {
                 && delivering.head().equals(fact.progress().execution().head());
     }
 
-    private Push push(WorkExecution execution, Instant at) {
-        if (request == null) return new Push(execution.head(), execution.runId(), Kind.BUILD, null, at, null);
-        if (LAND_FIX_REQUESTED.equals(request.milestone())) return new Push(execution.head(), execution.runId(), Kind.LAND_FIX, null, at, null);
-        return new Push(execution.head(), execution.runId(), Kind.REVIEW_FIX, request.progress().attemptId(), at, null);
+    private Push push(WorkItemEvent fact, Instant at) {
+        WorkExecution execution = fact.progress().execution();
+        Integer planSteps = fact.steps() == null ? null : fact.steps().completed().size();
+        if (request == null) return new Push(execution.head(), execution.runId(), Kind.BUILD, null, at, null, planSteps);
+        if (LAND_FIX_REQUESTED.equals(request.milestone())) return new Push(execution.head(), execution.runId(), Kind.LAND_FIX, null, at, null, null);
+        return new Push(execution.head(), execution.runId(), Kind.REVIEW_FIX, request.progress().attemptId(), at, null, null);
     }
 }
