@@ -64,15 +64,11 @@ sentence on the page names the permission only.
 
 ## Large reviews and refused posts (2026-12-28)
 
-Built, not live-proven (artyomsv/code-spire#721). Fakes prove the limit of 50 comments, that the others follow one by one with a
-thread each, how a refusal is classified, the wait and the dropped late refusal. The steps from the refusal to a new round are
-proven apart, never in one run. That the number of comments was the cause is an assumption: 101 were refused on every try and 69
-were taken. To settle it, a review with more than 50 findings must be posted on GitHub. `RefusedPostUpgrade` is proven over
-errors with GitHub's words as the client writes them; no failed review of a deployment was started again by it.
-
-Accepted limits: a comment that follows alone is posted twice when the worker dies between the post and its mark, as on the older
-paths that post one by one. Comments that do not fit into the four minutes are named in the body, which is cut at GitHub's size.
-A failure event that Kafka delivers twice counts as two tries. A pull request with more than 2,000 reviews is not searched whole.
+Live verification remains pending. Check a coordinated upgrade with pre-V7 receipts, loss of a worker
+result after command acknowledgement and rollback of a failed terminal transition. Verify that a delayed
+remote match preserves every anchor and that a throttled lookup waits for its deadline. An interrupted
+write that never becomes visible may exhaust retries and still need operator investigation. Historical
+posting failures are excluded from automatic restart. The live check below requires over 80 findings.
 
 ## The work item page, one step at a time (2026-12-28)
 
@@ -755,7 +751,7 @@ and a window that begins in the middle of a scan does not cost the round; hidden
   do not observe closed tickets, so those wait for their turn, as above.
 - **A source that is switched off,** or whose repository or account is. Its items show their number. Their last titles are back when it is
   switched on, and items that never had one get it at the next scan.
-- **Migration order.** Verify an upgrade from orchestrator V193 and worker V14. Parked publications use orchestrator V194 through V197 and worker V15. Review posting uses orchestrator V201 through V203 after V200 and review worker V7 after V6. Verify both upgrades.
+- **Migration order.** Verify an upgrade from orchestrator V193 and worker V14. Parked publications use orchestrator V194 through V197 and worker V15. Review posting uses orchestrator V201 through V204 after V200 and review worker V7 after V6. Verify both upgrades.
 - **The time of a change.** That each tracker moves `updated_at` (Jira: `updated`) when a title changes is an assumption and
   not measured. GitHub gives whole seconds, so of two reads with the same time the one that finishes last wins until the next scan.
 - **A busy item.** A row that another transaction holds is skipped, and the scan still goes on. The title comes at a later scan.

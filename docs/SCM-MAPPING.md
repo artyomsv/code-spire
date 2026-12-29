@@ -103,14 +103,16 @@ fallback goes into the accepted review's body update. An indivisible refusal sto
 and keeps the encrypted review for recovery.
 
 Each refusal spends one failure attempt. The scheduler waits until pacing, policy backoff and any
-valid Retry-After seconds have all elapsed. A long provider delay can exceed the backoff cap.
-Missing or malformed headers leave the bounded policy in force. No ordered consumer sleeps.
+valid Retry-After delay (seconds or HTTP date) and primary quota reset have all elapsed. A long provider delay can exceed the backoff cap.
+Missing or malformed headers leave the bounded policy in force. Bounded native posting yields to the scheduler.
+The ordered consumer can still sleep while pacing legacy comments.
 
 For a native submission the worker adds `<!-- code-spire-run:<token> -->` and
 `<!-- code-spire-part:N -->` to the first line, starting at 1. Recovery requires the same pull request, bot,
 head and exact first line. Part 1 also accepts the older header with just the matching run token.
 The worker reads root comments by review ID and intended anchor. An incomplete lookup or a missing
-thread leaves delivery unsettled. Only an explicit anchor rejection selects the body-only fallback.
+thread leaves delivery unsettled. A throttled lookup stops immediately and preserves its deadline.
+An empty lookup after an interrupted write leaves membership frozen until acceptance is confirmed. Only an explicit anchor rejection selects the body-only fallback.
 Each separate inline then carries `<!-- code-spire-inline:<reviewId> -->` on its first line so an
 interrupted write can be found by bot, head, marker and anchor before retrying. A rejected fallback
 anchor moves to the updated body. Labels, replies and the completion event wait for every finding.

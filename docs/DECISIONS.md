@@ -4139,8 +4139,9 @@ yields `ReviewFailedTerminally` and leaves `REVIEWING`.
 - **Posting has its own retry path (V142, V201).** Once a run reaches posting, its encrypted command
   supplies the inputs. A posting failure carries the run token and uses the same bounded budget. A
   missing or unreadable command ends the attempt with an explanation. Only a new run can generate
-  another review. Upgrade workers first so posting failures carry tokens. An untagged posting failure
-  cannot safely be attributed to a run and is ignored.
+  another review. Pause dispatch and drain old commands and results. Upgrade all orchestrators to
+  handle `PostProgress` before starting the new review workers. Resume dispatch only when all workers
+  send tagged failures. An untagged failure cannot safely be attributed to a run and is ignored.
 - **Persisted & crash-safe.** The counter lives in the read model, so the budget survives a worker
   restart; an in-memory `@Retry` loop would reset on every redeploy and couldn't span the pipeline.
 - **One retry layer, not two.** Per-call FT nested under a pipeline restart would multiply attempts and

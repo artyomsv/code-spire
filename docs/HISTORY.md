@@ -6065,3 +6065,10 @@ to the finding of the new round on the same line (`EarlierPostThreads`).
 
 **Upgrading.** No setting and no migration. Roll the orchestrator, then the review worker. A message of an older version has no `run` and is
 taken as before, so the full protection starts when both are new.
+
+## Recovery after an interrupted review post (2026-12-29)
+
+The scheduler keeps a lease until the worker result arrives. Terminal failure and the round transition
+commit together. V204 preserves the original outcome note across retries. Workers reconcile interrupted
+writes against the saved plan, respect read and write throttles, and recognize earlier posting receipts.
+Drain old traffic and upgrade all orchestrators before enabling multipart workers.

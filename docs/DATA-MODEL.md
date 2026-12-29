@@ -399,13 +399,13 @@ V202 adds `post_revision`, `post_part`, `post_resume_at` and `post_wait_reason` 
 A matching `PostProgress` advances the revision and records the settled part, deadline and
 `pacing` without changing the failure attempt. The scheduler leases the due revision in
 `retry_at`. A lost dispatch can be reclaimed with that same revision. Broker acknowledgement
-clears the wait. A scheduled failure advances the revision too. Old results cannot complete,
+clears the visible wait. The lease remains until a result arrives so a lost result can be replayed. A scheduled failure advances the revision too. Old results cannot complete,
 fail or delay a newer dispatch. Supersession resets all four fields.
 
 Failure waits use `content_creation` or `backoff`. Both deadline columns take the latest of any
 outstanding pacing deadline, policy backoff and valid provider delay. A terminal posting failure
 sets `failed`, clears `retry_at` and retains the encrypted command and recovery deadline in
-`post_resume_at`. A failed row cannot be claimed automatically.
+`post_resume_at`. The failure and aggregate transition commit together. A failed row cannot be claimed automatically.
 
 Manual recovery compares the displayed review, commit, run token and failure revision under
 the round lock. The conditional update requires an open, unarchived failed posting row with a
@@ -413,15 +413,17 @@ known round and no scheduled attempt. It locks and validates the matching encryp
 and appends `ReviewPostingResumed` in the same transaction. A refusal rolls back the update.
 The winner sets `post_state=pending`, `status=reviewing`, `attempt=1`, increments `post_revision`
 and schedules `retry_at` no earlier than `post_resume_at`. The run token, settled part, wait
-reason and worker receipts (including the smaller plan) survive. Only the matching completion
-or replacement retires the held command. A dispatch lease can outlast the displayed minimum.
+reason and worker receipts (including the smaller plan) survive. Completion or replacement retires the matching command.
+The scheduler also discards a matching pending command when its round has ended.
+V204 saves the original outcome in `review_post_pending.outcome_note` so completion can restore it. A dispatch lease can outlast the displayed minimum.
 
-For an active work item in review, both work-item GETs read the delivered PR and head.
+For an active work item in review, the detail GET reads the delivered PR and head.
+The list uses the latest workflow event and cannot supply a live posting deadline.
 The current run supplies `reason` (`review_post_pacing`, `review_post_content_creation` or
 `review_post_backoff`) and `postNextAttemptAt` (an ISO instant). The Review step shows the
 time in the browser's time zone. Dispatch, completion and supersession clear the display.
-A terminal failure has no scheduled attempt. It reports `review_post_failed` for a readable
-saved command or `review_post_unavailable` for missing, mismatched or unreadable data.
+A terminal failure has no scheduled attempt. It reports `review_post_failed` for an open, unarchived
+round with a readable matching command and no scheduled retry. Otherwise it reports `review_post_unavailable`.
 The recovery minimum stays private. V203 sends committed changes to the work-item feed
 for active reviews in the repository, including when only the deadline changes.
 
