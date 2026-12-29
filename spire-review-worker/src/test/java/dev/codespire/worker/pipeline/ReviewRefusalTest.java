@@ -7,13 +7,10 @@ import dev.codespire.contract.port.CommentSink;
 import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.contract.review.Severity;
-import dev.codespire.contract.scm.PostedReview;
 import dev.codespire.scm.bitbucket.BitbucketApiException;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -120,11 +117,29 @@ class ReviewRefusalTest extends ReviewWorkerFixture {
         assertEquals(1, sink.attempts.size());
         worker.postComments(command.withDispatchRevision(1));
         assertTrue(sink.reviewPosts.isEmpty());
-        sink.foundReview = Optional.of(new PostedReview("late", ReviewVerdict.APPROVE,
-                Map.of("src/New.java:1:NEW", "one", "src/New.java:2:NEW", "two")));
-        worker.postComments(command.withDispatchRevision(2));
+        assertEquals(1, sink.attempts.size());
+    }
+
+    @Test
+    void lateAcceptanceAfterCrashPreservesOriginalMembership() {
+        diffText = NEW_FILE_DIFF;
+        sink.nativeReviews = sink.bounded = true;
+        PostComments command = nativeCommand(List.of(finding("src/New.java", 1), finding("src/New.java", 2)),
+                ReviewVerdict.APPROVE, true).withRunToken("late");
+        sink.loseResponse = true;
+        worker.postComments(command);
+        // Restore the durable checkpoint immediately before the lost response.
+        ReviewPart part = new ReviewPart(worker.mapper, idempotency.parts(), ReviewPart.primary(command));
+        part.receipt.failure = null;
+        part.save();
+        restartPoster();
+        sink.hiddenLooks = 1;
+        worker.postComments(command);
+        assertTrue(assertInstanceOf(ReviewFailed.class, emitted.getLast()).retryable());
+        worker.postComments(command.withDispatchRevision(1));
         assertEquals(2, lastCommentsPosted().inline().size());
         assertEquals(1, sink.attempts.size());
+        assertEquals(1, sink.reviewPosts.size());
     }
 
     @Test

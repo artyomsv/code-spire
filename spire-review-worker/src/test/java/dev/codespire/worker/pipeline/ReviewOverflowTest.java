@@ -33,6 +33,28 @@ class ReviewOverflowTest extends ReviewWorkerFixture {
     }
 
     @Test
+    void anOversizedSuggestionHasIndependentCodeFences() {
+        sink.nativeReviews = sink.bounded = true;
+        at(START);
+        String suggestion = "List<String>".repeat(6000);
+        PostComments command = nativeCommand(List.of(new Finding(null, null, Severity.INFO, "type", suggestion)),
+                ReviewVerdict.COMMENT, true).withRunToken("long-code");
+        worker.postComments(command);
+        while (emitted.getLast() instanceof IntegrationEvent.PostProgress wait) {
+            at(wait.resumeAt());
+            worker.postComments(command.withDispatchRevision(wait.dispatchRevision() + 1));
+        }
+        StringBuilder code = new StringBuilder();
+        for (ReviewSubmission page : sink.reviewPosts.subList(1, sink.reviewPosts.size())) {
+            assertTrue(ReviewPlan.bytes(page.bodyMd()) <= 65_000);
+            String block = page.bodyMd().substring(page.firstLine().length()).strip();
+            assertTrue(block.startsWith("```") && block.endsWith("```"));
+            code.append(block, 4, block.length() - 4);
+        }
+        assertEquals(suggestion, code.toString());
+    }
+
+    @Test
     void refusalKeepsOversizedEntryFragmentsInOrder() {
         sink.nativeReviews = sink.bounded = true;
         sink.reviewFailures.add(limited());

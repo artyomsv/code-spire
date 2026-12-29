@@ -200,11 +200,13 @@ final class ReviewPlan {
             String line = "- " + place
                     + rendering.inline().apply(finding) + "\n";
             String title = "\n\n" + heading + ":\n";
-            // Preserve literal code in intact entries. A fragment cannot rely on the
-            // previous page's opening fence for sanitization.
             String escaped = MarkdownHtmlEscape.outsideCode(line);
-            line = bytes(escaped) + bytes(title) + bytes(continuation(number + 1)) <= limits.bodyBytes()
-                    ? escaped : line.replace("<", "&lt;");
+            if (bytes(escaped) + bytes(title) + bytes(continuation(number + 1)) > limits.bodyBytes()) {
+                oversized(first ? title + line : line, finding.suggestion());
+                first = false;
+                continue;
+            }
+            line = escaped;
             int entryBytes = bytes(line);
             int titleBytes = bytes(title);
             // Move a whole entry if a fresh body can hold it. For larger text use the space here too.
@@ -217,6 +219,21 @@ final class ReviewPlan {
             }
             appendEntry(first ? title + line : line);
             first = false;
+        }
+    }
+
+    private void oversized(String entry, String suggestion) {
+        String suffix = "\n```\n" + suggestion + "\n```\n";
+        if (suggestion == null || suggestion.isBlank() || !entry.endsWith(suffix)) {
+            appendEntry(entry.replace("<", "&lt;"));
+            return;
+        }
+        appendEntry(entry.substring(0, entry.length() - suffix.length()).replace("<", "&lt;"));
+        int budget = limits.bodyBytes() - bytes(continuation(Integer.MAX_VALUE));
+        for (String block : SuggestionPages.blocks(suggestion, budget)) {
+            finish();
+            next();
+            appendEntry(block);
         }
     }
 
