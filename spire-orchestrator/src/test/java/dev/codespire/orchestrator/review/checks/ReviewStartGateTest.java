@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.review.checks;
 import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.contract.event.IntegrationEvent.ChecksChanged;
+import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.orchestrator.repository.StartReview;
 import dev.codespire.orchestrator.review.checks.ChecksWait.Stage;
 import org.junit.jupiter.api.Test;
@@ -181,15 +182,32 @@ class ReviewStartGateTest extends ChecksWaitFixture {
         assertEquals(0, waits.admittedRound(REVIEW_ID), "nothing recorded for the accepted round");
         ReviewStartGate.Admission redelivered = new ReviewStartGate.Admission(REVIEW_ID,
                 new RecordCommand.RequestReview(NEXT_HEAD, "UPDATED", false), true);
-        waits.registerFailure = new IllegalStateException("TEST-database-unavailable");
-        assertThrows(IllegalStateException.class, () -> gate().admit(redelivered));
-        assertEquals(List.of(NEXT_HEAD + "#" + round()), clearedClaims, "cleared before the wait is stored, so a stop between them is repaired");
         assertTrue(gate().admit(redelivered).isEmpty(), "the aggregate already accepted it");
         assertEquals(round(), waits.rowOf(REVIEW_ID).round());
         assertEquals(List.of(round()), waits.shownWaiting);
         assertTrue(gate().admit(redelivered).isEmpty());
         assertEquals(List.of(round()), waits.shownWaiting, "a recorded run is not recorded again");
-        assertEquals(2, clearedClaims.size(), "and its claims are its own");
         assertEquals(List.of(round()), waits.headersStarted, "the header names the round");
+        assertEquals(List.of(), clearedClaims, "a push back to a head finds the answer that was paid for it");
+    }
+
+    /** Whoever stops between the accepted round of a Continue and its wait, the old answer goes before anybody can start it. */
+    @Test
+    void clearsTheOldAnswerBeforeTheWaitOfAContinueIsStored() {
+        ReviewState seen = lifecycle().currentState(REVIEW_ID);
+        ReviewStartGate.Admission continued = new ReviewStartGate.Admission(REVIEW_ID, new RecordCommand.ContinueReview(NEXT_HEAD,
+                RecordCommand.ContinueReview.TRIGGER_PREFIX + "TEST-attempt", seen.round(), seen.currentCommit()), true);
+        waits.registerFailure = new IllegalStateException("TEST-database-unavailable");
+        assertThrows(IllegalStateException.class, () -> gate().admit(continued));
+        String cleared = NEXT_HEAD + "#" + round();
+        assertEquals(List.of(cleared), clearedClaims, "before the wait");
+
+        ReviewStartGate.Admission webhook = new ReviewStartGate.Admission(REVIEW_ID,
+                new RecordCommand.RequestReview(NEXT_HEAD, "UPDATED", false), true);
+        assertTrue(gate().admit(webhook).isEmpty());
+        assertEquals(List.of(cleared, cleared), clearedClaims);
+        assertEquals(List.of(round()), waits.headersStarted);
+        assertTrue(gate().admit(webhook).isEmpty());
+        assertEquals(2, clearedClaims.size(), "a recorded round's claims are its own");
     }
 }

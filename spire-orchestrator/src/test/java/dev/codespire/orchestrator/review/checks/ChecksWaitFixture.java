@@ -114,7 +114,7 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
         gate.commands = commands();
         gate.lifecycle = lifecycle();
         gate.rounds = roundLock();
-        gate.claims = recordingClaims();
+        gate.claims = createRecordingClaims();
         return gate;
     }
 

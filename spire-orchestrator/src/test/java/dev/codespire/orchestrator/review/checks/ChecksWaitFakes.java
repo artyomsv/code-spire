@@ -105,11 +105,11 @@ abstract class ChecksWaitFakes {
                 headers.add(round.head() + "#" + round.number());
             }
         };
-        revival.claims = recordingClaims();
+        revival.claims = createRecordingClaims();
     }
 
     /** The real one opens a database. */
-    RevivedHeadClaims recordingClaims() {
+    RevivedHeadClaims createRecordingClaims() {
         return new RevivedHeadClaims() {
             @Override
             public void clear(String reviewId, String head) {
