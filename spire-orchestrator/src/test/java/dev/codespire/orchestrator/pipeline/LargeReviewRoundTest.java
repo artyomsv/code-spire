@@ -88,7 +88,7 @@ class LargeReviewRoundTest extends LargeRoundFixture {
         assertThrows(PostingRetry.Refused.class, () -> recovery(Pull.CLOSED).retry(repo, 412, binding));
         PostingRetry action = recovery(Pull.OPEN);
         retryConcurrently(action, binding);
-        projection.projectTerminalFailure(id); // delayed failure must not undo the resume
+        projection.projectTerminalFailure(id, COMMIT, 2); // delayed failure must not undo the resume
         assertTrue(posts.revision(PostRun.of(original), 3));
         assertEquals(1, projection.currentAttempt(id));
         assertNull(projection.loadDetail(repo.workspace(), repo.slug(), 412).orElseThrow().postingRetry());

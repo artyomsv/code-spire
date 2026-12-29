@@ -115,6 +115,8 @@
   that round to reviewing without `ReviewRequested`. The scheduler checks the claim, open PR,
   head, round and hold. The worker checks the live PR again before delivery. The original
   generation, verification and harness steps stay finished.
+  Cancellation and terminal failure events are checked against the review stream and round
+  before they can change the status or cause cleanup of a replacement run.
 - **Completion:** only one logical `CommentsPosted` with the primary reference, URL and actual
   verdict plus all inline thread references can complete the round. A partial delivery leaves
   the work item waiting. The saved result supports replay after a lost acknowledgement.

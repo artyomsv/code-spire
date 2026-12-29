@@ -18,6 +18,27 @@ import static dev.codespire.orchestrator.readmodel.ReviewProjection.STAGE_DONE;
 record ReviewRunUpdates(ReviewProjection projection) {
     private static final Logger LOG = Logger.getLogger(ReviewRunUpdates.class);
 
+    // A re-run can reuse the same commit. Check the stream for a successor and the row's
+    // round in case a concurrent header replacement committed while this UPDATE waited.
+    private static final String CURRENT_RUN = """
+               AND NOT EXISTS (SELECT 1 FROM event_log WHERE stream_id = review_status.review_id
+                               AND event_type = 'ReviewRequested' AND sequence > ?)
+               AND COALESCE(run_round, 0) <= (SELECT count(*) FROM event_log
+                    WHERE stream_id = review_status.review_id AND event_type = 'ReviewRequested' AND sequence < ?)
+            """;
+
+    void projectCancellation(String reviewId, long sequence) {
+        projection.update("""
+                UPDATE review_status SET status = 'cancelled', updated_at = now()
+                 WHERE review_id = ?
+                """ + CURRENT_RUN, ps -> {
+            ps.setString(1, reviewId);
+            ps.setLong(2, sequence);
+            ps.setLong(3, sequence);
+        });
+        projection.broadcast(reviewId);
+    }
+
     /**
      * The aggregate's terminal failure, projected without coarsening a status the saga already made
      * more specific.
@@ -30,11 +51,16 @@ record ReviewRunUpdates(ReviewProjection projection) {
      * wrote it — invisibly, since the note stayed right while the badge, the reviews list and the
      * REVIEW_FAILED attention row all read the status.
      */
-    void projectTerminalFailure(String reviewId) {
+    void projectTerminalFailure(String reviewId, String commit, long sequence) {
         projection.update("""
                 UPDATE review_status SET status = 'failed', updated_at = now()
-                 WHERE review_id = ? AND lower(status) <> 'refused' AND post_state IS NULL
-                """, ps -> ps.setString(1, reviewId));
+                 WHERE review_id = ? AND commit_sha = ? AND lower(status) <> 'refused' AND post_state IS NULL
+                """ + CURRENT_RUN, ps -> {
+            ps.setString(1, reviewId);
+            ps.setString(2, commit);
+            ps.setLong(3, sequence);
+            ps.setLong(4, sequence);
+        });
         projection.broadcast(reviewId);
     }
 

@@ -66,12 +66,12 @@ public class DomainEventSink {
             case DomainEvent.ReviewFailedTerminally failure -> {
                 // Posting writes its failure synchronously. A delayed event could now name a different run.
                 if ("post-comments".equals(failure.phase())) projection.postingChanged(reviewId);
-                else projection.projectTerminalFailure(reviewId);
+                else projection.projectTerminalFailure(reviewId, failure.commit(), envelope.sequence());
             }
             // A skip for failed checks (review waits for CI) ends the run through the same event as a close.
             case DomainEvent.ReviewCancelled e -> {
                 if (ChecksWaitStatus.CHECKS_FAILED.equals(e.reason())) skippedStatus.project(reviewId, envelope.sequence());
-                else projection.updateStatus(reviewId, "cancelled");
+                else projection.projectCancellation(reviewId, envelope.sequence());
             }
             // The new head's run starts in the same step; when it waits for checks, that is what the review shows.
             case DomainEvent.ReviewSuperseded e -> {

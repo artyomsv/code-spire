@@ -116,6 +116,27 @@ class RerunFreshTriesIT {
         assertEquals(ReviewState.Status.COMPLETED, lifecycle.currentState(reviewId).status());
     }
 
+    @Test
+    void delayedTerminalEventsCannotEndOrRetireTheReplacementPost() {
+        long pr = ReviewFixtures.newPr();
+        String reviewId = ReviewFixtures.reviewIdFor(pr);
+        String commit = "TESTSHA" + pr;
+        ReviewFixtures.seedReviewingReview(projection, pr);
+        lifecycle.handle(reviewId, new RecordCommand.RequestReview(commit, "OPENED", false));
+        lifecycle.handle(reviewId, new RecordCommand.RequestReview(commit, ReviewRerunService.RERUN, true));
+        projection.markRerunStarted(reviewId, 2);
+
+        sink.on(EventEnvelope.domain(reviewId, 1, reviewId, null,
+                new DomainEvent.ReviewFailedTerminally(commit, "generate")));
+        PostRun rerun = dispatch(reviewId, pr, commit);
+        sink.on(EventEnvelope.domain(reviewId, 1, reviewId, null, new DomainEvent.ReviewCancelled("STOPPED")));
+        projection.claimRuns(Instant.EPOCH);
+        assertTrue(posts.revision(rerun, 0));
+        saga.on(new CommentsPosted(reviewId, pr, commit, "review:TEST-503", List.of())
+                .withRunToken(rerun.token()));
+        assertEquals(ReviewState.Status.COMPLETED, lifecycle.currentState(reviewId).status());
+    }
+
     private PostRun dispatch(String reviewId, long pr, String commit) {
         var post = new PostComments(reviewId, ReviewFixtures.REPO_REF, pr, commit,
                 new ReviewResult(List.of(), "TEST-summary", ModelUsage.of("TEST-model", 1, 1)), null)

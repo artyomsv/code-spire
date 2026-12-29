@@ -226,8 +226,12 @@ public class ReviewProjection {
         return new ReviewRunUpdates(this);
     }
 
-    public void projectTerminalFailure(String reviewId) {
-        runs().projectTerminalFailure(reviewId);
+    public void projectCancellation(String reviewId, long sequence) {
+        runs().projectCancellation(reviewId, sequence);
+    }
+
+    public void projectTerminalFailure(String reviewId, String commit, long sequence) {
+        runs().projectTerminalFailure(reviewId, commit, sequence);
     }
 
     public void projectTerminalFailure(String reviewId, int stage, String note, String error) {

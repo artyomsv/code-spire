@@ -41,7 +41,13 @@ class DomainEventSinkChecksTest {
     @Test
     void aCloseIsStillProjectedCancelled() {
         sink().on(event(new DomainEvent.ReviewCancelled("TEST-closed")));
-        assertEquals(List.of("cancelled"), statuses);
+        assertEquals(List.of("cancelled@2"), statuses);
+    }
+
+    @Test
+    void aFailureCarriesItsCommitAndStreamPosition() {
+        sink().on(event(new DomainEvent.ReviewFailedTerminally("head", "generate")));
+        assertEquals(List.of("failed/head@2"), statuses);
     }
 
     @Test
@@ -85,8 +91,13 @@ class DomainEventSinkChecksTest {
             }
 
             @Override
-            public void updateStatus(String reviewId, String status) {
-                statuses.add(status);
+            public void projectCancellation(String reviewId, long sequence) {
+                statuses.add("cancelled@" + sequence);
+            }
+
+            @Override
+            public void projectTerminalFailure(String reviewId, String commit, long sequence) {
+                statuses.add("failed/" + commit + "@" + sequence);
             }
         };
         sink.skippedStatus = new SkippedStatus() {
