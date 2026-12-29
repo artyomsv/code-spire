@@ -7,6 +7,6 @@ headline: The work item page is easier to read at each step
   commands are set, a button opens the build setup of the repository. Only an administrator can change it, and new commands
   apply to later work items.
 - For an administrator, a specification that the factory wrote starts with its outcome and its open questions, after any
-  introduction. A long acceptance criterion shows its first sentence, and the rest opens on a click. A decision still opens
-  on the full stored text.
+  introduction. An acceptance criterion with several plain sentences shows the first one, and the rest opens on a
+  click. A decision still opens on the full stored text.
 - Build shows a table for each group of runs, and Review shows the findings and the repair rounds as panels that open.
