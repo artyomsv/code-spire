@@ -91,7 +91,7 @@ abstract class RetrySchedulerFixture {
         };
     }
 
-    PostPendingStore store(ActionCommand.PostComments held) {
+    PostPendingStore store(ActionCommand.PostComments heldPost) {
         return new PostPendingStore() {
             @Override void underLock(String id, Runnable work) {
                 beforeLock.run();
@@ -106,7 +106,7 @@ abstract class RetrySchedulerFixture {
             Optional<ActionCommand.PostComments> heldFor(PostRun run) {
                 asked.add(run.reviewId() + "|" + run.commit() + "|" + run.token());
                 if (readFailure != null) throw readFailure;
-                return Optional.ofNullable(held);
+                return Optional.ofNullable(heldPost);
             }
 
             @Override
