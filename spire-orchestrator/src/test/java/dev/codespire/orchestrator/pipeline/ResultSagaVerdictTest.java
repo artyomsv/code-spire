@@ -7,6 +7,7 @@ import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -72,15 +73,20 @@ class ResultSagaVerdictTest {
     @Test
     void aRoundThatCannotBeReadLeavesNothingApplied() {
         ResultSaga saga = fx.saga();
+        ReviewLifecycleService real = saga.lifecycle;
+        List<String> reads = new ArrayList<>();
         saga.lifecycle = new ReviewLifecycleService() {
             @Override
             public ReviewState currentState(String reviewId) {
-                throw new IllegalStateException("TEST no connection");
+                reads.add(reviewId);
+                if (reads.size() > 1) throw new IllegalStateException("TEST no connection");
+                return real.currentState(reviewId); // the guard before the result is applied
             }
         };
 
         assertThrows(IllegalStateException.class, () -> saga.on(generated()));
 
+        assertEquals(2, reads.size(), "the guard passed, and the read of the round failed");
         assertTrue(fx.timelineLines.isEmpty(), fx.timelineLines.toString());
         assertTrue(fx.emitted.isEmpty());
     }
