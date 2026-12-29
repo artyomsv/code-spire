@@ -524,6 +524,20 @@ class ReviewWorkerTest {
         worker = restarted;
     }
 
+    // Before either ceiling, the worker froze all anchors in one part. Running today's
+    // single-review path here would already send the last anchor separately.
+    private ReviewSubmission olderSubmission(PostComments command) {
+        var part = new ReviewPart(worker.mapper, idempotency.parts(), ReviewPart.primary(command));
+        part.receipt.unanchored = new ArrayList<>();
+        part.receipt.groups = ReviewPlan.resolve(command,
+                new Diff(COMMIT, UnifiedDiffParser.parse(diffText), false), part.receipt.unanchored);
+        part.receipt.posting = command.verdict();
+        part.save();
+        return new ReviewSubmission(command.verdict(), NativeReviewPost.withRunMarker(HEADER, command.runToken()),
+                part.receipt.groups.stream().map(group -> new ReviewSubmission.InlineComment(
+                        group.anchor(), group.findings().getFirst().message())).toList());
+    }
+
     @Test
     void anOlderUncertainSubmissionIsReconciledBeforeApplyingTheCeiling() {
         sink.nativeReviews = true;
@@ -531,26 +545,32 @@ class ReviewWorkerTest {
         var findings = java.util.stream.IntStream.rangeClosed(1, 51)
                 .mapToObj(i -> finding("src/New.java", i)).toList();
         var command = nativeCommand(findings, ReviewVerdict.APPROVE, true).withRunToken("upgrade");
-        sink.loseResponse = true;
-        worker.postComments(command);
-        assertInstanceOf(ReviewFailed.class, emitted.getLast());
+        var original = olderSubmission(command);
+        assertEquals(51, original.comments().size());
+        // The forge accepted the whole submission, but the worker never saved the response.
+        sink.foundReview = sink.postReview(REPO, command.prId(), COMMIT, original);
+        sink.foundReviewBody = original.bodyMd();
         restartPoster();
         sink.bounded = true;
         worker.postComments(command.withDispatchRevision(1));
         assertEquals(51, lastCommentsPosted().inline().size());
+        assertEquals(sink.foundReview.orElseThrow().reviewRef(), lastCommentsPosted().reviewRef());
+        assertEquals(0, sink.inlineAttempts);
         assertEquals(1, sink.reviewPosts.size());
 
-        sink.bounded = false;
-        sink.reviewFailures.add(new BitbucketApiException(503, "POST", "/reviews"));
         var missed = command.withRunToken("miss");
-        worker.postComments(missed);
-        assertInstanceOf(ReviewFailed.class, emitted.getLast());
+        olderSubmission(missed);
         restartPoster();
-        sink.bounded = true;
         at(START);
         worker.postComments(missed.withDispatchRevision(1));
-        assertInstanceOf(IntegrationEvent.PostProgress.class, emitted.getLast());
+        var wait = assertInstanceOf(IntegrationEvent.PostProgress.class, emitted.getLast());
         assertEquals(50, sink.reviewPosts.getLast().comments().size());
+        at(wait.resumeAt());
+        worker.postComments(missed.withDispatchRevision(2));
+        assertEquals(1, sink.reviewPosts.getLast().comments().size());
+        assertEquals(51, lastCommentsPosted().inline().size());
+        assertEquals(3, sink.reviewPosts.size());
+        assertEquals(0, sink.inlineAttempts);
     }
 
     @Test
