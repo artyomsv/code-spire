@@ -22,8 +22,8 @@ public record WorkLimitStop(Kind kind, String limit) {
     private static final Set<String> REVIEW_LIMITS = Set.of("review_fix_item_limit_reached", "review_fix_conflict_limit_reached");
     private static final Set<String> HAND_OFFS = Set.of(WorkReviewFixLifecycle.REVIEW_FIX_HANDED, "LAND_HANDED");
 
-    /** Whether a review was handed over at a limit that only the history can name. */
-    public static boolean namesReviewLimit(String reason) {
+    /** Whether {@code reason} says that a review was handed over at a limit. For it {@link #of} needs the newest fact alone. */
+    public static boolean isReviewLimit(String reason) {
         return reason != null && REVIEW_LIMITS.contains(reason);
     }
 

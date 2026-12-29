@@ -6003,7 +6003,7 @@ token. A late `CommentsPosted` of the older round then completes the new one. So
 
 On the production site the list took 1.2 seconds on the server and 1 MB, and the open of the live connection asked for it a second time. With 17 items it was as
 slow as with 51, because the time went into the histories: about 1,900 encrypted events, up to 241 for one item, and no row shows them.
-A row is now made from the newest event (`WorkItemSnapshot.ofRow`, `WorkItemResource.row`). Only a review handed over at a limit reads its whole history.
+A row is now made from the newest event (`WorkItemSnapshot.ofRow`, `WorkItemRows.row`). A review handed over at a limit names that limit, and the newest event is enough for it too.
 The second read stays: it catches what changed before the live connection opened.
 
 - **A new field of a row must come from the newest event or from the item's row.** What needs the history belongs to the item's page.
@@ -6013,5 +6013,5 @@ The second read stays: it catches what changed before the live connection opened
 The Approvals entry left the menu until the operator decides what such a page must do.
 
 **Items without a title or a profile.** 8 of the 17 items showed a number only. They ended before titles were kept (V172), so no list names their closed tickets,
-and `WorkTitleRecheck` read only items that had a title already. Now an item with no title goes first, 3 in each round. Three items showed no profile, because
-their label was removed later. The screens now show the profile that the item was admitted with (`WorkItemResource.profileOf`).
+and `WorkTitleRecheck` read only items that had a title already. Now such an item has its turn too, 3 in each round: first the ones never checked, then the ones checked longest ago. Three items showed no profile, because
+their label was removed later. The screens now show the profile that the item was admitted with (`WorkItemRows.profileOf`).

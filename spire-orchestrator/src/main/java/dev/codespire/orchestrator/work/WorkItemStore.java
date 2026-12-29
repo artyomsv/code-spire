@@ -76,12 +76,6 @@ public class WorkItemStore {
         return workOnly(log.load(c, id));
     }
 
-    /** The newest event alone, as {@code c} sees it; empty when there is no such item. */
-    List<EventEnvelope> newest(Connection c, String id) throws SQLException {
-        validateId(id);
-        return workOnly(log.latest(c, id).stream().toList());
-    }
-
     private static List<EventEnvelope> workOnly(List<EventEnvelope> history) {
         if (history.stream().anyMatch(event -> !(event.payload() instanceof WorkItemEvent)))
             throw new IllegalStateException("Non-work event in a work stream");

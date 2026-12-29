@@ -37,9 +37,9 @@ import org.jboss.logging.Logger;
  * shows whether the account may still see its title. {@link WorkTitleAccess} hides the title, and the labels with it, when that
  * read is refused.
  *
- * <p>The ticket that was checked longest ago is first, so every item has its turn. An item that never had a title is first of
- * all: one that ended before titles were kept has a closed ticket, which no list names. Only an item that the lists leave out
- * needs none. A hidden one has it too: after a
+ * <p>The ticket that was checked longest ago is first, so every item has its turn, and one that
+ * was never checked goes before them. So an item that ended before titles were kept gets its title, although its ticket is
+ * closed and no list names it. Only an item with no title that the lists leave out has no turn. A hidden title has its turn too: after a
  * refusal of the whole source, or a new token, this is what brings back the title of a ticket that no list names. A pass that
  * asks for changes does not return the unchanged tickets, so they have a turn too; after a full pass the ones it left out are
  * first again. Only titles and labels are written: no decision and no event.

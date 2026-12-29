@@ -66,7 +66,7 @@ class WorkItemIntakeIT extends WorkSourceParityCases {
         intake.accept(signed("900123"));
         WorkItemResource.Profile used=resource.get(itemId).profile();
         assertEquals(profile,used.id());
-        var changed=ticket();changed.putArray("labels");
+        com.fasterxml.jackson.databind.node.ObjectNode changed=ticket();changed.putArray("labels");
         forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(changed.toString())));
         intake.reconcile(sources.get(source).orElseThrow(),issue,null,"TEST-label-removed");
         assertNull(store.load(itemId).policy().selected());

@@ -2,8 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.scm.PullRequestRef;
-import dev.codespire.contract.work.WorkItemEvent;
-import dev.codespire.contract.work.WorkLimitStop;
+import dev.codespire.orchestrator.eventstore.JdbcEventStore;
 import dev.codespire.orchestrator.factory.WorkItemCostReader;
 import dev.codespire.orchestrator.factory.WorkItemCostReader.Costs;
 import dev.codespire.orchestrator.readmodel.ReadSnapshot;
@@ -78,6 +77,10 @@ class WorkItemSnapshot {
     record Moment<T>(T read, Map<String, FactoryQueueView.Place> places) {
     }
 
+    /** An item's events with the item they are of, so that one item never gets the builds and costs of another. */
+    private record Stream(String id, List<EventEnvelope> events) {
+    }
+
     private record Raw<T>(T read, FactoryQueueView.Found queue) {
     }
 
@@ -92,6 +95,9 @@ class WorkItemSnapshot {
 
     @Inject
     WorkItemStore store;
+
+    @Inject
+    JdbcEventStore log;
 
     @Inject
     WorkItemCostReader costs;
@@ -117,7 +123,7 @@ class WorkItemSnapshot {
             Shared shared = shared(c, ids.items());
             List<Facts> facts = new ArrayList<>();
             for (String id : ids.items()) {
-                facts.add(query.search() == null ? facts(c, id, ofRow(c, id), shared) : found(c, id, shared));
+                facts.add(query.search() == null ? facts(c, ofRow(c, id), shared) : found(c, id, shared));
             }
             return new ListPage<>(facts, ids.total(), ids.offset(), ids.limit(), ids.counts());
         });
@@ -125,7 +131,7 @@ class WorkItemSnapshot {
 
     /** @throws IllegalArgumentException when {@code id} is not the id of a work item */
     Moment<Facts> item(String id) {
-        return moment(c -> withPullRequest(c, facts(c, id, store.history(c, id), shared(c, List.of(id)))));
+        return moment(c -> withPullRequest(c, facts(c, new Stream(id, store.history(c, id)), shared(c, List.of(id)))));
     }
 
     /** The order is made after the transaction, so the connection is not held for it. */
@@ -143,18 +149,16 @@ class WorkItemSnapshot {
     }
 
     /**
-     * What a row of a list needs of the history: how the item stands, which its newest event says alone. An item can have
-     * hundreds of events, each one encrypted, and a page of them took more than a second. Only a review that was handed
-     * over at a limit needs all of them, because the row names the limit.
+     * What a row of a list needs of the history: the newest event, which says how the item stands. An item can have hundreds
+     * of events, each one encrypted, and a page of them took more than a second.
      */
-    private List<EventEnvelope> ofRow(Connection c, String id) throws SQLException {
-        List<EventEnvelope> newest = store.newest(c, id);
-        boolean needsAll = !newest.isEmpty() && WorkLimitStop.namesReviewLimit(((WorkItemEvent) newest.getLast().payload()).reason());
-        return needsAll ? store.history(c, id) : newest;
+    private Stream ofRow(Connection c, String id) throws SQLException {
+        return new Stream(id, log.latest(c, id).stream().toList());
     }
 
-    private Facts facts(Connection c, String id, List<EventEnvelope> events, Shared shared) throws SQLException {
-        return new Facts(id, events, builds(c, id), shared.prices().getOrDefault(id, Costs.EMPTY),
+    private Facts facts(Connection c, Stream item, Shared shared) throws SQLException {
+        String id = item.id();
+        return new Facts(id, item.events(), builds(c, id), shared.prices().getOrDefault(id, Costs.EMPTY),
                 shared.preparing().contains(id), shared.preparationHealth().get(id), shared.titles().get(id), null, null);
     }
 
@@ -178,7 +182,7 @@ class WorkItemSnapshot {
     /** What a row needs of the history, or nothing when it cannot be read. */
     private List<EventEnvelope> readable(Connection c, String id) throws SQLException {
         try {
-            List<EventEnvelope> events = ofRow(c, id);
+            List<EventEnvelope> events = ofRow(c, id).events();
             if (events.isEmpty()) LOG.warnf("Work item %s has no history, so a search shows its row alone", id);
             return events;
         } catch (RuntimeException damaged) {

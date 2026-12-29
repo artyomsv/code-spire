@@ -154,8 +154,6 @@ const ROUTES: ReadonlyArray<{ path: string; title: string; nav: string }> = [
   { path: '/settings/general', title: 'General', nav: 'General' },
   { path: '/settings/context', title: 'Context', nav: 'Context' },
   { path: '/settings/profiles', title: 'Profiles', nav: 'Profiles' },
-  // There is no Approvals page; its old address leads to the items that need a person.
-  { path: '/approvals', title: 'Work items', nav: 'Work items' },
   { path: '/settings/repositories', title: 'Repositories', nav: 'Repositories' },
   { path: '/settings/ai-providers', title: 'AI providers', nav: 'AI providers' },
   { path: '/settings/ai-providers?tab=models', title: 'AI providers', nav: 'AI providers' },
@@ -196,8 +194,6 @@ describe('App — routing shell', () => {
 
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(title);
     // The rail marks exactly the screen being shown, so a mismatched title and highlight can't pass.
-    // A moved address lights nothing until its redirect ran.
-    await waitFor(() => expect(document.querySelector('.nav a.active')).not.toBeNull());
     const active = document.querySelector('.nav a.active');
     expect(active).toHaveTextContent(nav);
     // The title and the highlight are both derived from the pathname, so they would still look
@@ -219,8 +215,6 @@ describe('App — routing shell', () => {
       expect(await screen.findByText(/^TEST-1 · TEST-WS\/TEST-REPO · /)).toBeInTheDocument();
       expect(await screen.findByText('TEST-body')).toBeInTheDocument();
     }
-    // A moved address renders nothing itself; the screen it moved to mounts after the redirect.
-    if (path === '/approvals') await waitFor(() => expect(document.querySelector('main .content')).toBeInTheDocument());
     expect(document.querySelector('main .content')).toBeInTheDocument();
   });
 

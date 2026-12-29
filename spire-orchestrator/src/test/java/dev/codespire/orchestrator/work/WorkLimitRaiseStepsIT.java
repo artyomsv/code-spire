@@ -6,6 +6,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -48,6 +49,16 @@ class WorkLimitRaiseStepsIT extends WorkLimitRaiseFixture {
         assertEquals(1, item.steps().index());
         assertEquals(3, item.progress().runs());
         assertEquals(3, item.policy().limits().maxRunsPerItem());
+    }
+
+    /** A row names the limit of a review only; for the other stops the newest event is not enough. */
+    @Test
+    void theListLeavesTheLimitOfAPhaseToTheItemsPage() throws Exception {
+        String id = stoppedBeforeStepTwo(392);
+        assertEquals("maxRunsPerItem", resource.get(id).limitStop().limit());
+        given().get("/api/work-items?repo=" + repository).then().statusCode(200)
+                .body("items.find { it.id == '" + id + "' }.reason", equalTo("policy_cap_reached"))
+                .body("items.find { it.id == '" + id + "' }.limitStop", nullValue());
     }
 
     /** A lowered ceiling allows one build and two are used: one more build is one that is free, so the maximum becomes three. */

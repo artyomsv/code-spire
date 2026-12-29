@@ -172,8 +172,10 @@ class WorkAutomaticRetryViewIT extends WorkAutomaticRetryFixture {
         watch.check();
         handedAtReview(id, "review_fix_conflict_limit_reached", HEAD);
         assertEquals(new AutomaticRetry("limit", List.of(), null, null, false), resource.get(id).automaticRetry());
-        assertNotNull(resource.get(id).limitStop());
-        assertEquals(resource.get(id).limitStop(), listed(id).limitStop(), "the row names the limit too");
+        WorkItemResource.LimitStop stop = resource.get(id).limitStop();
+        assertNotNull(stop);
+        executeWith("UPDATE event_log SET payload = decode('00', 'hex') WHERE stream_id = ? AND sequence = 0", id);
+        assertEquals(stop, listed(id).limitStop(), "the row names the limit too, from the newest event alone");
     }
 
     @Test void theListCarriesNoRetry() throws Exception {

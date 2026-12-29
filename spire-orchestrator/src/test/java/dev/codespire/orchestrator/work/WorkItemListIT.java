@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
+import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
 
 @QuarkusTest
@@ -59,6 +60,9 @@ class WorkItemListIT extends WorkItemListFixture {
         page("/api/work-items?repo=" + repository, 1, Map.of("all", 1, "active", 1))
                 .body("items.id", equalTo(List.of(id))).body("items[0].reason", equalTo("TEST-list"))
                 .body("items[0].revision", equalTo(2)).body("items[0].events", equalTo(List.of()));
+        given().contentType("application/json").body(Map.of("q", "TEST-1", "repo", repository.toString())).post("/api/work-items/search")
+                .then().statusCode(200).body("items.id", equalTo(List.of(id))).body("items[0].reason", equalTo("TEST-list"))
+                .body("items[0].revision", equalTo(2));
     }
 
     /** Where the projection says an item waits. */
