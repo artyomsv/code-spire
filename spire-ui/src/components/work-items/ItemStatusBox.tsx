@@ -24,7 +24,12 @@ function ChecksWait({ item }: { item: WorkItemDetail }) {
 function CurrentReason({ item, isWaitingForChecks }: { item: WorkItemDetail; isWaitingForChecks: boolean }) {
   const place = queuePlace(item);
   if (place) return <><p>{queueText(place)}</p><p>{queueHint(place)}</p></>;
-  if (!isWaitingForChecks) return <p>{itemReason(item)}</p>;
+  if (!isWaitingForChecks) return <p className="work-reason">
+    {itemReason(item)}
+    {item.postNextAttemptAt && <> Next posting attempt at <time dateTime={item.postNextAttemptAt}>
+      {new Date(item.postNextAttemptAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'long' })}
+    </time>.</>}
+  </p>;
   return <ChecksWait item={item} />;
 }
 

@@ -53,12 +53,8 @@ class WorkItemChangeCoverageTest {
     /** The title on work_item (V172) is shown and its labels (V180) are searched, so a change of either sends a notice; the times beside them are bookkeeping, until one of them shows or hides the title. */
     private static final Set<String> ITEM = Set.of("work_item", "work_item_gate", "work_run_effect", "work_land_effect",
             "work_item_preparation_attempt", "work_tracker_outbox", "work_step_summary", "work_item_artifact", "work_review_fix",
-<<<<<<< HEAD
             "review_status", "review_checks_wait", "review_post_pending",
-            "work_check_log_notice", "work_restart_close", "factory_run", "llm_charge", "work_delivery_effect");
-=======
-            "work_check_log_notice", "work_restart_close", "work_delivery_effect", "work_pull_request_state", "factory_run", "review_status", "llm_charge");
->>>>>>> spire-base-c1a80ae60ffc0b2390cdb4f902d991439547f93e
+            "work_check_log_notice", "work_restart_close", "factory_run", "llm_charge", "work_delivery_effect", "work_pull_request_state");
     private static final Set<String> SHARED = Set.of("repository_land_settings", "repository_agent_internet", "repository", "work_source", "work_source_actor",
             "scm_provider", "repository_account");
     private static final String ACTION_ONLY = "reached only by an action or a background job; no work-item GET reads it";

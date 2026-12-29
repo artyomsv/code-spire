@@ -6,7 +6,6 @@ import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.contract.scm.PostedReview;
 import dev.codespire.contract.scm.ReviewSubmission;
 import dev.codespire.contract.scm.ReviewSubmission.InlineComment;
-import dev.codespire.contract.scm.ScmApiException;
 import dev.codespire.worker.adapters.LlmTimeoutBudget;
 import org.jboss.logging.Logger;
 
@@ -49,51 +48,24 @@ final class ReviewPostLadder {
         bodyOnly = part.receipt.bodyOnly;
     }
 
-<<<<<<< HEAD
     /** @return null when the forge has no native review */
     PostedReview post(List<InlineComment> fullComments) {
         comments = bodyOnly ? List.of() : fullComments;
-=======
-    /**
-     * Posts, and looks for the review at once when the forge may have saved it without confirming it: a later try would
-     * find it, but there may be no try left (artyomsv/code-spire#727). It looks for what it sent last, so a body-only
-     * review is found without reading comments it never had. A confirmed review whose comments are not all listed yet is
-     * looked at again in the same way.
-     *
-     * @param full the form of a review with these comments
-     * @return null when the forge has no native review
-     */
-    NativeReviewPost.Posted post(List<InlineComment> fullComments, ReviewForm.Form full) {
-        if (!fullComments.isEmpty()) {
-            form.posting(full);
-        }
->>>>>>> spire-base-c1a80ae60ffc0b2390cdb4f902d991439547f93e
         try {
             return climb();
         } catch (RuntimeException failure) {
-<<<<<<< HEAD
-            if (!UncertainPost.mayBeSaved(WorkerFailures.unwrap(failure))) throw failure;
-            return uncertain.settle(failure, new UncertainPost.Search(command.reviewId(), comments, () ->
-=======
-            if (!UncertainPost.mayBeSaved(WorkerFailures.unwrap(failure))) {
-                throw isRateLimited(failure) ? new ReviewPostRefused(failure) : failure;
+            Throwable cause = WorkerFailures.unwrap(failure);
+            if (!UncertainPost.mayBeSaved(cause)) {
+                if (part.receipt.pages == null && cause instanceof dev.codespire.contract.scm.ScmApiException api
+                        && api.isRateLimited()) throw new ReviewPostRefused(failure);
+                throw failure;
             }
-            PostedReview found = uncertain.settle(failure, new UncertainPost.Search(command.reviewId(), comments, () ->
->>>>>>> spire-base-c1a80ae60ffc0b2390cdb4f902d991439547f93e
+            return uncertain.settle(failure, new UncertainPost.Search(command.reviewId(), comments, () ->
                     sink.findReview(command.repo(), command.prId(), command.commit(), submissions.submission(posting, comments))));
         }
     }
 
-<<<<<<< HEAD
     private PostedReview climb() {
-=======
-    private static boolean isRateLimited(RuntimeException failure) {
-        return WorkerFailures.unwrap(failure) instanceof ScmApiException refusal && refusal.isRateLimited();
-    }
-
-    private NativeReviewPost.Posted climb(List<InlineComment> fullComments) {
-        comments = fullComments;
->>>>>>> spire-base-c1a80ae60ffc0b2390cdb4f902d991439547f93e
         for (int attempt = 1; attempt <= MAX_POST_ATTEMPTS; attempt++) {
             try {
                 Optional<PostedReview> posted = sink.postReview(command.repo(), command.prId(), command.commit(),

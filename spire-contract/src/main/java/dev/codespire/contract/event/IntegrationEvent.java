@@ -475,26 +475,10 @@ public sealed interface IntegrationEvent {
         public enum Outcome { LABELLED, STALE, FAILED }
     }
 
-<<<<<<< HEAD
     /** runToken identifies a posting failure. Older workers and other phases leave it null. */
     record ReviewFailed(String reviewId, String commit, String phase, String error, boolean retryable,
                         int attempt, boolean credentialRejected, String llmKeyId, String runToken, int dispatchRevision,
                         boolean contentCreationLimited, Integer retryAfterSeconds)
-=======
-    /**
-     * @param credentialRejected the provider refused the credential (not a transient fault), so the orchestrator can
-     *                           flag it for the operator instead of leaving a dead token inferred from repeated failures
-     * @param llmKeyId           the pool id of the API key a failed {@code generate} was sent with, not a secret, so
-     *                           that key is checked and not the one the round uses by now; null for any other phase and
-     *                           from an older worker
-     * @param runToken           the token of the run whose posting failed ({@code PostComments.runToken}); null for any
-     *                           other phase and from an older worker
-     * @param retryAfterSeconds  how long the forge that refused the review asked to wait; null when it did not
-     */
-    record ReviewFailed(String reviewId, String commit, String phase, String error,
-                        boolean retryable, int attempt, boolean credentialRejected, String llmKeyId,
-                        String runToken, Integer retryAfterSeconds)
->>>>>>> spire-base-c1a80ae60ffc0b2390cdb4f902d991439547f93e
             implements IntegrationEvent {
         public ReviewFailed(String reviewId, String commit, String phase, String error, boolean retryable,
                             int attempt, boolean credentialRejected, String llmKeyId, String runToken, int dispatchRevision) {
@@ -523,7 +507,7 @@ public sealed interface IntegrationEvent {
         }
         public ReviewFailed(String reviewId, String commit, String phase, String error,
                             boolean retryable, int attempt, boolean credentialRejected) {
-            this(reviewId, commit, phase, error, retryable, attempt, credentialRejected, null, null, null);
+            this(reviewId, commit, phase, error, retryable, attempt, credentialRejected, null);
         }
 
         public ReviewFailed(String reviewId, String commit, String phase, String error,
@@ -532,10 +516,15 @@ public sealed interface IntegrationEvent {
         }
 
         public ReviewFailed withLlmKeyId(String keyId) {
-<<<<<<< HEAD
             return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected,
                     keyId, runToken, dispatchRevision, contentCreationLimited, retryAfterSeconds);
         }
+
+        public ReviewFailed withPosting(String token, Integer waitSeconds) {
+            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected,
+                    llmKeyId, token, dispatchRevision, contentCreationLimited, waitSeconds);
+        }
+
         public ReviewFailed withRunToken(String token) {
             return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected,
                     llmKeyId, token, dispatchRevision, contentCreationLimited, retryAfterSeconds);
@@ -547,16 +536,6 @@ public sealed interface IntegrationEvent {
         public PostProgress(String reviewId, String commit, String runToken, int part, int dispatchRevision,
                             java.time.Instant resumeAt) {
             this(reviewId, commit, runToken, part, dispatchRevision, resumeAt, false);
-=======
-            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected, keyId,
-                    runToken, retryAfterSeconds);
-        }
-
-        /** The posting run and the forge's own wait; every other component is carried. */
-        public ReviewFailed withPosting(String token, Integer waitSeconds) {
-            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected, llmKeyId,
-                    token, waitSeconds);
->>>>>>> spire-base-c1a80ae60ffc0b2390cdb4f902d991439547f93e
         }
     }
 

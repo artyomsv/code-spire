@@ -401,13 +401,17 @@ public class ReviewWorker {
                     }
                 }
                 var primary = state.accepted;
-                state.result = new CommentsPosted(command.reviewId(), command.prId(), command.commit(),
+                CommentsPosted result = new CommentsPosted(command.reviewId(), command.prId(), command.commit(),
                         NativeReviewPost.REF_PREFIX + primary.reviewRef(), state.inline, actOnVerdicts(commentSink, command))
                         .withPostedReview(primary.verdict(), primary.reviewRef(), primary.reviewUrl())
                         .withLabelFailure(new VerdictLabels(idempotency, commentSink).apply(command))
                         .withRunToken(command.runToken()).withDispatchRevision(command.dispatchRevision());
-                part.save();
-                return part.receipt.result;
+                // Legacy overflow named in the body can still acquire a thread on redelivery.
+                if (state.finished) {
+                    state.result = result;
+                    part.save();
+                }
+                return result;
             }
         }
 
@@ -431,7 +435,6 @@ public class ReviewWorker {
 
     /** A PostComments, or its summary, that failed on its one attempt. */
     private void emitPostCommentsFailed(PostComments command, Throwable cause) {
-<<<<<<< HEAD
         results.emit(postFailure(command, cause));
     }
 
@@ -463,14 +466,14 @@ public class ReviewWorker {
     }
 
     private ReviewFailed postFailure(PostComments command, Throwable cause) {
+        if (cause instanceof ReviewPostRefused) {
+            return PostFailure.of(command, cause).withDispatchRevision(command.dispatchRevision());
+        }
         Integer delay = cause instanceof ScmApiException api && api.isRateLimited() ? api.retryAfterSeconds() : null;
         return new ReviewFailed(command.reviewId(), command.commit(), "post-comments",
                 UncertainPost.safeMessage(cause), WorkerFailures.isRetryable(cause), 1,
                 WorkerFailures.isCredentialRejected(cause)).withRunToken(command.runToken())
                 .withDispatchRevision(command.dispatchRevision()).withPostingLimit(false, delay);
-=======
-        results.emit(PostFailure.of(command, cause));
->>>>>>> spire-base-c1a80ae60ffc0b2390cdb4f902d991439547f93e
     }
 
     // --- reconciliation thread actions (ADR-019) ---

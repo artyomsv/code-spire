@@ -140,6 +140,19 @@ class ResultSagaPostHoldTest {
     }
 
     @Test
+    void aRefusedPostWithASavedCommandRetriesOnlyPosting() {
+        ResultSaga saga = endingSaga(3);
+        var start = java.time.Instant.parse("2026-12-24T12:00:00Z");
+        saga.postClock = java.time.Clock.fixed(start, java.time.ZoneOffset.UTC);
+        var refusal = new ReviewFailed(REVIEW_ID, COMMIT, "post-refused", "TEST-limit", true, 1)
+                .withPosting(CURRENT_RUN, 3600);
+        saga.onReviewFailed(refusal, FailureOutlook.CAN_GO_AWAY);
+        assertEquals(List.of(2), posts.scheduled);
+        assertEquals(start.plusSeconds(3600), posts.deadline);
+        assertTrue(fixture.emitted.isEmpty());
+    }
+
+    @Test
     void shortOrMissingDelayUsesPolicy() {
         ResultSaga saga = endingSaga(4);
         var start = java.time.Instant.parse("2026-12-24T12:00:00Z");

@@ -501,17 +501,11 @@ public class ResultSaga {
             case IntegrationEvent.AgentsPlanned e -> agentResults.planned(e);
             case IntegrationEvent.AgentReviewGenerated e -> agentResults.answered(e);
             case IntegrationEvent.FindingsMerged e -> agentResults.merged(e); // verified once, then posted
-<<<<<<< HEAD
-            case ReviewFailed e -> delivery().locked(e.reviewId(), () -> ifCurrentRun(e.reviewId(), e.commit(), "ReviewFailed",
-                    () -> {
-                        onReviewFailed(e, FailureOutlook.of(e));
-                        checkKey(e); // last, so nothing here can hide the failure
-                    }));
-=======
+            case ReviewFailed e when "post-comments".equals(e.phase()) ->
+                    delivery().locked(e.reviewId(), () -> reviewFailed(e));
             case ReviewFailed e when e.runToken() != null -> earlierRuns.whileNoReRunStarts(e.reviewId(),
                     () -> EarlierRunPosts.unlessEarlier(projection, e, () -> reviewFailed(e)));
-            case ReviewFailed e -> reviewFailed(e);
->>>>>>> spire-base-c1a80ae60ffc0b2390cdb4f902d991439547f93e
+            case ReviewFailed e -> delivery().locked(e.reviewId(), () -> reviewFailed(e));
             default -> LOG.debugf("No result reaction for %s", event.getClass().getSimpleName());
         }
     }
@@ -753,7 +747,7 @@ public class ResultSaga {
      * the failure rather than losing the restart.
      */
     void onReviewFailed(ReviewFailed e, FailureOutlook outlook) {
-        if ("post-comments".equals(e.phase())) {
+        if ("post-comments".equals(e.phase()) || ("post-refused".equals(e.phase()) && postPending != null)) {
             delivery().failed(e);
             return;
         }
