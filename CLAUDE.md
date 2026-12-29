@@ -484,7 +484,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
 - **Server pages** (V125; built, not live-proven). Reviews, Runs and Work items read pages of 50 from the server
   (`PageParams`, `ListPage`); reviews filter, search and count by chip on the server (`ReviewChip`), for one repository or all (`?repo=`), and hold live reviews of open pull requests only until "Show merged and closed" (`?closed=1`; API `openOnly`, artyomsv/code-spire#786); an archived one follows "Show archived" alone. Filter, search
   and page live in the URL (`useListParams`, `Pager`). The reviews and runs sockets send no snapshot; every frame
-  or open re-reads the cached pages (docs/UNVERIFIED.md, "Server pages").
+  or open re-reads the cached pages (docs/UNVERIFIED.md, "Server pages"). A work item row is made from the newest event only
+  (`WorkItemSnapshot.ofRow`, 2026-12-29): never read a whole history for a row, and put what needs one on the item's page.
 
 - **Seat costs on the dashboard** (V124, ADR-023 amended 2026-12-02; built, not live-proven). A seat's charge keeps its
   asserted zero and carries `paid_by` and `list_cost_millicents`, its API price, which is shown in blue and is never part
@@ -690,7 +691,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   refusal (`TitleReadOrder`): `WorkTitleAccess` notes that around every client of `WorkSourceRegistry.client`, so take no tracker client
   another way, and give a new method of `WorkSource` a place there. A new adapter must pass `AccessLost` on in its fixed reasons,
   `ofTickets` (a 410 counts) for a ticket and the list only. A refused `fetch` asks the list once: a pending batch never reads it.
-  A list only leaves out a ticket that the bot may no longer read, so `WorkTitleRecheck` reads 3 omitted tickets, hidden ones too, after each finished scan pass, by
+  A list only leaves out a ticket that the bot may no longer read, so `WorkTitleRecheck` reads 3 omitted tickets, hidden ones and items with no title too (never checked first), after each finished scan pass, by
   `title_checked_at`; it may write titles and labels only, and stops at the first answer that is neither the ticket nor a refusal. Its reads are part of the
   scan's budget (`WorkScanWaits.hasRoomFor`, then `spent` before each request), and a rate limit there pauses the scan. The scan stops at `WorkScanWaits.scanShare`, so a round still fits, and a round that
   was left out goes before a scan in the next window or 5 minutes after the last one (`beforeScan`; a window can begin inside a scan, so never ask for its start alone): work that takes from this budget must not be able to starve it.
