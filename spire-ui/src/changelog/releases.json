@@ -1,6 +1,50 @@
 {
   "releases": [
     {
+      "version": "0.9.1",
+      "date": "2026-12-29",
+      "entries": [
+        {
+          "type": "changed",
+          "headline": "The Deliver step shows the pull request with its title, its checks and the recorded pushes",
+          "refs": []
+        },
+        {
+          "type": "changed",
+          "headline": "The work item page is easier to read at each step",
+          "refs": []
+        },
+        {
+          "type": "fixed",
+          "headline": "Continue gives a new review also after a restart",
+          "refs": [
+            "artyomsv/code-spire#783"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "Failed GitHub Actions jobs can run again before a work item asks a person",
+          "refs": [
+            "artyomsv/code-spire#788"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "A large review is posted again, and a refused one can start again by itself",
+          "refs": [
+            "artyomsv/code-spire#721"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "A conflict repair is told to give its database migrations numbers above the base's",
+          "refs": [
+            "artyomsv/code-spire#732"
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.9.0",
       "date": "2026-12-28",
       "entries": [
