@@ -221,7 +221,7 @@ class WorkReviewConflictIT extends WorkReviewChecksFixture {
         observer.advance(id);
         waitsUntouched(id);
         assertEquals("review_waits_on_conflict", store.load(id).reason());
-        var view = resource.get(id);
+        WorkItemResource.View view = resource.get(id);
         assertEquals("review_waits_on_conflict", view.reason());
         assertNull(view.postNextAttemptAt());
     }

@@ -218,7 +218,7 @@ class EarlierRoundLeftoversIT {
     }
 
     private void holdPost() {
-        var pending = new PostComments(reviewId, ReviewFixtures.REPO_REF, pr, commit,
+        PostComments pending = new PostComments(reviewId, ReviewFixtures.REPO_REF, pr, commit,
                 new ReviewResult(List.of(), "TEST-summary", ModelUsage.of("TEST-model", 1, 1)), null)
                 .withRunToken(token());
         assertTrue(posts.hold(pending));

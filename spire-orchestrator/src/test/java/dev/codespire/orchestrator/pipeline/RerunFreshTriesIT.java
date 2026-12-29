@@ -88,7 +88,7 @@ class RerunFreshTriesIT {
         assertEquals(2, projection.currentAttempt(reviewId), "its second try is scheduled");
 
         posts.dispatched(rerun);
-        var posted = new CommentsPosted(reviewId, pr, commit, "review:TEST-501", List.of(), List.of())
+        CommentsPosted posted = new CommentsPosted(reviewId, pr, commit, "review:TEST-501", List.of(), List.of())
                 .withPostedReview(ReviewVerdict.REQUEST_CHANGES, "TEST-501", "https://forge.example.test/TEST-501")
                 .withRunToken(rerun.token());
         saga.on(posted);

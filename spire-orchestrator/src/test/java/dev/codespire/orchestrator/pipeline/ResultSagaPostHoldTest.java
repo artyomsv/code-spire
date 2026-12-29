@@ -28,19 +28,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Delivery belongs to one run even when a replacement reviews the same commit. */
-class ResultSagaPostHoldTest {
-
-    /** The run token the fixture's projection reports for the current run. */
-    private static final String CURRENT_RUN = "TEST-run-7";
-
-    private final ResultSagaVerdictFixture fixture = new ResultSagaVerdictFixture();
-    private final RecordingPosts posts = new RecordingPosts();
+class ResultSagaPostHoldTest extends PostHoldFixture {
 
     @Test
     void progressSchedulesOnlyThePostAndCannotCompleteTheRound() {
         ResultSaga saga = saga();
-        var due = java.time.Instant.parse("2026-12-24T12:01:00Z");
-        var waits = new ArrayList<java.time.Instant>();
+        java.time.Instant due = java.time.Instant.parse("2026-12-24T12:01:00Z");
+        List<java.time.Instant> waits = new ArrayList<java.time.Instant>();
         saga.projection = new TestRepositoryProjection() {
             @Override public void pace(dev.codespire.contract.event.IntegrationEvent.PostProgress e) {
                 waits.add(e.resumeAt());
@@ -92,7 +86,7 @@ class ResultSagaPostHoldTest {
     @Test
     void failedThreadWriteDoesNotAdvanceTheRoundAndReplayFinishesOnce() {
         ResultSaga saga = saga();
-        var threads = saga.threads;
+        dev.codespire.orchestrator.readmodel.ReviewThreadView threads = saga.threads;
         saga.threads = new dev.codespire.orchestrator.readmodel.ReviewThreadView() {
             @Override
             public void markFindingThread(String id, dev.codespire.contract.scm.ThreadRef thread, String path, int line) {
@@ -201,9 +195,9 @@ class ResultSagaPostHoldTest {
     @Test
     void contentWaitSurvivesDuplicateFailureAndExhaustion() {
         ResultSaga saga = endingSaga(2);
-        var start = java.time.Instant.parse("2026-12-24T12:00:00Z");
+        java.time.Instant start = java.time.Instant.parse("2026-12-24T12:00:00Z");
         saga.postClock = java.time.Clock.fixed(start, java.time.ZoneOffset.UTC);
-        var limited = failure(true).withPostingLimit(true, 86400);
+        ReviewFailed limited = failure(true).withPostingLimit(true, 86400);
         saga.onReviewFailed(limited, FailureOutlook.STAYS);
         saga.onReviewFailed(limited.withPostingLimit(true, 1), FailureOutlook.STAYS);
         assertEquals(List.of(2), posts.scheduled);
@@ -220,9 +214,9 @@ class ResultSagaPostHoldTest {
     @Test
     void aRefusedPostWithASavedCommandRetriesOnlyPosting() {
         ResultSaga saga = endingSaga(3);
-        var start = java.time.Instant.parse("2026-12-24T12:00:00Z");
+        java.time.Instant start = java.time.Instant.parse("2026-12-24T12:00:00Z");
         saga.postClock = java.time.Clock.fixed(start, java.time.ZoneOffset.UTC);
-        var refusal = new ReviewFailed(REVIEW_ID, COMMIT, "post-refused", "TEST-limit", true, 1)
+        ReviewFailed refusal = new ReviewFailed(REVIEW_ID, COMMIT, "post-refused", "TEST-limit", true, 1)
                 .withPosting(CURRENT_RUN, 3600);
         saga.onReviewFailed(refusal, FailureOutlook.CAN_GO_AWAY);
         assertEquals(List.of(2), posts.scheduled);
@@ -233,7 +227,7 @@ class ResultSagaPostHoldTest {
     @Test
     void shortOrMissingDelayUsesPolicy() {
         ResultSaga saga = endingSaga(4);
-        var start = java.time.Instant.parse("2026-12-24T12:00:00Z");
+        java.time.Instant start = java.time.Instant.parse("2026-12-24T12:00:00Z");
         saga.postClock = java.time.Clock.fixed(start, java.time.ZoneOffset.UTC);
         saga.onReviewFailed(failure(true).withPostingLimit(true, 1), FailureOutlook.STAYS);
         assertEquals(start.plusSeconds(5), posts.deadline);
@@ -285,118 +279,4 @@ class ResultSagaPostHoldTest {
         assertTrue(posts.released.isEmpty());
     }
 
-    private ResultSaga saga() {
-        ResultSaga saga = fixture.saga();
-        saga.postPending = posts;
-        return saga;
-    }
-
-    /** The fixture's saga with a projection, a budget and a failure path that touch no database. */
-    private ResultSaga endingSaga(int maxAttempts) {
-        ResultSaga saga = saga();
-        saga.terminalFailures = SagaRepositoryFakes.terminalFailures(SagaRepositoryFakes.noRestarts(new ArrayList<>()));
-        saga.reviewPolicy = new ReviewPolicy() {
-            @Override
-            public int maxAttempts() {
-                return maxAttempts;
-            }
-
-            @Override
-            public java.time.Duration retryDelay(int attempt) {
-                return java.time.Duration.ofSeconds(5);
-            }
-        };
-        saga.projection = new TestRepositoryProjection() {
-            @Override
-            public void appendEvent(String reviewId, String lane, String type, String detail) {
-            }
-
-            @Override
-            public int currentAttempt(String reviewId) {
-                return 1;
-            }
-
-            @Override
-            public void scheduleRetry(String reviewId, int attempt, String note, java.time.Instant dueAt) {
-            }
-
-            @Override
-            public void clearScheduledRetry(String reviewId) {
-            }
-
-            @Override
-            public void projectTerminalFailure(String reviewId, int stage, String note, String error) {
-            }
-
-            @Override
-            public void updateStatus(String reviewId, String status, int stage) {
-            }
-
-            @Override
-            public void setNote(String reviewId, String note) {
-            }
-
-            @Override
-            public void setHarnessRefusal(String reviewId, String reason) {
-            }
-        };
-        return saga;
-    }
-
-    private static CommentsPosted commentsPosted(String runToken) {
-        return new CommentsPosted(REVIEW_ID, 412L, COMMIT, "summary-1",
-                List.of(new CommentsPosted.PostedInline("discussion-1", "src/App.java", 9)), List.of())
-                .withRunToken(runToken);
-    }
-
-    private static CommentsPosted approved(String runToken) {
-        return commentsPosted(runToken).withPostedReview(ReviewVerdict.APPROVE, "501", "https://forge.example.test/TEST/501");
-    }
-
-    private static ReviewFailed failure(boolean retryable) {
-        return new ReviewFailed(REVIEW_ID, COMMIT, "post-comments", "TEST-boom", retryable, 1).withRunToken(CURRENT_RUN);
-    }
-
-    /** What the saga holds and releases; nothing reaches a database. */
-    private static final class RecordingPosts extends PostPendingStore {
-        private final List<ActionCommand.PostComments> held = new ArrayList<>();
-        private final List<String> released = new ArrayList<>();
-
-        private final List<String> failures = new ArrayList<>();
-        private java.time.Instant deadline;
-        private String waitReason;
-        private boolean offline;
-        private final List<Integer> scheduled = new ArrayList<>();
-
-        @Override void underLock(String id, Runnable work) { work.run(); }
-        @Override boolean reached(String id, String commit) { return !held.isEmpty(); }
-        @Override boolean revision(PostRun run, int revision) { return revision == scheduled.size() && failures.isEmpty() && pending(run); }
-        @Override boolean pending(PostRun run) { return released.isEmpty() && run.equals(new PostRun(REVIEW_ID, COMMIT, CURRENT_RUN)); }
-        @Override int failureAttempt(PostRun run) { return pending(run) ? scheduled.size() + 1 : 0; }
-        @Override void dispatched(PostRun run) { assertTrue(pending(run)); }
-        @Override void done(PostRun run) { released.add(run.reviewId()); }
-
-        @Override
-        boolean hold(ActionCommand.PostComments post) {
-            if (offline) throw new IllegalStateException("unavailable");
-            held.add(post);
-            return true;
-        }
-
-        @Override
-        boolean fail(PostRun run, String note, Pause pause) {
-            deadline = pause.due();
-            waitReason = pause.reason();
-            failures.add(note);
-            return true;
-        }
-
-        @Override
-        boolean schedule(PostRun run, int attempt, Pause pause) {
-            deadline = pause.due();
-            waitReason = pause.reason();
-            scheduled.add(attempt);
-            return true;
-        }
-    }
 }

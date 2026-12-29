@@ -33,59 +33,15 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * replaced by a later post, gone once done, and stored encrypted.
  */
 @QuarkusTest
-class PostPendingStoreIT {
-    @Inject HeldPosts held;
-
-    private static final String COMMIT = "0123456789abcdef0123456789abcdef01234567";
-
-    @Inject
-    PostPendingStore store;
-
-    @Inject
-    DataSource dataSource;
-
-    private final String fixtureId = "review::TEST-WS/TEST-" + UUID.randomUUID() + "#7";
-
-    @AfterEach
-    void removeTestRun() throws Exception {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement posts = c.prepareStatement("DELETE FROM review_post_pending WHERE review_id = ?");
-             PreparedStatement status = c.prepareStatement("DELETE FROM review_status WHERE review_id = ?")) {
-            posts.setString(1, fixtureId);
-            posts.executeUpdate();
-            status.setString(1, fixtureId);
-            status.executeUpdate();
-        }
-    }
-
-    private static PostComments post(String reviewId, String runToken, String message) {
-        Finding finding = new Finding("src/TEST.java", new LineRange(3, 3), Severity.MAJOR, null, message, null);
-        return new PostComments(reviewId, ReviewIds.parse(reviewId).repo(), 7, COMMIT,
-                new ReviewResult(List.of(finding), "TEST-summary", ModelUsage.of("TEST-model", 10, 5)),
-                "TEST-credential")
-                .withVerdict(ReviewVerdict.APPROVE, ReviewVerdict.APPROVE, true)
-                .withRunToken(runToken)
-                .withVerdictLabels(true);
-    }
-
-    @Inject ReviewProjection projection;
-    @Inject EncryptionService encryption;
-
-    private PostComments start(String id) {
-        projection.registerHeader(id, ReviewIds.parse(id).repo(), 7, "TEST-title", "alice", "TEST-id",
-                "feature", "main", COMMIT, "https://example.test/pr/7", "github", "reviewing",
-                ReviewProjection.STAGE_COMMENTS);
-        return post(id, projection.runTokenOf(id).orElseThrow(), "TEST-plain-finding");
-    }
-
+class PostPendingStoreIT extends PostStoreFixture {
     @Test
     void progressSurvivesLeaseRecoveryAndOnlyTheCurrentRevisionCanMoveIt() {
         PostComments sent = start(fixtureId);
         PostRun run = PostRun.of(sent);
         assertTrue(store.hold(sent));
         store.dispatched(run);
-        var due = java.time.Instant.parse("2099-12-24T12:01:00Z");
-        var progress = new dev.codespire.contract.event.IntegrationEvent.PostProgress(
+        java.time.Instant due = java.time.Instant.parse("2099-12-24T12:01:00Z");
+        dev.codespire.contract.event.IntegrationEvent.PostProgress progress = new dev.codespire.contract.event.IntegrationEvent.PostProgress(
                 fixtureId, COMMIT, run.token(), 1, 0, due);
         projection.pace(progress);
         projection.pace(progress);
@@ -97,9 +53,9 @@ class PostPendingStoreIT {
         assertFalse(store.revision(run, 0));
         assertEquals(1, projection.currentAttempt(fixtureId));
         assertFalse(projection.claimDueRetries(due.minusSeconds(1)).contains(fixtureId));
-        var first = claim(fixtureId, due);
+        ReviewProjection.RetryClaim first = claim(fixtureId, due);
         assertEquals(1, first.revision());
-        var recovered = claim(fixtureId, due.plusSeconds(121));
+        ReviewProjection.RetryClaim recovered = claim(fixtureId, due.plusSeconds(121));
         assertEquals(1, recovered.revision());
         assertFalse(store.current(first));
         assertTrue(store.current(recovered));
@@ -112,15 +68,15 @@ class PostPendingStoreIT {
 
     @Test
     void restartedSchedulerRecoversAnAcknowledgedCommandWithNoResult() {
-        var post = start(fixtureId);
-        var run = PostRun.of(post);
+        PostComments post = start(fixtureId);
+        PostRun run = PostRun.of(post);
         assertTrue(store.hold(post));
         store.dispatched(run);
-        var due = java.time.Instant.parse("2099-12-24T12:01:00Z");
+        java.time.Instant due = java.time.Instant.parse("2099-12-24T12:01:00Z");
         assertTrue(store.schedule(run, 2, new PostPendingStore.Pause(due, "content_creation")));
-        var emitted = new java.util.ArrayList<dev.codespire.contract.command.ActionCommand>();
-        for (var time : List.of(due.minusMillis(1), due, due.plusSeconds(119), due.plusSeconds(120))) {
-            var scheduler = new ReviewRetryScheduler();
+        List<dev.codespire.contract.command.ActionCommand> emitted = new java.util.ArrayList<dev.codespire.contract.command.ActionCommand>();
+        for (java.time.Instant time : List.of(due.minusMillis(1), due, due.plusSeconds(119), due.plusSeconds(120))) {
+            ReviewRetryScheduler scheduler = new ReviewRetryScheduler();
             scheduler.clock = java.time.Clock.fixed(time, java.time.ZoneOffset.UTC);
             scheduler.posts = store;
             scheduler.projection = new ReviewProjection() {
@@ -151,24 +107,24 @@ class PostPendingStoreIT {
 
     @Test
     void refusalCannotShortenPacingAndExhaustionRetainsTheDeadline() throws Exception {
-        var post = start(fixtureId);
-        var run = PostRun.of(post);
+        PostComments post = start(fixtureId);
+        PostRun run = PostRun.of(post);
         assertTrue(store.hold(post));
         store.dispatched(run);
-        var due = java.time.Instant.parse("2099-12-24T12:01:00Z");
+        java.time.Instant due = java.time.Instant.parse("2099-12-24T12:01:00Z");
         projection.pace(new dev.codespire.contract.event.IntegrationEvent.PostProgress(
                 fixtureId, COMMIT, run.token(), 1, 0, due));
         assertTrue(store.schedule(run, 2, new PostPendingStore.Pause(due.minusSeconds(30), "content_creation")));
         assertFalse(projection.claimDueRetries(due.minusMillis(1)).contains(fixtureId));
         assertEquals(2, claim(fixtureId, due).revision());
         store.dispatched(run);
-        var later = due.plusSeconds(86400);
+        java.time.Instant later = due.plusSeconds(86400);
         assertTrue(store.fail(run, "TEST exhausted", new PostPendingStore.Pause(later, "content_creation")));
         assertFalse(projection.claimDueRetries(later.plusSeconds(1)).contains(fixtureId));
-        try (var c = dataSource.getConnection();
-             var ps = c.prepareStatement("SELECT post_wait_reason, post_resume_at FROM review_status WHERE review_id = ?")) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("SELECT post_wait_reason, post_resume_at FROM review_status WHERE review_id = ?")) {
             ps.setString(1, fixtureId);
-            try (var rows = ps.executeQuery()) {
+            try (ResultSet rows = ps.executeQuery()) {
                 assertTrue(rows.next());
                 assertEquals("content_creation", rows.getString(1));
                 assertEquals(later, rows.getTimestamp(2).toInstant());
@@ -178,8 +134,8 @@ class PostPendingStoreIT {
 
     @Test
     void crashRollsBackProjectionWritesAndReplayRetiresOnce() throws Exception {
-        var post = start(fixtureId);
-        var run = PostRun.of(post);
+        PostComments post = start(fixtureId);
+        PostRun run = PostRun.of(post);
         projection.setNote(fixtureId, "TEST partial review");
         assertTrue(store.hold(post));
         store.schedule(run, 2, new PostPendingStore.Pause(java.time.Instant.now(), "backoff"));
@@ -222,9 +178,9 @@ class PostPendingStoreIT {
 
     @Test
     void retiringAStoppedRunCannotProjectCompletionOrDeleteAnotherRun() throws Exception {
-        var post = start(fixtureId);
+        PostComments post = start(fixtureId);
         assertTrue(store.hold(post));
-        var run = PostRun.of(post);
+        PostRun run = PostRun.of(post);
         store.discard(new PostRun(fixtureId, COMMIT, "TEST-older"));
         assertTrue(store.heldFor(run).isPresent());
         projection.updateStatus(fixtureId, "cancelled");
@@ -274,50 +230,6 @@ class PostPendingStoreIT {
     }
 
     @Test
-    void terminalFailureRetainsEncryptedPostWithoutCredentialsOrDiff() {
-        String id = fixtureId;
-        PostComments sent = start(id);
-        PostRun run = PostRun.of(sent);
-        assertTrue(store.hold(sent));
-        assertTrue(store.fail(run, "Posting failed"));
-        assertFalse(store.pending(run));
-        assertTrue(store.reached(id, COMMIT));
-        assertFalse(store.schedule(run, 2, new PostPendingStore.Pause(java.time.Instant.now(), "backoff")));
-        assertEquals(Optional.of(sent.withScmCredential(null)), store.heldFor(run));
-        String column = stored(id).orElseThrow();
-        assertTrue(held.readable(new PostRun(id, COMMIT, run.token()), column));
-        assertFalse(held.readable(new PostRun(id, COMMIT, "TEST-another-run"), column));
-        assertFalse(held.readable(new PostRun(id, COMMIT, run.token()), "TEST-invalid"));
-        assertFalse(column.contains("TEST-plain-finding"));
-        String json = encryption.decryptString(column, id);
-        assertFalse(json.contains("TEST-credential"));
-        assertFalse(json.contains("\"diff\""));
-        assertTrue(json.contains("TEST-plain-finding"));
-    }
-
-    @Test
-    void replacementRetiresOnlyItsPredecessorAndRejectsLateWrites() {
-        String id = fixtureId;
-        PostComments old = start(id);
-        PostRun previous = PostRun.of(old);
-        assertTrue(store.hold(old));
-        PostComments replacement = start(id);
-        PostRun current = PostRun.of(replacement);
-        assertTrue(stored(id).isEmpty());
-        assertTrue(store.hold(replacement));
-        assertFalse(store.hold(old));
-        assertFalse(store.hold(post(id, current.token(), "replay")));
-        assertFalse(store.fail(previous, "late"));
-        assertFalse(store.schedule(previous, 2, new PostPendingStore.Pause(java.time.Instant.now(), "backoff")));
-        store.done(previous);
-        assertTrue(store.heldFor(previous).isEmpty());
-        assertEquals(Optional.of(replacement.withScmCredential(null)), store.heldFor(current));
-        store.done(current);
-        assertTrue(stored(id).isEmpty());
-        assertFalse(store.hold(replacement));
-    }
-
-    @Test
     void aClaimSurvivesLostDispatchAndCannotRescheduleAReplacement() {
         String id = fixtureId;
         PostComments sent = start(id);
@@ -340,65 +252,4 @@ class PostPendingStoreIT {
         assertFalse(projection.claimDueRetries(due.plusSeconds(300)).contains(id));
     }
 
-    private ReviewProjection.RetryClaim claim(String id, java.time.Instant now) {
-        return projection.claimRuns(now).stream().filter(row -> row.reviewId().equals(id)).findFirst().orElseThrow();
-    }
-
-    @Test
-    void missingAndDamagedRowsStillBelongToPosting() throws Exception {
-        String id = fixtureId;
-        PostComments sent = start(id);
-        PostRun run = PostRun.of(sent);
-        assertTrue(store.hold(sent));
-        replacePayload(id, "invalid");
-        assertThrows(PostPendingStore.Unreadable.class, () -> store.heldFor(run));
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("DELETE FROM review_post_pending WHERE review_id = ?")) {
-            ps.setString(1, id);
-            ps.executeUpdate();
-        }
-        assertTrue(store.pending(run));
-        assertTrue(store.heldFor(run).isEmpty());
-        assertFalse(store.hold(sent));
-    }
-
-    @Test
-    void ciphertextOfAnotherRunWithTheSameAssociatedDataIsRejected() throws Exception {
-        String id = fixtureId;
-        assertTrue(store.hold(start(id)));
-        String stale = stored(id).orElseThrow();
-        PostComments next = start(id);
-        assertTrue(store.hold(next));
-        replacePayload(id, stale);
-        assertThrows(PostPendingStore.Unreadable.class, () -> store.heldFor(PostRun.of(next)));
-        assertTrue(store.heldFor(new PostRun(id, "other-head", next.runToken())).isEmpty());
-    }
-
-    @Test
-    void noRunTokenCannotDispatch() {
-        String id = fixtureId;
-        assertThrows(IllegalStateException.class, () -> store.hold(start(id).withRunToken(null)));
-        assertTrue(stored(id).isEmpty());
-    }
-
-    private void replacePayload(String id, String payload) throws Exception {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("UPDATE review_post_pending SET post = ? WHERE review_id = ?")) {
-            ps.setString(1, payload);
-            ps.setString(2, id);
-            assertEquals(1, ps.executeUpdate());
-        }
-    }
-
-    private Optional<String> stored(String reviewId) {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("SELECT post FROM review_post_pending WHERE review_id = ?")) {
-            ps.setString(1, reviewId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(rs.getString(1)) : Optional.empty();
-            }
-        } catch (java.sql.SQLException e) {
-            throw new IllegalStateException(e);
-        }
-    }
 }

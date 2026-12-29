@@ -188,7 +188,7 @@ class RerunChargeIdentityIT {
                 List.of(EventEnvelope.domain(reviewId, next, reviewId, null,
                         new DomainEvent.ReviewRequested(commit, trigger))));
         // Posting requires the token of the admitted round, even when the provider is unavailable.
-        var address = ReviewIds.parse(reviewId);
+        ReviewIds.Parsed address = ReviewIds.parse(reviewId);
         if ("rerun".equals(trigger)) {
             projection.markRerunStarted(reviewId, 2);
         } else {

@@ -31,37 +31,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * still runs on that commit; a closed or moved-on review's held post is dropped. Any other run starts from the diff. A harness review's round never starts a second run, so a post failure retried from the diff waited for
  * ever (stukans/monorepo PR 2036, 2026-12-15).
  */
-class ReviewRetrySchedulerTest {
-
-    private static final RepoRef REPO = new RepoRef("TEST-ws", "TEST-repo");
-    private static final String REVIEW_ID = ReviewIds.reviewId(REPO, 7L);
-    private static final String COMMIT = "0123456789abcdef0123456789abcdef01234567";
-    private static final String RUN_TOKEN = "TEST-run";
-
-    private final List<ActionCommand> emitted = new ArrayList<>();
-    private final List<String> asked = new ArrayList<>();
-    private final List<String> released = new ArrayList<>();
-
-    /** What the aggregate says: in progress on {@link #COMMIT} unless a test ends it. */
-    private String phase = "pending";
-    private String token = RUN_TOKEN;
-    private RuntimeException readFailure;
-    private final List<RetryClaim> deferred = new ArrayList<>();
-    private final List<String> failures = new ArrayList<>();
-    private final List<RecordCommand> recorded = new ArrayList<>();
-    private ReviewState.Status status = ReviewState.Status.REVIEWING;
-    private String currentCommit = COMMIT;
-    private int claimedRound = 1;
-    private int currentRound = 1;
-    private Runnable beforeLock = () -> {};
-    private Runnable afterLock = () -> {};
+class ReviewRetrySchedulerTest extends RetrySchedulerFixture {
 
     @Test
     void continuationUsesTheClaimedRevisionAndFreshCredentialAfterRestart() {
-        var due = Instant.parse("2026-12-24T12:01:00Z");
-        var held = post().withScmCredential(null);
-        for (var now : List.of(due.minusMillis(1), due)) {
-            var restarted = scheduler(held);
+        Instant due = Instant.parse("2026-12-24T12:01:00Z");
+        ActionCommand.PostComments held = post().withScmCredential(null);
+        for (Instant now : List.of(due.minusMillis(1), due)) {
+            ReviewRetryScheduler restarted = scheduler(held);
             restarted.clock = java.time.Clock.fixed(now, java.time.ZoneOffset.UTC);
             restarted.projection = new ReviewProjection() {
                 @Override public List<RetryClaim> claimRuns(Instant at) {
@@ -78,7 +55,7 @@ class ReviewRetrySchedulerTest {
 
     @Test
     void aClaimFromAnotherRoundOnThisHeadNeverDispatches() {
-        var scheduler = scheduler(post());
+        ReviewRetryScheduler scheduler = scheduler(post());
         scheduler.projection = new ReviewProjection() {
             @Override public List<RetryClaim> claimRuns(Instant now) {
                 return List.of(new RetryClaim(REVIEW_ID, COMMIT, RUN_TOKEN, "pending", null, 4, 2));
@@ -159,12 +136,12 @@ class ReviewRetrySchedulerTest {
 
     @Test
     void keepsARetryThatCouldNotBePutBackForTheNextSweep() {
-        var scheduler = scheduler(null);
+        ReviewRetryScheduler scheduler = scheduler(null);
         beforeLock = () -> { throw new IllegalStateException("TEST no lock"); };
-        var first = new RetryClaim(REVIEW_ID, COMMIT, RUN_TOKEN, null, null);
-        var second = new RetryClaim(ReviewIds.reviewId(REPO, 8L), COMMIT, RUN_TOKEN, null, null, 0, 1);
-        var sweeps = new ArrayDeque<List<RetryClaim>>(List.of(List.of(first, second), List.of()));
-        var down = new AtomicBoolean(true);
+        RetryClaim first = new RetryClaim(REVIEW_ID, COMMIT, RUN_TOKEN, null, null);
+        RetryClaim second = new RetryClaim(ReviewIds.reviewId(REPO, 8L), COMMIT, RUN_TOKEN, null, null, 0, 1);
+        ArrayDeque<List<RetryClaim>> sweeps = new ArrayDeque<List<RetryClaim>>(List.of(List.of(first, second), List.of()));
+        AtomicBoolean down = new AtomicBoolean(true);
         scheduler.projection = new ReviewProjection() {
             @Override public List<RetryClaim> claimRuns(Instant now) { return sweeps.remove(); }
             @Override public void rescheduleRetry(RetryClaim claim, Instant dueAt) {
@@ -223,92 +200,4 @@ class ReviewRetrySchedulerTest {
         assertTrue(released.isEmpty());
     }
 
-    private static ActionCommand.PostComments post() {
-        return new ActionCommand.PostComments(REVIEW_ID, REPO, 7L, COMMIT,
-                new ReviewResult(List.of(), "TEST-summary", ModelUsage.of("TEST-model", 1, 1)), "TEST-old")
-                .withRunToken(RUN_TOKEN);
-    }
-
-    private ReviewRetryScheduler scheduler(ActionCommand.PostComments held) {
-        ReviewRetryScheduler scheduler = new ReviewRetryScheduler();
-        scheduler.projection = projection();
-        scheduler.workerCredentials = new WorkerCredentials() {
-            @Override
-            public Optional<String> packForReview(String reviewId) {
-                return Optional.of("TEST-packed");
-            }
-        };
-        scheduler.commands = new CommandsEmitter() {
-            @Override
-            public void emit(ActionCommand command) {
-                emitted.add(command);
-            }
-        };
-        scheduler.targets = new FixTargets() {
-            @Override
-            public boolean isUntrustedReview(String reviewId) {
-                return false;
-            }
-        };
-        scheduler.posts = store(held);
-        scheduler.lifecycle = lifecycle();
-        return scheduler;
-    }
-
-    private ReviewProjection projection() {
-        return new ReviewProjection() {
-            @Override
-            public List<RetryClaim> claimRuns(Instant now) {
-                return List.of(new RetryClaim(REVIEW_ID, COMMIT, RUN_TOKEN, phase, null, 0, claimedRound));
-            }
-
-            @Override
-            public void rescheduleRetry(RetryClaim claim, Instant dueAt) {
-                deferred.add(claim);
-            }
-        };
-    }
-
-    private PostPendingStore store(ActionCommand.PostComments held) {
-        return new PostPendingStore() {
-            @Override void underLock(String id, Runnable work) {
-                beforeLock.run();
-                work.run();
-                afterLock.run();
-            }
-            @Override boolean current(RetryClaim due) { return token.equals(due.token()); }
-            @Override void dispatched(PostRun run) { assertEquals(RUN_TOKEN, run.token()); }
-            @Override void discard(PostRun run) { released.add(run.reviewId()); }
-
-            @Override
-            Optional<ActionCommand.PostComments> heldFor(PostRun run) {
-                asked.add(run.reviewId() + "|" + run.commit() + "|" + run.token());
-                if (readFailure != null) throw readFailure;
-                return Optional.ofNullable(held);
-            }
-
-            @Override
-            boolean fail(PostRun run, String note, Pause pause) {
-                failures.add(note);
-                return true;
-            }
-        };
-    }
-
-    private ReviewLifecycleService lifecycle() {
-        return new ReviewLifecycleService() {
-            @Override
-            public List<DomainEvent> handle(String id, RecordCommand command) {
-                recorded.add(command);
-                return command instanceof RecordCommand.RecordFailure failure
-                        ? List.of(new DomainEvent.ReviewFailedTerminally(failure.commit(), failure.phase())) : List.of();
-            }
-
-            @Override
-            public ReviewState currentState(String reviewId) {
-                return new ReviewState(reviewId, REPO, 7L, status, currentCommit, java.util.Set.of(), null,
-                        java.util.Map.of(), java.util.Set.of(), currentRound);
-            }
-        };
-    }
 }
