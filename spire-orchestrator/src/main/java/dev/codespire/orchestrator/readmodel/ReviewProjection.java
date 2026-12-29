@@ -486,7 +486,6 @@ public class ReviewProjection {
         broadcast(reviewId);
     }
 
-<<<<<<< HEAD
     public record RetryClaim(String reviewId, String commit, String token, String postState, Timestamp lease,
                              int revision, int round) {
         public RetryClaim(String reviewId, String commit, String token, String postState, Timestamp lease, int revision) {
@@ -549,25 +548,29 @@ public class ReviewProjection {
             LOG.warnf(e, "Could not claim due review retries");
             return List.of();
         }
-        claimed.forEach(run -> broadcast(run.reviewId()));
+        claimed.forEach(run -> {
+            try {
+                broadcast(run.reviewId());
+            } catch (RuntimeException failure) {
+                LOG.warnf(failure, "Could not announce claimed retry for %s", run.reviewId());
+            }
+        });
         return claimed;
     }
 
-=======
->>>>>>> spire-base-1cff836e40eed4732f9d0020e870418c81932198
     /** Cancel a scheduled retry — the run reached a terminal state before it came due. */
     public void clearScheduledRetry(String reviewId) {
         update("UPDATE review_status SET retry_at = NULL WHERE review_id = ? AND retry_at IS NOT NULL",
                 ps -> ps.setString(1, reviewId));
     }
 
-<<<<<<< HEAD
     /** A failed dispatch can restore only its own claim, never a later wait or another run. */
     public void rescheduleRetry(RetryClaim run, Instant dueAt) {
         update("""
                 UPDATE review_status SET retry_at = ?, updated_at = now() WHERE review_id = ?
                   AND commit_sha = ? AND run_token IS NOT DISTINCT FROM ? AND post_state IS NOT DISTINCT FROM ?
-                  AND retry_at IS NOT DISTINCT FROM ? AND post_revision = ? AND archived_at IS NULL AND lower(status) = 'reviewing'
+                  AND retry_at IS NOT DISTINCT FROM ? AND post_revision = ? AND COALESCE(run_round, 0) = ?
+                  AND archived_at IS NULL AND lower(status) = 'reviewing'
                 """, ps -> {
             ps.setTimestamp(1, Timestamp.from(dueAt));
             ps.setString(2, run.reviewId());
@@ -576,11 +579,10 @@ public class ReviewProjection {
             ps.setString(5, run.postState());
             ps.setTimestamp(6, run.lease());
             ps.setInt(7, run.revision());
+            ps.setInt(8, run.round());
         });
     }
 
-=======
->>>>>>> spire-base-1cff836e40eed4732f9d0020e870418c81932198
     /** Record the generated review's findings against the row. Usage/cost live on the ledger
      *  ({@code llm_charge}), written separately — see roadmap item 11. */
     public void recordOutcome(String reviewId, ReviewResult result, int stage) {
@@ -1406,7 +1408,7 @@ public class ReviewProjection {
     /**
      * The archiving transaction itself.
      *
-     * <p>Clears {@code retry_at} because {@link DueRetries#claim} sweeps every five seconds and would
+     * <p>Clears {@code retry_at} because {@link #claimRuns} sweeps every five seconds and would
      * otherwise resurrect the review minutes later, and {@code answering} so an archived review does
      * not display a responding pill forever.
      *
@@ -2226,16 +2228,12 @@ public class ReviewProjection {
 
     // ---- broadcast ---------------------------------------------------------
 
-<<<<<<< HEAD
     /** Posting owns its status synchronously. A late domain event only refreshes observers. */
     public void postingChanged(String reviewId) {
         broadcast(reviewId);
     }
 
-    private void broadcast(String reviewId) {
-=======
     public void broadcast(String reviewId) {
->>>>>>> spire-base-1cff836e40eed4732f9d0020e870418c81932198
         // Every review write funnels through here, so it is the one place the attention panel needs
         // to learn that a review's status changed — a failure appearing, or a stall resolving. The
         // broadcaster pushes only if the condition set actually differs, so this is cheap on the

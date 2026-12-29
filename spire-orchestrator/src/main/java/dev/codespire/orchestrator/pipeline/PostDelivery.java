@@ -99,7 +99,8 @@ final class PostDelivery {
     private void project(CommentsPosted e) {
         saga.projection.appendEvent(e.reviewId(), "result", "CommentsPosted", e.inline().size() + " inline comments");
         saga.projection.updateStage(e.reviewId(), ReviewProjection.STAGE_POSTING);
-        threads(e);
+        recordThreads(e);
+        saga.findings.recordThreadRefs(e.reviewId(), e.inline());
         saga.projection.recordPosted(e.reviewId(), e.commit(), e.summaryThreadRef(), e.runToken());
         if (e.postedVerdict() != null) {
             saga.projection.recordPostedVerdict(e.reviewId(), e.commit(), e.postedVerdict(), e.reviewRef(), e.reviewUrl());
@@ -110,11 +111,10 @@ final class PostDelivery {
                 e.commit(), e.summaryThreadRef(), e.inline().size()));
     }
 
-    private void threads(CommentsPosted e) {
+    void recordThreads(CommentsPosted e) {
         for (CommentsPosted.PostedInline inline : e.inline()) {
             saga.threads.markFindingThread(e.reviewId(), new ThreadRef(inline.threadRef()), inline.path(), inline.line());
         }
-        saga.findings.recordThreadRefs(e.reviewId(), e.inline());
         saga.threads.markSummaryThread(e.reviewId(), new ThreadRef(e.summaryThreadRef()));
         for (CommentsPosted.ThreadOutcome outcome : e.threadOutcomes()) {
             if (outcome.resolved()) saga.threads.markResolved(e.reviewId(), new ThreadRef(outcome.threadRef()));

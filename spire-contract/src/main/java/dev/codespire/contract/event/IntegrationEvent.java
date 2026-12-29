@@ -495,12 +495,6 @@ public sealed interface IntegrationEvent {
         public enum Outcome { LABELLED, STALE, FAILED }
     }
 
-<<<<<<< HEAD
-    /** runToken identifies a posting failure. Older workers and other phases leave it null. */
-    record ReviewFailed(String reviewId, String commit, String phase, String error, boolean retryable,
-                        int attempt, boolean credentialRejected, String llmKeyId, String runToken, int dispatchRevision,
-                        boolean contentCreationLimited, Integer retryAfterSeconds)
-=======
     /**
      * @param credentialRejected the provider refused the credential (not a transient fault), so the orchestrator can
      *                           flag it for the operator instead of leaving a dead token inferred from repeated failures
@@ -513,28 +507,19 @@ public sealed interface IntegrationEvent {
      * @param run                the review round whose diff or model call failed; null for a post, which has its token, and
      *                           from an older worker
      */
-    record ReviewFailed(String reviewId, String commit, String phase, String error,
-                        boolean retryable, int attempt, boolean credentialRejected, String llmKeyId,
-                        String runToken, Integer retryAfterSeconds, Integer run)
->>>>>>> spire-base-1cff836e40eed4732f9d0020e870418c81932198
+    record ReviewFailed(String reviewId, String commit, String phase, String error, boolean retryable,
+                        int attempt, boolean credentialRejected, String llmKeyId, String runToken, int dispatchRevision,
+                        boolean contentCreationLimited, Integer retryAfterSeconds, Integer run)
             implements IntegrationEvent {
-<<<<<<< HEAD
         public ReviewFailed(String reviewId, String commit, String phase, String error, boolean retryable,
                             int attempt, boolean credentialRejected, String llmKeyId, String runToken, int dispatchRevision) {
             this(reviewId, commit, phase, error, retryable, attempt, credentialRejected, llmKeyId, runToken,
-                    dispatchRevision, false, null);
-=======
-
-        /** Every failure that is not about an API key. */
-        public ReviewFailed(String reviewId, String commit, String phase, String error,
-                            boolean retryable, int attempt, boolean credentialRejected) {
-            this(reviewId, commit, phase, error, retryable, attempt, credentialRejected, null, null, null, null);
->>>>>>> spire-base-1cff836e40eed4732f9d0020e870418c81932198
+                    dispatchRevision, false, null, null);
         }
 
         public ReviewFailed withPostingLimit(boolean content, Integer seconds) {
             return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected,
-                    llmKeyId, runToken, dispatchRevision, content, seconds);
+                    llmKeyId, runToken, dispatchRevision, content, seconds, run);
         }
 
         public ReviewFailed(String reviewId, String commit, String phase, String error, boolean retryable,
@@ -544,7 +529,7 @@ public sealed interface IntegrationEvent {
 
         public ReviewFailed withDispatchRevision(int revision) {
             return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected,
-                    llmKeyId, runToken, revision, contentCreationLimited, retryAfterSeconds);
+                    llmKeyId, runToken, revision, contentCreationLimited, retryAfterSeconds, run);
         }
 
         public ReviewFailed(String reviewId, String commit, String phase, String error,
@@ -562,30 +547,23 @@ public sealed interface IntegrationEvent {
         }
 
         public ReviewFailed withLlmKeyId(String keyId) {
-<<<<<<< HEAD
             return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected,
-                    keyId, runToken, dispatchRevision, contentCreationLimited, retryAfterSeconds);
-=======
-            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected, keyId,
-                    runToken, retryAfterSeconds, run);
+                    keyId, runToken, dispatchRevision, contentCreationLimited, retryAfterSeconds, run);
         }
 
-        /** This failure as the answer to a round's command; every other component is carried. */
         public ReviewFailed withRun(Integer answeredRun) {
-            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected, llmKeyId,
-                    runToken, retryAfterSeconds, answeredRun);
->>>>>>> spire-base-1cff836e40eed4732f9d0020e870418c81932198
+            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected,
+                    llmKeyId, runToken, dispatchRevision, contentCreationLimited, retryAfterSeconds, answeredRun);
         }
 
         public ReviewFailed withPosting(String token, Integer waitSeconds) {
-<<<<<<< HEAD
             return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected,
-                    llmKeyId, token, dispatchRevision, contentCreationLimited, waitSeconds);
+                    llmKeyId, token, dispatchRevision, contentCreationLimited, waitSeconds, run);
         }
 
         public ReviewFailed withRunToken(String token) {
             return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected,
-                    llmKeyId, token, dispatchRevision, contentCreationLimited, retryAfterSeconds);
+                    llmKeyId, token, dispatchRevision, contentCreationLimited, retryAfterSeconds, run);
         }
     }
 
@@ -594,10 +572,6 @@ public sealed interface IntegrationEvent {
         public PostProgress(String reviewId, String commit, String runToken, int part, int dispatchRevision,
                             java.time.Instant resumeAt) {
             this(reviewId, commit, runToken, part, dispatchRevision, resumeAt, false);
-=======
-            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected, llmKeyId,
-                    token, waitSeconds, run);
->>>>>>> spire-base-1cff836e40eed4732f9d0020e870418c81932198
         }
     }
 

@@ -1,10 +1,13 @@
 package dev.codespire.orchestrator.pipeline;
 
+import dev.codespire.contract.command.ActionCommand.PostComments;
 import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.contract.event.IntegrationEvent.CommentsPosted;
 import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.FindingCategory;
 import dev.codespire.contract.review.LineRange;
+import dev.codespire.contract.review.ModelUsage;
+import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.Severity;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.readmodel.FindingProjection;
@@ -29,6 +32,9 @@ class EarlierPostThreadsIT {
 
     @Inject
     ResultSaga saga;
+
+    @Inject
+    PostPendingStore posts;
 
     @Inject
     ReviewProjection projection;
@@ -59,6 +65,11 @@ class EarlierPostThreadsIT {
 
         saga.on(posted("TEST-thread-1", first));
         saga.on(posted("TEST-thread-1", first));
+        var pending = new PostComments(reviewId, ReviewFixtures.REPO_REF, pr, commit,
+                new ReviewResult(List.of(), "TEST-summary", ModelUsage.of("TEST-model", 1, 1)), null)
+                .withRunToken(token());
+        assertTrue(posts.hold(pending));
+        posts.dispatched(PostRun.of(pending));
         saga.on(posted("TEST-thread-2", token()));
 
         assertEquals(1, roundOf("TEST-thread-1"));

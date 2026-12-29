@@ -18,6 +18,9 @@ class PostingFailureTest {
                 java.util.List.of(), java.util.List.of()).withDispatchRevision(8).withRunToken("run");
         var failed = new ReviewFailed("review", "head", "post-comments", "error", true, 1)
                 .withPostingLimit(true, 7200).withDispatchRevision(8).withRunToken("run").withLlmKeyId(null);
+        assertEquals(failed, failed.withRun(2).withRun(null));
+        assertEquals(2, failed.withRun(2).withPostingLimit(true, 1).withRunToken("other")
+                .withDispatchRevision(9).run());
         assertEquals(failed, failed.withPosting("run", 7200));
         assertEquals(true, failed.contentCreationLimited());
         assertEquals(7200, failed.retryAfterSeconds());

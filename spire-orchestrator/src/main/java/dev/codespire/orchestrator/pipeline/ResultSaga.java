@@ -403,55 +403,9 @@ public class ResultSaga {
                     verifyPending.done(e.reviewId(), e.commit(), e.run());
                 }));
             }
-<<<<<<< HEAD
             case IntegrationEvent.PostProgress e -> delivery().locked(e.reviewId(), () -> delivery().progress(e));
-            case CommentsPosted e -> delivery().locked(e.reviewId(), () -> delivery().posted(e));
-=======
-            case CommentsPosted e -> {
-                projection.appendEvent(e.reviewId(), "result", "CommentsPosted", e.inline().size() + " inline comments");
-                // Scope A: every inline finding's comment id is a thread we own — a reply there engages the bot.
-                // Record its (path, line) too so the review detail can nest that finding's conversation.
-                // (The partial-retry reconstruction branch in the worker emits (anchorKey, 0); such a row simply
-                //  won't match a finding loc and its thread falls to General discussion — never lost.)
-                for (CommentsPosted.PostedInline inline : e.inline()) {
-                    // Key ownership by the THREAD, not the comment: GitLab's discussion id differs from
-                    // Ownership is keyed by the THREAD a reply arrives under; what that id is belongs to the
-                    // adapter (a comment on GitHub/Bitbucket, a discussion on GitLab).
-                    threads.markFindingThread(e.reviewId(), new ThreadRef(inline.threadRef()),
-                            inline.path(), inline.line());
-                }
-                // Flag the summary thread so its replies classify as "general" (not a finding). is_ours unchanged.
-                threads.markSummaryThread(e.reviewId(), new ThreadRef(e.summaryThreadRef()));
-                // ADR-019: a reconciled thread's outcome lands on the timeline and, when the finding
-                // is confirmed fixed, flags the thread resolved for the detail view.
-                for (var outcome : e.threadOutcomes()) {
-                    if (outcome.resolved()) {
-                        threads.markResolved(e.reviewId(), new ThreadRef(outcome.threadRef()));
-                    }
-                    projection.appendEvent(e.reviewId(), "result",
-                            outcome.resolved() ? "ThreadResolved" : "ThreadReplied",
-                            outcome.status().name().toLowerCase(java.util.Locale.ROOT).replace('_', ' '),
-                            outcome.threadRef());
-                }
-                // The threads above are on the forge whichever run posted them; the rest is the current run's only.
-                earlierRuns.unlessEarlier(e, () -> {
-                    // P4/ADR-027: a finding's thread ref is born here, not at generation, so the rows
-                    // that keep a null one are exactly those generated and never posted -- a degraded
-                    // run's partial list, or a per-finding post failure. That distinction is the point.
-                    findings.recordThreadRefs(e.reviewId(), e.inline());
-                    projection.updateStage(e.reviewId(), ReviewProjection.STAGE_POSTING);
-                    lifecycle.handle(e.reviewId(), new RecordCommand.RecordCommentsPosted(
-                            e.commit(), e.summaryThreadRef(), e.inline().size()));
-                    PostPendingStore.release(postPending, e.reviewId()); // after it: a failure above keeps it held
-                    // recordPosted matches the commit too: findings_json may already hold a newer head's findings.
-                    projection.recordPosted(e.reviewId(), e.commit(), e.summaryThreadRef(), e.runToken());
-                    if (e.postedVerdict() != null) {
-                        projection.recordPostedVerdict(e.reviewId(), e.commit(), e.postedVerdict(), e.reviewRef(), e.reviewUrl());
-                    }
-                    labelFailures.record(e.reviewId(), e.commit(), e.labelFailure());
-                });
-            }
->>>>>>> spire-base-1cff836e40eed4732f9d0020e870418c81932198
+            case CommentsPosted e -> earlierRuns.unlessEarlier(e, () -> delivery().posted(e),
+                    () -> delivery().recordThreads(e));
             case FollowUpGenerated e -> {
                 projection.appendEvent(new EventLine(e.reviewId(), "result", "FollowUpGenerated",
                         Previews.of(e.answerText()), e.threadRef().value(), e.triggeringCommentId()));
@@ -549,16 +503,9 @@ public class ResultSaga {
             case IntegrationEvent.AgentsPlanned e -> agentResults.planned(e);
             case IntegrationEvent.AgentReviewGenerated e -> agentResults.answered(e);
             case IntegrationEvent.FindingsMerged e -> agentResults.merged(e); // verified once, then posted
-<<<<<<< HEAD
-            case ReviewFailed e when "post-comments".equals(e.phase()) ->
-                    delivery().locked(e.reviewId(), () -> reviewFailed(e));
-            case ReviewFailed e when e.runToken() != null -> earlierRuns.whileNoReRunStarts(e.reviewId(),
-                    () -> EarlierRunPosts.unlessEarlier(projection, e, () -> reviewFailed(e)));
-            case ReviewFailed e -> delivery().locked(e.reviewId(), () -> reviewFailed(e));
-=======
             case ReviewFailed e when e.runToken() != null -> earlierRuns.unlessPostEarlier(e, () -> reviewFailed(e));
+            case ReviewFailed e when e.run() == null -> delivery().locked(e.reviewId(), () -> reviewFailed(e));
             case ReviewFailed e -> reviewFailed(e);
->>>>>>> spire-base-1cff836e40eed4732f9d0020e870418c81932198
             default -> LOG.debugf("No result reaction for %s", event.getClass().getSimpleName());
         }
     }

@@ -17,7 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * The planned retries of the reviews ({@code review_status.retry_at}), each with the round that planned it. A round is null
+ * The planned pre-post retries of the reviews ({@code review_status.retry_at}), each with the round that planned it. A round is null
  * on a header from before rounds were stored.
  */
 @ApplicationScoped
@@ -48,7 +48,7 @@ public class DueRetries {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("""
                      UPDATE review_status SET retry_at = NULL, updated_at = now()
-                      WHERE retry_at IS NOT NULL AND retry_at <= ? AND archived_at IS NULL
+                      WHERE retry_at IS NOT NULL AND retry_at <= ? AND archived_at IS NULL AND post_state IS NULL
                       RETURNING review_id, run_round
                      """)) {
             ps.setTimestamp(1, Timestamp.from(now));
@@ -106,7 +106,7 @@ public class DueRetries {
     public void putBack(String reviewId, Integer round, Instant dueAt) {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("UPDATE review_status SET retry_at = ?, updated_at = now()"
-                     + " WHERE review_id = ? AND run_round IS NOT DISTINCT FROM ?")) {
+                     + " WHERE review_id = ? AND run_round IS NOT DISTINCT FROM ? AND post_state IS NULL")) {
             ps.setTimestamp(1, Timestamp.from(dueAt));
             ps.setString(2, reviewId);
             ps.setObject(3, round, Types.INTEGER);

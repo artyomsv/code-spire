@@ -6,6 +6,7 @@ import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.ActionCommand.PostComments;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.encryption.EncryptionService;
+import dev.codespire.orchestrator.readmodel.DueRetries;
 import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -24,6 +25,7 @@ public class PostPendingStore {
     @Inject EncryptionService encryption;
     @Inject ObjectMapper mapper;
     @Inject ReviewRoundLock rounds;
+    @Inject DueRetries retries;
 
     void underLock(String reviewId, Runnable action) {
         rounds.holding(reviewId, () -> {
@@ -123,6 +125,7 @@ public class PostPendingStore {
     }
 
     boolean current(dev.codespire.orchestrator.readmodel.ReviewProjection.RetryClaim claim) {
+        if (!retries.isCurrent(claim.reviewId(), claim.round() == 0 ? null : claim.round())) return false;
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("""
                      SELECT 1 FROM review_status WHERE review_id = ? AND commit_sha = ?
