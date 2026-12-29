@@ -157,6 +157,9 @@ server {
     # the services is "/" and the three cookie paths are absolute.
     location / {
         root /usr/share/nginx/html;
+        # Without this line a browser may show the page it kept, and that page names the files of the old
+        # release. "no-cache" keeps the copy but asks first; the answer is a 304 when nothing changed.
+        add_header Cache-Control "no-cache";
         try_files $uri /index.html;
     }
 }

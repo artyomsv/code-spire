@@ -474,6 +474,15 @@ check_repo_config() {
         fail "/webhooks does not precede the SPA fallback (webhook=$webhook_line spa=$spa_line)"
     fi
 
+    # A page with no Cache-Control may be shown from the browser's own copy after a release, and that
+    # copy names the files of the old one.
+    if printf '%s' "$conf" | sed -n '/^[[:space:]]*location \/ {/,/}/p' \
+        | matches -E '^[[:space:]]*add_header Cache-Control "no-cache";'; then
+        pass 'the browser asks for the dashboard page again before it shows its copy'
+    else
+        fail 'the dashboard page has no Cache-Control — a browser may show the old release after an upgrade'
+    fi
+
     # 7 — three distinct cookie paths, read from the services' own config since they are baked into
     # the images rather than templated.
     local paths
@@ -1791,6 +1800,18 @@ self_test() {
         pass 'self-test: dropping one of the four forwarded headers is caught'
     else
         fail 'self-test: dropping X-Forwarded-Proto was NOT caught'
+        broken=1
+    fi
+    cp "$saved" "$NGINX"
+
+    # Break 5b: the dashboard page loses its Cache-Control.
+    cp "$NGINX" "$saved"
+    grep -v 'add_header Cache-Control' "$saved" > "$NGINX"
+    FAILED=0; check_repo_config >/dev/null 2>&1
+    if [ "$FAILED" -ne 0 ]; then
+        pass 'self-test: a dashboard page without Cache-Control is caught'
+    else
+        fail 'self-test: a dashboard page without Cache-Control was NOT caught'
         broken=1
     fi
     cp "$saved" "$NGINX"
