@@ -17,18 +17,56 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorkReviewCheckHandoffIT extends WorkReviewFixFixture {
     @Inject WorkItemRunBridge bridge;
 
+    private static final WorkReviewFixRows.Base CLEAN = new WorkReviewFixRows.Base("release/next", "7".repeat(40), false);
     private static final WorkReviewChecks.Evidence READY = new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.READY,
             List.of(new WorkReviewFixPrompt.Target(1, "check:1", "BLOCKER", "TEST-job", "TEST-private-error", null, true)));
 
     // Seed the locked decision directly, independently of the observer that identifies a checks-failed skip.
     private WorkItemTransitions.Outcome decide(String id, WorkReviewChecks.Evidence evidence) {
+        return decide(id, evidence, null);
+    }
+
+    private WorkItemTransitions.Outcome decide(String id, WorkReviewChecks.Evidence evidence, WorkReviewFixRows.Base base) {
         var repo = sources.get(source).orElseThrow().repository();
         return transitions.underLock(id, (c, history, item) -> {
             String reviewId = ReviewIds.reviewId(repo, item.progress().execution().pullRequest().number());
             WorkReviewFixRows.lock(c, reviewId);
-            return fixes.checks(c, history, new WorkReviewCheckRepair(reviewId, evidence, false, null,
+            return fixes.checks(c, history, new WorkReviewCheckRepair(reviewId, evidence, false, base,
                     WorkReviewCheckRepair.Cause.CHECKS_FAILED));
         });
+    }
+
+    @Test void cleanPinReachesTheWorkspaceWithOnlyTheCheckTarget() throws Exception {
+        String id = delivered(61);
+        decide(id, READY, CLEAN);
+        assertEquals("checks", batchColumn(id, 1, "target_kind"));
+        assertEquals("1", batchColumn(id, 1, "target_count"));
+        assertEquals("f", batchColumn(id, 1, "repairs_conflict"));
+        var fix = dispatchedFix();
+        assertEquals(HEAD, fix.execution().baseCommit());
+        assertEquals(CLEAN.branch(), fix.execution().protectedBranch());
+        assertEquals(CLEAN.tip(), fix.mergedBaseTip());
+        String prompt = fix.execution().prompt();
+        assertTrue(prompt.contains(MergedBasePrompt.of(HEAD, CLEAN.tip()).strip()));
+        assertTrue(prompt.contains("T1 [blocking check]"));
+        assertFalse(prompt.contains("[blocking conflict]"));
+        saga.on(new RunResult.RunWorkReady(fix.runId(), fix.work(), FIXED, List.of("TEST-file"), Map.of("INPUT", 1L), 9)
+                .withStepSummary(new StepSummary(List.of(), List.of(), List.of("LEFT T1: TEST reason"))));
+        handedAtReview(id, "review_fix_checks_left", HEAD);
+    }
+
+    @Test void aCleanPinAloneIsNoRepairTarget() throws Exception {
+        String id = delivered(61);
+        decide(id, new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.INSUFFICIENT), CLEAN);
+        handedAtReview(id, "review_fix_checks_insufficient", HEAD);
+        assertTrue(fixResource.get(id).rounds().isEmpty());
+    }
+
+    @Test void cleanCheckLimitUsesTheItemReason() throws Exception {
+        String id = delivered(61);
+        repairsUsed(id, WorkProgress.REPAIRS_PER_ITEM);
+        decide(id, READY, CLEAN);
+        handedAtReview(id, "review_fix_item_limit_reached", HEAD);
     }
 
     @Test void checksThatNameNoPlaceAreToldApartFromChecksThatCannotBeRead() throws Exception {
@@ -188,10 +226,18 @@ class WorkReviewCheckHandoffIT extends WorkReviewFixFixture {
         failed("AGENT_FAILED", "review_fix_run_failed");
     }
 
+    @Test void aNewBaseDoesNotGiveFailedChecksAnotherRound() throws Exception {
+        failed("AGENT_FAILED", "review_fix_run_failed", CLEAN);
+    }
+
     private void failed(String cause, String reason) throws Exception {
+        failed(cause, reason, null);
+    }
+
+    private void failed(String cause, String reason, WorkReviewFixRows.Base base) throws Exception {
         String id = delivered(61);
         var before = store.load(id).progress();
-        decide(id, READY);
+        decide(id, READY, base);
         var fix = dispatchedFix();
         int pushes = publications.size(), commands = heldCommands.size();
         var failure = new RunResult.RunFailed(fix.runId(), cause, "TEST-private", false, Map.of("INPUT", 1L), List.of());
@@ -203,7 +249,8 @@ class WorkReviewCheckHandoffIT extends WorkReviewFixFixture {
         assertEquals(before.calls() + 1, store.load(id).progress().calls());
         assertEquals(before.execution(), store.load(id).progress().execution());
         assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
-        assertEquals("review_fix_already_made", decide(id, READY).reason());
+        var moved = base == null ? null : new WorkReviewFixRows.Base(base.branch(), "8".repeat(40), false);
+        assertEquals("review_fix_already_made", decide(id, READY, moved).reason());
         handedAtReview(id, "review_fix_already_made", HEAD);
         dispatcher.drain();
         assertEquals(commands, heldCommands.size());

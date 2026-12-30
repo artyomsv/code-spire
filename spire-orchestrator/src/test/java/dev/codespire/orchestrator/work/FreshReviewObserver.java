@@ -29,6 +29,7 @@ final class FreshReviewObserver {
         fresh.statuses = original.statuses;
         fresh.checkRepairs = original.checkRepairs;
         fresh.checkQueue = original.checkQueue;
+        fresh.checks = original.checks;
         return fresh;
     }
 
@@ -36,6 +37,7 @@ final class FreshReviewObserver {
     static WorkReviewCheckRepairs reading(WorkReviewCheckRepairs checkRepairs, WorkReviewChecks checks) {
         var original = ClientProxy.unwrap(checkRepairs);
         var repairs = new WorkReviewCheckRepairs();
+        repairs.findings = original.findings;
         repairs.store = original.store;
         repairs.transitions = original.transitions;
         repairs.sources = original.sources;

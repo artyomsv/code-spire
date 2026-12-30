@@ -6324,6 +6324,7 @@ failure and see when to re-admit or stop. V213 sends change notices for dispatch
 attempt state so an open page follows the same snapshot without polling. Older results
 keep their recorded outcome even when the cause was never stored.
 
+<<<<<<< HEAD
 - **GitHub job-log body deadline (2026-12-30).** A response that stalled after headers could use
   the shared 20 seconds for check repair evidence. The adapter now allows five elapsed seconds
   for the body, even when bytes keep arriving. An earlier deadline or cancellation still wins.
@@ -6332,3 +6333,32 @@ keep their recorded outcome even when the cause was never stored.
   with one fresh GET from the API. Only the successful download contributes evidence. Two body
   timeouts return 408. The loopback tests simulate stalls. Live recovery and the historical
   cause remain unverified, including the HTTP/2 upgrade hypothesis.
+=======
+## Automatic review repairs migration collisions reported by commit status (2026-12-30)
+
+The GitHub review rollup used to discard the explanation that REST returned for a failed commit status.
+Both reads now mark the status explicitly and retain its bounded description. This lets a reader distinguish
+the migration check from a job even when both use the name `fast tests`. The reads now also identify the live base for these
+failures. A clean check batch can merge that exact commit before the fixer starts. V214 distinguishes
+conflict targets from clean merges and preserves existing mixed conflict and check batches.
+When failed checks skip an automatic review, a counted status description can now start the repair
+without a job log or rerun. The fixer receives scrubbed text in a separate data fence. A concurrent
+conflict and failing jobs share the same repair.
+
+Clean and conflicting merges now give the fixer the same migration instructions. A temporary Git
+fixture reproduces a stale V43 suggestion. A deterministic stand-in uses the check against the pinned
+base to move two branch migrations to V44 and V45 and update their references.
+
+The periodic watch can now withdraw an unanswered land gate when a counted status fails after review.
+It verifies the head, base and failure again and starts the same pinned repair in the transaction that
+supersedes the gate. The item page explains what can trigger this repair.
+A missing live base waits for another read without spending an attempt. Repeated observations of
+the same head and generation share one decision. The targets are encrypted and bounded. Raw status
+text stays out of events, logs and hand-off reasons.
+
+For either trigger the publisher updates the existing branch only under its expected-head guard.
+The repaired commit goes through checks and review on the same pull request. A clear review can
+arrive before checks finish, so a worker checks the live head and counted results again before
+opening a fresh land gate. A late failure returns to repair or hand-off. The old gate cannot approve that commit. Live verification is pending
+under “The order of database migrations” in `UNVERIFIED.md`.
+>>>>>>> spire-base-2860d2292b24430562032cbee1fee33d33801590
