@@ -70,7 +70,8 @@ class FactoryQueueKindsIT extends WorkStepsFixture {
         String checkpoint = last().runId();
         FactoryTurn turn = resumeSecondStep(id);
         workerWithSlots(2);
-        long priorRuns = store.load(id).progress().runs();
+        long admittedRuns = store.load(id).progress().runs();
+        assertEquals(3, admittedRuns, "resume admission counts the third run before dispatch");
         int priorCommands = heldCommands.size();
 
         Instant start = Instant.now();
@@ -85,12 +86,12 @@ class FactoryQueueKindsIT extends WorkStepsFixture {
         var outage = forge.stubFor(get(urlEqualTo(issuePath(ticket))).willReturn(aResponse().withStatus(503)));
         var ticketRequest = getRequestedFor(urlEqualTo(issuePath(ticket)));
 
-        assertWaitingWithoutForgeReads(id, turn, priorRuns, priorCommands);
+        assertWaitingWithoutForgeReads(id, turn, admittedRuns, priorCommands);
         int reads = forge.findAll(ticketRequest).size();
         assertTrue(reads > 0, "the resumed attempt must try to read its ticket");
 
         clock.time = start.plus(WorkUnreadTicket.PAUSE.dividedBy(2));
-        assertWaitingWithoutForgeReads(id, turn, priorRuns, priorCommands);
+        assertWaitingWithoutForgeReads(id, turn, admittedRuns, priorCommands);
         forge.verify(reads, ticketRequest);
 
         forge.removeStub(outage);
@@ -98,19 +99,19 @@ class FactoryQueueKindsIT extends WorkStepsFixture {
         assertTrue(builds.dispatch(turn));
         assertTrue(forge.findAll(ticketRequest).size() > reads, "the due retry must read the ticket again");
         forge.verify(1, getRequestedFor(urlPathEqualTo("/repos/" + scope + "/branches/main")));
-        assertEquals(priorRuns + 1, store.load(id).progress().runs());
+        assertEquals(admittedRuns, store.load(id).progress().runs());
         assertEquals(priorCommands + 1, heldCommands.size());
         assertEquals(turn.attemptId(), last().work().buildAttemptId());
         assertEquals(checkpoint, last().execution().startFromRunId());
     }
 
-    private void assertWaitingWithoutForgeReads(String id, FactoryTurn turn, long priorRuns, int priorCommands) throws Exception {
+    private void assertWaitingWithoutForgeReads(String id, FactoryTurn turn, long admittedRuns, int priorCommands) throws Exception {
         assertFalse(builds.dispatch(turn));
         var item = store.load(id);
         assertEquals("active", item.workflowStatus(), item.reason());
         assertEquals(turn.attemptId(), item.progress().attemptId());
         assertEquals(1, count("SELECT count(*) FROM work_run_effect WHERE attempt_id=? AND state='pending'", turn.attemptId()));
-        assertEquals(priorRuns, item.progress().runs());
+        assertEquals(admittedRuns, item.progress().runs());
         assertEquals(priorCommands, heldCommands.size());
         forge.verify(0, getRequestedFor(urlPathEqualTo("/repos/" + scope + "/branches/main")));
         forge.verify(0, getRequestedFor(urlPathMatching("/repos/" + scope + "/pulls(/.*)?")));
