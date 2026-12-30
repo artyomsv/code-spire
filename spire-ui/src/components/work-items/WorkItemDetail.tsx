@@ -42,6 +42,8 @@ function useItemActions(id: string, panel: string | null) {
   function invalidate() {
     refreshWorkItem(client, id);
     void client.invalidateQueries({ queryKey: workKeys.tracker(id), exact: true });
+    // No notice reads the ticket texts again, so after a failed read this is the only way back to Approve.
+    void client.invalidateQueries({ queryKey: workKeys.allEvidence(id) });
   }
   function reread(message = '') { setNotice(message); invalidate(); }
   function start() { setNotice(''); return ++action.current; }
@@ -161,7 +163,8 @@ function Workflow(view: DetailView) {
     <ItemStatusBox item={item} actions={<>
       {isDeciding ? <DecisionBox decision={decision} item={item} step={step} isLocked={isStopping} /> : <RefusalEvidence item={item} />}
       {/* The answer that was refused ended its decision, so the reason has no box to stand in. */}
-      {!isDeciding && decision.answerError && <p className="prov-error" role="alert">{decision.answerError}</p>}
+      {!isDeciding && decision.answerError && <p className="prov-error" role="alert">{decision.answerError}{' '}
+        <button className="text-btn" type="button" onClick={decision.reviewReplacement}>Dismiss</button></p>}
       <CurrentActions {...view} />
     </>} />
     <WorkItemSteps item={item} open={step.open} decision={isDeciding ? decision : undefined} />

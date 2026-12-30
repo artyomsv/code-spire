@@ -80,6 +80,7 @@ it('gives a viewer the terms and no answer', async () => {
   vi.mocked(auth.fetchMe).mockResolvedValue({ ...SIGNED_IN, roles: ['spire-viewer'] });
   showDetail();
   expect(await screen.findByText('Only an administrator can answer this decision.')).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'Step 3: Plan' })).toHaveTextContent('Only an administrator can read the texts of the tickets here.');
   expect(box().queryByRole('button', { name: /^(Approve|Reject)$/ })).toBeNull();
 });
 
@@ -150,4 +151,65 @@ it('keeps the reason of a refused answer after the decision ended', async () => 
   expect(await screen.findByText('The work stopped')).toBeInTheDocument();
   expect(screen.getByText('TEST-refused')).toBeInTheDocument();
   expect(box().queryByRole('button', { name: 'Approve' })).toBeNull();
+  fireEvent.click(box().getByRole('button', { name: 'Dismiss' }));
+  expect(screen.queryByText('TEST-refused')).toBeNull();
+});
+
+// No notice reads a ticket again, so without this a failed read kept Approve off until the page was left.
+it('reads the ticket texts again on Refresh after a failed read', async () => {
+  vi.mocked(preparationApi.preparationEvidence).mockRejectedValueOnce(new Error('TEST-tracker down'));
+  showDetail();
+  expect(await screen.findByText(/TEST-tracker down/)).toBeInTheDocument();
+  expect(await answer('Approve')).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh workflow' }));
+  await approvable();
+  expect(screen.queryByText(/TEST-tracker down/)).toBeNull();
+});
+
+it('keeps the earlier answers about the plan beside the one that is asked', async () => {
+  vi.mocked(api.getWorkItem).mockResolvedValue({ ...waitingItem(), events: [{ sequence: 4, type: 'GATE_RESOLVED', phase: 'plan', gateState: 'REJECTED',
+    resolver: 'TEST-human', reason: 'gate_rejected', occurredAt: '1970-01-01T00:00:00Z', generation: 1 }] });
+  showDetail();
+  await approvable();
+  const plan = within(screen.getByRole('region', { name: 'Step 3: Plan' }));
+  expect(plan.getByText(/^plan decision: rejected by TEST-human/)).toBeInTheDocument();
+  expect(plan.queryByText('Waiting for the plan decision.')).toBeNull();
+});
+
+/** The item waits at another gate than the plan's. */
+function waitAt(phase: string, gate: Partial<approvalsApi.Gate>, item: object) {
+  const open = { ...openGate().gate, phase, ...gate };
+  vi.mocked(api.getWorkItem).mockResolvedValue({ ...waitingItem(), phase, gate: open, ...item } as Detail);
+  vi.mocked(approvalsApi.approvals).mockResolvedValue([{ ...openGate(), gate: open }]);
+}
+
+it('says once what the checks found, and offers a retry or an acceptance only beside the texts', async () => {
+  waitAt('verify', {}, { reason: 'verify_unverified', progress: { execution: { build: { generation: 1 },
+    verification: { attemptId: 'TEST-attempt', head: 'a'.repeat(40), outcome: 'UNVERIFIED', reason: 'tool_missing', checks: [] } } } });
+  showDetail();
+  await waitFor(async () => expect(await answer('Retry build')).toBeEnabled());
+  expect(box().getByRole('button', { name: 'Accept unverified' })).toBeInTheDocument();
+  expect(box().getByRole('region', { name: 'What the checks found' })).toHaveTextContent('Not checked');
+  expect(screen.getAllByText('Not checked')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: /^Step 3: Plan/ }));
+  expect(await answer('Show the Verify step')).toBeInTheDocument();
+  expect(box().queryByRole('button', { name: /^(Retry build|Accept unverified)$/ })).toBeNull();
+  expect(box().getByRole('button', { name: 'Stop' })).toBeEnabled();
+});
+
+it('answers a refused push with any step open, and shows what was refused once', async () => {
+  waitAt('build', { expiresAt: null, refusal: { attemptId: 'TEST-attempt', runId: 'TEST-run', step: 1, blocked: [{ path: 'Jenkinsfile', kind: 'ADDED' }] } },
+    { reason: 'push_gate_refused', refusalDecision: { totalSteps: 2, acceptedSteps: [], remainingBuildRuns: 4, actions: ['retry', 'stop'] } });
+  showDetail('?step=intake');
+  expect(await answer('Retry this step')).toBeEnabled();
+  expect(screen.getAllByLabelText('Protected changes')).toHaveLength(1);
+  expect(box().queryByRole('button', { name: /Approve|Reject|Show the/ })).toBeNull();
+});
+
+// A merge binds a commit and not a text, so no step has to be open.
+it('approves a merge with any step open', async () => {
+  waitAt('land', { artifact: 'b'.repeat(40) }, { reason: 'approval_required' });
+  showDetail('?step=intake');
+  await approvable();
+  expect(box().getByRole('region', { name: 'What land will do' })).toBeInTheDocument();
 });

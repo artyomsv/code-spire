@@ -57,13 +57,21 @@ function Prepared({ item, part }: { item: StepItem; part: 'specification' | 'pla
 const When = ({ at }: { at: string }) => <time dateTime={at}>{formatEventTime(at)}</time>;
 const latestFirst = (left: { sequence: number }, right: { sequence: number }) => right.sequence - left.sequence;
 
+interface DecisionsProps {
+  item: StepItem;
+  phase: string;
+  named?: ReturnType<typeof planApprovalOf>;
+  /** The open decision is on screen with its answers, so no line says that it waits. */
+  isAsked?: boolean;
+}
+
 /** Each decision of this attempt, latest first, with who, when and, at land, the head it approved (issue #62). `named` is said elsewhere. */
-function Decisions({ item, phase, named = null }: { item: StepItem; phase: string; named?: ReturnType<typeof planApprovalOf> }) {
+function Decisions({ item, phase, named = null, isAsked = false }: DecisionsProps) {
   const resolved = item.events.filter(event => event.type === 'GATE_RESOLVED' && event.phase === phase && current(item, event.generation) && event !== named).sort(latestFirst);
   const earlier = item.events.filter(event => event.type === 'GATE_RESOLVED' && event.phase === phase && !current(item, event.generation)).length;
   const open = item.gate?.state === 'OPEN' && item.gate.phase === phase;
   return <>
-    {open && <p className="factory-note">Waiting for the {phase} decision.</p>}
+    {open && !isAsked && <p className="factory-note">Waiting for the {phase} decision.</p>}
     {resolved.map(event => <p key={event.sequence} className="factory-note">
       {phase} decision: {(event.gateState ?? 'recorded').toLowerCase()} by {personName(item, event.resolver)} · <When at={event.occurredAt} />
       {phase === 'land' && event.gateArtifact && <> · head <code>{event.gateArtifact.slice(0, 7)}</code></>}
@@ -177,5 +185,6 @@ export default function StepEvidence({ item, phase, decision }: Props) {
   if (phase === 'verify') return <><DecisionTexts decision={decision} /><AcceptedUnverified item={item} /></>;
   if (phase !== 'spec' && phase !== 'plan') return <><DecisionTexts decision={decision} /><StepProof item={item} phase={phase} /></>;
   // Only an administrator is given the texts, so for others the step says why they are missing.
-  return <><DecisionTexts decision={decision} />{!decision.isAdmin && <DraftArtifact item={item} part={phase} />}</>;
+  return <><DecisionTexts decision={decision} />{!decision.isAdmin && <DraftArtifact item={item} part={phase} />}
+    {phase === 'plan' && <Decisions item={item} phase="plan" isAsked />}</>;
 }

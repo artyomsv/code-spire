@@ -14,9 +14,10 @@ import { openWideWindow } from '../../test/wideWindow';
 import { SIGNED_IN, item, listOf, mockListReads, showList } from '../../test/workItemsList';
 
 // A decision replaced while the operator reads it: the list's dialog and the item's history.
+let desktop: ReturnType<typeof openWideWindow>;
 beforeEach(() => {
   mockListReads();
-  openWideWindow();
+  desktop = openWideWindow();
 });
 
 const BINDING = 'TEST-binding';
@@ -113,6 +114,17 @@ it('opens the item page for a decision address in a narrow window', async () => 
     <Route path="/work-items/:id" element={<p>TEST-item page</p>} />
   </Routes></MemoryRouter>, { wrapper: queryWrapper() });
   expect(await screen.findByText('TEST-item page')).toBeInTheDocument();
+});
+
+it('keeps the dialog and its note when the window gets narrow', async () => {
+  vi.spyOn(api, 'getWorkItem').mockResolvedValue(waitingItem());
+  await showListWith('/work-items?decide=TEST-item-0', () => [openGate()]);
+  const note = await screen.findByLabelText('Decision note', { selector: 'textarea' });
+  fireEvent.change(note, { target: { value: 'TEST-note' } });
+  desktop.makeNarrow();
+  expect(screen.getByRole('dialog', { name: 'Approve the plan' })).toBeInTheDocument();
+  expect(note).toHaveValue('TEST-note');
+  expect(note).toBeInTheDocument();
 });
 
 it('renders the decision named by the address', async () => {

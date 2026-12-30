@@ -41,6 +41,7 @@ function PreparedTexts({ decision, preparation }: { decision: Decision; preparat
   const steps = isPlan && evidence?.steps?.length ? evidence.steps : null;
   return <>
     {error && <p className="prov-error" role="alert">The tickets could not be read: {error}</p>}
+    {!decision.isAdmin && <p className="factory-note">Only an administrator can read the texts of the tickets here.</p>}
     {evidence?.reason && <p className="prov-error" role="alert">{workRefusal(evidence.reason, evidence.detail)}</p>}
     <PreparedFacts preparation={preparation} />
     {evidence?.specification && <>
