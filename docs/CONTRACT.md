@@ -980,8 +980,8 @@ failed checks gets it too when its checks can no longer finish. Failed checks on
 not finished included, are repaired in the same batch, kind
 `checks` with `base_tip` set; checks whose logs name no place do not stop the repair. Checks that are green start the
 review, and land repairs the conflict. The hand-off reasons name the conflict: `review_fix_conflict_left` (any target
-of the batch left, or not reported: nothing was pushed, so the conflict stands), `review_fix_conflict_run_failed`, `review_fix_conflict_already_tried`, `review_fix_conflict_limit_reached`,
-and `review_fix_merge_missing` (marks are left, or the base's commit is not in the build). `review_fix_protected_paths`
+of the batch left, or not reported: nothing was pushed, so the conflict stands), `review_fix_conflict_run_failed`, `review_fix_conflict_already_tried` and `review_fix_conflict_limit_reached`.
+Both clean and conflicting merges can end in `review_fix_merge_missing` if markers remain or the pinned commit is absent. `review_fix_protected_paths`
 is for every kind of batch: the gate refused it, and the batch's note names the files. A conflict batch that
 was handed over for a failed run, a missing merge or protected files does not use its head up: a Recheck makes a new
 one, and the earlier one stays in the list, superseded (`WorkReviewFixHeads.release`, V162). One whose fixer left a target does, for the base commit that it merged. A push

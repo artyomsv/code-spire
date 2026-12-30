@@ -81,7 +81,7 @@ export interface PullRequestState {
   mergedAt?: string | null;
 }
 
-/** `waitsFor` holds `conflict`, `base_files`, `review` or `land`. `change` and `at` are of the repair that was made, for `used`. */
+/** `waitsFor` holds `conflict`, `status`, `base_files`, `review` or `land`. `change` and `at` are of the repair that was made, for `used`. */
 export interface AutomaticRetryView { state: 'waiting' | 'used' | 'limit' | 'person'; waitsFor: string[]; change: string | null; at: string | null; busy?: boolean }
 
 export interface WorkItemMilestone {
