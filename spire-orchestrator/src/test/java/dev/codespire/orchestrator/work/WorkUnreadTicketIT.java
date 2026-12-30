@@ -14,6 +14,7 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -122,12 +123,29 @@ class WorkUnreadTicketIT extends WorkUnreadTicketFixture {
     void aSourceThatIsSwitchedOffIsNotWaitedFor() throws Exception {
         String id = buildForVerification("autonomous");
         UUID attempt = verify(id);
+        Instant start = Instant.now();
+        at(start);
+        forge.resetRequests();
         outage();
-        execute("UPDATE work_source SET enabled=false WHERE id=?", source);
 
         delivery.advance(attempt);
 
-        assertEquals(1, deliveries(attempt, "state='refused'"));
+        int reads = ticketReads();
+        assertTrue(reads > 0);
+        assertTrue(unread.mustWait(attempt, "tracker_unavailable"));
+        assertActive(id);
+        assertEquals(1, deliveries(attempt, "state='pending'"));
+        assertTrue(permits.isEmpty());
+
+        execute("UPDATE work_source SET enabled=false WHERE id=?", source);
+        at(start.plus(WorkUnreadTicket.PAUSE.dividedBy(2)));
+        delivery.advance(attempt);
+
+        assertEquals("stopped", store.load(id).workflowStatus());
+        assertEquals("source_unavailable", store.load(id).reason());
+        assertEquals(1, deliveries(attempt, "state='refused' AND reason='source_unavailable'"));
+        assertEquals(reads, ticketReads());
+        assertTrue(permits.isEmpty());
     }
 
     @Test
