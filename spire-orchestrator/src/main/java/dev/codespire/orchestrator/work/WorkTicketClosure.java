@@ -26,6 +26,8 @@ import javax.sql.DataSource;
 class WorkTicketClosure {
     @Inject DataSource dataSource;
     @Inject WorkItemStore store;
+    @Inject WorkItemTitles titles;
+    @Inject WorkSourceRegistry sources;
     @Inject MachineAccounts accounts;
     @Inject ProviderClients clients;
     @Inject WorkItemTransitions transitions;
@@ -66,7 +68,7 @@ class WorkTicketClosure {
         if (WorkItemLifecycle.ticketClosedExternally(facts).isEmpty()) return false;
         var pulls = confirmedDeliveries(seen.source(), facts);
         if (pulls == null) return false;
-        return QuarkusTransaction.joiningExisting().call(() -> commit(seen, pulls));
+        return QuarkusTransaction.joiningExisting().call(() -> commit(seen, pulls, found.ticket()));
     }
 
     /** Null when any delivery is open, merged or unconfirmed. Read before taking database locks. */
@@ -104,7 +106,7 @@ class WorkTicketClosure {
         }
     }
 
-    private boolean commit(Binding seen, Map<Long, String> confirmed) {
+    private boolean commit(Binding seen, Map<Long, String> confirmed, WorkTicket ticket) {
         try (Connection c = dataSource.getConnection()) {
             if (!transitions.current(c, seen.source(), seen.policyRevision())) return false;
             WorkItemTransitions.lockItem(c, seen.id());
@@ -120,6 +122,9 @@ class WorkTicketClosure {
             if (decision.isEmpty() || !confirmed.equals(deliveries(facts)) || WorkReadmission.landed(history, item)
                     || !WorkClosureSafety.idle(c, seen.source(), facts, confirmed)) return false;
             store.appendDecision(c, history, decision.get(), "ticket-closed:" + seen.revision());
+            // Preserve the display copy under the same account lock without applying a label policy.
+            titles.refresh(c, seen.id(), ticket.observedTitle().labelled(ticket.currentLabels()));
+            sources.health(seen.source().id(), "healthy");
             return true;
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         catch (IOException failure) { throw new IllegalStateException("Cannot record external ticket closure", failure); }

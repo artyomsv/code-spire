@@ -41,6 +41,25 @@ class WorkScanRecoveryIT extends WorkPreparedFixture {
     }
 
     @Test
+    void closedTicketCannotRestartVerification() throws Exception {
+        String id = stoppedAtVerify();
+        // An unsettled build blocks completion. The same read must never fall through to recovery.
+        executeWith("UPDATE work_run_effect SET state='uncertain' WHERE work_item_id=?", id);
+        var prior = store.load(id);
+        var location = prior.issue();
+        var closed = ticket().put("id", Long.parseLong(location.ref().issueId())).put("number", NUMBER)
+                .put("html_url", location.link().toString()).put("state", "closed");
+        forge.stubFor(get(urlEqualTo(endpoint())).willReturn(okJson(closed.toString())));
+        forge.resetRequests();
+        assertTrue(scanner.scan(source));
+        assertEquals(prior, store.load(id));
+        assertEquals(0, count("SELECT count(*) FROM work_verify_effect WHERE work_item_id=?", id));
+        assertEquals(1, forge.findAll(getRequestedFor(urlEqualTo(endpoint()))).size());
+        assertTrue(forge.findAll(getRequestedFor(urlPathEqualTo(endpoint() + "/timeline"))).isEmpty());
+        assertEquals(0, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?", source));
+    }
+
+    @Test
     void aGoodReadGoesOnWithTheItem() throws Exception {
         String id = stoppedAtVerify();
 

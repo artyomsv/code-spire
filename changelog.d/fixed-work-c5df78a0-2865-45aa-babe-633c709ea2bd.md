@@ -1,6 +1,8 @@
 ---
-headline: Ticket reads recognize closed issues even when Jira uses a custom status name
+headline: Issue notifications complete idle work when the tracker confirms closure
 ---
+- GitHub and GitLab issue notifications check the current ticket even without a label
+  change. A delayed close after reopening leaves the item open.
 - GitHub and GitLab report whether an issue is open or closed. Jira uses the status category,
   so a translated or renamed status keeps its meaning.
 - Missing or unrecognized state leaves the ticket's state unknown.

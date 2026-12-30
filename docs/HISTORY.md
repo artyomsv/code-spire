@@ -6064,4 +6064,7 @@ executions and late proposals after Stop. Land retains its result and ticket act
 An administrator can re-admit a reopened ticket under current policy. Both ordinary
 readmission and draft regeneration check the ticket and previous deliveries again.
 Passive observations leave the completed generation intact.
-Webhook and scan integration will follow separately.
+Authenticated issue notifications and staged scan candidates now check the current ticket
+against the item revision captured before the read. Closed tickets bypass label admission
+and scan recovery. Open tickets still need two matching reads around the label audit.
+Discovery of further closed tickets in incremental and full passes remains separate.

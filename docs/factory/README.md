@@ -10,6 +10,19 @@
 > [`../HISTORY.md`](../HISTORY.md). **Read a design claim here against the code before relying on**
 > **it** — this directory was written before any of it existed.
 
+## When a ticket closes outside the factory
+
+GitHub and GitLab issue webhooks prompt a fresh ticket read even when no label changed.
+An eligible waiting, suspended or stopped item can finish as soon as the tracker confirms
+closure. Active work, open pull requests and uncertain delivery or merge results block
+completion. A closed ticket cannot start new work or resume a stopped item. The factory
+keeps earlier decisions in history and sends no merge, close or comment for this completion.
+
+A delayed notification after reopening uses the current ticket state. If the tracker
+cannot confirm the state, the decision stays in place. After restoring access, redeliver
+the issue notification to request another read. Deletion and transfer follow the existing
+retirement rules.
+
 ## Re-admit an item after an external ticket closure
 
 Reopening the ticket or changing its labels leaves the completed generation in history.

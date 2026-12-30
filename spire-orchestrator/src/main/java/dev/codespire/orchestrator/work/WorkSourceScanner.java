@@ -15,7 +15,7 @@ import javax.sql.DataSource;
 import org.jboss.logging.Logger;
 
 /**
- * Durable coordinate pages; each reconciliation and checkpoint commit in the same transaction.
+ * Label reconciliation commits with its checkpoint. A closure can safely replay before checkpointing.
  *
  * <p>The list decides what is read: a ticket itself is read only when the list shows a factory label, when the list does
  * not state its labels, or when it has an item already, so a removed label is still seen. {@link WorkScanPass} says from
@@ -34,6 +34,7 @@ public class WorkSourceScanner {
     @Inject WorkIdleItems idle;
     @Inject WorkScanBatch batch;
     @Inject WorkScanRecovery recovery;
+    @Inject WorkTicketClosure closure;
     private final WorkScanClients clients = new WorkScanClients();
     private static final int MAX_ITEMS_PER_SWEEP = 10;
 
@@ -163,10 +164,23 @@ public class WorkSourceScanner {
                 continue;
             }
             int cost = clientCost(source);
-            WorkEvidence observation = read(source, candidate);
+            var binding = closure.beforeRead(source, policyRevision, candidate.issue().ref());
+            var read = WorkEvidence.intake(() -> client(source), candidate.issue(), null);
             // A stopping server is not a ticket that cannot be read.
             if (Thread.currentThread().isInterrupted()) return false;
-            waits.spent(source.id(), cost + observation.reading().requests());
+            waits.spent(source.id(), cost + read.reading().requests());
+            if (read instanceof WorkObservation.Closed closed) {
+                // Check proposals outside the checkpoint transaction. A replay sees the completed revision.
+                if (!guarded(source, candidate, () -> {
+                    closure.reconcile(binding, closed.fetch());
+                    return commit(source, policyRevision, candidate, null);
+                })) return false;
+                if (System.nanoTime() >= deadline) return true;
+                continue;
+            }
+            WorkEvidence observation = (WorkEvidence) read;
+            // An unlisted recovery candidate needs an answered audit. Listed audit failures hold the pass below.
+            if (candidate.stopped()) observation = observation.orReadAgain();
             // The tracker refuses everyone now, so this ticket keeps its place and its tries.
             if (observation.retryAt() != null) return rateLimited(source, observation.retryAt());
             if (observation.failure() != null) {
@@ -187,16 +201,6 @@ public class WorkSourceScanner {
             if (System.nanoTime() >= deadline) return true;
         }
         return true;
-    }
-
-    /**
-     * One ticket, read once. A listed ticket whose audit did not answer is still recorded, and holds the pass's time, so it
-     * is listed again. For the ticket of a stopped item, which no list names again, that is a failed read. An audit that is
-     * too long holds nothing: another read of it ends at the same page.
-     */
-    private WorkEvidence read(WorkSourceRegistry.Source source, WorkScanBatch.Candidate candidate) {
-        WorkEvidence observation = WorkEvidence.collect(() -> client(source), candidate.issue(), null);
-        return candidate.stopped() ? observation.orReadAgain() : observation;
     }
 
     private boolean committed(WorkSourceRegistry.Source source, long policyRevision, WorkScanBatch.Candidate candidate, WorkEvidence observation) {

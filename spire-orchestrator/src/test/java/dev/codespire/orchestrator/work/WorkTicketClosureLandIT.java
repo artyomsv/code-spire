@@ -124,7 +124,13 @@ class WorkTicketClosureLandIT extends WorkLandFixture {
         branchAt(HEAD, 204);
         land.drain();
         var result = store.load(id);
-        assertFalse(externalClose(id));
+        var location = result.issue();
+        var closed = ticket().put("id", Long.parseLong(location.ref().issueId()))
+                .put("number", Integer.parseInt(location.issueKey())).put("html_url", location.link().toString())
+                .put("state", "closed");
+        forge.stubFor(get(urlEqualTo("/repos/" + scope + "/issues/" + location.issueKey()))
+                .willReturn(okJson(closed.toString())));
+        assertEquals(id, intake.accept(signed(FACTORY_ID, closed, "closed")));
         land.drain();
         landed(id);
         assertEquals(result, store.load(id));
