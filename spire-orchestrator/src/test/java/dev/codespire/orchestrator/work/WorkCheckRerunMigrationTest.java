@@ -30,7 +30,7 @@ class WorkCheckRerunMigrationTest {
                         INSERT INTO work_check_rerun(attempt_id,try,work_item_id,head_commit,state)
                         SELECT a,n,'one','old','asked' FROM (SELECT gen_random_uuid() a) attempt, generate_series(1,2) n
                         """);
-                sql.execute(migration("V201__work_check_rerun_head.sql"));
+                sql.execute(migration("V205__work_check_rerun_head.sql"));
                 verifyRows(sql);
             } finally {
                 c.rollback();
