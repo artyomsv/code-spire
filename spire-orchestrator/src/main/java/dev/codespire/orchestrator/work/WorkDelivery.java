@@ -167,8 +167,7 @@ public class WorkDelivery {
                 // A permit is a short lease, not permanent authority. Cancel when a later
                 // observation invalidates it; an already executing push may still win that race.
                 Effect waiting=effect;
-                var authority=transitions.observe(store.load(effect.item()));
-                if(WorkUnreadTicket.isUnread(authority))return; // No answer takes no permit back. It ends by itself.
+                var authority=unread.observe(id,store.load(effect.item()));
                 Claim retry = QuarkusTransaction.requiringNew().call(()->claim(waiting,authority));
                 if (retry != null && retry.permit() != null) {
                     // A broker ack does not prove acceptance. Redelivery contends for the same durable claim.
@@ -195,9 +194,7 @@ public class WorkDelivery {
                 && deliveries.completedDelivery(effect)) {
             state(effect,"delivered",null);return;
         }
-        if(unread.isPaused(id))return;
-        var observed=transitions.observe(item);Effect before=effect;
-        if(WorkReviewFixFailure.current(item,effect) && unread.mustWait(id,observed))return;
+        var observed=unread.observe(id,item);Effect before=effect;
         Claim claim=QuarkusTransaction.requiringNew().call(()->claim(before,observed));
         if(claim==null)return;
         if(claim.permit()!=null) {
@@ -284,6 +281,7 @@ public class WorkDelivery {
             var history=store.history(effect.item());var item=(WorkItemEvent)history.getLast().payload();
             if (HELD.contains(item.workflowStatus()) && Set.of("publishing", "proposing").contains(effect.state())) return null;
             String refusal=refusal(c,item,effect,history,observed);
+            if(refusal!=null && unread.mustWait(effect.attempt(),refusal))return null; // No answer takes no permit back either.
             if(refusal!=null){stopLocked(c,history,item,effect,refusal);return null;}
             // Lock the factory identity separately: the tracker source may use a different account.
             try(PreparedStatement ps=c.prepareStatement("SELECT p.id FROM repository_account a JOIN scm_provider p ON p.id=a.account_id WHERE a.repository_id=? AND a.role='FACTORY' FOR UPDATE OF p")) {
@@ -344,11 +342,10 @@ public class WorkDelivery {
                            WorkItemTransitions.Observation observed) throws SQLException {
         if(item.generation()!=effect.generation() || !Objects.equals(item.progress().attemptId(),effect.attempt())
                 || !"deliver".equals(item.phase()) || !"active".equals(item.workflowStatus()))return "work_item_changed";
-        if(observed.evidence().failure()!=null)return observed.evidence().failure();
-        if(observed.artifacts().failure()!=null)return observed.artifacts().failure();
         var admitted=history.stream().map(event->(WorkItemEvent)event.payload())
                 .filter(event->"PHASE_STARTED".equals(event.milestone()) && effect.attempt().equals(event.progress().attemptId())).findFirst().orElseThrow();
-        if(!transitions.select(observed,item).equals(admitted.policy()) || observed.policy().revision()!=admitted.policyRevision())return "policy_changed_before_delivery";
+        String authority=unread.refusal(observed,item,admitted);
+        if(authority!=null)return WorkUnreadTicket.POLICY_CHANGED.equals(authority)?"policy_changed_before_delivery":authority;
         WorkExecution execution=item.progress().execution();
         if(execution==null || !execution.deliverable() || !execution.runId().equals(effect.run()) || item.preparation()==null
                 || !execution.build().preparationBinding().equals(item.preparation().binding()))return "verified_build_required";

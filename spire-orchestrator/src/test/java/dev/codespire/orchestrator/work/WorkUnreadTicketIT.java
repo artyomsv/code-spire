@@ -1,64 +1,29 @@
 package dev.codespire.orchestrator.work;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
-import static com.github.tomakehurst.wiremock.client.WireMock.get;
-import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
-import static com.github.tomakehurst.wiremock.client.WireMock.moreThanOrExactly;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
-import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.stubbing.StubMapping;
-import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
+import jakarta.inject.Inject;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 /** A ticket that cannot be read for a while costs an item nothing but time (artyomsv/code-spire#825). */
 @QuarkusTest
 @TestSecurity(user = "TEST-delivery-admin", roles = "spire-admin")
-class WorkUnreadTicketIT extends WorkDeliveryFixture {
+class WorkUnreadTicketIT extends WorkUnreadTicketFixture {
 
-    private static final int TICKET = 55;
-    private static final int SPECIFICATION = 71;
-
-    private StubMapping unanswered(int issue, ResponseDefinitionBuilder answer) {
-        return forge.stubFor(get(urlEqualTo("/repos/" + scope + "/issues/" + issue)).willReturn(answer));
-    }
-
-    private StubMapping outage() {
-        return unanswered(TICKET, aResponse().withStatus(503));
-    }
-
-    private long deliveries(UUID attempt, String condition) throws Exception {
-        return count("SELECT count(*) FROM work_delivery_effect WHERE attempt_id=? AND " + condition, attempt);
-    }
-
-    private long waitingBuilds(String id) throws Exception {
-        return count("SELECT count(*) FROM work_run_effect WHERE work_item_id=? AND state='pending'", id);
-    }
-
-    private void later(Duration by) {
-        Instant then = Instant.now().plus(by);
-        QuarkusMock.installMockForType(new WorkClock() {
-            @Override
-            public Instant now() {
-                return then;
-            }
-        }, WorkClock.class);
-    }
-
-    private void assertActive(String id) {
-        assertEquals("active", store.load(id).workflowStatus(), store.load(id).reason());
-    }
+    @Inject
+    WorkUnreadTicket unread;
 
     @Test
     void aFinishedBuildWaitsForTheTrackerAndIsThenPushed() throws Exception {
@@ -130,10 +95,10 @@ class WorkUnreadTicketIT extends WorkDeliveryFixture {
         forge.resetRequests();
         later(Duration.ofMinutes(9));
         delivery.advance(attempt);
-        forge.verify(0, getRequestedFor(urlEqualTo("/repos/" + scope + "/issues/" + TICKET)));
+        assertEquals(0, ticketReads());
         later(Duration.ofMinutes(11));
         delivery.advance(attempt);
-        forge.verify(moreThanOrExactly(1), getRequestedFor(urlEqualTo("/repos/" + scope + "/issues/" + TICKET)));
+        assertTrue(ticketReads() > 0);
     }
 
     @Test
@@ -196,5 +161,63 @@ class WorkUnreadTicketIT extends WorkDeliveryFixture {
 
         assertActive(id);
         assertEquals(1, waitingBuilds(id));
+    }
+
+    /** One wait ends before the push and another one begins after it: the second has its own two hours. */
+    @Test
+    void aSecondOutageOfOneDeliveryHasItsOwnTime() throws Exception {
+        String id = buildForVerification("autonomous");
+        UUID attempt = verify(id);
+        StubMapping outage = outage();
+        delivery.advance(attempt);
+        forge.removeStub(outage);
+        later(WorkUnreadTicket.LONGEST.minusMinutes(1));
+        delivery.advance(attempt);
+        assertEquals(1, permits.size());
+        publisherFinished(id);
+        outage();
+
+        later(WorkUnreadTicket.LONGEST.plusMinutes(1));
+        delivery.advance(attempt);
+
+        assertActive(id);
+        assertEquals(1, deliveries(attempt, "state='pushed'"));
+    }
+
+    /** The reset comes after the two hours: the work ends at the two hours, and the tracker is not asked before its reset. */
+    @Test
+    void aLateResetDoesNotMakeTheWaitLonger() throws Exception {
+        String id = buildForVerification("autonomous");
+        UUID attempt = verify(id);
+        outage();
+        delivery.advance(attempt);
+        unanswered(TICKET, aResponse().withStatus(429).withHeader("Retry-After", "10800"));
+        later(WorkUnreadTicket.LONGEST.minusMinutes(1));
+        delivery.advance(attempt);
+        assertActive(id);
+        forge.resetRequests();
+
+        later(WorkUnreadTicket.LONGEST.plusMinutes(1));
+        delivery.advance(attempt);
+
+        assertEquals("stopped", store.load(id).workflowStatus());
+        assertEquals("tracker_rate_limited", store.load(id).reason());
+        assertEquals(0, ticketReads());
+    }
+
+    /** A claim that could not finish at the end of the wait gives no new two hours. */
+    @Test
+    void theEndOfTheWaitStaysTheEnd() throws Exception {
+        String id = buildForVerification("autonomous");
+        UUID attempt = verify(id);
+        outage();
+        unread.observe(attempt, store.load(id));
+        assertTrue(unread.mustWait(attempt, "tracker_unavailable"));
+
+        later(WorkUnreadTicket.LONGEST.plusMinutes(1));
+        unread.observe(attempt, store.load(id));
+        assertFalse(unread.mustWait(attempt, "tracker_unavailable"));
+        unread.observe(attempt, store.load(id));
+        assertFalse(unread.mustWait(attempt, "tracker_unavailable"));
     }
 }

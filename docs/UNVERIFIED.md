@@ -45,7 +45,7 @@ goes to a person: a repair is not told the text of a status, and the check canno
 
 Built, not live-proven (artyomsv/code-spire#825). Tests on a real database and a fake forge show the wait of a build, of a delivery before
 and after its push, and of a permit that is out. A ticket that was deleted looks like an outage, so its work also waits 2 hours before it
-stops. The item page does not say that the work waits; the log of the orchestrator does, once for each read.
+stops. The item page does not say that the work waits; the orchestrator logs each read without an answer.
 
 ## Continue after a restart (2026-12-29)
 
