@@ -21,9 +21,9 @@ public final class WorkReviewFixPrompt {
     /** How the fixer names a finding it leaves, as one item of its step summary's deviations. */
     static final Pattern LEFT = Pattern.compile("^\\s*LEFT\\s+T(\\d+)\\s*:\\s*(.+)$", Pattern.DOTALL);
     private static final Pattern CHECK_LEFT = Pattern.compile("^\\s*LEFT\\s+T(\\d+)(?:\\s*:\\s*|\\s+|$)(.*)$", Pattern.DOTALL);
-    private static final Pattern ANY_LEFT = Pattern.compile("\\bLEFT\\b|(?i:\\bleft\\W*t\\W*\\d)");
+    private static final Pattern ANY_LEFT = Pattern.compile("\\bLEFT\\b|(?i:\\bleft[\\W_]*t[\\W_]*\\d)");
     private static final Pattern SINGLE_CHECK = Pattern.compile("\\s*LEFT\\s+T([1-9]\\d*)\\s*(?::(.*))?");
-    private static final Pattern ANOTHER_TARGET = Pattern.compile("(?i)\\bt\\s*\\d+|\\bleft\\b");
+    private static final Pattern ANOTHER_TARGET = Pattern.compile("(?i)\\bt[\\W_]*\\d+|\\bleft\\b");
     static final String TARGETS_LABEL = "The findings to fix, as the reviewer wrote them";
 
     /**
@@ -162,6 +162,8 @@ public final class WorkReviewFixPrompt {
     static boolean leftUnclear(StepSummary summary, int targetCount) {
         Set<Integer> seen = new HashSet<>();
         for (String deviation : summary.deviations()) {
+            // The worker marks a cut string with an ellipsis even when the list itself was read whole.
+            if (deviation.endsWith("…") && deviation.codePointCount(0, deviation.length()) == StepSummary.MAX_ITEM_CHARS) return true;
             if (!ANY_LEFT.matcher(deviation).find()) continue;
             Matcher entry = SINGLE_CHECK.matcher(deviation);
             if (!entry.matches()) return true;

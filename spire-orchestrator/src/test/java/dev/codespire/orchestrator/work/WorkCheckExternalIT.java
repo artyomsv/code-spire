@@ -1,9 +1,14 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.work.StepSummary;
+import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -71,6 +76,143 @@ class WorkCheckExternalIT extends WorkCheckRerunFixture {
         assertEquals("ci_failed", batchColumn(id, 1, "state"));
         assertEquals(FIXED, batchColumn(id, 1, "fixed_head"));
         sent(2);
+    }
+
+    private RunCommand.ExecuteWorkRun mixedRepair(String id) throws Exception {
+        skipped(id, ChecksWaitStatus.CHECKS_FAILED);
+        forge.stubFor(post(urlEqualTo(again())).willReturn(aResponse().withStatus(201).withBody("{}")));
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            failedShards(attempt, true);
+            String jobs = "/repos/" + scope + "/actions/jobs/" + attempt;
+            forge.stubFor(get(urlEqualTo(jobs + "2/logs")).willReturn(ok("ServiceTest > request FAILED")));
+            forge.stubFor(get(urlEqualTo(jobs + "3/logs")).willReturn(ok(TIMEOUT)));
+            freshObserver().advance(id);
+            if (attempt == 1) {
+                runsAgain(id);
+                assertEquals(0, store.load(id).progress().repairs());
+                theForgeHadTimeToAnswer(id);
+            }
+        }
+        sent(1);
+        var fix = dispatchedFix();
+        assertTrue(fix.execution().prompt().contains("ServiceTest FAILED"));
+        assertFalse(fix.execution().prompt().contains("TEST-types"));
+        var batch = reviewFixes.list(id, store.load(id).generation()).getFirst();
+        assertEquals(List.of(CheckCause.CODE, CheckCause.DEPENDENCY_TRANSFER),
+                batch.targets().stream().map(WorkReviewFixPrompt.Target::cause).toList());
+        return fix;
+    }
+
+    private RunResult.RunWorkReady correction(RunCommand.ExecuteWorkRun fix, StepSummary summary) {
+        return new RunResult.RunWorkReady(fix.runId(), fix.work(), FIXED, List.of("TEST-file"), Map.of("INPUT", 7L), 9)
+                .withStepSummary(summary);
+    }
+
+    private static final StepSummary ONLY_TIMEOUT = new StepSummary(List.of(), List.of(), List.of("LEFT T2: TEST-private"));
+
+    @Test void mixedRepairPublishesOnceAndTheNewHeadMustPassItsOwnGate() throws Exception {
+        String id = delivered(61);
+        var before = store.load(id).progress();
+        int checks = verifies.size(), pushes = publications.size();
+        var fix = mixedRepair(id);
+        var ready = correction(fix, ONLY_TIMEOUT);
+        saga.on(ready);
+        saga.on(ready);
+        assertEquals("verify", store.load(id).phase());
+        assertEquals(pushes, publications.size());
+        assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", fix.runId()));
+        String encrypted = batchColumn(id, 1, "encode(left_targets,'hex')");
+        assertNotNull(encrypted);
+        var attempt = verifyPassed(id);
+        var permit = pushed(id, fix, attempt);
+        assertEquals(HEAD, permit.permit().expectedRemoteHead());
+        assertEquals(FIXED, permit.permit().head());
+        saga.on(new RunResult.RunFinished(fix.runId(), "refs/heads/" + fix.execution().branch(),
+                List.of("TEST-file"), List.of(), Map.of("INPUT", 7L), false, List.of()));
+        delivery.advance(attempt);
+        assertEquals(checks + 1, verifies.size());
+        assertEquals(pushes + 1, publications.size());
+        assertEquals(before.calls() + 1, store.load(id).progress().calls());
+        assertEquals(before.wallSeconds() + 9, store.load(id).progress().wallSeconds());
+        assertEquals("review", store.load(id).phase());
+        observer.advance(id);
+        failedDownloadOn(id, "completed", TIMEOUT);
+        observer.advance(id);
+        runsAgain(id);
+        theForgeHadTimeToAnswer(id);
+        handoff(id, FIXED, 1);
+        sent(2);
+        assertEquals("ci_failed", batchColumn(id, 1, "state"));
+        assertEquals(FIXED, batchColumn(id, 1, "fixed_head"));
+        assertEquals(encrypted, batchColumn(id, 1, "encode(left_targets,'hex')"));
+        assertEquals(List.of(new WorkReviewFixPrompt.Left(2, "TEST-private")),
+                reviewFixes.list(id, store.load(id).generation()).getFirst().left());
+        assertEquals(pushes + 1, publications.size());
+    }
+
+    @Test void anotherCommitWithoutChangedFilesCannotExcuseTheTimeout() throws Exception {
+        String id = delivered(61);
+        var fix = mixedRepair(id);
+        int pushes = publications.size();
+        saga.on(new RunResult.RunWorkReady(fix.runId(), fix.work(), FIXED, List.of(), Map.of("INPUT", 7L), 9)
+                .withStepSummary(ONLY_TIMEOUT));
+        handedAtReview(id, "review_fix_checks_left", HEAD);
+        assertEquals(pushes, publications.size());
+    }
+
+    @Test void failedVerificationStillStopsTheMixedCorrection() throws Exception {
+        String id = delivered(61);
+        int pushes = publications.size();
+        var fix = mixedRepair(id);
+        saga.on(correction(fix, ONLY_TIMEOUT));
+        verifier.drain();
+        verifyResults.apply(failed(verifies.getLast()));
+        assertEquals("verify_failed", store.load(id).reason());
+        var gate = store.load(id).gate();
+        assertEquals(200, transitions.answer(gate.id(), gate.version(), "TEST-stop", false, null, "TEST-admin").status());
+        assertEquals("stopped", store.load(id).workflowStatus());
+        assertEquals(pushes, publications.size());
+    }
+
+    @Test void resumingOnAnotherCommitCannotCarryTheOriginalDiagnosisForward() throws Exception {
+        String id = delivered(61);
+        int pushes = publications.size();
+        var interrupted = mixedRepair(id);
+        resumeFix(id, MOVED, interrupted);
+        var retry = dispatchedFix();
+        assertEquals(MOVED, retry.execution().baseCommit());
+        saga.on(correction(retry, ONLY_TIMEOUT));
+        handedAtReview(id, "review_fix_checks_left", HEAD);
+        assertEquals(pushes, publications.size());
+    }
+
+    @Test void aMovedRemoteRefusesTheMixedCorrection() throws Exception {
+        String id = delivered(61);
+        var fix = mixedRepair(id);
+        saga.on(correction(fix, ONLY_TIMEOUT));
+        var attempt = verifyPassed(id);
+        delivery.advance(attempt);
+        assertEquals(HEAD, publications.getLast().permit().expectedRemoteHead());
+        saga.on(new RunResult.RunFailed(fix.runId(), "NON_FAST_FORWARD", "TEST-moved", false, Map.of("INPUT", 7L), List.of()));
+        delivery.advance(attempt);
+        handedAtReview(id, "review_fix_publication_failed", HEAD);
+        assertNull(batchColumn(id, 1, "fixed_head"));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void aPartialReportOrALeftTestKeepsTheBuildHeld(boolean incomplete) throws Exception {
+        String id = delivered(61);
+        int checks = verifies.size(), pushes = publications.size();
+        var fix = mixedRepair(id);
+        var deviations = incomplete ? ONLY_TIMEOUT.deviations() : List.of("LEFT T2: timeout", "LEFT T1: test");
+        var ready = correction(fix, new StepSummary(List.of(), List.of(), deviations, incomplete));
+        saga.on(ready);
+        saga.on(ready);
+        handedAtReview(id, incomplete ? "review_fix_checks_unreported" : "review_fix_checks_left", HEAD);
+        assertEquals(1, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", fix.runId()));
+        assertEquals(checks, verifies.size());
+        assertEquals(pushes, publications.size());
     }
 
     @Test void disabledRerunsStillAllowACurrentDiagnosis() throws Exception {

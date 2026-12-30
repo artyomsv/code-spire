@@ -128,7 +128,7 @@ class WorkReviewCheckCauseTest {
         assertFalse(prompt.contains("TEST-private"));
         StepSummary left = new StepSummary(List.of(), List.of(), List.of("LEFT T1: TEST-private"));
         WorkReviewFixRows.Stored batch = new WorkReviewFixRows.Stored(HEAD, targets, "checks", null);
-        assertNull(WorkReviewFixReport.of(batch, new WorkReviewFixReport.Told(left, true, true, "changed")).reason());
+        assertNull(WorkReviewFixReport.of(batch, HEAD, new WorkReviewFixReport.Told(left, true, true, "changed")).reason());
         source.related = new RelatedFailures(source.related.jobs(), false);
         List<WorkReviewFixPrompt.Target> unproven = source.read().targets();
         assertEquals(3, unproven.size());

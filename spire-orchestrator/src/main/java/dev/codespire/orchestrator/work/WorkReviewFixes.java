@@ -195,7 +195,7 @@ public class WorkReviewFixes {
     }
 
     /** The review fix a finished build belongs to, and what the build used. */
-    private record Finished(WorkItemEvent requested, WorkReviewFixRows.Stored stored, WorkItemTransitions.PhaseResult usage) {
+    private record Finished(WorkItemEvent requested, WorkReviewFixRows.Stored stored, String lease, WorkItemTransitions.PhaseResult usage) {
         UUID fixId() { return requested.progress().attemptId(); }
         boolean strict() { return stored.strict(); }
     }
@@ -204,8 +204,8 @@ public class WorkReviewFixes {
      * The push gate refused the build ({@link WorkReviewFixRefusal}), the fixer cancelled a check repair, repaired checks
      * without saying which, left a blocking target or left targets in a summary too full to tell (option A of the design):
      * the build is charged, the item is handed to the operator at review on the reviewed execution, and nothing is published;
-     * the held run keeps the work until the held retention releases it. Lesser targets left alone are recorded on the batch and
-     * the build goes on: the next review sees them again. Null lets the ordinary result path settle the build.
+     * the held run keeps the work until the held retention releases it. Lesser findings and confirmed external checks left after a code
+     * correction stay on the batch as the build goes on to verification. Null lets the ordinary result path settle the build.
      */
     WorkItemTransitions.Outcome blockedBuild(String itemId, WorkItemTransitions.PhaseResult usage, RunResult result) {
         boolean cancelled = result instanceof RunResult.RunFailed failed && "CANCELLED".equals(failed.cause());
@@ -234,12 +234,13 @@ public class WorkReviewFixes {
                 || !WorkReviewFixLifecycle.inProgress(facts)) return null;
         WorkItemEvent requested = WorkReviewFixLifecycle.request(facts);
         WorkReviewFixRows.Stored stored = rows.stored(c, requested.progress().attemptId(), true);
-        return stored == null ? null : new Finished(requested, stored, usage);
+        return stored == null ? null : new Finished(requested, stored,
+                WorkLandFixes.lease(facts, requested, requested.progress().execution().head()), usage);
     }
 
     /** Why the build must not be published, by the fixer's own report; null when it reports nothing that holds it. */
     private String unresolved(Connection c, Finished build, WorkReviewFixReport.Told told) throws SQLException, IOException {
-        WorkReviewFixReport report = WorkReviewFixReport.of(build.stored(), told);
+        WorkReviewFixReport report = WorkReviewFixReport.of(build.stored(), build.lease(), told);
         if (!report.left().isEmpty()) rows.recordLeft(c, build.fixId(), report.left());
         return report.reason();
     }

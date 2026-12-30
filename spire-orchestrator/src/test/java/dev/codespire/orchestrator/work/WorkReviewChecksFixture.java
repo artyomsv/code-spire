@@ -215,38 +215,43 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
 
     void failedShards(String id) throws Exception {
         skipped(id, ChecksWaitStatus.CHECKS_FAILED);
+        failedShards(1, false);
+    }
+
+    void failedShards(int attempt, boolean eligible) {
         gateReads(HEAD);
         String repo = "/repos/" + scope;
         forge.stubFor(get(urlPathEqualTo(repo + "/commits/" + HEAD + "/status")).willReturn(okJson("{\"statuses\":[]}")));
         List<String> checks = new java.util.ArrayList<>();
         List<String> jobs = new java.util.ArrayList<>();
-        for (int job = 11; job <= 13; job++) {
-            String name = job == 11 ? "TEST-types" : "TEST-unit (part " + (job - 11) + "/2)";
+        for (int index = 1; index <= 3; index++) {
+            int job = attempt * 10 + index;
+            String name = index == 1 ? "TEST-types" : "TEST-unit (part " + (index - 1) + "/2)";
             checks.add("""
                     {"id":%d,"name":"%s","head_sha":"%s","status":"completed","conclusion":"failure",
                      "app":{"slug":"github-actions"},"details_url":"https://example.invalid/actions/runs/1/job/%d"}
                     """.formatted(job + 100, name, HEAD, job));
             jobs.add("""
-                    {"id":%d,"name":"%s","run_id":1,"run_attempt":1,"head_sha":"%s","status":"completed",
+                    {"id":%d,"name":"%s","run_id":1,"run_attempt":%d,"head_sha":"%s","status":"completed",
                      "conclusion":"failure","check_run_url":"%s%s/check-runs/%d",
                      "steps":[{"name":"Check results","status":"completed","conclusion":"failure"}]}
-                    """.formatted(job, name, HEAD, forge.baseUrl(), repo, job + 100));
-            String log = job == 11 ? "exit code 1" : job == 12 ? "PriceTest > roundsUp FAILED" : "OrderTest > build FAILED";
+                    """.formatted(job, name, attempt, HEAD, forge.baseUrl(), repo, job + 100));
+            if (eligible || index == 1) forge.stubFor(get(urlEqualTo(repo + "/actions/jobs/" + job)).willReturn(okJson(jobs.getLast())));
+            String log = index == 1 ? "exit code 1" : index == 2 ? "PriceTest > roundsUp FAILED" : "OrderTest > build FAILED";
             forge.stubFor(get(urlEqualTo(repo + "/actions/jobs/" + job + "/logs")).willReturn(ok(log)));
         }
         checkRuns(HEAD, String.join(",", checks));
-        forge.stubFor(get(urlEqualTo(repo + "/check-runs/111")).willReturn(okJson(checks.getFirst())));
-        forge.stubFor(get(urlEqualTo(repo + "/actions/jobs/11")).willReturn(okJson(jobs.getFirst())));
+        forge.stubFor(get(urlEqualTo(repo + "/check-runs/" + (101 + attempt * 10))).willReturn(okJson(checks.getFirst())));
         forge.stubFor(get(urlPathEqualTo(repo + "/actions/runs/1/jobs")).willReturn(okJson(
                 "{\"total_count\":3,\"jobs\":[" + String.join(",", jobs) + "]}")));
-        workflowAtHead(repo);
+        workflowAtHead(repo, attempt);
     }
 
-    private void workflowAtHead(String repo) {
+    private void workflowAtHead(String repo, int attempt) {
         forge.stubFor(get(urlEqualTo(repo + "/actions/runs/1")).willReturn(okJson("""
-                {"id":1,"run_attempt":1,"event":"push","head_sha":"%s","repository":{"full_name":"%s"},
+                {"id":1,"run_attempt":%d,"status":"completed","conclusion":"failure","event":"push","head_sha":"%s","repository":{"full_name":"%s"},
                 "path":".github/workflows/test.yml"}
-                """.formatted(HEAD, scope))));
+                """.formatted(attempt, HEAD, scope))));
         byte[] bytes = DEFINITION.getBytes(StandardCharsets.UTF_8);
         forge.stubFor(get(urlEqualTo(repo + "/contents/.github/workflows/test.yml?ref=" + HEAD))
                 .withHeader("Authorization", equalTo("Bearer TEST-reviewer-secret")).willReturn(okJson("""

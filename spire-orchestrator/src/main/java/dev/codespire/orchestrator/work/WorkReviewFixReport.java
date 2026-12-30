@@ -34,16 +34,16 @@ record WorkReviewFixReport(String reason, List<WorkReviewFixPrompt.Left> left) {
         }
     }
 
-    static WorkReviewFixReport of(WorkReviewFixRows.Stored stored, Told told) {
+    static WorkReviewFixReport of(WorkReviewFixRows.Stored stored, String lease, Told told) {
         // A summary that is missing or could not be read may have named a check the fixer did not repair.
         if (told.summary() == null)
             return new WorkReviewFixReport(told.ready() && told.successful() && stored.strict() ? unreported(stored) : null, List.of());
-        WorkReviewFixReport report = read(stored, told);
+        WorkReviewFixReport report = read(stored, lease, told);
         // A build that failed can still name what its fixer left; that it reported nothing is no news then.
         return told.ready() || !report.left().isEmpty() ? report : new WorkReviewFixReport(null, List.of());
     }
 
-    private static WorkReviewFixReport read(WorkReviewFixRows.Stored stored, Told told) {
+    private static WorkReviewFixReport read(WorkReviewFixRows.Stored stored, String lease, Told told) {
         StepSummary summary = told.summary();
         List<WorkReviewFixPrompt.Target> targets = stored.targets();
         if (!stored.strict()) {
@@ -53,14 +53,14 @@ record WorkReviewFixReport(String reason, List<WorkReviewFixPrompt.Left> left) {
         List<WorkReviewFixPrompt.Left> left = WorkReviewFixPrompt.checksLeft(summary, targets.size());
         if (summary.deviationsIncomplete() || WorkReviewFixPrompt.leftUnclear(summary, targets.size()))
             return new WorkReviewFixReport(unreported(stored), left);
-        if (left.isEmpty() || correctedCode(stored, told, left)) return new WorkReviewFixReport(null, left);
+        if (left.isEmpty() || correctedCode(stored, lease, told, left)) return new WorkReviewFixReport(null, left);
         return new WorkReviewFixReport(stored.base() == null ? "review_fix_checks_left" : "review_fix_conflict_left", left);
     }
 
     /** A complete report accounts for every target by omission or LEFT. Only the stored diagnosis can excuse a LEFT. */
-    private static boolean correctedCode(WorkReviewFixRows.Stored stored, Told told, List<WorkReviewFixPrompt.Left> left) {
+    private static boolean correctedCode(WorkReviewFixRows.Stored stored, String lease, Told told, List<WorkReviewFixPrompt.Left> left) {
         if (!told.ready() || !told.successful() || told.changedHead() == null || told.changedHead().equals(stored.reviewedHead())
-                || !"checks".equals(stored.targetKind()) || stored.base() != null) return false;
+                || !stored.reviewedHead().equals(lease) || !"checks".equals(stored.targetKind()) || stored.base() != null) return false;
         List<WorkReviewFixPrompt.Target> targets = stored.targets();
         boolean code = false;
         for (int i = 0; i < targets.size(); i++) {
