@@ -135,7 +135,7 @@ public class WorkArtifacts {
         private final Instant retryAt;
         private final boolean unanswered;
         /** The tracker answered, and what it gave cannot be used. */
-        ArtifactUnavailable() { this(null,true); }
+        ArtifactUnavailable() { this(null,false); }
         /** The tracker gave no answer. */
         ArtifactUnavailable(Instant retryAt) { this(retryAt,true); }
         private ArtifactUnavailable(Instant retryAt,boolean unanswered) {
