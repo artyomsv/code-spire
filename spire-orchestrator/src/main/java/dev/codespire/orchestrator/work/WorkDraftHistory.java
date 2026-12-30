@@ -21,7 +21,19 @@ import java.util.UUID;
 /** Dispatch identity and lineage come from the effect. The aggregate records the order and
  * distinguishes a written artifact from a failed or invalid result, even before V210. */
 public final class WorkDraftHistory {
-    private WorkDraftHistory() {}
+    private final WorkItemEvent item;
+    private final int revision;
+    private final boolean preparing;
+    private final Map<UUID, Long> order = new HashMap<>();
+    private final Map<UUID, String> outcomes = new HashMap<>();
+    private final Map<String, List<Attempt>> groups = new HashMap<>();
+    private WorkDraftRetries.Due schedule;
+
+    private WorkDraftHistory(WorkItemEvent item, int revision, boolean preparing) {
+        this.item = item;
+        this.revision = revision;
+        this.preparing = preparing;
+    }
 
     public record Phase(String phase, List<Attempt> attempts, int used, int limit, Instant earliestStart) {}
     public record Attempt(UUID attemptId, String runId, String origin, String outcome, String cause) {}
@@ -29,8 +41,13 @@ public final class WorkDraftHistory {
     static List<Phase> read(Connection c, List<EventEnvelope> events, boolean preparing) throws SQLException {
         WorkItemEvent item = (WorkItemEvent) events.getLast().payload();
         if (item.draft() == null) return null;
-        Map<UUID, Long> order = new HashMap<>();
-        Map<UUID, String> outcomes = new HashMap<>();
+        WorkDraftHistory history = new WorkDraftHistory(item, events.size(), preparing);
+        history.fold(events);
+        history.load(c);
+        return history.phases();
+    }
+
+    private void fold(List<EventEnvelope> events) {
         for (EventEnvelope envelope : events) {
             WorkItemEvent event = (WorkItemEvent) envelope.payload();
             if (event.generation() != item.generation() || event.progress() == null) continue;
@@ -44,7 +61,9 @@ public final class WorkDraftHistory {
                 case null, default -> { }
             }
         }
-        List<Phase> phases = new ArrayList<>();
+    }
+
+    private void load(Connection c) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
                 SELECT attempt_id,kind,run_id,state,transient_of,retry_of,failure_cause,
                        retry_revision,retry_at,retry_ordinal,failure_transient,result_processed
@@ -53,43 +72,55 @@ public final class WorkDraftHistory {
                 """)) {
             ps.setString(1, item.workItemId());
             ps.setLong(2, item.generation());
-            Map<String, List<Attempt>> groups = new HashMap<>();
-            WorkDraftRetries.Due schedule = null;
             try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    UUID id = rs.getObject("attempt_id", UUID.class);
-                    String kind = rs.getString("kind");
-                    String origin = rs.getObject("transient_of") != null ? "transient"
-                            : rs.getObject("retry_of") != null ? "validation" : "original";
-                    String cause = rs.getString("failure_cause");
-                    String state = rs.getString("state");
-                    String outcome = outcomes.get(id);
-                    if (outcome == null) outcome = dispatchOutcome(state, id, item, cause);
-                    groups.computeIfAbsent(kind, ignored -> new ArrayList<>()).add(new Attempt(id,
-                            rs.getString("run_id"), origin, outcome, cause == null ? null : RunFailureCause.of(cause).name()));
-                    if (preparing && rs.getTimestamp("retry_at") != null && "done".equals(state)
-                            && "failed".equals(outcome) && rs.getBoolean("result_processed") && rs.getBoolean("failure_transient")) {
-                        schedule = new WorkDraftRetries.Due(item.workItemId(), id, rs.getLong("retry_revision"),
-                                item.generation(), WorkDraftBinding.Kind.valueOf(kind), rs.getInt("retry_ordinal"),
-                                rs.getTimestamp("retry_at").toInstant());
-                    }
-                }
+                collect(rs);
             }
-            for (String kind : List.of("SPEC", "PLAN")) {
-                List<Attempt> attempts = groups.get(kind);
-                if (attempts == null) continue;
-                attempts.sort(Comparator.comparingLong(a -> order.getOrDefault(a.attemptId(), Long.MAX_VALUE)));
-                int used = (int) attempts.stream().filter(a -> "transient".equals(a.origin())).count();
-                Instant earliest = schedule != null && schedule.matches(item, events.size())
-                        && schedule.attempt().equals(attempts.getLast().attemptId()) && schedule.ordinal() == used + 1
-                        ? schedule.at() : null;
-                phases.add(new Phase(kind.toLowerCase(Locale.ROOT), attempts, used, WorkDraftLifecycle.MAX_TRANSIENT_RETRIES, earliest));
+        }
+    }
+
+    private void collect(ResultSet rs) throws SQLException {
+        while (rs.next()) {
+            String kind = rs.getString("kind");
+            Attempt attempt = attempt(rs);
+            groups.computeIfAbsent(kind, ignored -> new ArrayList<>()).add(attempt);
+            if (preparing && rs.getTimestamp("retry_at") != null && "done".equals(rs.getString("state"))
+                    && "failed".equals(attempt.outcome()) && rs.getBoolean("result_processed") && rs.getBoolean("failure_transient")) {
+                schedule = new WorkDraftRetries.Due(item.workItemId(), attempt.attemptId(), rs.getLong("retry_revision"),
+                        item.generation(), WorkDraftBinding.Kind.valueOf(kind), rs.getInt("retry_ordinal"),
+                        rs.getTimestamp("retry_at").toInstant());
             }
+        }
+    }
+
+    private Attempt attempt(ResultSet rs) throws SQLException {
+        UUID id = rs.getObject("attempt_id", UUID.class);
+        String origin = rs.getObject("transient_of") != null ? "transient"
+                : rs.getObject("retry_of") != null ? "validation" : "original";
+        String cause = rs.getString("failure_cause");
+        String outcome = outcomes.get(id);
+        if (outcome == null) outcome = dispatchOutcome(rs.getString("state"), id, cause);
+        return new Attempt(id, rs.getString("run_id"), origin, outcome, cause == null ? null : RunFailureCause.of(cause).name());
+    }
+
+    private List<Phase> phases() {
+        List<Phase> phases = new ArrayList<>();
+        for (String kind : List.of("SPEC", "PLAN")) {
+            List<Attempt> attempts = groups.get(kind);
+            if (attempts == null) continue;
+            attempts.sort(Comparator.comparingLong(a -> order.getOrDefault(a.attemptId(), Long.MAX_VALUE)));
+            int used = (int) attempts.stream().filter(a -> "transient".equals(a.origin())).count();
+            phases.add(new Phase(kind.toLowerCase(Locale.ROOT), attempts, used, WorkDraftLifecycle.MAX_TRANSIENT_RETRIES,
+                    earliestStart(attempts.getLast(), used)));
         }
         return phases.isEmpty() ? null : phases;
     }
 
-    private static String dispatchOutcome(String state, UUID id, WorkItemEvent item, String cause) {
+    private Instant earliestStart(Attempt last, int used) {
+        return schedule != null && schedule.matches(item, revision)
+                && schedule.attempt().equals(last.attemptId()) && schedule.ordinal() == used + 1 ? schedule.at() : null;
+    }
+
+    private String dispatchOutcome(String state, UUID id, String cause) {
         if ("refused".equals(state)) return "refused";
         if (cause != null) return "failed";
         if ("done".equals(state)) return "completed";
