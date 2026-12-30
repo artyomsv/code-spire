@@ -35,14 +35,16 @@ class HttpRateLimitTest {
     }
 
     @Test
-    void theWaitTheServerNamesWinsOverTheWindow() {
-        assertEquals(Optional.of(NOW.plusSeconds(90)), until(403, "", Map.of("Retry-After", "90",
+    void laterOfNamedWaitAndSpentWindowWins() {
+        assertEquals(Optional.of(NOW.plusSeconds(3600)), until(403, "", Map.of("Retry-After", "3600",
+                "x-ratelimit-remaining", "0", "x-ratelimit-reset", RESET_SECOND)));
+        assertEquals(Optional.of(RESET), until(403, "", Map.of("Retry-After", "90",
                 "x-ratelimit-remaining", "0", "x-ratelimit-reset", RESET_SECOND)));
     }
 
     @Test
     void theWaitCanBeADate() {
-        assertEquals(Optional.of(NOW.plusSeconds(600)), until(429, "", Map.of("Retry-After", "Thu, 24 Dec 2026 10:10:00 GMT",
+        assertEquals(Optional.of(RESET), until(429, "", Map.of("Retry-After", "Thu, 24 Dec 2026 10:10:00 GMT",
                 "x-ratelimit-remaining", "0", "x-ratelimit-reset", RESET_SECOND)));
         assertEquals(Optional.of(NOW.plusSeconds(600)),
                 until(403, "", Map.of("Retry-After", "Thu, 24 Dec 2026 10:10:00 GMT")), "a 403 that names a date is a rate limit");

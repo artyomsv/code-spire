@@ -165,6 +165,29 @@ class ReviewWorkerVerdictLabelTest {
         assertNull(posted().labelFailure());
     }
 
+    @Test
+    void aLegacyLabelReceiptBelongsToOnlyOneTaggedRun() {
+        fx.idempotency.markPosted(REVIEW_ID, COMMIT, "LABEL", "applied");
+        PostComments command = labelled(ReviewVerdict.APPROVE).withRunToken("upgrade");
+        worker.postComments(command);
+        assertTrue(fx.sink.labelCalls.isEmpty());
+        worker.postComments(command.withRunToken("fresh"));
+        assertEquals(List.of(APPROVED), fx.sink.labelCalls);
+    }
+
+    @Test
+    void completedRunReplaysAfterAnotherRunOnTheSameHeadWithoutRelabelling() {
+        PostComments command = labelled(ReviewVerdict.APPROVE).withRunToken("first");
+        worker.postComments(command);
+        CommentsPosted first = posted();
+        worker.postComments(command.withRunToken("second"));
+        worker.postComments(command);
+        assertEquals(first, posted());
+        assertEquals(2, fx.sink.reviewPosts.size());
+        assertEquals(List.of(APPROVED, APPROVED), fx.sink.labelCalls);
+        assertFalse(InlineRecovery.isInline("LABEL:first"));
+    }
+
     /** A failed attempt is reported again on a replay, and not retried. */
     @Test
     void aReplayOfAFailedAttemptReportsTheFailureWithoutRetrying() {

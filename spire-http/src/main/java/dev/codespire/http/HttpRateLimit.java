@@ -69,22 +69,20 @@ public final class HttpRateLimit extends RuntimeException {
     }
 
     /**
-     * The wait the server named, else the reset of a window with nothing left, else a minute. A window that still has
+     * The later of the named wait and any spent window reset, defaulting to a minute. A window that still has
      * requests left says nothing about a secondary limit, so its reset is not used.
      */
     private static Instant until(HttpHeaders headers, Instant now) {
         Optional<Instant> named = GitHubLimitHeaders.retryAt(headers, now);
-        if (named.isPresent()) {
-            return named.get();
-        }
         for (String prefix : new String[] {"x-ratelimit-", "ratelimit-"}) {
             boolean isSpent = headers.firstValue(prefix + "remaining").map(String::strip).map("0"::equals).orElse(false);
             Long reset = headers.firstValue(prefix + "reset").map(HttpRateLimit::epochSecond).orElse(null);
             if (isSpent && reset != null) {
-                return Instant.ofEpochSecond(reset);
+                Instant at = Instant.ofEpochSecond(reset);
+                if (named.isEmpty() || at.isAfter(named.get())) named = Optional.of(at);
             }
         }
-        return now.plusSeconds(UNNAMED_WAIT_SECONDS);
+        return named.orElseGet(() -> now.plusSeconds(UNNAMED_WAIT_SECONDS));
     }
 
     /** Null for a value that is not a plausible epoch second, for example a date text or a count of seconds. */

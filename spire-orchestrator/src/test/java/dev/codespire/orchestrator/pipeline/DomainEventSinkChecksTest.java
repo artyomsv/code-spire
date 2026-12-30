@@ -33,9 +33,21 @@ class DomainEventSinkChecksTest {
     }
 
     @Test
+    void aCompletionCarriesItsHeadSummaryAndStreamPosition() {
+        sink().on(event(new DomainEvent.ReviewCompleted("head", "review:1")));
+        assertEquals(List.of("head/review:1@2"), statuses);
+    }
+
+    @Test
     void aCloseIsStillProjectedCancelled() {
         sink().on(event(new DomainEvent.ReviewCancelled("TEST-closed")));
-        assertEquals(List.of("cancelled"), statuses);
+        assertEquals(List.of("cancelled@2"), statuses);
+    }
+
+    @Test
+    void aFailureCarriesItsCommitAndStreamPosition() {
+        sink().on(event(new DomainEvent.ReviewFailedTerminally("head", "generate")));
+        assertEquals(List.of("failed/head@2"), statuses);
     }
 
     @Test
@@ -46,9 +58,9 @@ class DomainEventSinkChecksTest {
     }
 
     @Test
-    void aSupersededHeadWithNoWaitIsProjectedSuperseded() {
+    void aSupersededHeadWithNoWaitCarriesItsCommitAndStreamPosition() {
         sink().on(event(new DomainEvent.ReviewSuperseded("TEST-old-head")));
-        assertEquals(List.of("superseded"), statuses);
+        assertEquals(List.of("TEST-old-head@2"), statuses);
     }
 
     private static EventEnvelope event(Object payload) {
@@ -69,8 +81,23 @@ class DomainEventSinkChecksTest {
             }
 
             @Override
-            public void updateStatus(String reviewId, String status) {
-                statuses.add(status);
+            public void projectCompletion(String reviewId, dev.codespire.contract.event.DomainEvent.ReviewCompleted event, long sequence) {
+                statuses.add(event.commit() + "/" + event.summaryCommentId() + "@" + sequence);
+            }
+
+            @Override
+            public void projectSuperseded(String reviewId, String commit, long sequence) {
+                statuses.add(commit + "@" + sequence);
+            }
+
+            @Override
+            public void projectCancellation(String reviewId, long sequence) {
+                statuses.add("cancelled@" + sequence);
+            }
+
+            @Override
+            public void projectTerminalFailure(String reviewId, String commit, long sequence) {
+                statuses.add("failed/" + commit + "@" + sequence);
             }
         };
         sink.skippedStatus = new SkippedStatus() {

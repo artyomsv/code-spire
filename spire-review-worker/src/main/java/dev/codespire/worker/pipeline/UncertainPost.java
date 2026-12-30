@@ -9,6 +9,10 @@ import org.jboss.logging.Logger;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.UnknownHostException;
+import java.net.http.HttpConnectTimeoutException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -53,13 +57,25 @@ final class UncertainPost {
         this.nanoTime = nanoTime;
     }
 
+    /** A failed connection during thread read-back says nothing about the preceding write. */
+    static boolean failedToConnect(Throwable failure) {
+        for (Throwable t = failure; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if (t instanceof ReviewThreadsUnread || t instanceof ScmApiException
+                    || t instanceof dev.codespire.contract.port.CommentSink.LookupIncomplete) return false;
+            if (t instanceof ConnectException || t instanceof UnknownHostException
+                    || t instanceof NoRouteToHostException || t instanceof HttpConnectTimeoutException) return true;
+        }
+        return false;
+    }
+
     /**
      * Whether the forge may have saved the review although its post failed: no answer (I/O, a timeout), a server error,
      * or an accepted post whose answer could not be used. Any other status is the forge's refusal.
      */
     static boolean mayBeSaved(Throwable failure) {
+        if (failedToConnect(failure)) return false;
         for (Throwable t = failure; t != null; t = t.getCause() == t ? null : t.getCause()) {
-            if (t instanceof ReviewThreadsUnread) {
+            if (t instanceof ReviewThreadsUnread || t instanceof dev.codespire.contract.port.CommentSink.LookupIncomplete) {
                 return true;
             }
             if (t instanceof ScmApiException api) {
@@ -103,7 +119,33 @@ final class UncertainPost {
     }
 
     private static RuntimeException retryable(String message) {
-        return new UncheckedIOException(message, new IOException(message));
+        return new Retryable(message);
+    }
+
+    private static final class Retryable extends UncheckedIOException {
+        Retryable(String message) {
+            super(message, new IOException(message));
+        }
+    }
+
+    /** A provider message can quote source. Retain the failing stack without its message or cause. */
+    static Throwable diagnostic(Throwable failure) {
+        RuntimeException safe = new RuntimeException(failure.getClass().getName());
+        safe.setStackTrace(failure.getStackTrace());
+        return safe;
+    }
+
+    static boolean limited(Throwable failure) {
+        for (Throwable t = failure; t != null && t.getCause() != t; t = t.getCause()) {
+            if (t instanceof ScmApiException api && api.isRateLimited()) return true;
+        }
+        return false;
+    }
+
+    static String safeMessage(Throwable failure) {
+        if (failure instanceof Retryable || failure instanceof Refused) return failure.getMessage();
+        if (failure instanceof ScmApiException api) return "Review posting failed (HTTP " + api.status() + ")";
+        return "Review posting failed.";
     }
 
     /** A lasting refusal, classified as the forge's own failure. That one is not its cause: a log prints it. */
@@ -138,6 +180,7 @@ final class UncertainPost {
     PostedReview settle(RuntimeException failure, Search search) {
         LOG.infof("review %s: the forge did not confirm the review with its threads (%s) — looking for it",
                 search.reviewId(), reason(failure));
+        if (limited(failure)) throw failure;
         long deadline = nanoTime.getAsLong() + Duration.ofMillis(LlmTimeoutBudget.REVIEW_LOOK_MS).toNanos();
         Looks looks = new Looks(search, failure);
         long waitMs = firstWaitMs;
@@ -199,6 +242,10 @@ final class UncertainPost {
                 if (e instanceof ReviewThreadsUnread confirmed) {
                     keep(confirmed.review());
                 }
+                if (limited(e)) {
+                    if (held != null) throw new ReviewThreadsUnread(held, e);
+                    throw e;
+                }
                 unread = e;
                 LOG.warnf("review %s: look %d of %d for the posted review failed: %s", search.reviewId(), number, LOOKS,
                         reason(e));
@@ -206,7 +253,8 @@ final class UncertainPost {
         }
 
         private void keep(PostedReview found) {
-            if (held == null || found.inlineThreads().size() >= held.inlineThreads().size()) {
+            if (held == null || (held.reviewRef().equals(found.reviewRef())
+                    && found.inlineThreads().size() >= held.inlineThreads().size())) {
                 held = found;
             }
         }

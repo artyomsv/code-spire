@@ -85,7 +85,7 @@ class WorkReviewCheckQueueTest {
     }
 
     private static WorkReviewStatusReader.Observation observed(int round) {
-        return new WorkReviewStatusReader.Observation("TEST-review", "TEST-owner", "TEST-repo", "review_skipped", "TEST-token", round, true);
+        return new WorkReviewStatusReader.Observation("TEST-review", "TEST-owner", "TEST-repo", "review_skipped", "TEST-token", round, true, null);
     }
 
     private static WorkItemEvent atReview() {

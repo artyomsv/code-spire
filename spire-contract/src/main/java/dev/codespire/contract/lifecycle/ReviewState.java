@@ -28,7 +28,20 @@ public record ReviewState(String reviewId,
                           Set<String> raisedFindingComments,
                           int round,
                           String cancelReason,
-                          String runTrigger) {
+                          String runTrigger,
+                          String failurePhase) {
+
+    public ReviewState(String reviewId, RepoRef repo, long prId, Status status, String currentCommit,
+                       Set<String> reviewedCommits, String summaryCommentId, Map<String, ThreadState> threads,
+                       Set<String> raisedFindingComments, int round, String cancelReason, String runTrigger) {
+        this(reviewId, repo, prId, status, currentCommit, reviewedCommits, summaryCommentId, threads,
+                raisedFindingComments, round, cancelReason, runTrigger, null);
+    }
+
+    public ReviewState withFailurePhase(String phase) {
+        return new ReviewState(reviewId, repo, prId, status, currentCommit, reviewedCommits, summaryCommentId,
+                threads, raisedFindingComments, round, cancelReason, runTrigger, phase);
+    }
 
     public enum Status { IDLE, REVIEWING, COMPLETED, FAILED, CANCELLED }
 

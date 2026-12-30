@@ -68,7 +68,8 @@ abstract class WorkReviewFixFixture extends WorkContinuedLandFixture {
     void projectPosted(String head, EventEnvelope completed, Finding... findings) {
         ReviewResult result=new ReviewResult(List.of(findings),"TEST measured review",ModelUsage.of("TEST-review-model",1,1),false,false);
         reviews.recordOutcome(review,result,ReviewProjection.STAGE_DONE);reviews.recordOpenFindings(review,result,List.of(),List.of());
-        reviews.recordPosted(review,head,"TEST-summary", null);
+        DomainEvent.ReviewCompleted outcome = (DomainEvent.ReviewCompleted) completed.payload();
+        reviews.recordPosted(review, head, outcome.summaryCommentId(), null);
         domain.on(completed);
     }
     @Override

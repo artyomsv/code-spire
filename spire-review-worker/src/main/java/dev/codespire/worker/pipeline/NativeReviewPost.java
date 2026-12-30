@@ -11,23 +11,20 @@ import dev.codespire.contract.scm.InlineAnchor;
 import dev.codespire.contract.scm.PostedReview;
 import dev.codespire.contract.scm.ReviewSubmission;
 import dev.codespire.contract.scm.ReviewSubmission.InlineComment;
-import dev.codespire.diff.Anchors;
-import dev.codespire.worker.pipeline.ReviewForm.Form;
+import dev.codespire.worker.pipeline.ReviewPart.Group;
 import org.jboss.logging.Logger;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
+import java.util.Optional;
 import java.util.function.Function;
 
 /**
  * The forge-native review path of PostComments (ADR-047, spec §5.1): claim, find, post, mark at once,
  * read back, fall back, update the body, dismiss a hold. Package-private; {@link ReviewWorker} owns it
- * and supplies the rendering and the legacy inline poster it already has. The posting ladder itself is
- * {@link ReviewPostLadder}.
+ * and supplies the rendering and legacy inline poster. See {@link ReviewPostLadder}.
  */
 final class NativeReviewPost {
 
@@ -42,246 +39,250 @@ final class NativeReviewPost {
         CommentRef post(InlineAnchor anchor, String bodyMd);
     }
 
-    /** Renders the summary body for the given unanchored and failed lists. */
     interface BodyRenderer {
         String render(List<Finding> unanchored, List<Finding> failed);
     }
 
-    /** What the worker renders and posts for this path: the summary, one finding's body, the legacy inline post. */
     record Rendering(BodyRenderer summary, Function<Finding, String> inline, InlinePoster poster) {
     }
 
-    /** The stores and the forge this path goes through, and how it settles a review the forge did not confirm. */
-    record Ports(CommentIdempotencyStore idempotency, CommentSink sink, Rendering rendering, UncertainPost uncertain) {
+    record Ports(CommentIdempotencyStore idempotency, CommentSink sink, Rendering rendering, ReviewPart part, UncertainPost uncertain) {
     }
 
-    record Outcome(String reviewRef, ReviewVerdict postedVerdict, List<CommentsPosted.PostedInline> inline, String reviewUrl) {
+    record Outcome(List<CommentsPosted.PostedInline> inline, List<ReviewPlan.Page> overflow) {
     }
 
-    /** The review the forge holds for this run, and whether its findings still have to go one by one (D7). */
-    record Posted(PostedReview review, boolean inlineFallback) {
-    }
-
-    record Anchored(InlineAnchor anchor, List<Finding> findings) {
-    }
-
-    /** Everything resolved and claimed before the first call to the forge. */
-    private record Plan(Map<String, Anchored> anchored, Map<String, String> alreadyPosted,
-                        List<Finding> unanchored, List<Finding> failed, Set<String> rest, ReviewForm.Comments comments) {
-        boolean isRestMissing() {
-            return rest.stream().anyMatch(key -> failed.containsAll(anchored.get(key).findings()));
-        }
-    }
-
+    private Set<String> rest = Set.of();
+    private final ReviewPart primary;
+    private final ReviewPart part;
+    private final CommentSink.ReviewLimits limits;
+    private final ReviewPart.Receipt receipt;
+    private final List<Finding> failed = new ArrayList<>();
     private final CommentIdempotencyStore idempotency;
     private final CommentSink sink;
     private final Rendering rendering;
     private final Ports ports;
     private final PostComments command;
     private final Diff diff;
-    private final SingleComments single;
 
     NativeReviewPost(Ports ports, PostComments command, Diff diff) {
         this.idempotency = ports.idempotency();
         this.sink = ports.sink();
         this.rendering = ports.rendering();
+        this.primary = ports.part();
+        this.part = primary.current();
+        this.limits = sink.reviewLimits().orElse(null);
+        this.receipt = part.receipt;
         this.ports = ports;
         this.command = command;
         this.diff = diff;
-        this.single = new SingleComments(command.reviewId(), rendering.poster(), System::nanoTime);
     }
 
     /** @return empty when the forge has no native review: the caller runs the legacy path. */
     Optional<Outcome> run() {
-        Plan plan = plan();
-        Posted posted = findOrPost(plan);
-        if (posted == null) {
-            return Optional.empty();
+        prepare();
+        if ((limits == null || upgrading()) && receipt.groups.size() > CommentLimit.COMMENTS) {
+            LinkedHashMap<String, Group> anchored = new LinkedHashMap<>();
+            receipt.groups.forEach(group -> anchored.put(group.anchor().anchorKey(), group));
+            rest = CommentLimit.rest(anchored);
         }
-        List<CommentsPosted.PostedInline> inline = settleInline(plan, posted);
-        finish(plan, posted);
-        // The verdict is what the forge accepted: read from it, or kept in the mark (M-4, M-2); unknown stays null.
-        PostedReview review = posted.review();
-        return Optional.of(new Outcome(review.reviewRef(), review.verdict(), inline, review.reviewUrl()));
+        PostedReview review = findOrPost();
+        if (review == null) return Optional.empty();
+        List<CommentsPosted.PostedInline> inline = new StandaloneComments(ports, command, part)
+                .settleInline(review, rest, failed);
+        if (!receipt.finished) finish(review);
+        return Optional.of(new Outcome(inline, receipt.overflow));
     }
 
-    private Plan plan() {
-        List<Finding> unanchored = new ArrayList<>();
-        Map<String, Anchored> anchored = resolveAnchors(unanchored);
-        Map<String, String> alreadyPosted = claimAnchors(anchored.keySet());
-        List<InlineComment> comments = commentsFor(anchored, alreadyPosted);
-        Set<String> rest = CommentLimit.rest(anchored); // these follow the review one by one
-        List<InlineComment> first = comments.stream().filter(c -> !rest.contains(c.anchor().anchorKey())).toList();
-        return new Plan(anchored, alreadyPosted, unanchored, new ArrayList<>(), rest, new ReviewForm.Comments(comments, first));
-    }
-
-    /**
-     * The claim does not say whether it was fresh or reclaimed, so look first: an attempt that died between
-     * the POST and the mark left a review the forge still holds (spec §5.1 step 3). The mark is written at
-     * once, before any read-back or fallback: everything after it is a read, a per-anchor claimed post or an
-     * idempotent PUT, so a crash later re-enters here and finds the mark.
-     *
-     * @return null when the forge has no native review
-     */
-    private Posted findOrPost(Plan plan) {
-        if (idempotency.claim(command.reviewId(), command.commit(), REVIEW_KEY)
-                instanceof CommentIdempotencyStore.Claim.AlreadyPosted marked) {
-            return earlier(plan).marked(marked.postedRef());
+    private void finish(PostedReview review) {
+        if ((receipt.bodyOnly || limits != null) && !failed.isEmpty()) {
+            // An upgraded review already owns its anchors. Only pack the outstanding body entries.
+            if (limits != null && primary.receipt.pages == null) planPrimary(new ArrayList<>());
+            String updated = body(review.verdict());
+            if (primary.receipt.pages != null) {
+                List<ReviewPlan.Page> pages = new ReviewPlan(command, rendering, limits)
+                        .update(updated, failed, primary.receipt.pages.size());
+                updated = pages.removeFirst().body();
+                receipt.overflow = pages;
+            }
+            sink.updateReviewBody(command.repo(), command.prId(), review.reviewRef(), updated);
         }
-        Posted posted = earlier(plan).find().orElseGet(() -> ladder(plan).post(plan.comments().first(),
-                plan.rest().isEmpty() ? Form.WITH_COMMENTS : Form.WITH_FIRST_COMMENTS));
-        if (posted != null) {
-            idempotency.markPosted(command.reviewId(), command.commit(), REVIEW_KEY, ReviewMark.of(posted.review()));
+        if (limits == null && !receipt.bodyOnly && !rest.isEmpty() && !failed.isEmpty()) {
+            try {
+                sink.updateReviewBody(command.repo(), command.prId(), review.reviewRef(), body(review.verdict()));
+            } catch (RuntimeException failure) {
+                if (missingOverflow()) throw failure;
+                LOG.warnf(UncertainPost.diagnostic(failure), "Could not update the note for review %s", command.reviewId());
+            }
         }
-        return posted;
+        if (part.number() == 1 && Boolean.FALSE.equals(command.reviewerMayApprove())) dismissQuietly(review.reviewRef());
+        receipt.finished = !missingOverflow();
+        part.save();
     }
 
-    private EarlierReview earlier(Plan plan) {
-        return new EarlierReview(ports, command, submission(command.verdict(), plan, plan.comments().all()),
-                plan.comments().first());
+    private boolean missingOverflow() {
+        return rest.stream().anyMatch(key -> !receipt.threads.containsKey(key))
+                && !new ReviewForm(idempotency, command).is(ReviewForm.Form.WITH_COMMENTS);
     }
 
-    private ReviewPostLadder ladder(Plan plan) {
-        return new ReviewPostLadder(ports, command, (posting, comments) -> submission(posting, plan, comments));
+    private boolean legacy() {
+        return part.number() == 1 && (command.runToken() == null || command.runToken().isBlank());
     }
 
-    /** The body update the ladder owes (D7) or a failed inline post needs, then the hold release (D11). */
-    private void finish(Plan plan, Posted posted) {
-        String reviewRef = posted.review().reviewRef();
-        if (posted.inlineFallback() || !plan.failed().isEmpty()) {
-            // The verdict line belongs to the verdict that stands; an older mark without one gets the command's.
-            ReviewVerdict standing = posted.review().verdict();
-            updateBody(plan, posted, body(plan, standing == null ? command.verdict() : standing));
+    ReviewPart primary() { return primary; }
+    CommentSink sink() { return sink; }
+
+    boolean reduce() {
+        if (receipt.accepted != null) {
+            if (receipt.uncertainAnchor == null) return false;
+            // The review already exists. Fold outstanding standalone comments into its update.
+            primary.receipt.fallbackToBodyPart = part.number();
+            return true;
         }
-        if (Boolean.FALSE.equals(command.reviewerMayApprove())) {
-            dismissQuietly(reviewRef);
-        }
+        return new ReviewPlan(command, rendering, limits).shrink(primary.receipt, receipt);
     }
 
-    /**
-     * The review and its verdict are on the forge, so a failed update does not fail the round (artyomsv/code-spire#727).
-     * One case does: findings without a thread, when it is not known that the review was sent with its comments. They may be
-     * nowhere on the forge, and a next try posts them.
-     */
-    private void updateBody(Plan plan, Posted posted, String bodyMd) {
-        String reviewRef = posted.review().reviewRef();
+    private boolean upgrading() {
+        return part.number() == 1 && primary.receipt.pages == null && !legacy()
+                && new LegacyReviewClaims(idempotency, command).present();
+    }
+
+    private void prepare() {
+        // The primary queue is authoritative after a refusal, even if the continuation's
+        // own receipt still contains the membership from the previous dispatch.
+        if (receipt.groups != null && receipt.accepted == null && primary.receipt.pages != null) {
+            receipt.groups = page().groups();
+        }
+        if (receipt.groups != null) return;
+        receipt.unanchored = new ArrayList<>();
+        if (part.number() == 1) {
+            receipt.groups = ReviewPlan.resolve(command, diff, receipt.unanchored);
+            if (limits != null && !upgrading()) planPrimary(receipt.groups);
+        }
+        if (primary.receipt.pages != null) receipt.groups = page().groups();
+        receipt.posting = part.number() == 1 ? command.verdict() : ReviewVerdict.COMMENT;
+        // Untagged commands can reuse the old resettable slots. Tagged runs identify old reviews
+        // by the exact remote run header, since a local REVIEW mark alone cannot identify the run.
+        if (legacy()) new LegacyReviewClaims(idempotency, command).restoreUntagged(receipt);
+        part.save();
+    }
+
+    private void planPrimary(List<Group> groups) {
+        receipt.pages = new ReviewPlan(command, rendering, limits).plan(groups, receipt.unanchored);
+        receipt.unanchored = List.of();
+    }
+
+    private List<InlineComment> comments() {
+        return receipt.groups.stream()
+                .map(group -> new InlineComment(group.anchor(), ReviewPlan.inline(group, rendering))).toList();
+    }
+
+    private PostedReview findOrPost() {
+        List<InlineComment> comments = comments();
+        ReviewForm form = new ReviewForm(idempotency, command);
+        boolean follows = !rest.isEmpty() && form.is(ReviewForm.Form.WITH_FIRST_COMMENTS);
+        if (follows) {
+            comments = comments.stream().filter(c -> !rest.contains(c.anchor().anchorKey())).toList();
+        }
+        PostedReview accepted = receipt.accepted;
+        if (accepted != null && (!legacy() || receipt.finished) && complete(accepted, follows)) {
+            return accepted;
+        }
+        // A replay after a crash must remain read-only even if the first lookup itself fails.
+        if (accepted == null && limits != null && Integer.valueOf(command.dispatchRevision()).equals(receipt.writeRevision)) {
+            receipt.awaitingConfirmation = true;
+            part.save();
+        }
+        ReviewSubmission intended = submission(receipt.posting, receipt.bodyOnly ? List.of() : comments);
         try {
-            sink.updateReviewBody(command.repo(), command.prId(), reviewRef, bodyMd);
-        } catch (RuntimeException e) {
-            if (!plan.failed().isEmpty() && new ReviewForm(idempotency, command).mayBeNowhere(plan.isRestMissing())) {
-                throw UncertainPost.quoteless("The body of the review " + reviewRef + " could not be updated", e);
-            }
-            LOG.warnf("review %s: the body of the review %s could not be updated: %s", command.reviewId(), reviewRef,
-                    UncertainPost.reason(e));
+            accepted = lookup(intended, accepted);
+            if (accepted == null) accepted = post(comments, form);
+        } catch (CommentSink.ReviewThreadsUnread limited) {
+            retain(merge(accepted, limited.review()));
+            throw limited;
+        }
+        if (accepted == null) return null;
+        retain(accepted);
+        if (!complete(accepted, follows)) throw new CommentSink.LookupIncomplete();
+        return accepted;
+    }
+
+    private void retain(PostedReview accepted) {
+        receipt.accepted = accepted;
+        receipt.threads.putAll(accepted.inlineThreads());
+        part.save();
+        if (legacy()) {
+            idempotency.markPosted(command.reviewId(), command.commit(), REVIEW_KEY, ReviewMark.of(accepted));
         }
     }
 
-    private Map<String, Anchored> resolveAnchors(List<Finding> unanchored) {
-        Map<String, Anchored> anchored = new LinkedHashMap<>();
-        for (Finding finding : command.findings().findings()) {
-            Optional<InlineAnchor> resolved = Anchors.resolveLine(
-                    diff.files(), finding.path(), finding.range().startLine(), finding.range().endLine());
-            if (resolved.isEmpty()) {
-                unanchored.add(finding);
-                continue;
-            }
-            InlineAnchor anchor = resolved.orElseThrow();
-            anchored.computeIfAbsent(anchor.anchorKey(), key -> new Anchored(anchor, new ArrayList<>())).findings().add(finding);
-        }
-        return anchored;
+    private PostedReview lookup(ReviewSubmission intended, PostedReview accepted) {
+        Optional<PostedReview> found = new EarlierReview(ports, command, intended).find(accepted);
+        if (found.isEmpty()) return accepted;
+        return merge(accepted, found.orElseThrow());
     }
 
-    /** Claims every anchor key before any call; answers the keys a previous attempt already posted. */
-    private Map<String, String> claimAnchors(Iterable<String> keys) {
-        Map<String, String> alreadyPosted = new LinkedHashMap<>();
-        for (String key : keys) {
-            if (idempotency.claim(command.reviewId(), command.commit(), key)
-                    instanceof CommentIdempotencyStore.Claim.AlreadyPosted already) {
-                alreadyPosted.put(key, already.postedRef());
-            }
+    private PostedReview merge(PostedReview accepted, PostedReview remote) {
+        if (accepted != null && !accepted.reviewRef().equals(remote.reviewRef())) {
+            throw new CommentSink.LookupIncomplete();
         }
-        return alreadyPosted;
+        if (upgrading() && !new LegacyReviewClaims(idempotency, command).restore(remote, receipt)) {
+            throw new CommentSink.LookupIncomplete();
+        }
+        if (accepted == null) return remote;
+        return new PostedReview(accepted.reviewRef(),
+                accepted.verdict() == null ? remote.verdict() : accepted.verdict(), remote.inlineThreads(),
+                accepted.reviewUrl() == null ? remote.reviewUrl() : accepted.reviewUrl());
     }
 
-    /**
-     * One comment per anchor. The claim, the read-back and the thread record are all keyed by the anchor,
-     * so a second comment at the same anchor would be posted and then owned by nobody (M-1); the findings
-     * that share an anchor share its comment.
-     */
-    private List<InlineComment> commentsFor(Map<String, Anchored> anchored, Map<String, String> alreadyPosted) {
-        List<InlineComment> comments = new ArrayList<>();
-        anchored.forEach((key, entry) -> {
-            if (!alreadyPosted.containsKey(key)) {
-                comments.add(new InlineComment(entry.anchor(), inlineBody(entry)));
-            }
+    private PostedReview post(List<InlineComment> comments, ReviewForm form) {
+        // A worker upgrade may find an unsettled single-review V7 checkpoint. Keep the original
+        // lookup above intact. Only a definitive miss allows us to repartition the frozen groups.
+        if (limits != null && primary.receipt.pages == null) {
+            rest = Set.of();
+            planPrimary(receipt.groups);
+            receipt.groups = page().groups();
+            part.save();
+            comments = comments();
+        }
+        if (limits != null) {
+            if (receipt.awaitingConfirmation) throw new CommentSink.LookupIncomplete();
+            receipt.writeRevision = command.dispatchRevision();
+            part.save();
+        }
+        if (!rest.isEmpty() && !receipt.bodyOnly) {
+            comments = comments.stream().filter(c -> !rest.contains(c.anchor().anchorKey())).toList();
+            form.posting(ReviewForm.Form.WITH_FIRST_COMMENTS);
+        }
+        return new ReviewPostLadder(ports, command, new ReviewPostLadder.Rung(this::submission, part)).post(comments);
+    }
+
+    private boolean complete(PostedReview review, boolean follows) {
+        if (receipt.bodyOnly || (limits == null && !rest.isEmpty())) return true;
+        return receipt.groups.stream().allMatch(group -> {
+            String key = group.anchor().anchorKey();
+            if (follows && rest.contains(key)) return true;
+            String thread = receipt.threads.getOrDefault(key, review.inlineThreads().get(key));
+            return thread != null && !thread.isBlank();
         });
-        return comments;
     }
 
-    /**
-     * The comment for one anchor, escaped once and whole: escaped one finding at a time, a fence one finding leaves open
-     * is closed by the next, and HTML that was code on its own is markup in the shared comment (review of PR 364, M-3).
-     */
-    private String inlineBody(Anchored entry) {
-        return MarkdownHtmlEscape.outsideCode(
-                String.join(FINDING_SEPARATOR, entry.findings().stream().map(rendering.inline()).toList()));
+    private ReviewPlan.Page page() {
+        return primary.receipt.pages.get(part.number() - 1);
     }
 
-    private ReviewSubmission submission(ReviewVerdict posting, Plan plan, List<InlineComment> comments) {
-        return new ReviewSubmission(posting, body(plan, posting), comments);
+    private ReviewSubmission submission(ReviewVerdict posting, List<InlineComment> comments) {
+        return new ReviewSubmission(posting, body(posting), comments);
     }
 
     /** The verdict in words when the posted verdict is COMMENT and the assessment is not (D3, D6). */
-    private String body(Plan plan, ReviewVerdict posting) {
-        String rendered = withRunMarker(rendering.summary().render(plan.unanchored(), plan.failed()), command.runToken());
+    private String body(ReviewVerdict posting) {
+        if (part.number() > 1) return page().body();
+        String rendered = receipt.pages == null
+                ? ReviewText.withRunMarker(rendering.summary().render(receipt.unanchored, failed), command.runToken())
+                : page().body();
         return posting == ReviewVerdict.COMMENT && command.assessment() != ReviewVerdict.COMMENT
-                ? withVerdictLine(rendered, command.assessment()) : rendered;
-    }
-
-    /**
-     * The run's token on the header line, as an HTML comment the forge does not render. The look-first
-     * ({@code findReview}) matches on that first line, so a redelivery of this run finds its own
-     * half-posted review and a re-run on the same head — which clears the worker's claims — does not
-     * reuse the earlier run's review (spire-test PR 55, 2026-10-16). No token: no marker (D10).
-     */
-    static String withRunMarker(String body, String runToken) {
-        if (runToken == null || runToken.isBlank()) {
-            return body;
-        }
-        int end = body.indexOf('\n');
-        String marker = " <!-- code-spire-run:" + runToken + " -->";
-        return end < 0 ? body + marker : body.substring(0, end) + marker + body.substring(end);
-    }
-
-    static String withVerdictLine(String body, ReviewVerdict assessment) {
-        String line = "**Verdict:** " + (assessment == ReviewVerdict.APPROVE ? "approve" : "changes requested") + "\n\n";
-        int cut = body.indexOf("\n\n");
-        return cut < 0 ? body + "\n\n" + line : body.substring(0, cut + 2) + line + body.substring(cut + 2);
-    }
-
-    /** Every anchor's thread: already posted, inside the review, posted one by one on the fallback, or failed. */
-    private List<CommentsPosted.PostedInline> settleInline(Plan plan, Posted posted) {
-        List<CommentsPosted.PostedInline> inline = new ArrayList<>();
-        boolean restFollows = new ReviewForm(idempotency, command).is(Form.WITH_FIRST_COMMENTS);
-        plan.anchored().forEach((key, entry) -> {
-            String thread = plan.alreadyPosted().get(key);
-            if (thread == null) {
-                thread = posted.review().inlineThreads().get(key);
-            }
-            if (thread == null && (posted.inlineFallback() || restFollows && plan.rest().contains(key))) {
-                thread = single.post(entry.anchor(), inlineBody(entry));
-            }
-            if (thread == null) {
-                plan.failed().addAll(entry.findings());
-                return;
-            }
-            if (!plan.alreadyPosted().containsKey(key)) {
-                idempotency.markPosted(command.reviewId(), command.commit(), key, thread);
-            }
-            Finding first = entry.findings().getFirst();
-            inline.add(new CommentsPosted.PostedInline(thread, first.path(), first.range().startLine()));
-        });
-        return inline;
+                ? ReviewText.withVerdictLine(rendered, command.assessment()) : rendered;
     }
 
     /** D11. A failure here must not fail the run: the Comment review is posted, and the next run tries again. */
@@ -292,7 +293,7 @@ final class NativeReviewPost {
                     .ifPresent(dismissed -> LOG.infof("review %s: dismissed the standing changes-requested review %s",
                             command.reviewId(), dismissed));
         } catch (RuntimeException e) {
-            LOG.warnf("review %s: could not dismiss the standing changes-requested review after posting %s: %s",
+            LOG.warnf(UncertainPost.diagnostic(e), "review %s: could not dismiss the standing changes-requested review after posting %s: %s",
                     command.reviewId(), reviewRef, UncertainPost.reason(e));
         }
     }

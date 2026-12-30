@@ -72,10 +72,13 @@ public class EarlierRunAnswers {
      * earlier run's late post would complete the current one, and give it its own verdict. Its comments were posted and
      * are kept, each with a finding of its own time. A post with no token (an older worker) is taken as the current run's.
      */
-    void unlessEarlier(CommentsPosted posted, Runnable step) {
+    void unlessEarlier(CommentsPosted posted, Runnable step, Runnable earlier) {
         boolean taken = underLock(new Answer(posted.reviewId(), null, "CommentsPosted"),
                 () -> posted.runToken() != null && header.isReplaced(posted.reviewId(), posted.runToken()), step);
-        if (!taken) earlierThreads.attach(posted, lifecycle.currentState(posted.reviewId()).round());
+        if (!taken) {
+            earlier.run();
+            earlierThreads.attach(posted, lifecycle.currentState(posted.reviewId()).round());
+        }
     }
 
     /**
