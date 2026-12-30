@@ -43,15 +43,17 @@ and confirm neither returns to pending. In an isolated test broker, recreate the
 that a later record at the same partition and offset gets a separate pending entry.
 
 In a controlled deployment, send a test tombstone and a test string containing a zero byte
-to `cs.dlq`, each followed by a valid record. Check that each rejection produces one fixed
-consumer diagnostic without test values or an exception, and that only the valid records appear
-in the dashboard. The database tests supply the messages directly to the consumer.
+to `cs.dlq`, each followed by a valid record. Check that each rejection produces one diagnostic
+with the Kafka coordinates, exception class and SQLSTATE. Confirm the log omits test values and
+exception messages and only the valid records appear in the dashboard. The database tests
+supply the messages directly to the consumer.
 
 **Outstanding live outage check.** The consumer tests control the wait and simulate storage
 failures. The configuration test reads the shipped YAML. Neither observes live probes or commits.
 In a controlled deployment, record baseline readiness, liveness and restart counts. Interrupt
 database access for several minutes and send a known result to `cs.dlq`. Confirm its offset
-stays pending. Record probe results and restart counts on both sides of 60 seconds. Expect
+stays pending and the consumer logs one warning for the delivery with no row contents.
+Record probe results and restart counts on both sides of 60 seconds. Expect
 datasource readiness to report the outage, with no messaging failure or restart due to record
 age. Restore access, check probe recovery and confirm exactly one pending, manually replayable
 entry with the original fields in Settings → Dead-letter. Send another record and verify that

@@ -17,6 +17,7 @@ import java.sql.SQLException;
 import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -25,8 +26,8 @@ import java.util.concurrent.CompletionStage;
  * Stores one entry per Kafka topic, partition, offset and record timestamp.
  * Redelivery after commit leaves the original fields and any replay or discard decision intact.
  * Without Kafka metadata each message gets a fresh ID.
- * A data exception or a rejected null payload gets one fixed diagnostic and one acknowledgement.
- * PostgreSQL errors can quote the entire row, so never log the exception or any record fields.
+ * A data exception or a rejected null payload gets one diagnostic and one acknowledgement.
+ * PostgreSQL errors can quote the entire row, so never log exception messages, keys, headers or payloads.
  * Other storage failures hold this ordered delivery until a local retry succeeds or confirms
  * rejection. Only dlq-in disables the pending-record age check. Database health still applies.
  * Never pass storage failures to the connector's ignore strategy, which prevents DLQ loops but
@@ -37,6 +38,7 @@ public class DlqConsumer {
 
     private static final Logger LOG = Logger.getLogger(DlqConsumer.class);
     private static final String REASON_HEADER = "dead-letter-reason";
+    private static final long RETRY_DELAY_MILLIS = 5_000;
 
     @Inject
     DlqRepository repository;
@@ -55,40 +57,65 @@ public class DlqConsumer {
     @Blocking(ordered = true)
     @Acknowledgment(Acknowledgment.Strategy.MANUAL)
     public CompletionStage<Void> on(Message<String> record) {
-        DlqInsert entry = toInsert(record);
+        IncomingKafkaRecordMetadata<String, String> metadata =
+                record.getMetadata(IncomingKafkaRecordMetadata.class).orElse(null);
+        DlqInsert entry = toInsert(record.getPayload(), metadata);
+        String location = metadata == null ? "entry=" + entry.id()
+                : "topic=" + metadata.getTopic() + " partition=" + metadata.getPartition()
+                + " offset=" + metadata.getOffset();
         boolean warned = false;
-        while (true) {
-            try {
-                repository.record(entry);
-                break;
-            } catch (RuntimeException failure) {
-                if (contentRejected(failure, entry.payload())) {
-                    LOG.error("Dropping dead letter because PostgreSQL rejected its content");
-                    break;
-                }
-                if (!warned) {
-                    LOG.warn("Dead-letter storage failed, retrying locally");
-                    warned = true;
-                }
-                // record() has closed its JDBC resources before we wait.
-                try {
-                    retryWait.pause(5_000);
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    // Keep the ordered channel pending without triggering the connector's ignore path.
-                    return new CompletableFuture<>();
-                }
+        while (!storeOrDrop(entry, location, warned)) {
+            warned = true;
+            if (!waitForRetry()) {
+                // Keep the ordered channel pending without triggering the connector's ignore path.
+                return new CompletableFuture<>();
             }
         }
         return record.ack();
     }
 
+    private boolean storeOrDrop(DlqInsert entry, String location, boolean warned) {
+        try {
+            repository.record(entry);
+            return true;
+        } catch (RuntimeException failure) {
+            Diagnosis diagnosis = diagnose(failure, entry.payload());
+            if (diagnosis.rejected()) {
+                LOG.error("Dropping dead letter because PostgreSQL rejected its content "
+                        + location + diagnosis.details());
+                return true;
+            }
+            if (!warned) {
+                LOG.warn("Dead-letter storage failed, retrying locally " + location + diagnosis.details());
+            }
+            return false;
+        }
+    }
+
+    // record() has closed its JDBC resources before we wait.
+    private boolean waitForRetry() {
+        try {
+            retryWait.pause(RETRY_DELAY_MILLIS);
+            return true;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    record Diagnosis(boolean rejected, String exceptionClass, String state) {
+        String details() {
+            String safeState = state != null && state.matches("[A-Z0-9]{5}") ? state : "unknown";
+            return " exception=" + exceptionClass + " SQLSTATE=" + safeState;
+        }
+    }
+
     // A JDBC wrapper may have no state of its own. Conflicting states make the diagnosis uncertain.
-    static boolean contentRejected(Throwable failure, String payload) {
-        var pending = new ArrayDeque<Throwable>();
-        var seen = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
+    static Diagnosis diagnose(Throwable failure, String payload) {
+        ArrayDeque<Throwable> pending = new ArrayDeque<>();
+        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         pending.add(failure);
-        boolean rejected = false;
+        Diagnosis result = new Diagnosis(false, failure.getClass().getName(), null);
         while (!pending.isEmpty()) {
             Throwable cause = pending.remove();
             if (!seen.add(cause)) {
@@ -97,29 +124,29 @@ public class DlqConsumer {
             if (cause.getCause() != null) {
                 pending.add(cause.getCause());
             }
-            if (cause instanceof SQLException sql) {
-                if (sql.getNextException() != null) {
-                    pending.add(sql.getNextException());
-                }
-                String state = sql.getSQLState();
-                if (state == null) {
-                    continue;
-                }
-                if ((state.length() == 5 && state.startsWith("22"))
-                        || (payload == null && state.equals("23502"))) {
-                    rejected = true;
-                } else {
-                    return false;
-                }
+            if (!(cause instanceof SQLException sql)) {
+                continue;
+            }
+            if (sql.getNextException() != null) {
+                pending.add(sql.getNextException());
+            }
+            String state = sql.getSQLState();
+            if (state != null && !isContentState(state, payload)) {
+                return new Diagnosis(false, sql.getClass().getName(), state);
+            }
+            if (state != null || !result.rejected()) {
+                result = new Diagnosis(state != null, sql.getClass().getName(), state);
             }
         }
-        return rejected;
+        return result;
     }
 
-    private DlqInsert toInsert(Message<String> record) {
-        String payload = record.getPayload();
-        IncomingKafkaRecordMetadata<String, String> metadata =
-                record.getMetadata(IncomingKafkaRecordMetadata.class).orElse(null);
+    private static boolean isContentState(String state, String payload) {
+        return (state.length() == 5 && state.startsWith("22"))
+                || (payload == null && state.equals("23502"));
+    }
+
+    private DlqInsert toInsert(String payload, IncomingKafkaRecordMetadata<String, String> metadata) {
         String type = messageType(payload);
         return new DlqInsert(deliveryId(metadata), keyOf(metadata), type, DlqTopics.forType(type),
                 reasonOf(metadata), payload);

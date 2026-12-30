@@ -9,6 +9,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -31,8 +34,8 @@ class DlqRepositoryTest {
     private final long offset = ThreadLocalRandom.current().nextLong(1L << 40, 1L << 41);
 
     @AfterEach void cleanup() throws SQLException {
-        try (var connection = dataSource.getConnection();
-             var delete = connection.prepareStatement("DELETE FROM dlq_entry WHERE kafka_key = ?")) {
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement delete = connection.prepareStatement("DELETE FROM dlq_entry WHERE kafka_key = ?")) {
             delete.setString(1, key);
             delete.executeUpdate();
         }
@@ -46,66 +49,72 @@ class DlqRepositoryTest {
         assertRejectedThenStored(null);
     }
 
-    private void assertRejectedThenStored(String payload) {
-        var attempts = new ArrayList<DlqInsert>();
-        var subject = new DlqConsumer();
+    private DlqConsumer recordingConsumer(List<DlqInsert> attempts, int lostResponses) {
+        DlqConsumer subject = new DlqConsumer();
         subject.mapper = new ObjectMapper();
-        subject.retryWait = millis -> fail("Rejected content must not retry");
         subject.repository = new DlqRepository() {
             @Override public void record(DlqInsert entry) {
                 attempts.add(entry);
                 DlqRepositoryTest.this.repository.record(entry);
+                if (attempts.size() <= lostResponses) {
+                    throw new IllegalStateException(new SQLException("TEST-secret", "08006"));
+                }
             }
         };
+        return subject;
+    }
 
-        assertDiagnostic("Dropping dead letter because PostgreSQL rejected its content", () -> {
-            DlqDelivery.deliver(subject, new Coordinates("cs.dlq", 0, offset), new Content(key, payload, "TEST-private-header"));
+    private void assertRejectedThenStored(String payload) {
+        List<DlqInsert> attempts = new ArrayList<>();
+        DlqConsumer subject = recordingConsumer(attempts, 0);
+        subject.retryWait = millis -> fail("Rejected content must not retry");
+        String state = payload == null ? "23502" : "22021";
+        String expected = "Dropping dead letter because PostgreSQL rejected its content "
+                + "topic=cs.dlq partition=0 offset=" + offset
+                + " exception=org.postgresql.util.PSQLException SQLSTATE=" + state;
+        assertDiagnostic(expected, () -> {
+            DlqDelivery.deliver(subject, new Coordinates("cs.dlq", 0, offset),
+                    new Content(key, payload, "TEST-private-header"));
             assertEquals(1, attempts.size());
             assertEquals(payload, attempts.getFirst().payload());
             assertTrue(entries().isEmpty());
 
             DlqDelivery.deliver(subject, new Coordinates("cs.dlq", 0, offset + 1), new Content(key));
             assertEquals(2, attempts.size());
-            var stored = entries();
+            List<DlqEntry> stored = entries();
             assertEquals(1, stored.size());
             assertEquals(DlqDelivery.PAYLOAD, stored.getFirst().payload());
             assertEquals("pending", stored.getFirst().status());
         });
     }
 
-    @Test void lostCommitResponseRetriesWithoutReplacingTheRow() throws SQLException {
-        var subject = new DlqConsumer();
-        subject.mapper = new ObjectMapper();
-        var attempts = new ArrayList<DlqInsert>();
-        subject.repository = new DlqRepository() {
-            @Override public void record(DlqInsert entry) {
-                attempts.add(entry);
-                DlqRepositoryTest.this.repository.record(entry);
-                if (attempts.size() == 1) {
-                    throw new IllegalStateException(new SQLException("TEST-secret", "08006"));
-                }
-            }
-        };
-        var committed = new ArrayList<DlqEntry>();
+    @Test void lostCommitResponsesWarnOnceAndRetryWithoutReplacingTheRow() throws SQLException {
+        List<DlqInsert> attempts = new ArrayList<>();
+        DlqConsumer subject = recordingConsumer(attempts, 2);
+        List<DlqEntry> committed = new ArrayList<>();
         subject.retryWait = millis -> {
-            assertEquals(1, attempts.size());
+            assertTrue(attempts.size() <= 2);
             committed.addAll(entries());
-            assertEquals(1, committed.size());
+            assertEquals(attempts.size(), committed.size());
             assertEquals("pending", committed.getFirst().status());
         };
 
-        assertDiagnostic("Dead-letter storage failed, retrying locally",
+        String expected = "Dead-letter storage failed, retrying locally topic=cs.dlq partition=0 offset="
+                + offset + " exception=java.sql.SQLException SQLSTATE=08006";
+        assertDiagnostic(expected,
                 () -> DlqDelivery.deliver(subject, new Coordinates("cs.dlq", 0, offset), new Content(key)));
-        assertEquals(2, attempts.size());
+        assertEquals(3, attempts.size());
         assertSame(attempts.getFirst(), attempts.getLast());
-        assertEquals(committed, entries());
+        assertEquals(2, committed.size());
+        assertEquals(committed.getFirst(), committed.getLast());
+        assertEquals(List.of(committed.getFirst()), entries());
         assertDuplicateUnchanged(committed.getFirst());
     }
 
     private static void assertDiagnostic(String expected, Runnable exercise) {
-        var lines = new ArrayList<LogRecord>();
-        var logger = Logger.getLogger(DlqConsumer.class.getName());
-        var capture = new Handler() {
+        List<LogRecord> lines = new ArrayList<>();
+        Logger logger = Logger.getLogger(DlqConsumer.class.getName());
+        Handler capture = new Handler() {
             @Override public void publish(LogRecord line) { lines.add(line); }
             @Override public void flush() { }
             @Override public void close() { }
@@ -117,7 +126,7 @@ class DlqRepositoryTest {
             logger.removeHandler(capture);
         }
         assertEquals(1, lines.size());
-        var diagnostic = lines.getFirst();
+        LogRecord diagnostic = lines.getFirst();
         assertEquals(expected, diagnostic.getMessage());
         assertNull(diagnostic.getThrown());
         assertTrue(diagnostic.getParameters() == null || diagnostic.getParameters().length == 0);
@@ -173,10 +182,10 @@ class DlqRepositoryTest {
     }
 
     private Instant updatedAt(UUID id) throws SQLException {
-        try (var connection = dataSource.getConnection();
-             var query = connection.prepareStatement("SELECT updated_at FROM dlq_entry WHERE id = ?")) {
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement query = connection.prepareStatement("SELECT updated_at FROM dlq_entry WHERE id = ?")) {
             query.setObject(1, id);
-            try (var rows = query.executeQuery()) {
+            try (ResultSet rows = query.executeQuery()) {
                 assertTrue(rows.next());
                 return rows.getTimestamp(1).toInstant();
             }

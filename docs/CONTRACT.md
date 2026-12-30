@@ -1707,7 +1707,9 @@ If the orchestrator logs `Dropping dead letter because PostgreSQL rejected its c
 is no dashboard entry to replay. PostgreSQL reported a data exception (SQLSTATE class 22) or
 a NOT NULL violation (23502) with a null payload. The consumer acknowledges that record once
 and moves on without retrying or republishing it. A connection error or acquisition timeout
-alone cannot trigger this diagnostic. Consumer logs omit record fields and database error details.
+alone cannot trigger this diagnostic. Both diagnostics identify the Kafka topic, partition
+and offset, exception class and SQLSTATE when available. They omit keys, headers, payloads and
+database error messages.
 
 Waiting for PostgreSQL can leave a dead letter unacknowledged past SmallRye's default 60 seconds.
 Only `dlq-in` sets `throttled.unprocessed-record-max-age.ms` to zero. Age alone cannot fail

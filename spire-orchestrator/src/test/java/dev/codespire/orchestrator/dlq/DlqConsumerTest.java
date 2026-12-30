@@ -35,29 +35,17 @@ class DlqConsumerTest {
     }
 
     @Test void retriesTheSameDeliveryUntilStoredThenReturnsItsAck() {
-        var events = new ArrayList<String>();
-        var pending = new ArrayList<DlqInsert>();
-        var delivery = new DlqDelivery(new Coordinates("cs.dlq", 1, 23), new Content("TEST-key")) {
+        List<String> events = new ArrayList<>();
+        List<DlqInsert> pending = new ArrayList<>();
+        DlqDelivery delivery = new DlqDelivery(new Coordinates("cs.dlq", 1, 23), new Content("TEST-key")) {
             @Override public CompletionStage<Void> ack() {
                 events.add("ack");
                 return super.ack();
             }
         };
-        store = entry -> {
-            events.add("attempt");
-            assertSame(attempts.getFirst(), entry);
-            assertEquals(0, delivery.acks);
-            assertEquals(0, delivery.nacks);
-            if (attempts.size() == 1) {
-                throw new IllegalStateException(new SQLException("TEST-secret", "08006"));
-            }
-            if (attempts.size() == 2) {
-                throw new IllegalStateException(new SQLTimeoutException("TEST-acquisition timeout"));
-            }
-            pending.add(entry);
-        };
+        failTwiceBeforeStoring(delivery, events, pending);
         consumer.retryWait = millis -> {
-            assertTrue(millis > 0);
+            assertEquals(5_000L, millis);
             assertEquals(0, delivery.acks);
             assertEquals(0, delivery.nacks);
             assertTrue(pending.isEmpty());
@@ -72,8 +60,24 @@ class DlqConsumerTest {
         assertEquals(0, delivery.nacks);
     }
 
+    private void failTwiceBeforeStoring(DlqDelivery delivery, List<String> events, List<DlqInsert> pending) {
+        store = entry -> {
+            events.add("attempt");
+            assertSame(attempts.getFirst(), entry);
+            assertEquals(0, delivery.acks);
+            assertEquals(0, delivery.nacks);
+            if (attempts.size() == 1) {
+                throw new IllegalStateException(new SQLException("TEST-secret", "08006"));
+            }
+            if (attempts.size() == 2) {
+                throw new IllegalStateException(new SQLTimeoutException("TEST-acquisition timeout"));
+            }
+            pending.add(entry);
+        };
+    }
+
     @Test void interruptedWaitLeavesDeliveryUnsettledForRedelivery() {
-        var delivery = new DlqDelivery(new Coordinates("cs.dlq", 1, 23), new Content("TEST-key"));
+        DlqDelivery delivery = new DlqDelivery(new Coordinates("cs.dlq", 1, 23), new Content("TEST-key"));
         store = entry -> {
             if (attempts.size() == 1) {
                 throw new IllegalStateException("TEST-unavailable");
@@ -81,7 +85,7 @@ class DlqConsumerTest {
         };
         consumer.retryWait = millis -> { throw new InterruptedException(); };
         try {
-            var result = consumer.on(delivery);
+            CompletionStage<Void> result = consumer.on(delivery);
             assertTrue(Thread.currentThread().isInterrupted());
             assertFalse(result.toCompletableFuture().isDone());
         } finally {
@@ -102,7 +106,7 @@ class DlqConsumerTest {
                 throw new IllegalStateException("TEST-unavailable");
             }
         };
-        var waits = new ArrayList<Long>();
+        List<Long> waits = new ArrayList<>();
         consumer.retryWait = millis -> waits.add(millis);
         consumer.on(Message.of("raw")).toCompletableFuture().join();
         assertEquals(101, attempts.size());
@@ -120,7 +124,7 @@ class DlqConsumerTest {
                 throw new IllegalStateException(new SQLException("TEST-secret", "22021"));
             }
         };
-        var waits = new ArrayList<Integer>();
+        List<Integer> waits = new ArrayList<>();
         consumer.retryWait = millis -> waits.add(attempts.size());
         deliver(consumer, new Coordinates("cs.dlq", 1, 23), new Content("TEST-key"));
         assertEquals(List.of(1), waits);
@@ -131,28 +135,43 @@ class DlqConsumerTest {
     }
 
     @Test void followsWrappedJdbcNextExceptions() {
-        var wrapper = new SQLException("TEST-wrapper");
+        SQLException wrapper = new SQLException("TEST-wrapper");
         wrapper.setNextException(new SQLException("TEST-secret", "22001"));
-        assertTrue(DlqConsumer.contentRejected(new IllegalStateException(wrapper), "TEST-data"));
+        assertTrue(DlqConsumer.diagnose(new IllegalStateException(wrapper), "TEST-data").rejected());
     }
 
     @Test void outagesAndAmbiguousFailuresAreNotContentRejections() {
-        var connection = new SQLException("TEST-connection", "08006");
-        assertFalse(DlqConsumer.contentRejected(new IllegalStateException(connection), "TEST-data"));
-        var timeout = new SQLTimeoutException("TEST-acquisition timeout");
-        assertFalse(DlqConsumer.contentRejected(new IllegalStateException(timeout), null));
-        assertFalse(DlqConsumer.contentRejected(new SQLException("TEST-other column", "23502"), "TEST-data"));
-        assertFalse(DlqConsumer.contentRejected(new SQLException("TEST-constraint", "23505"), null));
-        var mixed = new SQLException("TEST-data", "22021");
+        SQLException connection = new SQLException("TEST-connection", "08006");
+        assertFalse(DlqConsumer.diagnose(new IllegalStateException(connection), "TEST-data").rejected());
+        SQLTimeoutException timeout = new SQLTimeoutException("TEST-acquisition timeout");
+        assertFalse(DlqConsumer.diagnose(new IllegalStateException(timeout), null).rejected());
+        assertFalse(DlqConsumer.diagnose(new SQLException("TEST-other column", "23502"), "TEST-data").rejected());
+        assertFalse(DlqConsumer.diagnose(new SQLException("TEST-constraint", "23505"), null).rejected());
+        SQLException mixed = new SQLException("TEST-data", "22021");
         mixed.setNextException(connection);
-        assertFalse(DlqConsumer.contentRejected(mixed, "TEST-data"));
+        assertFalse(DlqConsumer.diagnose(mixed, "TEST-data").rejected());
+    }
+
+    @Test void missingOrMalformedSqlStatesDoNotExposeErrorDetails() {
+        SQLTimeoutException timeout = new SQLTimeoutException("TEST-secret");
+        assertEquals(" exception=java.sql.SQLTimeoutException SQLSTATE=unknown",
+                DlqConsumer.diagnose(new IllegalStateException(timeout), null).details());
+        SQLException invalid = new SQLException("TEST-secret", "TEST-private");
+        assertEquals(" exception=java.sql.SQLException SQLSTATE=unknown",
+                DlqConsumer.diagnose(invalid, null).details());
+    }
+
+    @Test void statelessChainedErrorDoesNotHideConfirmedRejection() {
+        SQLException rejection = new SQLException("TEST-secret", "22001");
+        rejection.setNextException(new SQLException("TEST-wrapper"));
+        assertTrue(DlqConsumer.diagnose(rejection, "TEST-data").rejected());
     }
 
     @Test void redeliveryKeepsThePersistedIdAndReplayFields() {
         deliver(consumer, new Coordinates("cs.dlq", 1, 23), new Content("TEST-key"));
         deliver(consumer, new Coordinates("cs.dlq", 1, 23), new Content("TEST-key"));
 
-        var expected = new DlqInsert(UUID.fromString("61e2d3e9-b647-398f-a15b-0b57f7404d92"),
+        DlqInsert expected = new DlqInsert(UUID.fromString("61e2d3e9-b647-398f-a15b-0b57f7404d92"),
                 "TEST-key", "ReviewGenerated", "cs.results", "último", DlqDelivery.PAYLOAD);
         assertEquals(List.of(expected, expected), attempts);
     }

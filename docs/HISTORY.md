@@ -6204,7 +6204,8 @@ discard decision. No migration is needed. Older rows have random IDs and cannot 
 redeliveries across the upgrade.
 
 PostgreSQL can include the rejected row in an error message. The dead-letter consumer now logs
-only a fixed category and omits the exception. It checks wrapped JDBC causes and chained errors
+the Kafka coordinates, exception class and SQLSTATE without the error message or stack trace.
+It checks wrapped JDBC causes and chained errors
 for data exceptions and null payload violations. It acknowledges a rejected record once and
 continues with the next record. Connection failures and acquisition timeouts have a separate
 storage failure diagnostic.
