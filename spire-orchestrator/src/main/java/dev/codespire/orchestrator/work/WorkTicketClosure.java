@@ -79,9 +79,43 @@ class WorkTicketClosure {
         if (seen == null || !seen.source().enabled() || !(read instanceof WorkSource.Fetch.Found found)
                 || found.ticket() == null || found.ticket().state() != WorkTicket.State.CLOSED
                 || found.ticket().location() == null || !seen.issue().equals(found.ticket().location().ref())) return false;
+        recordClose(seen);
         if (!seen.preparing() && complete(seen, found.ticket(), origin)) return true;
         remember(seen);
         return false;
+    }
+
+    private void recordClose(Binding seen) {
+        if (seen == null) return;
+        QuarkusTransaction.joiningExisting().run(() -> {
+            try (Connection c = dataSource.getConnection(); var ps = c.prepareStatement("""
+                    INSERT INTO work_ticket_close_observation(work_item_id,token)
+                    SELECT id,? FROM work_item WHERE id=? AND generation=? AND source_id=?
+                    ON CONFLICT (work_item_id) DO UPDATE SET token=excluded.token
+                    """)) {
+                WorkItemTransitions.lockItem(c, seen.id());
+                ps.setObject(1, UUID.randomUUID());
+                ps.setString(2, seen.id());
+                ps.setLong(3, seen.generation());
+                ps.setObject(4, seen.source().id());
+                ps.executeUpdate();
+            } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+        });
+    }
+
+    UUID lastClose(String id) {
+        try (Connection c = dataSource.getConnection()) {
+            return lastClose(c, id);
+        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+    }
+
+    static UUID lastClose(Connection c, String id) throws SQLException {
+        try (var ps = c.prepareStatement("SELECT token FROM work_ticket_close_observation WHERE work_item_id=?")) {
+            ps.setString(1, id);
+            try (var rows = ps.executeQuery()) {
+                return rows.next() ? rows.getObject(1, UUID.class) : null;
+            }
+        }
     }
 
     // A revision change during the read warrants another look within this generation.

@@ -24,7 +24,7 @@ An eligible waiting, suspended or stopped item can finish as soon as the tracker
 closure. Active work, open pull requests and uncertain delivery or merge results block
 completion. Intake skips admission and scan recovery when the ticket is closed.
 Re-admitting stopped or externally completed work requires a fresh read that confirms
-the ticket is open. The factory
+the ticket is open. A newer confirmed close invalidates that read, even if the item was already completed. The factory
 keeps earlier decisions in history and sends no merge, close or comment for this completion.
 
 If a confirmed close is blocked, later incremental scans check that ticket again, even

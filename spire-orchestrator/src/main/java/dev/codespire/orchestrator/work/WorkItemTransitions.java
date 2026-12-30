@@ -90,7 +90,7 @@ public class WorkItemTransitions {
     Outcome advance(String id,long expected,Observation observed,boolean readmit,PhaseResult result) {
         var mode = readmit ? WorkRestart.Mode.READMIT : WorkRestart.Mode.RECHECK;
         return phases.advance(new WorkPhaseProgression.Command(id, expected, observed, result,
-                new WorkRestart.Request(null, mode, null)));
+                new WorkRestart.Request(null, mode, null, null)));
     }
 
     /**

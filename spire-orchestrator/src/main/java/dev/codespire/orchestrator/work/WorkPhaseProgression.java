@@ -28,7 +28,7 @@ class WorkPhaseProgression {
         WorkItemEvent item=transitions.require(id);
         if (WorkItemStop.byOperator(item)) return new Outcome(409,"item_not_active",item);
         return advance(new Command(id, -1, transitions.observe(item), Objects.requireNonNull(result),
-                new WorkRestart.Request(null, WorkRestart.Mode.RECHECK, null)));
+                new WorkRestart.Request(null, WorkRestart.Mode.RECHECK, null, null)));
     }
 
     /**
@@ -164,7 +164,8 @@ class WorkPhaseProgression {
         var evidence = observed.evidence();
         if (command.regenerate() && item.draft() == null) return new Outcome(409, "regenerate_unavailable", item);
         if (evidence.failure() != null) return new Outcome(503, evidence.failure(), null, item, evidence.retryAt());
-        if (evidence.state() != WorkTicket.State.OPEN || evidence.ticketDigest() == null
+        if (!Objects.equals(command.request().lastClose(), WorkTicketClosure.lastClose(c, command.id()))
+                || evidence.state() != WorkTicket.State.OPEN || evidence.ticketDigest() == null
                 || !item.issue().ref().equals(evidence.issue().ref()))
             return new Outcome(409, "readmission_requires_open_ticket", item);
         var next = command.regenerate() ? WorkDraftLifecycle.regenerated(step.next()) : step.next().readmit();

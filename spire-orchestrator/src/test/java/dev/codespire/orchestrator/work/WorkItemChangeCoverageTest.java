@@ -186,6 +186,7 @@ class WorkItemChangeCoverageTest {
         exempt.put("work_scan_candidate", ACTION_ONLY);
         exempt.put("work_closure_recheck", ACTION_ONLY);
         exempt.put("work_ticket_open_observation", ACTION_ONLY);
+        exempt.put("work_ticket_close_observation", ACTION_ONLY);
         List.of("work_verify_effect", "work_prepare_effect", "run_worker", "run_worker_hold").forEach(table -> exempt.put(table, QUEUE));
         exempt.put("operator_seen", "accepted staleness: only the display name beside a past decision");
         exempt.put("llm_catalog_state", "not a work-item read: the model catalog is held in memory and swapped on"

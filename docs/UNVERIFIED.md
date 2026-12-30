@@ -4398,3 +4398,5 @@ completed. Try ordinary readmission and regeneration as a viewer and as an admin
 Check refusal during a tracker outage and with a reopened pull request. After restoring
 access and closing the pull request without merging, confirm that the administrator can
 start exactly one generation under the current policy and still see the earlier history.
+
+Verify that a second close during administrator readmission prevents both reuse and regeneration until a fresh open read.

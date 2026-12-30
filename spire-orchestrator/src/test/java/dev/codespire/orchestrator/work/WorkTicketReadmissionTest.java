@@ -15,6 +15,28 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @io.quarkus.test.security.TestSecurity(user="TEST-operator",roles="spire-admin")
 class WorkTicketReadmissionTest extends WorkTicketClosureFixture {
+    @jakarta.inject.Inject WorkPhaseProgression phases;
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = WorkRestart.Mode.class, names = {"READMIT", "REGENERATE"})
+    void aNewerCloseInvalidatesAnOpenReadEvenWithoutAWorkflowChange(WorkRestart.Mode mode) throws Exception {
+        plan("stopped", "gate_expired");
+        assertTrue(close(before()));
+        var pin = allowSpend();
+        policies.save(repository, new WorkPolicyRegistry.Input(2, pin, Map.of(LABEL, pin)));
+        var history = store.history(itemId);
+        var item = store.load(itemId);
+        var request = new WorkRestart.Request(item, mode, Map.of(), closure.lastClose(itemId));
+        var observed = selections.observe(item);
+        assertEquals(WorkTicket.State.OPEN, observed.evidence().state());
+        assertFalse(close(before()));
+        assertEquals(0, count("SELECT count(*) FROM work_closure_recheck WHERE work_item_id=?", itemId));
+        var result = phases.advance(new WorkPhaseProgression.Command(itemId, history.size(), observed, null, request));
+        assertEquals("readmission_requires_open_ticket", result.reason());
+        assertEquals(history, store.history(itemId));
+        readmit(history.size(), Mode.valueOf(mode.name()), 200);
+    }
+
     private enum Mode { READMIT, REGENERATE }
 
     private void readmit(int revision, Mode mode, int status) {

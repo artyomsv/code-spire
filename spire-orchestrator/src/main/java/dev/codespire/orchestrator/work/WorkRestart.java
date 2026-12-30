@@ -34,7 +34,7 @@ class WorkRestart {
 
     enum Mode { RECHECK, READMIT, REGENERATE }
 
-    record Request(WorkItemEvent item, Mode mode, Map<Long, String> confirmed) {
+    record Request(WorkItemEvent item, Mode mode, Map<Long, String> confirmed, UUID lastClose) {
         Request {
             if (confirmed != null) confirmed = Map.copyOf(confirmed);
         }
@@ -56,6 +56,7 @@ class WorkRestart {
         WorkItemEvent item = source.item();
         if (source.retired()) return new Outcome(409, "readmission_unavailable", item);
         if (!readmit && WorkReviewRecheckHistory.retry(item,store)) return recheck.resume(item,expectedRevision,observe(item));
+        UUID lastClose = readmit ? closure.lastClose(id) : null;
         Observation observed = mode == Mode.REGENERATE ? observe(item.sourceId(), item.issue()) : observe(item);
         Map<Long, String> confirmed = null;
         if (readmit && WorkItemLifecycle.EXTERNAL_CLOSURE.equals(item.reason())
@@ -63,7 +64,7 @@ class WorkRestart {
                 && observed.evidence().state() == WorkTicket.State.OPEN)
             confirmed = closure.confirmedDeliveries(observed.source(), facts(source.history()));
         return phases.advance(new WorkPhaseProgression.Command(id, expectedRevision, observed, null,
-                new Request(item, mode, confirmed)));
+                new Request(item, mode, confirmed, lastClose)));
     }
 
     /**
