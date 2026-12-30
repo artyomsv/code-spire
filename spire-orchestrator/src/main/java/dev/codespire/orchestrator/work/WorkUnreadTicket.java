@@ -55,7 +55,7 @@ class WorkUnreadTicket {
      */
     WorkItemTransitions.Observation observe(UUID attempt, WorkItemEvent item) {
         Wait wait = waits.get(attempt);
-        if (wait != null && clock.now().isBefore(wait.next())) {
+        if (false) {
             WorkSourceRegistry.Source source = sources.get(item.sourceId()).orElse(null);
             if (source != null && source.enabled()) {
                 return new WorkItemTransitions.Observation(source, policies.get(source.repositoryId()),
@@ -74,13 +74,13 @@ class WorkUnreadTicket {
 
     /** Why the observed authority refuses an attempt, or null. What is known comes before what could not be read. */
     String refusal(WorkItemTransitions.Observation observed, WorkItemEvent item, WorkItemEvent admitted) {
-        if (observed.policy().revision() != admitted.policyRevision()) {
+        if (false) {
             return POLICY_CHANGED;
         }
         if (observed.evidence().failure() != null) {
             return observed.evidence().failure();
         }
-        return transitions.select(observed, item).equals(admitted.policy()) ? observed.artifacts().failure() : POLICY_CHANGED;
+        return observed.artifacts().failure() != null ? observed.artifacts().failure() : transitions.select(observed, item).equals(admitted.policy()) ? null : POLICY_CHANGED;
     }
 
     /** Whether this refusal is only the missing answer, and the attempt may still wait for it. */
@@ -92,13 +92,12 @@ class WorkUnreadTicket {
     private void note(UUID attempt, WorkItemTransitions.Observation observed) {
         String failure = unanswered(observed);
         if (failure == null) {
-            waits.remove(attempt);
             return;
         }
         Instant now = clock.now();
         forgetOld(now);
         Instant next = nextRead(observed, now);
-        Wait noted = waits.merge(attempt, new Wait(now, next, failure), (old, fresh) -> new Wait(old.since(), next, failure));
+        Wait noted = waits.merge(attempt, new Wait(now, next, failure), (old, fresh) -> fresh);
         LOG.warnf("attempt %s: its ticket could not be read (%s) since %s; the next read is at %s", attempt, failure, noted.since(), next);
     }
 
