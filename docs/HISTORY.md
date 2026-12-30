@@ -6226,55 +6226,6 @@ version against a local fake API, with no paid call (docs/UNVERIFIED.md).
 The catalog reaches an install before the new image does. Until then the Claude Code default for the two new models shows as `medium`,
 and the CLI sends `high`: choose a thinking level for them, or update the image first.
 
-<<<<<<< HEAD
-## One automatic rerun round per pull request head (2026-12-30)
-
-V210 keeps an item's automatic rerun limit across review attempts, including Recheck. V200 rows survive the upgrade.
-Only a recorded attempt that identifies a different pull request excludes an old try on the same item and SHA.
-The winning sweep commits the claim with the wait, checks the live gate and locked state again, then sends.
-A crash in that gap can cost the item its round. Replaying the request could run the same jobs twice.
-
-## Rerun the failed review gate before repair (2026-12-30)
-
-Automatic review now offers the whole settled red gate a rerun before reading repair logs, even when a test failure
-is already located. Summaries count for reruns even when a repair could omit them. The factory checks the requested
-and effective scopes again before dispatch. Conflicts still go straight to the existing merge and repair decision.
-
-## Decide automatic review from settled reruns (2026-12-30)
-
-V211 saves the workflow IDs in each new rerun claim. A sweep can now wait for those workflows after a restart,
-even if the required checks have passed. It rejects failures from older job attempts and checks the gate again
-after reading diagnostics. A recovered job drops out of the repair. Green still uses the skipped review's claim
-and restart path, including the hand-off when the review cannot start.
-
-## Classify failed review checks before repair (2026-12-30)
-
-Automatic review now keeps a cause with each numbered check in the encrypted batch. The reader can
-recognize a dependency transfer failure, a disconnected runner or a job time limit. Only located code
-work starts a checks repair. Confirmed external evidence can establish a summary dependency directly.
-A reported outstanding check still blocks publication.
-
-## Hand infrastructure failures to a person (2026-12-30)
-
-Automatic review now distinguishes confirmed infrastructure failures from checks whose cause is
-unknown. V212 stores safe check identities and causes encrypted with the hand-off attempt, even
-when a recovered test leaves no work to repair. The previous push keeps its failed CI outcome.
-Recheck preserves the rerun limit and the hold on an unpublished build.
-
-## Publish code corrections with confirmed CI failures outstanding (2026-12-30)
-
-Automatic review now validates the whole checks report before allowing a changed checkpoint through
-verification with an external check outstanding. The encrypted round retains that check. A resumed
-build on a different commit cannot use the earlier diagnosis. The push still requires the expected
-branch head and the new commit gets its own CI decision.
-
-## Explain outstanding review checks on the item page (2026-12-30)
-
-The page now identifies checks awaiting human input even when no repair started. Each repair
-keeps its outstanding checks on the reviewed commit and shows when a push awaits fresh CI and review.
-The page matches live waits to the item's event sequence. Withheld names and older records keep
-numbered identifiers. Check reports and raw diagnostics stay private.
-=======
 ## Encrypt new and retained dead letters (V210)
 
 The orchestrator now encrypts the original Kafka value with Tink before inserting it. A UUID binding
@@ -6310,4 +6261,51 @@ Replay waits for Kafka confirmation before marking a pending row replayed. While
 the producer allows 5 seconds for metadata or buffer space and 10 seconds for delivery (5 seconds per
 request). Failures identify the row, topic and exception type. If confirmation is lost
 or the database commit fails, check downstream delivery before retrying to avoid duplicates.
->>>>>>> spire-base-e1fea9303a63fca693e8f12a4761fc9902b705a9
+
+## One automatic rerun round per pull request head (2026-12-30)
+
+V211 keeps an item's automatic rerun limit across review attempts, including Recheck. V200 rows survive the upgrade.
+Only a recorded attempt that identifies a different pull request excludes an old try on the same item and SHA.
+The winning sweep commits the claim with the wait, checks the live gate and locked state again, then sends.
+A crash in that gap can cost the item its round. Replaying the request could run the same jobs twice.
+
+## Rerun the failed review gate before repair (2026-12-30)
+
+Automatic review now offers the whole settled red gate a rerun before reading repair logs, even when a test failure
+is already located. Summaries count for reruns even when a repair could omit them. The factory checks the requested
+and effective scopes again before dispatch. Conflicts still go straight to the existing merge and repair decision.
+
+## Decide automatic review from settled reruns (2026-12-30)
+
+V212 saves the workflow IDs in each new rerun claim. A sweep can now wait for those workflows after a restart,
+even if the required checks have passed. It rejects failures from older job attempts and checks the gate again
+after reading diagnostics. A recovered job drops out of the repair. Green still uses the skipped review's claim
+and restart path, including the hand-off when the review cannot start.
+
+## Classify failed review checks before repair (2026-12-30)
+
+Automatic review now keeps a cause with each numbered check in the encrypted batch. The reader can
+recognize a dependency transfer failure, a disconnected runner or a job time limit. Only located code
+work starts a checks repair. Confirmed external evidence can establish a summary dependency directly.
+A reported outstanding check still blocks publication.
+
+## Hand infrastructure failures to a person (2026-12-30)
+
+Automatic review now distinguishes confirmed infrastructure failures from checks whose cause is
+unknown. V213 stores safe check identities and causes encrypted with the hand-off attempt, even
+when a recovered test leaves no work to repair. The previous push keeps its failed CI outcome.
+Recheck preserves the rerun limit and the hold on an unpublished build.
+
+## Publish code corrections with confirmed CI failures outstanding (2026-12-30)
+
+Automatic review now validates the whole checks report before allowing a changed checkpoint through
+verification with an external check outstanding. The encrypted round retains that check. A resumed
+build on a different commit cannot use the earlier diagnosis. The push still requires the expected
+branch head and the new commit gets its own CI decision.
+
+## Explain outstanding review checks on the item page (2026-12-30)
+
+The page now identifies checks awaiting human input even when no repair started. Each repair
+keeps its outstanding checks on the reviewed commit and shows when a push awaits fresh CI and review.
+The page matches live waits to the item's event sequence. Withheld names and older records keep
+numbered identifiers. Check reports and raw diagnostics stay private.
