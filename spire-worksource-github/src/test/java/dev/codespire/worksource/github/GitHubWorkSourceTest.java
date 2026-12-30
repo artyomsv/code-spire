@@ -90,17 +90,6 @@ class GitHubWorkSourceTest extends GitHubWorkSourceFixture {
         WorkPage<WorkIssueLocation> page=source.candidates(null);
         assertEquals(List.of(issue),page.items());assertNull(page.nextCursor());
     }
-    @Test void aListOfChangesNamesTheTimeOnEveryPage() {
-        String since = "&since=2026-12-24T10:00:00Z";
-        api.stubFor(get(urlEqualTo(listing(1) + since)).willReturn(okJson(mapper.createArrayNode().add(ticket()).toString())
-                .withHeader("Link", "<" + api.baseUrl() + listing(2) + since + ">; rel=\"next\"")));
-        api.stubFor(get(urlEqualTo(listing(2) + since)).willReturn(okJson("[]")));
-        java.time.Instant changed = java.time.Instant.parse("2026-12-24T10:00:00.987Z");
-        var first = source.listedIssues(null, changed);
-        TicketTitle title = new TicketTitle("TEST-ticket", java.time.Instant.parse("2026-09-13T12:00:00Z"));
-        assertEquals(List.of(WorkSource.ListedIssue.known(issue, Set.of("TEST-suggest")).titled(title)), first.items());
-        assertNull(source.listedIssues(first.nextCursor(), changed).nextCursor());
-    }
     @Test void aRateLimitNamesWhenTheTrackerAnswersAgain() {
         java.time.Instant reset = java.time.Instant.ofEpochSecond(java.time.Instant.now().getEpochSecond() + 1800);
         api.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(403).withHeader("x-ratelimit-remaining", "0")

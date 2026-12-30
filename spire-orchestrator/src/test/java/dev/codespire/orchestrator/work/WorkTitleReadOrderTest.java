@@ -40,6 +40,7 @@ class WorkTitleReadOrderTest extends WorkItemTitleFixture {
     WorkScanBatch batch;
     @Inject
     WorkScanRecovery recovery;
+    @jakarta.inject.Inject WorkTicketClosure closure;
 
     @Test
     void aSlowReadOfATicketCannotShowWhatANewerRefusalHid() throws Exception {
@@ -91,6 +92,7 @@ class WorkTitleReadOrderTest extends WorkItemTitleFixture {
         slow.idle = idle;
         slow.batch = batch;
         slow.recovery = recovery;
+        slow.closure = closure;
 
         assertTrue(slow.scan(source));
 

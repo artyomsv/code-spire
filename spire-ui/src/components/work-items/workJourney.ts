@@ -1,3 +1,4 @@
+import { closedCells, externallyClosed } from './externalClosure';
 import { decisionPage, type NextAction } from './workNavigation';
 import type { WorkItemDetail, WorkItemSummary } from '../../api';
 import { actorLabel } from '../actorsApi';
@@ -29,7 +30,7 @@ export type StatusStanding = 'waiting' | 'blocked' | 'running' | 'stopped' | 'fa
 /** `queued` is an active item whose work waits in the line for a build slot (`queuePlace`). */
 export type Standing = StatusStanding | 'queued';
 
-export type Cell = 'done' | `now-${Standing}` | 'later-auto' | 'later-ask' | 'later-off' | 'later-unknown';
+export type Cell = 'visited' | 'done' | `now-${Standing}` | 'later-auto' | 'later-ask' | 'later-off' | 'later-unknown';
 
 export interface Filter {
   id: string;
@@ -104,6 +105,7 @@ export function itemReason(item: Pick<WorkItemRow, 'reason' | 'preparing'> & Pic
 export function rowReason(item: Pick<WorkItemRow, 'workflowStatus' | 'queue' | 'reason' | 'preparationHealth' | 'preparing'>): string {
   const place = queuePlace(item);
   if (place) return queueHint(place);
+  if (externallyClosed(item)) return itemReason(item);
   return itemReason({ ...item, reason: item.preparationHealth?.reason ?? item.reason });
 }
 
@@ -120,10 +122,14 @@ function later(mode: string | undefined): Cell {
   return mode === 'approve' ? 'later-ask' : 'later-auto';
 }
 
+export type JourneyItem = Pick<WorkItemRow, 'phase' | 'workflowStatus' | 'effectiveModes' | 'queue' | 'preparing'>
+  & Partial<Pick<WorkItemDetail, 'reason' | 'generation' | 'events'>>;
+
 /** One cell per phase: done before the current one, the current one with its standing, then who decides the rest. */
-export function journeyCells(item: Pick<WorkItemRow, 'phase' | 'workflowStatus' | 'effectiveModes' | 'queue' | 'preparing'>): Cell[] {
+export function journeyCells(item: JourneyItem): Cell[] {
   const current = phaseIndex(item.phase);
   const state = itemStanding(item);
+  if (externallyClosed(item)) return closedCells(item, JOURNEY, current);
   return JOURNEY.map((phase, index): Cell => {
     if (index < current || state === 'done' && item.workflowStatus === 'completed') return 'done';
     if (index === current) return `now-${state}`;

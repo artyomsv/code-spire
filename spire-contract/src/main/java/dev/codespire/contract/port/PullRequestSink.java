@@ -4,6 +4,7 @@ import dev.codespire.contract.scm.PullRequestRef;
 import dev.codespire.contract.scm.RepoRef;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -125,6 +126,14 @@ public interface PullRequestSink {
     /** Read the current state by the number returned by a successful write, even after branch reuse. */
     default Optional<Proposal> readProposal(RepoRef repo, long number) {
         return Optional.empty();
+    }
+
+    int MAX_PROPOSALS_PER_READ = 50;
+
+    /** One forge request for up to {@link #MAX_PROPOSALS_PER_READ} proposals. Only confirmed closed, unmerged numbers and URLs count.
+     * The caller must match the entire result against the expected deliveries. */
+    default Map<Long, String> closedProposals(RepoRef repo, List<Long> numbers) {
+        return Map.of();
     }
 
     enum ProposalState { OPEN, CLOSED, MERGED }

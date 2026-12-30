@@ -38,6 +38,20 @@ public class WorkGateAnswers {
     @Inject WorkVerifyHistory verifyHistory;
     @Inject WorkPreparationSweep branches;
 
+    /** Expiry can only act on the current gate in the locked history. */
+    void expire(Connection c, List<EventEnvelope> history, UUID gateId) throws SQLException, IOException {
+        var item = (WorkItemEvent) history.getLast().payload();
+        WorkGate gate = item.gate();
+        if (gate == null || !gate.id().equals(gateId) || !"OPEN".equals(gate.state())
+                || gate.expiresAt() == null || clock.now().isBefore(gate.expiresAt())) return;
+        transitions.decide(c, new Decision(history, expired(item, gate), "gate-expiry:" + gateId));
+    }
+
+    private static WorkItemEvent expired(WorkItemEvent item, WorkGate gate) {
+        return WorkItemTransitions.state(item, "stopped", "gate_expired", "WORK_ITEM_REFUSED",
+                gate.resolve("EXPIRED", null, null, null), item.progress().reserve(false));
+    }
+
     Outcome answer(ResolveGate command, Measured measured, WorkActivityPoller.Interval interval) {
         String id = transitions.gateItem(command.gateId());
         // Here and not under the lock, because this can ask a build store over the network. The gate stays open.
@@ -100,13 +114,13 @@ public class WorkGateAnswers {
     }
 
     private Outcome apply(Connection c, Locked answer) throws SQLException, IOException {
-        WorkGate gate = WorkItemTransitions.gateFromHistory(answer.history(), answer.command().gateId());
+        WorkGate gate = WorkGateHistory.read(answer.history(), answer.command().gateId());
         Outcome refused = checkCommand(answer, gate);
         if (refused != null) return refused;
         WorkItemEvent current = answer.current();
         Instant now = clock.now();
         if (!now.isBefore(gate.expiresAt()))
-            return persistRefusal(c, answer, transitions.expire(current, gate));
+            return persistRefusal(c, answer, expired(current, gate));
         WorkItemTransitions.Observation observed = answer.observed();
         if (observed.evidence().failure() != null) return new Outcome(503, observed.evidence().failure(), current);
         if ("artifacts_unavailable".equals(observed.artifacts().failure()))

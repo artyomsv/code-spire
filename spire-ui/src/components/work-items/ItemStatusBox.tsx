@@ -58,7 +58,7 @@ interface Props {
  * open, a decision that waits must stay in sight.
  */
 export default function ItemStatusBox({ item, actions }: Props) {
-  const cell = journeyCells(item).find(value => value.startsWith('now-'));
+  const cell = item.workflowStatus === 'completed' ? undefined : journeyCells(item).find(value => value.startsWith('now-'));
   const state = cell === 'now-waiting' ? 'missing' : cell ? stepState(cell) : 'done';
   const isReviewing = item.phase === 'review' && item.workflowStatus === 'active';
   // Read whichever step is open: this box must not change its words when a person opens another step.

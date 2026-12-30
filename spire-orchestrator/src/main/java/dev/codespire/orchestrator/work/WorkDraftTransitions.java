@@ -38,6 +38,7 @@ public class WorkDraftTransitions {
 
     @Inject WorkItemTransitions transitions;
     @Inject WorkClock clock;
+    @Inject WorkRestart restart;
     @Inject WorkItemStore store;
     @Inject WorkItemArtifacts artifacts;
     @Inject WorkDraftComments comments;
@@ -274,22 +275,7 @@ public class WorkDraftTransitions {
      * new generation enters intake at once and parks where the draft sweep looks (decision 10).
      */
     WorkItemTransitions.Outcome regenerate(String id, long expectedRevision) {
-        var source = transitions.sourceState(id);
-        WorkItemEvent reference = source.item();
-        if (source.retired()) return new WorkItemTransitions.Outcome(409, "readmission_unavailable", reference);
-        WorkItemTransitions.Observation observed = transitions.observe(reference.sourceId(), reference.issue());
-        return transitions.underLock(id, (c, history, item) -> {
-            if (!transitions.current(c, observed)) return new WorkItemTransitions.Outcome(503, "authority_changed_during_read", item);
-            if (history.size() != expectedRevision) return new WorkItemTransitions.Outcome(409, "work_item_changed", item);
-            WorkItemTransitions.Outcome refused = WorkReadmission.readmitRefusal(c, history, item);
-            if (refused != null) return refused;
-            if (item.draft() == null) return new WorkItemTransitions.Outcome(409, "regenerate_unavailable", item);
-            if (observed.evidence().failure() != null) return new WorkItemTransitions.Outcome(503, observed.evidence().failure(), item);
-            WorkItemEvent checked = item.decision(observed.policy().revision(), WorkItemTransitions.authority(observed.source()),
-                    transitions.select(observed, null), item.phase(), item.workflowStatus(), item.reason(), "POLICY_CHECKED", item.gate(), item.progress());
-            WorkItemEvent next = WorkDraftLifecycle.regenerated(checked);
-            return transitions.enterRegenerated(c, history, next, "regenerate:" + UUID.randomUUID());
-        });
+        return restart.regenerate(id, expectedRevision);
     }
 
     /** The one automatic retry: a new attempt, whose effect row carries the refused attempt and the error, encrypted. */

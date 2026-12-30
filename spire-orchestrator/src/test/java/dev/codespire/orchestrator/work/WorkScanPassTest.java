@@ -1,17 +1,100 @@
 package dev.codespire.orchestrator.work;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.codespire.orchestrator.repository.RepositoryInput;
+import dev.codespire.worksource.WorkSourceType;
 import io.quarkus.test.junit.QuarkusTest;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** What one pass lists, when its time moves on, and that nothing it skipped is lost (artyomsv/code-spire#638). */
 @QuarkusTest
-class WorkScanPassTest extends WorkScanFixture {
+class WorkScanPassTest extends WorkTicketClosureFixture {
+    @Test
+    void unlistedTicketKeepsItsDecisionThroughAWaitAndFailedReads() throws Exception {
+        var waiting = plan("waiting_approval", "approval_required");
+        lists();
+        forge.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(429).withHeader("Retry-After", "1200")));
+        forge.resetRequests();
+
+        assertFalse(scanner.scan(source));
+        assertFalse(scanner.scan(source));
+        assertEquals(1, reads(path));
+        assertEquals(1, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND closure_only AND failures=0", source));
+        execute("UPDATE work_source SET scan_resume_at=NULL WHERE id=?", source);
+        forge.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(503)));
+        for (int attempt = 0; attempt < 3; attempt++) assertFalse(scanner.scan(source));
+        assertEquals(4, reads(path));
+        assertEquals(1, reads(list(1)));
+        assertEquals(waiting, store.load(itemId));
+        assertNull(time("scan_watermark"));
+        assertNull(time("scan_full_at"));
+
+        forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(ticket().put("state", "closed").toString())));
+        assertTrue(scanner.scan(source));
+        assertEquals(5, reads(path));
+        assertEquals(2, reads(list(1)));
+        assertNotNull(time("scan_full_at"));
+        assertEquals("ticket_closed_externally", store.load(itemId).reason());
+        assertEquals("SUPERSEDED", selections.gateFromHistory(itemId, waiting.gate().id()).state());
+    }
+
+    @Test
+    void deniedUnlistedReadHidesTheTitleAndChargesTheAccessProbe() throws Exception {
+        var prior = plan("awaiting_input", "plan_invalid");
+        lists();
+        forge.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(404)));
+        forge.resetRequests();
+
+        assertFalse(scanner.scan(source));
+
+        assertEquals(1, reads(path));
+        assertEquals(2, reads(list(1)));
+        assertEquals(4, forge.getAllServeEvents().size());
+        assertEquals(4, count("SELECT scan_spent FROM work_source WHERE id=?", source));
+        assertEquals(prior, store.load(itemId));
+        try (var c = dataSource.getConnection()) {
+            assertTrue(titles.read(c, java.util.List.of(itemId)).isEmpty());
+        }
+        assertNull(time("scan_full_at"));
+    }
+
+    @Test
+    void anotherSourceWithTheSameIssueIdHasIndependentCoverage() throws Exception {
+        String slug = "TEST-" + UUID.randomUUID();
+        String otherScope = "TEST-work/" + slug;
+        String repo = "/repos/" + otherScope;
+        UUID otherRepo = repositories.create(new RepositoryInput("github", forge.baseUrl(), "TEST-work", slug,
+                true, null, account)).id();
+        extraRepositories.add(otherRepo);
+        forge.stubFor(get(urlEqualTo(repo)).willReturn(okJson(mapper.createObjectNode().put("id", 20002)
+                .put("full_name", otherScope).put("html_url", forge.baseUrl() + "/" + otherScope).toString())));
+        UUID other = administration.create(new WorkSourceAdministration.Input(slug, WorkSourceType.GITHUB,
+                forge.baseUrl(), otherScope, otherRepo, account, true)).id();
+        var pin = new WorkPolicyRegistry.Pin(profile, 1);
+        policies.save(otherRepo, new WorkPolicyRegistry.Input(0, pin, java.util.Map.of(LABEL, pin)));
+        var closed = ticket().put("repository_url", forge.baseUrl() + repo)
+                .put("html_url", forge.baseUrl() + "/" + otherScope + "/issues/42").put("state", "closed");
+        forge.stubFor(get(urlEqualTo(list(1).replace(scope, otherScope))).willReturn(okJson(array(closed).toString())));
+        forge.stubFor(get(urlEqualTo(repo + "/issues/42")).willReturn(okJson(closed.toString())));
+        listsWithNext(1, ticket());
+        forge.stubFor(get(urlEqualTo(list(2))).willReturn(okJson("[]")));
+        forge.resetRequests();
+
+        assertTrue(scanner.scan(source));
+        assertTrue(scanner.scan(other));
+        assertEquals(1, reads(repo + "/issues/42"));
+        assertEquals(1, count("SELECT count(*) FROM work_scan_seen WHERE source_id=?", source));
+        assertTrue(scanner.scan(source));
+        assertEquals(2, reads(path));
+        assertEquals(0, count("SELECT count(*) FROM work_scan_seen WHERE source_id=?", source));
+    }
+
     @Test
     void theNextPassAsksFromTheStartOfTheLastOneLessTheOverlap() throws Exception {
         lists();

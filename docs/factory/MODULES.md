@@ -297,6 +297,31 @@ records, `WorkIssueRef`, `WorkIssueLocation`, `WorkTicket`, `WorkPage`, `LabelEv
 JDK-only and Apache-2.0; build purity checks reject framework imports. `WorkTicket` is transient
 tracker content. Durable workflow events and the pure lifecycle/policy are in `spire-contract`.
 
+**Ticket state.** Use `WorkTicket.state()` from a successful `Fetch.Found` for the requested
+stable issue in the configured scope. `trackerStatus` keeps the tracker's original text for
+display and provider-specific transition checks. GitHub maps `open` and GitLab maps `opened`
+to `OPEN`. Both map `closed` to `CLOSED`. Jira reads `fields.status.statusCategory.key`,
+mapping `done` to `CLOSED` and `new` or `indeterminate` to `OPEN`, regardless of the status name.
+Missing or unrecognized state and legacy constructors give `UNKNOWN`. A failed read, a
+mismatched identity or absence from a listing provides no evidence of closure.
+
+For an existing item, `WorkTicketClosure.beforeRead` binds the source, policy revision, stable
+ticket identity, item revision and generation before the tracker request. On a matching
+`Fetch.Found` with state `CLOSED`, `reconcile` checks the binding under the authority and item
+locks. Only `awaiting_input`, `waiting_approval`, `suspended`, `stopped`, `failed` and
+`capability_unavailable` qualify. The closure check reads each distinct delivered pull request from
+history through `PullRequestSink.readProposal` outside the transaction. Only a matching
+number and URL with a closed, unmerged result qualify. Under the item lock,
+`WorkClosureSafety` checks the current generation's attempts, runs and effects, restart
+closures, review activity and merge observations. Stop can leave an attempt marked
+started after its worker has finished. The effect and run must establish that it has
+settled. A stopped review can retain its observer attempt once the pull request is closed.
+
+`TICKET_CLOSED_EXTERNALLY` records `completed` with reason `ticket_closed_externally`.
+The transaction releases the slot, supersedes open decisions and keeps the phase, attempts,
+draft and preparation. It schedules no execution or ticket writes. Label and policy
+observations leave the completion intact. This operation is separate from admission and land.
+
 `spire-worksource-github`, `spire-worksource-gitlab` and `spire-worksource-jira` are Apache-2.0
 reference arms. Each reuses its existing context client and API connection configuration; the
 distinct `PinnedJsonWriter` shares pinned transport and authentication without granting writes
@@ -317,14 +342,52 @@ label that is refused, for its person or its missing applier, does: the item is 
 reads why. The scanner and signed deliveries still use two matching issue reads around the
 paginated label audit for admission. List data alone cannot authorize work.
 
+Incremental discovery includes closed tickets. GitHub uses `state=all` on every page with
+`since` and keeps `state=open` for full discovery. It filters pull requests in both cases.
+GitLab pairs `state=all` with `updated_after`. Jira filters by project and update time across
+all status categories. Even when the last mapped label disappeared, a listed item gets the
+same current ticket read as a signed notification. A closed ticket costs one ticket read
+and skips the label audit, admission and recovery. The scanner checks closure before
+checkpointing so proposal reads hold no checkpoint locks. A replay sees the new revision.
+
 **A pass asks for changes** (`WorkScanPass`). `WorkSource.listedIssues(cursor, since)` lists the tickets that
 changed since the last complete pass began, less ten minutes. The time moves only at the end of a pass
 that read everything it had to: a crash, a failed read, a label audit that did not answer or a
 ticket set aside after three failures leaves it where it was. Another policy, account or allowlist, a
 person's "scan now" and six hours are each followed by a full pass. A "scan now" during a pass gets its own full pass
-after it. An item that a failed tracker read stopped is read again on each pass until a read answers, because its ticket did
-not change and no list names it, a full list included when the ticket is closed (`WorkScanBatch.addStopped`). The good read then
-moves the item on through the same transition as a recheck (`WorkScanRecovery`). Such a ticket gets one try per pass and holds
+after it.
+
+**Full passes check unlisted work.** Each page stages listed candidates once per source and stable
+issue ID. Removing a candidate records that ID in `work_scan_seen` in the same transaction. The
+next page skips those IDs, even after a restart. The last page, including an empty one, also stages
+the remaining items stopped by a failed tracker read. A full pass adds every other unfinished item
+except ignored and left-out items. Incremental passes skip that extra work. The last checkpoint
+clears the IDs and ends the pass. Starting a new pass also clears any old IDs.
+
+**Blocked closures get another read.** A matching closed ticket that cannot complete its
+item leaves one request in `work_closure_recheck` per source, item and generation (V206).
+The last page of an incremental pass adds these requests, even on an empty list. Listed
+and recovery reads take precedence. A full pass covers the same tickets independently.
+Each check reads the current ticket and repeats the eligibility and delivery checks.
+An unavailable read or uncertain delivery leaves the request for another try.
+
+An open read removes only the request token it saw before contacting the tracker.
+Completion, retirement, exclusion and a new generation discard requests in the item
+transaction. A paused candidate staged solely for that token skips the read if the
+request has since changed or disappeared.
+
+A closed ticket costs one ticket request. An open listed or recovery ticket costs two ticket
+requests plus the label audit pages. The first read checks closure too. An unlisted ticket checked
+only for closure costs one request even when open and cannot authorize admission. These costs
+exclude the page list and project checks, recovery artifacts and a possible extra list request
+after access loss. The same ticket reads check title access. A title round can move queued closure
+checks forward when a long page spans budget windows. A rate limit preserves the candidate and
+its tries. Three failed listed or closure-only reads leave the pass incomplete.
+
+For an open ticket, `WorkScanRecovery` reuses the scan's evidence after
+the label receipt and candidate removal commit together. Only the candidate's own policy
+events may intervene between the original revision and recovery. A newer stop waits for
+a fresh read. An unlisted recovery ticket gets one try per pass and holds
 neither the time nor the health: it may be gone for good. A pass that ended normally then checks the titles of 3 tickets that it did not
 return (`WorkTitleRecheck`), inside the same request budget. A round
 that had no room, or whose pass is still open or failed, goes before a scan when a new window begins or the last round is five minutes ago. Outside the scan, a label audit that did not answer is a tracker that did

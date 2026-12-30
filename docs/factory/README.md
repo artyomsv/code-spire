@@ -10,6 +10,62 @@
 > [`../HISTORY.md`](../HISTORY.md). **Read a design claim here against the code before relying on**
 > **it** — this directory was written before any of it existed.
 
+## When a ticket closes outside the factory
+
+In **Work items → Finished**, the list and detail show **Completed** and “The ticket was closed outside the factory.”
+The last phase shows where work ended. Completion here says nothing about delivery or a merge.
+Open **Full history** to see earlier outcomes. An unanswered decision moves to **Past decisions**
+as **superseded**. An expired decision stays expired. The item leaves **Needs you** or **Stopped**,
+and its approval alert clears from the bell. These updates arrive without a page reload.
+Neither **Resume** nor **Raise limits** is available.
+
+GitHub and GitLab issue webhooks prompt a fresh ticket read even when no label changed.
+An eligible waiting, suspended or stopped item can finish as soon as the tracker confirms
+closure. Active work, open pull requests and uncertain delivery or merge results block
+completion. Intake skips admission and scan recovery when the ticket is closed.
+Re-admitting stopped or externally completed work requires a fresh read that confirms
+the ticket is open. A newer confirmed close invalidates that read, even if the item was already completed. The factory
+keeps earlier decisions in history and sends no merge, close or comment for this completion.
+
+If a confirmed close is blocked, later incremental scans check that ticket again, even
+when the tracker reports no changes. Once the work settles or the pull request closes
+without merging, the ticket must still be closed to finish the item. A merge follows
+the usual land rule. Reopening cancels the pending check. Full scans also check unfinished
+items that discovery omitted, including tickets whose close notification never arrived.
+For long pull request histories, the scan moves on to other tickets first. A retry reads the
+ticket again and checks up to 50 pull requests per forge request. After a pause it starts
+from the first pull request, since an earlier one may have reopened. If the whole history
+cannot fit in one fresh scan window even in batches, the item stays pending and the scan moves on.
+
+A delayed notification after reopening uses the current ticket state. If the tracker
+cannot confirm the state, the decision stays in place. After restoring access, redeliver
+the issue notification to request another read. Deletion and transfer follow the existing
+retirement rules.
+
+## Re-admit an item after an external ticket closure
+
+Reopening the ticket or changing its labels leaves the completed generation in history.
+To start work again, an administrator must reopen the ticket in the tracker, check that
+its labels still authorize work under the current policy and verify that any previous
+pull requests are closed without a merge.
+
+Open the completed item under **Finished** and choose **Re-admit under current policy**.
+The factory checks the ticket again. If the tracker cannot confirm it is open, the
+completed item stays in place.
+
+To use the API instead, follow these steps.
+
+1. Read `GET /api/work-items/{id}` and check that the reason is `ticket_closed_externally`.
+   Copy the current `revision`.
+2. As a signed-in administrator, send `POST /api/work-items/{id}/resume` with a JSON body
+   such as `{"expectedRevision":17,"readmit":true}`. Replace `17` with the revision you read.
+   For a generated item, add `"regenerate":true` to write the specification and plan again.
+   Otherwise the usual rules for reusing approved work apply.
+3. Check the new generation and its policy in **Work items**. **Full history** keeps
+   the earlier completion and decisions. If the revision changed, review the item again
+   before retrying. If the tracker or forge cannot confirm the required state, wait
+   until it can. The completed generation stays in place.
+
 ## Stop a stranded work item
 
 As an administrator, open **Work items** and select the item. Enter why work should end

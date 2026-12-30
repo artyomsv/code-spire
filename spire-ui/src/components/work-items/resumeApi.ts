@@ -1,3 +1,5 @@
+import { throwResponse } from '../../apiError';
+import type { WorkItemSummary } from './workItemTypes';
 import { apiFetch } from '../../auth';
 import { workReason } from './workReasons';
 import type { WorkItemOutcome } from '../../api';
@@ -48,6 +50,22 @@ export interface ResumePreview {
   costNote: string;
   repairs?: { spent: number; maximum: number };
   choices: ResumeOption[];
+}
+
+/** Leave other error bodies intact for the standard API error handler. */
+async function checkReadmission(response: Response): Promise<void> {
+  if (response.status !== 409) return;
+  const refusal = await response.clone().json().catch(() => null);
+  if (refusal?.reason === 'readmission_requires_open_ticket') throw new Error(workReason(refusal.reason));
+}
+
+/** `regenerate` with `readmit` writes a generated item's specification and plan again instead of reusing them (M4 slice 3, A7). */
+export async function resumeWorkItem(item: WorkItemSummary, readmit: boolean, note?: string, regenerate?: boolean): Promise<WorkItemOutcome> {
+  const response = await apiFetch(`/api/work-items/${encodeURIComponent(item.id)}/resume`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expectedRevision: item.revision, readmit, note, regenerate }) });
+  if (readmit) await checkReadmission(response);
+  if (!response.ok) return throwResponse(response, 'The work item could not continue; refresh its current policy');
+  return response.json();
 }
 
 async function read<T>(response: Response): Promise<T> {
