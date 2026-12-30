@@ -2,6 +2,7 @@ package dev.codespire.runtime.k8s;
 
 import static dev.codespire.runtime.k8s.RecordedRegistry.BASE;
 import static dev.codespire.runtime.k8s.RecordedRegistry.CONFIG_DIGEST;
+import static dev.codespire.runtime.k8s.RecordedRegistry.REPOSITORY;
 import static dev.codespire.runtime.k8s.RecordedRegistry.TAG;
 import static dev.codespire.runtime.k8s.RecordedRegistry.reply;
 import static dev.codespire.runtime.k8s.RecordedRegistry.resource;
