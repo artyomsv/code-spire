@@ -827,8 +827,9 @@ trigger drops the review's rows in the same statement.
 `counted_at` TIMESTAMPTZ, PK all three. One row per bot answer counted as a turn, written in the same statement that
 raises `review_thread.turn_count`, so a resent or replayed `FollowUpPosted` (A, B, A) never counts an answer twice.
 V110 records each thread's last answer counted before the table existed, and **V111** every earlier one, from the
-answer's own `review_thread` row (`root_ref`). **V112** treats every `FollowUpPosted` still pending in `dlq_entry` as
-counted, since one that failed between the count and its row is named nowhere: its replay counts nothing.
+answer's own `review_thread` row (`root_ref`). **V112** files a receipt under the conversation root for a pending
+`FollowUpPosted` with all three identifiers, skipping invalid JSON. It treats the answer as counted because a
+failure between the count and its row leaves no evidence. Replaying that answer counts nothing.
 Which other old answers may already be in the count is named nowhere, so the boundary is on the event: a
 `FollowUpPosted` emitted since the receipts exist says `countsTurn` and is counted once (`bumpTurn`); one recorded
 before them does not, and is filed here without a count or a change of `last_comment_id` (`fileAnswer`), whatever path
@@ -839,11 +840,12 @@ greatest-answer-id cutoff, which the greatest surviving id could not establish; 
 Tink ciphertext bound to `dlq-entry:<canonical UUID>:payload` and set `payload_encrypted BOOLEAN NOT NULL`
 to true. V205 marks existing rows false, then drops the default. Only the startup migration reads
 false rows as plaintext. In UUID order it locks up to 100 rows per transaction across all statuses and
-replaces each payload, identifiers and flag together, preserving both timestamps. Inspection and replay
-reject any remaining false row.
+replaces each payload, identifiers and flag together. It preserves the UUID, routing, reason, status and both
+timestamps. Inspection and replay reject any remaining false row.
 The UUID, Kafka key, message type, original topic, reason, status and timestamps remain readable.
-For new and migrated `FollowUpPosted` messages, nullable TEXT columns `review_id`, `thread_ref` and `comment_id` hold
-usable strings from `reviewId`, `threadRef.value` and `commentId` independently. Legacy rows start with nulls.
+Before encryption of a `FollowUpPosted`, the orchestrator extracts `reviewId`, `threadRef.value` and `commentId`
+independently into nullable TEXT columns `review_id`, `thread_ref` and `comment_id`. Missing or unusable
+identifiers stay null. Invalid JSON still gets encrypted. The sweep uses the stored `message_type`.
 For pending follow-ups, left join `review_thread` on review and thread and use `COALESCE(t.root_ref, d.thread_ref)`
 for the receipt thread. V112 still runs on plaintext before V205. No new lookup needs to parse the payload.
 

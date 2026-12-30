@@ -6194,12 +6194,27 @@ The orchestrator now encrypts the original Kafka value with Tink before insertin
 prevents swapping ciphertext between rows. Separate follow-up identifiers keep the V112 conversation
 root lookup possible without searching message bodies. V15 and V112 are unchanged.
 
-Stop every old orchestrator before upgrading. V205 requires an explicit format on insert, and old
-consumers acknowledge failed inserts. After Flyway, the orchestrator encrypts pending, replayed and
-discarded values before messaging starts. Each batch commits independently. A failure rolls back the
-current batch and stops startup. Correct the problem and restart with the same Tink keyset. Completed
-rows are skipped. Verify that the following query returns zero without displaying any payloads.
+**Upgrade procedure**
+
+1. Stop every old orchestrator and keep old writers offline. V205 drops the default for
+   `payload_encrypted`. Old writers omit this required flag and acknowledge failed inserts, losing messages.
+2. Start the upgraded orchestrator with the existing Tink keyset. Let Flyway run in order. On upgrades
+   crossing V112, it reads pending plaintext `FollowUpPosted` messages to file conversation-root receipts
+   and skips invalid JSON. V205 then marks all retained rows as legacy. Flyway alone leaves them in plaintext.
+3. Allow startup to finish before serving traffic. Before scheduling and messaging start, the sweep
+   encrypts pending, replayed and discarded values in batches of up to 100 and checks for zero legacy rows.
+   A failed batch rolls back and stops startup. After a failure or interruption, check the database and
+   Tink configuration, correct the cause and restart with the same keyset. Committed batches are skipped.
+4. Verify completion without displaying payloads. The following count must be zero.
 
 ```sql
 SELECT count(*) FROM dlq_entry WHERE payload_encrypted IS FALSE;
 ```
+
+Only an operator may authorize disposal of legacy messages instead of migration. Disposal must remove
+the plaintext rows. Marking them `discarded` leaves the payload intact. Historical backups are unchanged.
+
+In a controlled environment, use a safe synthetic message for the
+[administrator inspection and replay checks](UNVERIFIED.md#dead-letter-encryption-v205).
+Replay waits for Kafka confirmation before marking a pending row replayed. If confirmation is lost
+or the database commit fails, check downstream delivery before retrying to avoid duplicates.

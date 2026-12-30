@@ -294,31 +294,36 @@ A second Docker host (deploy/README.md, "A second Docker host") moves the bounda
   + **broker disk/volume encryption** (a
   documented deployment requirement) + SASL/mTLS transport. Escalation path if ever needed: findings
   behind an encrypted blob ref instead of inline.
-- **Dead letters in PostgreSQL (V205).** The orchestrator encrypts each new Kafka value as received in UTF-8,
-  including invalid JSON, with Tink AES-256-GCM and associated data `dlq-entry:<canonical UUID>:payload`.
-  The Kafka key, reason header, type, topic, status, timestamps and follow-up identifiers remain readable.
-  Only `spire-admin` can inspect decrypted messages, replay or discard them. Authentication failure stops the
-  read. If encryption fails, the consumer logs a generic error and acknowledges the record without saving it
-  or sending it back to the queue. Kafka retention and broker protection are unchanged.
-  **Stop all old orchestrators before V205.** Old writers omit the required format flag and would drop
-  messages on insert failure. Rows marked `payload_encrypted = false` still hold legacy plaintext.
-  After Flyway, startup encrypts those rows in batches before messaging starts. If a batch fails,
-  correct the cause and restart with the same keyset. Check that
-  `SELECT count(*) FROM dlq_entry WHERE payload_encrypted IS FALSE` returns zero.
-  Replay and discard change status only and leave the stored value intact.
+- **Dead letters in PostgreSQL (V205).** Before insert, the orchestrator's `EncryptionService` encrypts the
+  original UTF-8 value with Tink AES-256-GCM, including unknown types and malformed JSON. Associated data
+  is `dlq-entry:<canonical UUID>:payload`, using the row's lowercase, hyphenated UUID. The UUID, Kafka key,
+  message type, original topic, reason header, follow-up identifiers, status and timestamps remain readable.
+  If encryption or storage fails, the consumer logs a generic error and acknowledges the record. The message
+  is lost from the database queue. There is no plaintext fallback or return to `cs.dlq`.
+- **Administrator access.** Only `spire-admin` can list, replay or discard entries. `GET /api/dlq` returns
+  decrypted pending messages newest first. Use `?pending=false` for all statuses. If Tink cannot authenticate a
+  value, the entire listing that includes it fails. Replay stops before publication and leaves the entry
+  pending. Errors omit the payload and key material. Discard by UUID and the attention panel's pending
+  count and newest timestamp work without decryption. Replay and discard update status and `updated_at`
+  while retaining the ciphertext.
+- **Upgrade boundary.** Stop all old orchestrators before V205. Follow the
+  [upgrade procedure](HISTORY.md#encrypt-new-and-retained-dead-letters-v205) to verify that the startup
+  sweep has replaced every legacy plaintext value. This protects the PostgreSQL payload column only.
+  Kafka records still depend on broker protections and retention. Historical backups may still contain
+  plaintext and must remain protected under their own retention policy.
 - **Harness reviews put the assembled context on the bus, and a dead letter keeps it (ADR-050, step 6).** The API
   path keeps context text (issue bodies, Confluence pages, code definitions) in the object store, encrypted, and
   sends only its `contextRef`. A harness review cannot: its agent reads the context as a file, so
   `HarnessReviewPrepared` (`cs.results`) and `ExecuteReviewRun` (`cs.review-runs`) carry the rendered `context.md`
   and `prior-findings.md` inline, and `FinishHarnessReview` (`cs.commands`) carries the agent's answer. On the bus
-  these records use the broker protections above. New dead letters retain this content encrypted in
-  `dlq_entry.payload`. Pre-upgrade copies remain readable in plaintext until migrated. The prepared numbering of the prior
+  these records use the broker protections above. PostgreSQL retains dead-lettered context, prior findings
+  and answers encrypted, including legacy copies after the startup sweep. The prepared numbering of the prior
   findings, the finished outcome, the declined findings, the API path's stored review result and its reconcile
   outcome are stored in the review worker's `comment_idempotency` sealed with Tink, AAD `review_id|commit|anchor_key`
   (`SealedPayloads`, artyomsv/code-spire#529); rows written before that are sealed by a sweep once they are a day old. Since step 7 a reply on a harness adds `PrepareHarnessReply`,
   `HarnessReplyPrepared` (its `thread.md`, on `cs.results`) and `PostHarnessReply` (the answer, on `cs.commands`),
-  which carry finding and thread text as `AnswerFollowUp` and `FollowUpGenerated` already do; a dead-lettered copy
-  rests in `dlq_entry.payload` the same way.
+  which carry finding and thread text as `AnswerFollowUp` and `FollowUpGenerated` already do. The same
+  PostgreSQL encryption and retention apply to dead-lettered replies, including discarded answers.
 
 ## Secrets
 
