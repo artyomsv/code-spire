@@ -42,7 +42,11 @@ class WorkItemListQuery {
             (workflow_status = 'awaiting_input'
              AND (preparation_mode = 'composed' AND phase = 'spec' AND reason = 'specification_required'
                   OR preparation_mode = 'generated' AND (phase = 'spec' AND reason = 'specification_to_write'
-                                                         OR phase = 'plan' AND reason = 'plan_to_write'))
+                                                         OR phase = 'plan' AND reason = 'plan_to_write'
+                  OR reason = 'draft_retry_pending' AND EXISTS (
+                      SELECT 1 FROM work_prepare_effect e WHERE e.work_item_id = work_item.id
+                         AND e.generation = work_item.generation AND e.kind = upper(work_item.phase)
+                         AND e.retry_revision = work_item.revision AND e.retry_at IS NOT NULL)))
              AND NOT EXISTS (SELECT 1 FROM work_item_preparation_attempt a
                               WHERE a.work_item_id = work_item.id AND a.generation = work_item.generation
                                 AND a.attempts > 0))""";

@@ -43,7 +43,8 @@ class WorkDraftFailureIT extends WorkPlanRunFixture {
         RunFailed failed = failure(runId, raw, !eligible);
         saga.on(failed);
         var parked = store.load(id);
-        assertState(parked, phase, "awaiting_input", "draft_run_failed");
+        assertState(parked, phase, "awaiting_input", eligible ? "draft_retry_pending" : "draft_run_failed");
+        assertEquals(eligible, resource.get(id).preparing());
         assertEquals(calls + 1, parked.progress().calls());
         assertEquals("completed", parked.progress().attemptState());
         assertOutcome(runId, normalized, eligible, "done");

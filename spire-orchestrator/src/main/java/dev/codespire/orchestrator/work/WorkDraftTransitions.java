@@ -117,7 +117,15 @@ public class WorkDraftTransitions {
                 || !phase.equals(item.phase()))
             return late(locked, result);
         if (result.result() instanceof RunWorkArtifact artifact) return artifact(locked, result, artifact.text());
-        return decided(locked, WorkDraftLifecycle.runFailed(item, result.usage()), "draft-failed:" + attempt);
+        boolean transientFailure = result.result() instanceof RunResult.RunFailed failed
+                && RunFailurePolicy.classify(failed.cause()).transientFailure();
+        int starts = transientFailure ? WorkDraftRetries.starts(locked.c(), item) : 0;
+        WorkItemEvent next = transientFailure ? WorkDraftLifecycle.transientFailure(item, result.usage(), starts)
+                : WorkDraftLifecycle.runFailed(item, result.usage());
+        var outcome = decided(locked, next, "draft-failed:" + attempt);
+        if (WorkDraftLifecycle.RETRY_PENDING.equals(outcome.reason()))
+            WorkDraftRetries.schedule(locked.c(), item, starts + 1, clock.now());
+        return outcome;
     }
 
     /** Commit the inbox outcome with the decision and usage. */

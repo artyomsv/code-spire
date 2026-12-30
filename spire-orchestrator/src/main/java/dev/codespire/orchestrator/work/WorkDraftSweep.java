@@ -32,6 +32,7 @@ public class WorkDraftSweep {
 
     @Inject DataSource dataSource;
     @Inject WorkItemStore store;
+    @Inject WorkDraftRetries retries;
     @Inject WorkDraftTransitions drafts;
     @Inject WorkItemTransitions transitions;
     @Inject WorkPreparationAttempts attempts;
@@ -40,6 +41,16 @@ public class WorkDraftSweep {
 
     @Scheduled(every = "${spire.work-draft-interval:20s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void sweep() {
+        List<WorkDraftRetries.Due> ready;
+        try { ready = retries.due(MAX_ITEMS_PER_SWEEP); }
+        catch (RuntimeException failure) {
+            LOG.warn("Could not select due draft retries", failure);
+            ready = List.of();
+        }
+        for (var due : ready) {
+            try { retries.start(due); }
+            catch (RuntimeException failure) { LOG.warnf(failure, "work item %s could not retry its draft", due.id()); }
+        }
         for (String id : candidates()) {
             try { start(id); }
             catch (RuntimeException failure) { LOG.warnf(failure, "work item %s could not start its specification or plan", id); }
