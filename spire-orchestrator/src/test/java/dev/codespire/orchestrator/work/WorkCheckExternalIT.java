@@ -120,6 +120,8 @@ class WorkCheckExternalIT extends WorkCheckRerunFixture {
         saga.on(ready);
         saga.on(ready);
         assertEquals("verify", store.load(id).phase());
+        long afterBuild = before.wallSeconds() + ready.activeWallSeconds();
+        assertEquals(afterBuild, store.load(id).progress().wallSeconds());
         assertEquals(pushes, publications.size());
         assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", fix.runId()));
         var verifying = fixResource.get(id).rounds().getFirst();
@@ -139,7 +141,8 @@ class WorkCheckExternalIT extends WorkCheckRerunFixture {
         assertEquals(checks + 1, verifies.size());
         assertEquals(pushes + 1, publications.size());
         assertEquals(before.calls() + 1, store.load(id).progress().calls());
-        assertEquals(before.wallSeconds() + 9, store.load(id).progress().wallSeconds());
+        // verifyPassed reports one millisecond per command, rounded up to one second in total.
+        assertEquals(afterBuild + 1, store.load(id).progress().wallSeconds());
         assertEquals("review", store.load(id).phase());
         var published = fixResource.get(id).rounds().getFirst();
         assertEquals(HEAD, published.reviewedHead());
