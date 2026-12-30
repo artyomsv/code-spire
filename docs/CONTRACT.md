@@ -1691,6 +1691,12 @@ It keeps the raw payload, Kafka key, message type, replay topic inferred from th
 timestamps or the pending, replayed or discarded status. Identical content at different coordinates
 creates separate entries. Without Kafka metadata each message receives a fresh ID.
 
+If the orchestrator logs `Dropping dead letter because PostgreSQL rejected its content`, there
+is no dashboard entry to replay. PostgreSQL reported a data exception (SQLSTATE class 22) or
+a NOT NULL violation (23502) with a null payload. The consumer acknowledges that record once
+and moves on without retrying or republishing it. A connection error or acquisition timeout
+alone cannot trigger this diagnostic. Consumer logs omit record fields and database error details.
+
 ## 10. Bitbucket **Cloud** mapping
 
 Webhook subscriptions on the bot's repo/workspace hook: `pullrequest:created`, `pullrequest:updated`,

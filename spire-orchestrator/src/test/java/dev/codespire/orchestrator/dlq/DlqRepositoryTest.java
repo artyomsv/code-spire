@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.dlq;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
@@ -8,9 +9,13 @@ import org.junit.jupiter.api.Test;
 import javax.sql.DataSource;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -29,6 +34,55 @@ class DlqRepositoryTest {
             delete.setString(1, key);
             delete.executeUpdate();
         }
+    }
+
+    @Test void postgresRejectsEmbeddedZeroAndTheNextRecordIsStored() {
+        assertRejectedThenStored("TEST-secret\0TEST-payload");
+    }
+
+    @Test void postgresRejectsNullPayloadAndTheNextRecordIsStored() {
+        assertRejectedThenStored(null);
+    }
+
+    private void assertRejectedThenStored(String payload) {
+        var attempts = new ArrayList<DlqInsert>();
+        var subject = new DlqConsumer();
+        subject.mapper = new ObjectMapper();
+        subject.repository = new DlqRepository() {
+            @Override public void record(DlqInsert entry) {
+                attempts.add(entry);
+                DlqRepositoryTest.this.repository.record(entry);
+            }
+        };
+
+        var lines = new ArrayList<LogRecord>();
+        var logger = Logger.getLogger(DlqConsumer.class.getName());
+        var capture = new Handler() {
+            @Override public void publish(LogRecord line) { lines.add(line); }
+            @Override public void flush() { }
+            @Override public void close() { }
+        };
+        logger.addHandler(capture);
+        try {
+            DlqDelivery.deliver(subject, "cs.dlq", 0, offset, key, payload, "TEST-private-header");
+            assertEquals(1, attempts.size());
+            assertEquals(payload, attempts.getFirst().payload());
+            assertTrue(entries().isEmpty());
+
+            DlqDelivery.deliver(subject, "cs.dlq", 0, offset + 1, key);
+            assertEquals(2, attempts.size());
+            var stored = entries();
+            assertEquals(1, stored.size());
+            assertEquals(DlqDelivery.PAYLOAD, stored.getFirst().payload());
+            assertEquals("pending", stored.getFirst().status());
+        } finally {
+            logger.removeHandler(capture);
+        }
+        assertEquals(1, lines.size());
+        var diagnostic = lines.getFirst();
+        assertEquals("Dropping dead letter because PostgreSQL rejected its content", diagnostic.getMessage());
+        assertNull(diagnostic.getThrown());
+        assertTrue(diagnostic.getParameters() == null || diagnostic.getParameters().length == 0);
     }
 
     @Test void redeliveryAfterCommitKeepsOnePendingEntry() throws SQLException {

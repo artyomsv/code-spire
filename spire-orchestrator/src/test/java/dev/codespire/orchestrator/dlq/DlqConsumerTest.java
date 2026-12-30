@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.eclipse.microprofile.reactive.messaging.Message;
 import org.junit.jupiter.api.Test;
 
+import java.sql.SQLException;
+import java.sql.SQLTimeoutException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -22,6 +24,24 @@ class DlqConsumerTest {
                 attempts.add(entry);
             }
         };
+    }
+
+    @Test void followsWrappedJdbcNextExceptions() {
+        var wrapper = new SQLException("TEST-wrapper");
+        wrapper.setNextException(new SQLException("TEST-secret", "22001"));
+        assertTrue(DlqConsumer.contentRejected(new IllegalStateException(wrapper), "TEST-data"));
+    }
+
+    @Test void outagesAndAmbiguousFailuresAreNotContentRejections() {
+        var connection = new SQLException("TEST-connection", "08006");
+        assertFalse(DlqConsumer.contentRejected(new IllegalStateException(connection), "TEST-data"));
+        var timeout = new SQLTimeoutException("TEST-acquisition timeout");
+        assertFalse(DlqConsumer.contentRejected(new IllegalStateException(timeout), null));
+        assertFalse(DlqConsumer.contentRejected(new SQLException("TEST-other column", "23502"), "TEST-data"));
+        assertFalse(DlqConsumer.contentRejected(new SQLException("TEST-constraint", "23505"), null));
+        var mixed = new SQLException("TEST-data", "22021");
+        mixed.setNextException(connection);
+        assertFalse(DlqConsumer.contentRejected(mixed, "TEST-data"));
     }
 
     @Test void redeliveryKeepsThePersistedIdAndReplayFields() {

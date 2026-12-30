@@ -41,6 +41,11 @@ offset commits. Restart it and confirm Kafka redelivers the record and the dashb
 one entry with the original fields and timestamps. Repeat with a replayed and a discarded entry
 and confirm neither returns to pending.
 
+In a controlled deployment, send a test tombstone and a test string containing a zero byte
+to `cs.dlq`, each followed by a valid record. Check that each rejection produces one fixed
+consumer diagnostic without test values or an exception, and that only the valid records appear
+in the dashboard. The database tests supply the messages directly to the consumer.
+
 ## The order of database migrations (2026-12-28)
 
 The check in `fast tests` runs on every pull request (artyomsv/code-spire#732), and the first run of `migration-order.yml` put the

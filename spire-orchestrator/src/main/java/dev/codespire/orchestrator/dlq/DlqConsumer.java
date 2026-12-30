@@ -12,6 +12,10 @@ import org.eclipse.microprofile.reactive.messaging.Message;
 import org.jboss.logging.Logger;
 
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
+import java.util.ArrayDeque;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.UUID;
 import java.util.concurrent.CompletionStage;
 
@@ -19,6 +23,8 @@ import java.util.concurrent.CompletionStage;
  * Stores one entry per {@code cs.dlq} topic, partition and offset for inspection and manual replay.
  * Redelivery after commit leaves the original fields and any replay or discard decision intact.
  * Without Kafka metadata each message gets a fresh ID.
+ * A data exception or a rejected null payload gets one fixed diagnostic and one acknowledgement.
+ * PostgreSQL errors can quote the entire row, so never log the exception or any record fields.
  * Storage failures here must NEVER re-throw: application.yml wires {@code failure-strategy: ignore}
  * on {@code dlq-in} specifically so a hiccup here cannot loop the record back onto the DLQ it was
  * already dropped from — there is no further queue for it to go to.
@@ -38,12 +44,51 @@ public class DlqConsumer {
     @Incoming("dlq-in")
     @Blocking
     public CompletionStage<Void> on(Message<String> record) {
+        DlqInsert entry = null;
         try {
-            repository.record(toInsert(record));
-        } catch (RuntimeException e) {
-            LOG.errorf(e, "Failed to persist a dead-lettered record — dropping it (never re-DLQ)");
+            entry = toInsert(record);
+            repository.record(entry);
+        } catch (RuntimeException failure) {
+            if (entry != null && contentRejected(failure, entry.payload())) {
+                LOG.error("Dropping dead letter because PostgreSQL rejected its content");
+            } else {
+                LOG.error("Dropping dead letter after a storage failure");
+            }
         }
         return record.ack();
+    }
+
+    // A JDBC wrapper may have no state of its own. Conflicting states make the diagnosis uncertain.
+    static boolean contentRejected(Throwable failure, String payload) {
+        var pending = new ArrayDeque<Throwable>();
+        var seen = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
+        pending.add(failure);
+        boolean rejected = false;
+        while (!pending.isEmpty()) {
+            Throwable cause = pending.remove();
+            if (!seen.add(cause)) {
+                continue;
+            }
+            if (cause.getCause() != null) {
+                pending.add(cause.getCause());
+            }
+            if (cause instanceof SQLException sql) {
+                if (sql.getNextException() != null) {
+                    pending.add(sql.getNextException());
+                }
+                String state = sql.getSQLState();
+                if (state == null) {
+                    continue;
+                }
+                if ((state.length() == 5 && state.startsWith("22"))
+                        || (payload == null && state.equals("23502"))) {
+                    rejected = true;
+                } else {
+                    return false;
+                }
+            }
+        }
+        return rejected;
     }
 
     private DlqInsert toInsert(Message<String> record) {
