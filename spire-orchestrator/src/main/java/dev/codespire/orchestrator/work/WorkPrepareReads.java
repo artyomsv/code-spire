@@ -40,7 +40,7 @@ public class WorkPrepareReads {
      * @param retryError why the attempt this one retries was refused, or null on a first attempt
      * @param note the revision note copied for this attempt (decision 8), or null
      */
-    record Effect(UUID attempt, String itemId, WorkDraftBinding.Kind kind, String retryError, String note) {}
+    record Effect(UUID attempt, String itemId, WorkDraftBinding.Kind kind, String retryError, String note, String predecessorDigest) {}
 
     /**
      * The ticket, the setup and the base head read for a dispatch; or the refusal that stops it; or the deferral of a
@@ -67,12 +67,16 @@ public class WorkPrepareReads {
 
     Effect effect(UUID attempt) {
         try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("SELECT work_item_id,kind,validation_error,note FROM work_prepare_effect WHERE attempt_id=?")) {
+             PreparedStatement ps = c.prepareStatement("""
+                     SELECT e.work_item_id,e.kind,e.validation_error,e.note,prior.provisional_digest
+                       FROM work_prepare_effect e LEFT JOIN work_prepare_effect prior ON prior.attempt_id=e.transient_of
+                      WHERE e.attempt_id=?
+                     """)) {
             ps.setObject(1, attempt);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) return null;
                 return new Effect(attempt, rs.getString(1), WorkDraftBinding.Kind.valueOf(rs.getString(2)),
-                        decrypt(rs.getBytes(3), errorAad(attempt)), decrypt(rs.getBytes(4), noteAad(attempt)));
+                        decrypt(rs.getBytes(3), errorAad(attempt)), decrypt(rs.getBytes(4), noteAad(attempt)), rs.getString(5));
             }
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }

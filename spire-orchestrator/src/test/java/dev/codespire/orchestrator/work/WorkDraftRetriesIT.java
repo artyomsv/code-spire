@@ -200,6 +200,18 @@ class WorkDraftRetriesIT extends WorkPlanRunFixture {
     }
 
     @Test
+    void aQueuedRetryCannotBuyAChangedTicket() throws Exception {
+        String id = started("spec-approve", 159);
+        saga.on(failure(dispatched().runId()));
+        advance(60);
+        assertState(store.load(id), "spec", "active", "phase_started");
+        stubTicket("spec-approve", 159, "TEST-edited-after-sweep");
+        prepare.drain();
+        assertState(store.load(id), "spec", "stopped", "draft_inputs_changed");
+        assertEquals(1, draftRuns.size());
+    }
+
+    @Test
     void exhaustedWallLimitFinishesAndChargesOnlyOnce() throws Exception {
         String id = started("spec-approve", 157);
         var command = dispatched();
