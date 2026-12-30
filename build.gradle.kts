@@ -32,7 +32,7 @@ allprojects {
  * These have no such release yet. As of 2026-10-28 no Quarkus platform up to 3.40.1 carries any of
  * these fixes (3.40.1 selects jackson 2.21.7, lz4-java 1.11.1, snappy-java 1.1.10.8):
  *
- *  - `com.fasterxml.jackson.core` 2.22.0 -> 2.22.4, now 2.23.0 (CVE-2026-54515, CVE-2026-59889, CVE-2026-19032,
+ *  - `com.fasterxml.jackson.core` 2.22.0 -> 2.22.4, now 2.23.1 (CVE-2026-54515, CVE-2026-59889, CVE-2026-19032,
  *    CVE-2026-68497, CVE-2026-83557, CVE-2026-89407, CVE-2026-89425, CVE-2026-91776, CVE-2026-91777)
  *  - `at.yawk.lz4:lz4-java` 1.10.1 -> 1.11.4 (CVE-2026-59949, CVE-2026-106449..106453)
  *  - `org.xerial.snappy:snappy-java` 1.1.10.8 -> 1.1.10.12 (CVE-2026-93451, CVE-2026-108106,
@@ -54,7 +54,7 @@ allprojects {
  * unnecessary — it starts pinning the version DOWN. `./gradlew :spire-orchestrator:dependencyInsight
  * --configuration runtimeClasspath --dependency <name>` shows what actually resolved.
  */
-val jacksonRelease = "2.23.0"
+val jacksonRelease = "2.23.1"
 val jacksonAnnotations = "2.23"
 
 val advisoryOverrides = mapOf(
