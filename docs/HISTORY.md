@@ -6324,7 +6324,6 @@ failure and see when to re-admit or stop. V213 sends change notices for dispatch
 attempt state so an open page follows the same snapshot without polling. Older results
 keep their recorded outcome even when the cause was never stored.
 
-<<<<<<< HEAD
 A run worker now drops the publication credentials from its log filter when it releases
 a retired build (artyomsv/code-spire#677). Retirement, publication and the retention
 sweep share the same cleanup for the build credentials, store link and data key, and
@@ -6337,7 +6336,7 @@ covers an idle worker dropping all three entries on the first heartbeat that see
 another worker's committed release while a second held build stays protected.
 Dropping references does not guarantee immediate erasure from JVM memory. This
 cleanup has not been verified live.
-=======
+
 ## Automatic review repairs migration collisions reported by commit status (2026-12-30)
 
 The GitHub review rollup used to discard the explanation that REST returned for a failed commit status.
@@ -6365,4 +6364,3 @@ The repaired commit goes through checks and review on the same pull request. A c
 arrive before checks finish, so a worker checks the live head and counted results again before
 opening a fresh land gate. A late failure returns to repair or hand-off. The old gate cannot approve that commit. Live verification is pending
 under “The order of database migrations” in `UNVERIFIED.md`.
->>>>>>> spire-base-2860d2292b24430562032cbee1fee33d33801590
