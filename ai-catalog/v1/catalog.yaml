@@ -52,6 +52,39 @@ models:
       notBilled: []
       sourceUrl: https://platform.claude.com/docs/en/about-claude/pricing
       observedAt: 2026-11-20
+  - modelId: claude-opus-5-6
+    provider: anthropic
+    displayName: Claude Opus 5.6
+    aliases: []
+    lifecycle:
+      status: ACTIVE
+      deprecationDate: null
+      retirementDate: null
+      successor: null
+    contextWindow: 1000000
+    maxOutputTokens: 128000
+    capabilities:
+      tools: true
+      structuredOutput: true
+      imageInput: true
+      promptCache: true
+    api:
+      outputTokenParam: MAX_TOKENS
+      temperature: false
+      reasoningEffort: null
+    harness:
+      efforts: [low, medium, high, xhigh, max]
+      defaultEffort: medium
+    pricing:
+      input: 400000
+      output: 2000000
+      cacheRead: 20000
+      cacheWrite: 500000
+      cacheWrite1h: 800000
+      reasoning: 2000000
+      notBilled: []
+      sourceUrl: https://platform.claude.com/docs/en/about-claude/pricing
+      observedAt: 2026-12-30
   - modelId: claude-opus-5-5
     provider: anthropic
     displayName: Claude Opus 5.5
@@ -85,6 +118,39 @@ models:
       notBilled: []
       sourceUrl: https://platform.claude.com/docs/en/about-claude/pricing
       observedAt: 2026-11-20
+  - modelId: claude-sonnet-5-6
+    provider: anthropic
+    displayName: Claude Sonnet 5.6
+    aliases: []
+    lifecycle:
+      status: ACTIVE
+      deprecationDate: null
+      retirementDate: null
+      successor: null
+    contextWindow: 1000000
+    maxOutputTokens: 128000
+    capabilities:
+      tools: true
+      structuredOutput: true
+      imageInput: true
+      promptCache: true
+    api:
+      outputTokenParam: MAX_TOKENS
+      temperature: false
+      reasoningEffort: null
+    harness:
+      efforts: [low, medium, high, xhigh, max]
+      defaultEffort: medium
+    pricing:
+      input: 200000
+      output: 1000000
+      cacheRead: 10000
+      cacheWrite: 250000
+      cacheWrite1h: 400000
+      reasoning: 1000000
+      notBilled: []
+      sourceUrl: https://platform.claude.com/docs/en/about-claude/pricing
+      observedAt: 2026-12-30
   - modelId: claude-sonnet-5-5
     provider: anthropic
     displayName: Claude Sonnet 5.5
@@ -582,6 +648,34 @@ models:
       notBilled: [CACHE_WRITE]
       sourceUrl: https://aistudio.google.com/docs/pricing
       observedAt: 2026-12-07
+  - modelId: gemini-helium
+    provider: gemini
+    displayName: Gemini Helium
+    aliases: []
+    lifecycle:
+      status: ACTIVE
+      deprecationDate: null
+      retirementDate: null
+      successor: null
+    contextWindow: 1048576
+    maxOutputTokens: 65536
+    capabilities:
+      tools: true
+      structuredOutput: true
+      imageInput: true
+      promptCache: true
+    api:
+      outputTokenParam: MAX_TOKENS
+      temperature: false
+      reasoningEffort: null
+    pricing:
+      input: 150000
+      output: 750000
+      cacheRead: 7500
+      reasoning: 750000
+      notBilled: [CACHE_WRITE]
+      sourceUrl: https://aistudio.google.com/docs/pricing
+      observedAt: 2026-12-30
   - modelId: gemini-4-hydrogen
     provider: gemini
     displayName: Gemini 4 Hydrogen

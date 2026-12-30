@@ -91,15 +91,16 @@ class CodexAdapterTest {
         assertTrue(script.contains(" -c features.plugins=false -c analytics.enabled=false"), script);
         assertTrue(script.indexOf("features.plugins=false") < script.indexOf(" -C "), script);
         assertFalse(script.contains("features.apps"), script);
+        assertFalse(script.contains("features.statsig_gates"), script);
     }
 
-    /** A seat also calls the apps endpoints, measured the same day; a key run never did. */
+    /** A seat also calls the apps endpoints and, since codex-cli 0.180.0, its feature gates; a key run never did. */
     @Test
-    void aSeatRunAlsoSwitchesOffApps() {
+    void aSeatRunAlsoSwitchesOffAppsAndFeatureGates() {
         String script = script(adapter.command(signedIn()));
 
         assertTrue(script.contains(" -c features.plugins=false -c analytics.enabled=false"), script);
-        assertTrue(script.contains(" -c features.apps=false"), script);
+        assertTrue(script.contains(" -c features.apps=false -c features.statsig_gates=false"), script);
         assertTrue(script.indexOf("features.apps=false") < script.indexOf(" -C "), script);
     }
 

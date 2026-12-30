@@ -50,8 +50,12 @@ public final class CodexAdapter implements HarnessAdapter {
      */
     private static final String NO_EXTRA_CALLS = " -c features.plugins=false -c analytics.enabled=false";
 
-    /** A seat also calls the apps endpoints (measured the same day); a key run was never seen to. */
-    private static final String NO_APPS = " -c features.apps=false";
+    /**
+     * A seat also calls the apps endpoints (measured the same day), and since codex-cli 0.180.0 its feature gates
+     * ({@code POST /backend-api/wham/statsig/bootstrap}, measured 2026-12-30); a key run was never seen to call either.
+     * 0.174.0 and 0.177.4 accept both keys, so an older agent image runs with them too.
+     */
+    private static final String NO_SEAT_CALLS = " -c features.apps=false -c features.statsig_gates=false";
 
     /**
      * Codex reads {@code AGENTS.md} and {@code AGENTS.override.md} from its working directory at startup, before the
@@ -141,9 +145,9 @@ public final class CodexAdapter implements HarnessAdapter {
         return List.of("sh", "-c", script);
     }
 
-    /** The flags that switch off what a run never needs; a seat run also switches off apps. */
+    /** The flags that switch off what a run never needs; a seat run also switches off apps and feature gates. */
     private static String extraCallsOff(HarnessInvocation invocation) {
-        return CodexLogin.isSeat(invocation) ? NO_EXTRA_CALLS + NO_APPS : NO_EXTRA_CALLS;
+        return CodexLogin.isSeat(invocation) ? NO_EXTRA_CALLS + NO_SEAT_CALLS : NO_EXTRA_CALLS;
     }
 
     /** Nothing for a run that follows the repository's guidance; the zero budget for one that must not. */
