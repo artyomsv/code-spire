@@ -96,6 +96,13 @@ download still times out. Confirm both items wait for input with encrypted check
 batch or push and unchanged repair usage. Repeat the sweep, pull request watch and Recheck on the
 same SHA. Push a new commit and confirm one fresh rerun and another hand-off if only CI fails.
 
+Keep the item page open through a hand-off with no rounds, Recheck and a mixed repair push.
+Delay an API response and reconnect the socket. Confirm the old wait disappears and the reviewed
+commit keeps its diagnosis while the new commit awaits fresh CI. Check a legacy round, a withheld
+job name and a credential in a log and in a check report. Inspect viewer and administrator responses,
+the page, events and service logs for disclosure. The outstanding target and the transient nature
+of the download failure on artyomsv/code-spire#697 remain unconfirmed.
+
 ## Large reviews and refused posts (2026-12-28)
 
 **Version 0.9.1** was partly live-proven (artyomsv/code-spire#721). On 2026-12-29 a deployment on 0.9.1 posted a review with 114 findings on GitHub

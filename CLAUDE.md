@@ -602,7 +602,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   head as the lease, then the reviewer looks again; it reuses the land fix path (`WorkLandFixes.current`). One batch
   per generation and reviewed head (`work_review_fix`), with explicit Recheck exceptions for eligible hand-offs
   including a held, unpublished checks-left build (`WorkReviewRecheck`). It ends at land, or hands over (`REVIEW_FIX_HANDED`) on an item
-  limit, a failed run, a stop, a `/fix` that pushed while the batch waited, or a `LEFT T<n>:` line on a blocking target in the
+  limit, a failed run, a stop, a `/fix` that pushed while the batch waited, or a `LEFT T<n>:` line on a blocking finding in the
   step summary (nothing pushed); Stop (`REVIEW_FIX_STOPPED`) ends a handed-over item. A `/fix` and a batch never run at once: both
   take `WorkReviewFixRows.lock`. A pull request that conflicts with its base while its review waits for checks gets a
   batch too (V158, artyomsv/code-spire#664; the main path live-proven 2026-12-22 on `spire-test` #184): the wait's read stores the conflict, the item sweep
@@ -610,9 +610,14 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   artyomsv/code-spire#694): never ask an agent to merge a base, because it may not change the protected files a merge changes.
   The decisions are in `WorkReviewFixLifecycle` (`spire-contract`). Other Review modes wait as before (docs/CONTRACT.md, "Review fix"; docs/UNVERIFIED.md).
 
-- **Failed checks run again** (artyomsv/code-spire#788, V200 and V205; built, not live-proven). Eligible failed checks of a non-conflicting automatic skip run again before repair diagnostics
-  (`WorkCheckReruns`), at most once per item, repository, pull request and head SHA across review attempts, with the FACTORY account (`Actions: Read and write`). Write the row under the item lock and send after
-  the commit; a lost answer counts. Never run a cancelled check or run again: a person may have cancelled it. A look that saw other tries than the lock does decides nothing (docs/CONTRACT.md, "Checks run again first").
+- **Failed checks run again** (artyomsv/code-spire#788, V200 and V205–V207, pending live verification).
+  Before repair diagnostics, `WorkCheckReruns` offers the full failed gate of a non-conflicting automatic skip
+  one round per item, repository, pull request and head SHA, including across Recheck. Group eligible jobs by run.
+  Skip cancellations. Claim under the item lock, revalidate and send after commit with the factory account
+  (`Actions: Read and write`). A lost answer counts. Wait for settlement and read the gate and diagnostics afresh.
+  External failures alone wait for a person. A complete checks report leaving only confirmed external failures
+  can let a code correction proceed through normal verification and delivery. Keep the diagnosis on the reviewed
+  head and require fresh CI on the push (docs/CONTRACT.md, "Checks run again first").
 
 - **A stuck item tries again by itself** (artyomsv/code-spire#754, ADR-047 and ADR-048 amended 2026-12-26; live-tried up to the start of a repair, land not). `WorkPullRequestWatch` gives the pull
   request it read to `WorkAutomaticRetries`: a new conflict that matters starts one repair, and a review that passed or a land that is clear opens a land gate, without a build. The table of

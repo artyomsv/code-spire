@@ -1215,7 +1215,21 @@ the build with `review_fix_checks_left`. Existing held builds stay held.
 
 A qualifying correction goes through ordinary verification, publication authorization and the push lease.
 Its outstanding checks stay with the original round. The new head must satisfy its own CI gate before
-review and landing. The dashboard shows only the unresolved numbers.
+review and landing.
+
+**Outstanding checks on the item page.** `GET /api/work-items/{id}/review-fixes` returns the last item
+event's `sequence`. A current hand-off without a repair can include `handoff.head` and `handoff.checks`
+even when `rounds` is empty. The encrypted record must match the item, generation, attempt, repository,
+pull request and head. Each repair's `outstanding` list matches its own unresolved numbers to targets
+on `reviewedHead`. Those explanations stay in history after the repair pushes or ends.
+
+Each entry gives a number, a scrubbed CI-definition name of at most 160 characters or `Check N`,
+a cause code and a fixed explanation. Older rounds without causes use the number and an unknown cause.
+The response omits check diagnostics, job handles and free-form check reports.
+Only a completed delivery followed by an active wait for that repair's checks and review sets
+`waitingHead` to the pushed commit. The page distinguishes this wait from a request for human input.
+It shows current waits only when generation and event sequence match the item. Item change notices
+and socket reconnects refresh the reads without polling.
 A failed run uses `review_fix_run_failed` and a cancelled check repair uses `review_fix_stopped`.
 These outcomes hold the unpublished build, account for its usage once (including unknown cost)
 and return to `review / awaiting_input` on the delivered execution. Stop ends the item and leaves the pull request open.

@@ -14,3 +14,5 @@ headline: Automatic review reruns failed checks at most once per pull request he
   starting a repair or pushing a commit. This also applies when a failing test recovers.
 - Automatic review can now push a verified code correction when only confirmed infrastructure
   failures remain. The new commit must pass its own checks. Previously held builds stay held.
+- The item page names outstanding checks and explains why they failed. It shows when review
+  needs your help and when a pushed correction is waiting for fresh CI.

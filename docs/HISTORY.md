@@ -6228,3 +6228,10 @@ Automatic review now validates the whole checks report before allowing a changed
 verification with an external check outstanding. The encrypted round retains that check. A resumed
 build on a different commit cannot use the earlier diagnosis. The push still requires the expected
 branch head and the new commit gets its own CI decision.
+
+## Explain outstanding review checks on the item page (2026-12-30)
+
+The page now identifies checks awaiting human input even when no repair started. Each repair
+keeps its outstanding checks on the reviewed commit and shows when a push awaits fresh CI and review.
+The page matches live waits to the item's event sequence. Withheld names and older records keep
+numbered identifiers. Check reports and raw diagnostics stay private.
