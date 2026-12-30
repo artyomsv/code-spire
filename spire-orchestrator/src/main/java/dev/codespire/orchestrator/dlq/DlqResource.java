@@ -55,16 +55,17 @@ public class DlqResource {
     @Path("/{id}/replay")
     @Consumes(MediaType.WILDCARD) // no request body
     public DlqEntry replay(@PathParam("id") String id) {
-        UUID uuid = uuid(id);
-        DlqEntry entry = repository.get(uuid).orElseThrow(() -> new NotFoundException("No dead-letter entry " + id));
-        if (!"pending".equals(entry.status())) {
-            throw new WebApplicationException("Dead-letter entry " + id + " is not pending (status: "
-                    + entry.status() + ")", Response.Status.CONFLICT);
-        }
-        replayProducer.publish(entry.originalTopic(), entry.kafkaKey(), entry.payload());
-        repository.markReplayed(uuid);
-        attention.refresh();
-        return repository.get(uuid).orElseThrow();
+        return switch (repository.replay(uuid(id), replayProducer)) {
+            case DlqRepository.Replay.Missing missing ->
+                    throw new NotFoundException("No dead-letter entry " + id);
+            case DlqRepository.Replay.Conflict conflict ->
+                    throw new WebApplicationException("Dead-letter entry " + id + " is not pending (status: "
+                            + conflict.status() + ")", Response.Status.CONFLICT);
+            case DlqRepository.Replay.Replayed replayed -> {
+                attention.refresh();
+                yield replayed.entry();
+            }
+        };
     }
 
     @DELETE

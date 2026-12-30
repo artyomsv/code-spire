@@ -6225,3 +6225,39 @@ version against a local fake API, with no paid call (docs/UNVERIFIED.md).
 **Upgrading.** No setting and no migration. The run worker and the agent images can go in any order: the older Codex versions accept the switch.
 The catalog reaches an install before the new image does. Until then the Claude Code default for the two new models shows as `medium`,
 and the CLI sends `high`: choose a thinking level for them, or update the image first.
+
+## Encrypt new and retained dead letters (V210)
+
+The orchestrator now encrypts the original Kafka value with Tink before inserting it. A UUID binding
+prevents swapping ciphertext between rows. Separate follow-up identifiers keep the V112 conversation
+root lookup possible without searching message bodies. V15 and V112 are unchanged.
+
+**Upgrade procedure**
+
+1. Stop every old orchestrator before upgrading. During rolling overlap V210 accepts old inserts
+   with `payload_encrypted` defaulting to false for this release. These rows remain plaintext until
+   the next successful sweep. Keep inspection and replay off old pods because they cannot read ciphertext.
+2. Start the upgraded orchestrator with the existing Tink keyset. Let Flyway run in order. On upgrades
+   crossing V112, it reads pending plaintext `FollowUpPosted` messages to file conversation-root receipts
+   and skips invalid JSON. V210 then marks all retained rows as legacy. Flyway alone leaves them in plaintext.
+3. Allow startup to finish before serving traffic. Before scheduling and messaging start, the sweep
+   encrypts pending, replayed and discarded values in batches of up to 100 and checks for zero legacy rows.
+   A failed batch rolls back and stops startup. Errors identify the exception type, SQLState for
+   database failures and UUID for row failures. After a failure or interruption, check the database and
+   Tink configuration, correct the cause and restart with the same keyset. Committed batches are skipped.
+4. The orchestrator repeats the sweep every minute to catch late inserts. Once all old writers have
+   stopped, wait for a successful sweep and verify completion without displaying payloads. The following count must be zero.
+
+```sql
+SELECT count(*) FROM dlq_entry WHERE payload_encrypted IS FALSE;
+```
+
+Only an operator may authorize disposal of legacy messages instead of migration. Disposal must remove
+the plaintext rows. Marking them `discarded` leaves the payload intact. Historical backups are unchanged.
+
+In a controlled environment, use a safe synthetic message for the
+[administrator inspection and replay checks](UNVERIFIED.md#dead-letter-encryption-v210).
+Replay waits for Kafka confirmation before marking a pending row replayed. While holding the row lock,
+the producer allows 5 seconds for metadata or buffer space and 10 seconds for delivery (5 seconds per
+request). Failures identify the row, topic and exception type. If confirmation is lost
+or the database commit fails, check downstream delivery before retrying to avoid duplicates.
