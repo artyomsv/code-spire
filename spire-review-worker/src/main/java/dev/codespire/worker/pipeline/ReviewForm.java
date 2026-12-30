@@ -28,8 +28,8 @@ final class ReviewForm {
 
     /** Kept before the post, so that also a post whose answer is lost is known by its form. The last one counts. */
     void posting(Form form) {
-        idempotency.claim(command.reviewId(), command.commit(), KEY); // the mark updates a row, so there must be one
-        idempotency.markPosted(command.reviewId(), command.commit(), KEY, form.name());
+        idempotency.claim(command.reviewId(), ClaimSpace.of(command), KEY); // the mark updates a row, so there must be one
+        idempotency.markPosted(command.reviewId(), ClaimSpace.of(command), KEY, form.name());
     }
 
     /**
@@ -66,6 +66,6 @@ final class ReviewForm {
 
     /** Whether the review was sent in this form; false for both forms when none was kept. */
     boolean is(Form form) {
-        return form.name().equals(idempotency.payload(command.reviewId(), command.commit(), KEY));
+        return form.name().equals(idempotency.payload(command.reviewId(), ClaimSpace.of(command), KEY));
     }
 }

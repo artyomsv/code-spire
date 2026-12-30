@@ -59,7 +59,7 @@ public class MergeWorker {
             // A harness review has no reconcile call of its own: its lead run judged the prior findings. Read alone, so
             // an unreadable reconcile never reads as none (review of PR artyomsv/code-spire#542).
             reconcile = command.harness() ? null
-                    : reconcileOf(idempotency.payload(command.reviewId(), command.commit(), ReconcileCall.RECONCILE_KEY));
+                    : reconcileOf(storedReconcile(command));
         } catch (UnreadablePayloadException unreadable) { // logged where it failed; a database fault is retried instead
             nothingFinished(command);
             return;
@@ -124,6 +124,16 @@ public class MergeWorker {
         List<FilePatch> files = PullRequestLines.files(source, command.repo(), command.prId(), command.commit(), diff);
         return new ForcePushDelta(idempotency, source, new ReviewBase.Target(command.reviewId(), command.repo(), null))
                 .recover(InterHeadDiff.withinPullRequest(diff, files), files);
+    }
+
+    /**
+     * Under the round's own claims. When the lead did judge the prior findings and nothing is there, a worker from before
+     * claim rounds stored it under the shared ones. With no verdict the lead made no reconcile, and one that is there
+     * belongs to an older round.
+     */
+    private String storedReconcile(MergeFindings command) {
+        String own = idempotency.payload(command.reviewId(), ClaimSpace.of(command), ReconcileCall.RECONCILE_KEY);
+        return own != null || command.verdicts().isEmpty() ? own : idempotency.payload(command.reviewId(), command.commit(), ReconcileCall.RECONCILE_KEY);
     }
 
     /** The lead's reconcile outcome, stored under its claim; null on a first review or for an unreadable blob. */

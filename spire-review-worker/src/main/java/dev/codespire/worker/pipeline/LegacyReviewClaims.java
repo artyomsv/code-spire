@@ -11,13 +11,13 @@ import java.util.List;
 record LegacyReviewClaims(CommentIdempotencyStore store, PostComments command) {
     void restoreUntagged(ReviewPart.Receipt receipt) {
         receipt.bodyOnly = new ReviewForm(store, command).is(ReviewForm.Form.BODY_ONLY);
-        if (store.claim(command.reviewId(), command.commit(), NativeReviewPost.REVIEW_KEY)
+        if (store.claim(command.reviewId(), ClaimSpace.of(command), NativeReviewPost.REVIEW_KEY)
                 instanceof CommentIdempotencyStore.Claim.AlreadyPosted old) {
             receipt.accepted = ReviewMark.parse(old.postedRef());
         }
         for (Group group : receipt.groups) {
             String key = group.anchor().anchorKey();
-            if (store.claim(command.reviewId(), command.commit(), key)
+            if (store.claim(command.reviewId(), ClaimSpace.of(command), key)
                     instanceof CommentIdempotencyStore.Claim.AlreadyPosted old) {
                 receipt.threads.put(key, old.postedRef());
             }
@@ -25,7 +25,7 @@ record LegacyReviewClaims(CommentIdempotencyStore store, PostComments command) {
     }
 
     private String read(String key) {
-        return store.payload(command.reviewId(), command.commit(), key);
+        return store.payload(command.reviewId(), ClaimSpace.of(command), key);
     }
 
     boolean present() {
@@ -63,19 +63,19 @@ record LegacyReviewClaims(CommentIdempotencyStore store, PostComments command) {
     private void copy(String oldKey, String newKey) {
         String value = read(oldKey);
         if (value == null || !owns(oldKey)) return;
-        if (store.claim(command.reviewId(), command.commit(), newKey)
+        if (store.claim(command.reviewId(), ClaimSpace.of(command), newKey)
                 instanceof CommentIdempotencyStore.Claim.Post) {
-            store.markPosted(command.reviewId(), command.commit(), newKey, value);
+            store.markPosted(command.reviewId(), ClaimSpace.of(command), newKey, value);
         }
     }
 
     private boolean owns(String key) {
         String owner = "LABEL:legacy-owner:" + key;
-        if (store.claim(command.reviewId(), command.commit(), owner)
+        if (store.claim(command.reviewId(), ClaimSpace.of(command), owner)
                 instanceof CommentIdempotencyStore.Claim.AlreadyPosted taken) {
             return command.runToken().equals(taken.postedRef());
         }
-        store.markPosted(command.reviewId(), command.commit(), owner, command.runToken());
+        store.markPosted(command.reviewId(), ClaimSpace.of(command), owner, command.runToken());
         return true;
     }
 }

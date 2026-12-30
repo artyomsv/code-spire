@@ -165,7 +165,7 @@ public class ReviewWorker {
      */
     private void claimThenReview(GenerateReview command, java.util.function.Supplier<ReviewMaterial> material,
                                  ReconcileCall.Reconciliation reconciliation) {
-        switch (idempotency.claim(command.reviewId(), command.commit(), llmKey(command))) {
+        switch (idempotency.claim(command.reviewId(), ClaimSpace.of(command), llmKey(command))) {
             case CommentIdempotencyStore.Claim.AlreadyPosted already -> {
                 reEmitPersistedResult(command, already.postedRef(), reconciliation.outcome());
                 return;
@@ -209,7 +209,7 @@ public class ReviewWorker {
 
         // Persist-then-emit (finding M2): marking first makes the paid call unrepeatable; the serialized (bounded)
         // result keeps redelivery re-emittable when a crash lands between the mark and the emit.
-        idempotency.markPosted(command.reviewId(), command.commit(), llmKey(command), writeResult(result));
+        idempotency.markPosted(command.reviewId(), ClaimSpace.of(command), llmKey(command), writeResult(result));
         results.emit(generated(command, result, reconcile));
     }
 

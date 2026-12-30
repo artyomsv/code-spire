@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 
 interface Props {
   title: string;
@@ -13,7 +14,8 @@ interface Props {
 /**
  * A small confirm/cancel modal for destructive actions. Runs the async
  * `onConfirm`, surfacing any error in-place and keeping the dialog open so the
- * user can retry or cancel; closes on success.
+ * user can retry or cancel; closes on success. The keyboard starts on Cancel and stays inside, so nothing behind it
+ * can be pressed.
  */
 export default function ConfirmDialog({
   title,
@@ -26,6 +28,8 @@ export default function ConfirmDialog({
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const dialog = useRef<HTMLDivElement>(null), cancel = useRef<HTMLButtonElement>(null);
+  useDialogFocus(dialog, cancel);
 
   async function confirm() {
     setBusy(true);
@@ -41,7 +45,7 @@ export default function ConfirmDialog({
 
   return (
     <div className="modal-overlay">
-      <div className="modal modal-sm" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+      <div ref={dialog} className="modal modal-sm" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
         <div className="modal-head">
           <h3>{title}</h3>
           <button className="iconbtn" onClick={onClose} aria-label="Close" disabled={busy}>
@@ -52,7 +56,7 @@ export default function ConfirmDialog({
           <div className="confirm-msg">{message}</div>
           {error && <div className="modal-msg modal-error">{error}</div>}
           <div className="modal-actions">
-            <button type="button" className="btn-ghost" onClick={onClose} disabled={busy}>
+            <button ref={cancel} type="button" className="btn-ghost" onClick={onClose} disabled={busy}>
               Cancel
             </button>
             <button

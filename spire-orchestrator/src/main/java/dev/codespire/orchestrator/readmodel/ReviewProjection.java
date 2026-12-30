@@ -1432,14 +1432,14 @@ public class ReviewProjection {
      * (cached LLM result + posted-comment slots) AND its assembled-context blobs. Each guarded independently because
      * the worker schema — or a given table within it — may be absent (worker never started / migrated). Used by
      * {@link #clearWorkerIdempotency} (re-run), which must leave no worker orphans behind; archiving does NOT call it.
-     * Kept: a skipped run's ci-failed receipts, keyed by run round, so a replayed old command never labels over a
-     * re-run's verdict (PR #458). The context blob is deleted by {@code review_id}, so it catches every blob a review
-     * owns, including ones superseded across re-runs — content and reference vanish together (no orphaned blob).
+     * Kept: a skipped run's ci-failed receipts and every claim of a round that has its own (the marks of the rounds that
+     * posted too): the re-run uses none of them, and a replayed old post finds what it wrote. Blobs go by {@code review_id}.
      */
     private void deleteWorkerClaims(Connection c, String reviewId) throws SQLException {
         if (tableExists(c, "worker.comment_idempotency")) {
             deleteBy(c, "DELETE FROM worker.comment_idempotency WHERE review_id = ? AND NOT starts_with(anchor_key, '"
-                    + dev.codespire.contract.command.ActionCommand.LabelChecksFailed.RECEIPT_PREFIX + "')", reviewId);
+                    + dev.codespire.contract.command.ActionCommand.LabelChecksFailed.RECEIPT_PREFIX + "') AND strpos(commit, '"
+                    + dev.codespire.contract.command.ActionCommand.PostComments.CLAIM_ROUND_SEPARATOR + "') = 0", reviewId);
         }
         if (tableExists(c, "worker.context_blob")) {
             deleteBy(c, "DELETE FROM worker.context_blob WHERE review_id = ?", reviewId);
@@ -1588,8 +1588,7 @@ public class ReviewProjection {
     private static final String NEW_RUN_TOKEN = "md5(random()::text || clock_timestamp()::text)";
 
     /**
-     * The token of the row's current run, for {@code PostComments.runToken}: a claimed run and a re-run
-     * start one, a retry continues one. Empty for a row written before V89 that has not run since.
+     * The current run's token: a claim and a re-run start one, a retry continues one. Empty for a row from before V89.
      */
     public Optional<String> runTokenOf(String reviewId) {
         try (Connection c = dataSource.getConnection();
@@ -1599,8 +1598,9 @@ public class ReviewProjection {
                 return rs.next() ? Optional.ofNullable(rs.getString("run_token")) : Optional.empty();
             }
         } catch (SQLException e) {
-            LOG.warnf(e, "runTokenOf read failed for %s", reviewId);
-            return Optional.empty();
+            // Not "no token": a post without one counts as the current run's, whichever run it is of.
+            throw new IllegalStateException("The run token of " + reviewId + " could not be read; check the database"
+                    + " connection, then replay the dead-lettered result", e);
         }
     }
 

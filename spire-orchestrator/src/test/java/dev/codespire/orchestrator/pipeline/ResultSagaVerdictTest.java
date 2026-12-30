@@ -3,8 +3,11 @@ package dev.codespire.orchestrator.pipeline;
 import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.event.IntegrationEvent.CommentsPosted;
 import dev.codespire.contract.review.ReviewVerdict;
+import dev.codespire.contract.lifecycle.ReviewState;
+import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -13,6 +16,7 @@ import static dev.codespire.orchestrator.pipeline.ResultSagaVerdictFixture.REVIE
 import static dev.codespire.orchestrator.pipeline.ResultSagaVerdictFixture.generated;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -53,6 +57,38 @@ class ResultSagaVerdictTest {
         assertEquals(ReviewVerdict.APPROVE, post.assessment());
         assertEquals(ReviewVerdict.COMMENT, post.verdict());
         assertEquals(Boolean.FALSE, post.reviewerMayApprove());
+    }
+
+    /** The worker posts under the claims of the round that started afresh (artyomsv/code-spire#783). */
+    @Test
+    void thePostNamesItsClaimRound() {
+        ResultSaga saga = fx.saga();
+        saga.lifecycle = ClaimRoundFakes.startedAfresh(saga.lifecycle);
+        saga.on(generated());
+        assertEquals(ClaimRoundFakes.CLAIM_ROUND,
+                assertInstanceOf(ActionCommand.PostComments.class, fx.emitted.getLast()).claimRound());
+    }
+
+    /** The result is applied again from the dead-letter queue, so a failed read must come before the first write. */
+    @Test
+    void aRoundThatCannotBeReadLeavesNothingApplied() {
+        ResultSaga saga = fx.saga();
+        ReviewLifecycleService real = saga.lifecycle;
+        List<String> reads = new ArrayList<>();
+        saga.lifecycle = new ReviewLifecycleService() {
+            @Override
+            public ReviewState currentState(String reviewId) {
+                reads.add(reviewId);
+                if (reads.size() > 1) throw new IllegalStateException("TEST no connection");
+                return real.currentState(reviewId); // the guard before the result is applied
+            }
+        };
+
+        assertThrows(IllegalStateException.class, () -> saga.on(generated()));
+
+        assertEquals(2, reads.size(), "the guard passed, and the read of the round failed");
+        assertTrue(fx.timelineLines.isEmpty(), fx.timelineLines.toString());
+        assertTrue(fx.emitted.isEmpty());
     }
 
     @Test

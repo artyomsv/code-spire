@@ -50,7 +50,7 @@ record ReviewThreadActions(CommentIdempotencyStore idempotency) {
         boolean humanResolved = false;
         if (closing) {
             String resolveKey = "resolve:" + runPrefix(command) + verdict.threadRef();
-            switch (idempotency.claim(command.reviewId(), command.commit(), resolveKey)) {
+            switch (idempotency.claim(command.reviewId(), ClaimSpace.of(command), resolveKey)) {
                 case CommentIdempotencyStore.Claim.AlreadyPosted a -> {
                     resolvedByBot = "bot".equals(a.postedRef());
                     humanResolved = "human".equals(a.postedRef());
@@ -59,7 +59,7 @@ record ReviewThreadActions(CommentIdempotencyStore idempotency) {
                     CommentSink.ThreadResolution resolution = resolveQuietly(sink, command, thread);
                     resolvedByBot = resolution == CommentSink.ThreadResolution.RESOLVED_NOW;
                     humanResolved = resolution == CommentSink.ThreadResolution.ALREADY_RESOLVED;
-                    idempotency.markPosted(command.reviewId(), command.commit(), resolveKey,
+                    idempotency.markPosted(command.reviewId(), ClaimSpace.of(command), resolveKey,
                             humanResolved ? "human" : resolvedByBot ? "bot" : "unsupported");
                 }
             }
@@ -87,7 +87,7 @@ record ReviewThreadActions(CommentIdempotencyStore idempotency) {
 
     private String postReply(CommentSink sink, PostComments command, ThreadRef thread, FindingVerdict verdict) {
         String replyKey = "reply:" + runPrefix(command) + thread.value();
-        switch (idempotency.claim(command.reviewId(), command.commit(), replyKey)) {
+        switch (idempotency.claim(command.reviewId(), ClaimSpace.of(command), replyKey)) {
             case CommentIdempotencyStore.Claim.AlreadyPosted already -> {
                 return already.postedRef();
             }
@@ -95,7 +95,7 @@ record ReviewThreadActions(CommentIdempotencyStore idempotency) {
                 try {
                     CommentRef reply = sink.replyInThread(command.repo(), command.prId(), thread,
                             renderVerdictReply(verdict, command.commit()));
-                    idempotency.markPosted(command.reviewId(), command.commit(), replyKey, reply.commentId());
+                    idempotency.markPosted(command.reviewId(), ClaimSpace.of(command), replyKey, reply.commentId());
                     return reply.commentId();
                 } catch (RuntimeException e) {
                     LOG.warnf(WorkerFailures.unwrap(e), "reply in %s failed", thread.value());

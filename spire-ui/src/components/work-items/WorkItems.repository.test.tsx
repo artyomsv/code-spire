@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as api from '../../api';
 import { FakeSocket } from '../../test/fakeSocket';
+import { openWideWindow } from '../../test/wideWindow';
 import { click, expectCounts, mockRepositoryReads, page, running, show } from '../../test/workItemRepositories';
 import * as sources from './workSourcesApi';
 
@@ -117,10 +118,13 @@ it('keeps the repository on decision links from the banner and the table', async
     resolver: null, channel: null, note: null,
   };
   vi.spyOn(api, 'getWorkItems').mockResolvedValue(waiting);
+  openWideWindow();
   show('?repo=TEST-a');
   const links = await screen.findAllByRole('link', { name: /Review the plan decision/ });
   expect(links).toHaveLength(2);
   for (const link of links) {
     expect(link).toHaveAttribute('href', '/work-items?filter=needs-you&decide=TEST-a-item&repo=TEST-a');
   }
+  const pages = screen.getAllByRole('link', { name: /Open the plan/ });
+  expect(pages.map(link => link.getAttribute('href'))).toEqual(Array(2).fill('/work-items/TEST-a-item?step=plan'));
 });

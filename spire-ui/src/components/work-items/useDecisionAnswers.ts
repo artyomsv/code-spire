@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import * as approvalsApi from './approvalsApi';
+import { useDecisionForm, type Answering, type FormOptions } from './useDecisionForm';
 import { refreshWorkItem } from './useWorkItemChanges';
 import { workKeys } from './workQueries';
 
-/** Which answer is on its way: Approve or Retry (true), Reject or Stop (false), Revise, Accept unverified or Deliver. */
-export type Answering = boolean | 'revise' | 'accept' | 'deliver' | null;
+export type { Answering } from './useDecisionForm';
 
 /** One answer to send: what it is, the gate it binds, and the request that carries its key. */
 export interface Send {
@@ -17,60 +17,55 @@ export interface Send {
   done: string;
 }
 
-/**
- * The answer state of one decision panel: the note, the answer identity, the refusal and the replacement. A change
- * notice can arrive before the POST returns, so a refusal stays beside the old decision until the operator explicitly
- * opens the replacement, with an empty form and a new answer key.
- */
-export function useDecisionAnswers(itemId: string, gateKey: string | null, onDecided: (notice: string) => void) {
+interface Attempt { key: string; gate: string; approve: boolean; note: string }
+
+/** Reuse an answer identity after a transport failure, but never attach it to a different gate, answer or note. */
+function attemptFor(previous: Attempt | null, { bind, approve }: Send, note: string): Attempt {
+  if (previous && previous.gate === bind && previous.approve === approve && previous.note === note) return previous;
+  return { key: crypto.randomUUID(), gate: bind, approve, note };
+}
+
+/** A conflict means that the item and its decisions changed. */
+async function rereadAfterConflict(client: QueryClient, itemId: string) {
+  void client.invalidateQueries({ queryKey: workKeys.lists() });
+  void client.invalidateQueries({ queryKey: workKeys.steps(itemId) });
+  void client.invalidateQueries({ queryKey: workKeys.drafts(itemId) });
+  await Promise.all([
+    client.invalidateQueries({ queryKey: workKeys.allApprovals() }),
+    client.invalidateQueries({ queryKey: workKeys.item(itemId), exact: true }),
+  ]);
+}
+
+interface Options extends FormOptions {
+  onDecided: (notice: string) => void;
+}
+
+/** Sends the answers of one decision: the answer identity, what a refusal says, and the re-read after either. */
+export function useDecisionAnswers(itemId: string, { gateKey, isOpen, onDecided }: Options) {
   const client = useQueryClient();
-  const [reviewing, setReviewing] = useState<string | null>(null);
-  const [closedGate, setClosedGate] = useState<string | null>(null);
-  const [answerError, setAnswerError] = useState('');
-  const [note, setNote] = useState(''), [answering, setAnswering] = useState<Answering>(null);
-  // Reuse an answer identity after a transport failure, but never attach it to a different gate, answer or note.
-  const attempt = useRef<{ key: string; gate: string; approve: boolean; note: string } | null>(null);
+  const { setAnswering, setAnswerError, openCurrent, close, settle, ...form } = useDecisionForm({ gateKey, isOpen });
+  const attempt = useRef<Attempt | null>(null);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  if (gateKey && !reviewing) setReviewing(gateKey);
 
-  function reviewReplacement() {
-    attempt.current = null;
-    setNote('');
-    setAnswerError('');
-    setReviewing(gateKey);
-  }
-
-  // Every refused answer is explained. A conflict also re-reads the item and its decisions: they changed.
+  // Every refused answer is explained.
   async function refused(failure: unknown) {
     if (live.current) setAnswerError(failure instanceof Error ? failure.message : String(failure));
     if (!(failure instanceof approvalsApi.DecisionConflict)) return;
-    if (live.current && failure.superseded) setClosedGate(gateKey);
-    void client.invalidateQueries({ queryKey: workKeys.lists() });
-    void client.invalidateQueries({ queryKey: workKeys.steps(itemId) });
-    void client.invalidateQueries({ queryKey: workKeys.drafts(itemId) });
-    await Promise.all([
-      client.invalidateQueries({ queryKey: workKeys.allApprovals() }),
-      client.invalidateQueries({ queryKey: workKeys.item(itemId), exact: true }),
-    ]);
+    if (live.current && failure.superseded) close();
+    await rereadAfterConflict(client, itemId);
   }
 
-  async function send({ kind, bind, approve, run, done }: Send) {
-    const previous = attempt.current;
-    const decision = previous && previous.gate === bind && previous.approve === approve && previous.note === note
-      ? previous : { key: crypto.randomUUID(), gate: bind, approve, note };
-    attempt.current = decision; setAnswering(kind); setAnswerError('');
+  async function send(request: Send) {
+    const current = attemptFor(attempt.current, request, form.note);
+    attempt.current = current; setAnswering(request.kind); setAnswerError('');
     try {
-      await run(decision.key);
+      await request.run(current.key);
       refreshWorkItem(client, itemId);
-      if (live.current) onDecided(done);
+      if (live.current) { settle(); onDecided(request.done); }
     } catch (failure) { await refused(failure); }
     finally { if (live.current) setAnswering(null); }
   }
 
-  return {
-    note, setNote, answering, answerError, send, reviewReplacement,
-    closed: !!gateKey && gateKey === closedGate,
-    replaced: !!gateKey && !!reviewing && reviewing !== gateKey,
-  };
+  return { ...form, send, reviewReplacement() { attempt.current = null; openCurrent(); } };
 }

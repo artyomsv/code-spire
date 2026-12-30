@@ -5,7 +5,7 @@ import * as gateway from '../../api';
 import * as auth from '../../auth';
 import * as api from './approvalsApi';
 import * as preparation from './workPreparationApi';
-import DecisionPanel from './DecisionPanel';
+import DecisionDialog from './DecisionDialog';
 import { evidence, failedItem, resultGateRow } from '../../test/decisionPanelFixture';
 import { queryWrapper } from '../../test/queryWrapper';
 import { SIGNED_IN } from '../../test/workItemsList';
@@ -18,7 +18,7 @@ beforeEach(() => {
 });
 function show(item: gateway.WorkItemDetail) {
   vi.spyOn(gateway, 'getWorkItem').mockResolvedValue(item);
-  return render(<MemoryRouter><DecisionPanel itemId="TEST-item" title="TEST-ticket title" onClose={vi.fn()} onDecided={vi.fn()} /></MemoryRouter>, { wrapper: queryWrapper() });
+  return render(<MemoryRouter><DecisionDialog itemId="TEST-item" onClose={vi.fn()} onDecided={vi.fn()} /></MemoryRouter>, { wrapper: queryWrapper() });
 }
 const ifApproved = () => screen.findByRole('region', { name: 'If you approve' });
 

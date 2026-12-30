@@ -4,6 +4,7 @@ import StepSummary from './StepSummary';
 import { externallyClosed } from './externalClosure';
 import { JOURNEY, journeyCells, landProgress, type JourneyPhase } from './workJourney';
 import { deliveredPullRequest } from './workReviewApi';
+import type { Decision } from './useDecision';
 
 /** A later step that has something to show already. */
 function hasEarlyEvidence(item: StepItem, phase: JourneyPhase): boolean {
@@ -15,8 +16,15 @@ function hasEarlyEvidence(item: StepItem, phase: JourneyPhase): boolean {
   return (phase === 'deliver' || phase === 'review') && deliveredPullRequest(item) !== null;
 }
 
+interface Props {
+  item: StepItem;
+  open: JourneyPhase;
+  /** The open decision; its step shows the texts it binds. */
+  decision?: Decision;
+}
+
 /** One step of the item's journey: its proof, or who decides it when it has not started. */
-export default function WorkItemSteps({ item, open }: { item: StepItem; open: JourneyPhase }) {
+export default function WorkItemSteps({ item, open, decision }: Props) {
   const index = JOURNEY.indexOf(open);
   const cell = journeyCells(item)[index];
   const isEmpty = cell.startsWith('later-') && !hasEarlyEvidence(item, open);
@@ -31,6 +39,6 @@ export default function WorkItemSteps({ item, open }: { item: StepItem; open: Jo
       <h3>{STEP_NAMES[open]}</h3>
       <p className="step-sum">{isEmpty ? laterSummary(item.effectiveModes?.[open.toUpperCase()]) : <StepSummary item={item} phase={open} />}</p>
     </div>
-    {isEmpty ? <p>Not started. This step comes after {STEP_NAMES[JOURNEY[index - 1]]}.</p> : <StepEvidence item={item} phase={open} />}
+    {isEmpty ? <p>Not started. This step comes after {STEP_NAMES[JOURNEY[index - 1]]}.</p> : <StepEvidence item={item} phase={open} decision={decision} />}
   </section>;
 }

@@ -49,6 +49,9 @@ final class UncertainPostFixture {
     final UncertainForge sink = new UncertainForge();
     private final InMemoryIdempotency idempotency = new InMemoryIdempotency();
     private String diff = DIFF;
+    /** The claim round and the run token of the next post; 0 is the claims that every round of the commit shares. */
+    int claimRound;
+    String runToken = "run-2";
 
     /** Delivers the command once, to a worker that posts through {@code forge}. */
     void postOneFinding(CommentSink forge) {
@@ -66,7 +69,8 @@ final class UncertainPostFixture {
     private void post(CommentSink forge, List<Finding> findings) {
         worker(forge).postComments(new PostComments(REVIEW_ID, REPO, 9, COMMIT,
                 new ReviewResult(findings, "summary", ModelUsage.of("TEST-MODEL", 0, 0)), null)
-                .withVerdict(ReviewVerdict.REQUEST_CHANGES, ReviewVerdict.REQUEST_CHANGES, true).withRunToken("run-2"));
+                .withVerdict(ReviewVerdict.REQUEST_CHANGES, ReviewVerdict.REQUEST_CHANGES, true).withRunToken(runToken)
+                .withClaimRound(claimRound));
     }
 
     CommentsPosted lastCommentsPosted() {

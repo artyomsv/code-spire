@@ -5,7 +5,7 @@ import * as gateway from '../../api';
 import * as auth from '../../auth';
 import * as api from './approvalsApi';
 import * as preparation from './workPreparationApi';
-import DecisionPanel from './DecisionPanel';
+import DecisionDialog from './DecisionDialog';
 import { noChecksOutcome } from './VerifyResult';
 import { queryWrapper } from '../../test/queryWrapper';
 
@@ -37,7 +37,7 @@ beforeEach(() => {
 });
 function show(item: typeof base) {
   vi.spyOn(gateway, 'getWorkItem').mockResolvedValue(item);
-  return render(<MemoryRouter><DecisionPanel itemId="TEST-item" title="TEST-ticket title" onClose={vi.fn()} onDecided={decided} /></MemoryRouter>, { wrapper: queryWrapper() });
+  return render(<MemoryRouter><DecisionDialog itemId="TEST-item" onClose={vi.fn()} onDecided={decided} /></MemoryRouter>, { wrapper: queryWrapper() });
 }
 const unverified = (reason: string) => withResult(reason, 'UNVERIFIED', 'verify_unverified');
 

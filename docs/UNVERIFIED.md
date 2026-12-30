@@ -53,8 +53,9 @@ That is so when no wait for the checks was stored; the sweep goes on with a stor
 retry of the older round could go on in its place. While the review worker is still the older version, its late diff or context has no round
 and is taken as the current one's. A due retry that could not be sent and not be put back (the database is down) is kept in memory for the next
 sweep, so a stop of the orchestrator at that moment loses it, and a person must Re-run.
-Check model calls separately from V7 posting receipts. The risk identified before multipart posting was as follows. The worker’s claims of a model call and of the native review do not name the round, so a command of the older
-round that claims after a Continue or a Re-run gives its answer or its post to the new round. It was read in the code and not reproduced.
+The claims of the review worker have the round since 2026-12-29, and an older round's post that comes after a newer one is dropped. Tests with an in-memory store prove that a late answer and a late review of the
+older round are not used by the new one. No real worker ran two rounds at the same time. The older review itself can still reach the forge
+when its post was already on its way: then the pull request shows both, and the new round posts its own.
 
 ## Failed checks that run again (2026-12-28)
 
@@ -810,7 +811,7 @@ a real database.
 resolve them before the merge, and a merge GitHub still blocks is handed over with the rule that blocks it.
 
 **What tests hold it.** `WorkLandThreadsIT` and `WorkLandThreadClaimIT` (production gate, approval, sweep and GitHub adapter against a WireMock GitHub),
-`WorkLandThreadsTest`, `GitHubReviewThreadsTest`, `GitHubMergeBlocksTest`, and the dashboard tests of the decision panel and the Land step.
+`WorkLandThreadsTest`, `GitHubReviewThreadsTest`, `GitHubMergeBlocksTest`, and the dashboard tests of the decision dialog and the Land step.
 
 **What is open.**
 - **One pull request ran live** (2026-12-24, docs/factory/JAVA-BUILDS-ACCEPTANCE.md, part 2): the land resolved two threads on a branch that requires
@@ -1268,7 +1269,7 @@ open issues and pull requests combined.
 
 **Built, in CI; not live-proven.** An administrator can accept a build whose checks did not run, and the item goes
 on (ADR-046, amended 2026-12-20). Tests: `WorkVerifyAcceptanceTest` (contract), `WorkVerifyAcceptIT`, `WorkAcceptedStepsIT`,
-`WorkPullRequestUnverifiedTest`, and the dashboard's `DecisionPanel` and `WorkItemSteps` tests. Not proven:
+`WorkPullRequestUnverifiedTest`, and the dashboard's `DecisionDialog` and `WorkItemSteps` tests. Not proven:
 
 - **A gate that was open before the upgrade.** A contract test reads an execution stored without the acceptance
   field. No test upgrades a real database with a waiting item. Check an older gate with an unchanged account and

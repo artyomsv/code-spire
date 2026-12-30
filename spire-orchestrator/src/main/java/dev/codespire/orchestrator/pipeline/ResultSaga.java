@@ -361,8 +361,8 @@ public class ResultSaga {
                 emitWithCredential(e.reviewId(), "GenerateReview", scmCred -> new ActionCommand.GenerateReview(
                         e.reviewId(), repo, e.prId(), e.commit(), e.contextRef(), 1, null, scmCred, llm.packed(),
                         prior, prompts.review(), prompts.reconcile(), prompts.lensAdditions())
-                        // The repository's depth (V130); a missing repository reviews in Economy.
-                        .withAgents(new ReviewAgents(run, projection.repositoryIdOf(e.reviewId())
+                        .withClaimRound(claimRoundOf(e.reviewId(), e.commit()))
+                        .withAgents(new ReviewAgents(run, projection.repositoryIdOf(e.reviewId()) // V130; none: Economy
                                 .map(id -> agentSettings.of(id).depth()).orElse(ReviewDepth.DEFAULT), maxAgents.current())
                                 .withSeparateRuns()) // this orchestrator holds a fan-out (review of PR #502, H-3)
                         .withReviewRound(reviewRoundOf(e.reviewId()))); // round-aware re-review; null keeps today's rule
@@ -601,6 +601,7 @@ public class ResultSaga {
      */
     private boolean onReviewGenerated(ReviewGenerated generated) { // true when its PostComments was sent
         if (posting(generated.reviewId(), generated.commit())) return true;
+        PostRound post = PostRound.read(projection, lifecycle, generated); // first, so a failed read leaves nothing half applied
         // Round-aware re-review, slice 3: a verdict on a thread declined since this review started is dropped first.
         ReviewGenerated e = generated.withVerdicts(
                 declines().withoutDeclined(generated.reviewId(), generated.verdicts()));
@@ -613,7 +614,6 @@ public class ResultSaga {
         if (!visible.deferred().isEmpty()) deferredFindings.record(e, round, visible.deferred());
         projection.recordOutcome(e.reviewId(), visible, ReviewProjection.STAGE_COMMENTS);
         java.util.Optional<PriorRun> prior = projection.priorRunFor(e.reviewId());
-        String priorSummaryRef = prior.map(PriorRun::summaryThreadRef).orElse(null);
         if (!e.verdicts().isEmpty()) {
             projection.recordReconciliation(e.reviewId(), e.verdicts(),
                     prior.map(PriorRun::findings).orElse(List.of()));
@@ -627,24 +627,22 @@ public class ResultSaga {
         lifecycle.handle(e.reviewId(), new RecordCommand.RecordReviewOutcome(
                 e.commit(), visible.findings().size(),
                 Integer.toHexString(visible.summary().hashCode())));
-        return postReview(e, filtered, priorSummaryRef);
+        return postReview(e, filtered, post.updating(prior.map(PriorRun::summaryThreadRef).orElse(null)));
     }
 
     /** The verdict (ADR-047 D4, V115), the label (V120) and the CI hold (V121), sent as this run's PostComments. */
     private boolean postReview(ReviewGenerated e, dev.codespire.orchestrator.memory.PreferenceFilter.Filtered filtered,
-                            String priorSummaryRef) {
+                            PostRound post) {
         ReviewPostSettings settings = new ReviewPostSettings(new ReviewPostSettings.Sources(projection, repositories,
                 repositoryAccounts, checksWaits, runs));
         ReviewVerdictDecision.Decision decision = settings.decide(e, filtered.result());
         projection.appendEvent(e.reviewId(), "result", "ReviewVerdictDecided", decision.detail());
-        // The worker marks this run's review with its token, so a re-run on the same head posts beside the earlier one.
-        String runToken = projection.runTokenOf(e.reviewId()).orElse(null);
         return delivery().send(
                 new ActionCommand.PostComments(
                 e.reviewId(), ReviewIds.parse(e.reviewId()).repo(), e.prId(), e.commit(),
-                settings.posted(e, filtered.result()), null, e.verdicts(), priorSummaryRef, filtered.suppressedCount())
+                settings.posted(e, filtered.result()), null, e.verdicts(), post.priorSummaryRef(), filtered.suppressedCount())
                 .withVerdict(decision.assessment(), decision.verdict(), decision.mayApprove())
-                .withRunToken(runToken)
+                .withRunToken(post.runToken()).withClaimRound(post.claimRound()) // a re-run posts beside the earlier review
                 .withVerdictLabels(settings.verdictLabels(e, decision))
                 // The approval says what it rests on: the pull request's declined findings (slice 3, spec §7).
                 .withDeclined(projection.priorRunFor(e.reviewId()).map(PriorRun::decided).orElse(List.of())));
@@ -658,7 +656,8 @@ public class ResultSaga {
         return postPending != null && postPending.reached(id, commit);
     }
 
-    /** Records declined findings (round-aware re-review, slice 3). */
+    private int claimRoundOf(String reviewId, String commit) { return lifecycle.currentState(reviewId).claimRound(commit); }
+
     private DeclineRecorder declines() {
         return new DeclineRecorder(new DeclineRecorder.Sinks(lifecycle, findings, projection));
     }

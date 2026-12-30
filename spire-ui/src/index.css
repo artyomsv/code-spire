@@ -1471,7 +1471,7 @@
   .panel-section { display: flex; flex-direction: column; gap: 14px; }
   .panel-section[hidden] { display: none; }
   /* While a panel is open only its body scrolls; the page behind it would show a second scroll bar. */
-  html:has(.panel-overlay) { overflow: hidden; }
+  html:has(.panel-overlay, .decision-dialog) { overflow: hidden; }
   .panel-actions {
     padding: 12px 18px; border-top: 1px solid var(--border); flex: none;
     display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap;
@@ -2080,24 +2080,40 @@
   .work-title:hover { color: var(--iris-ink); text-decoration: underline; }
   .work-where { display: flex; flex-direction: column; gap: 5px; align-items: flex-start; }
   .work-why { font-size: 12.5px; color: var(--text-2); max-width: 46ch; line-height: 1.5; }
-  .work-next { margin-top: 7px; text-decoration: none; }
+  .work-next { margin-top: 7px; }
   .pager { padding: 12px 18px; align-items: center; }
   /* The tickets the "needs you" box names: the ticket on the left, what to do about it as its own button on the right. */
   .waiting-items { list-style: none; }
   .waiting-items li { display: flex; align-items: center; justify-content: space-between; gap: 6px 14px; flex-wrap: wrap; }
-  .waiting-items .btn { text-decoration: none; }
   .waiting-ticket { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; overflow-wrap: anywhere; }
   .waiting-ticket q { color: var(--text); }
   /* A chip that reports a state rather than filtering: no pointer, warning colours. */
   span.chip { cursor: default; }
   .chip.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 32%, transparent); color: var(--warn); }
 
-  /* ---------- a decision, in its side panel ----------
-     What the gate binds, what approving starts, how long it stays open, and where else it can be
-     answered — in that order, because that is the order an approver needs them in. */
-  .decision { display: flex; flex-direction: column; gap: 16px; }
+  /* ---------- a decision ----------
+     On the item page its answers are in the status box and its texts in their own step. Over the list it is a
+     dialog: the texts scroll, and what an answer starts stays beside the buttons at the bottom. */
+  .modal.decision-dialog { max-width: 1100px; max-height: calc(100dvh - 40px); display: flex; flex-direction: column; }
+  .modal.decision-dialog.small { max-width: 640px; }
+  .decision-dialog > .modal-head { flex: none; align-items: flex-start; }
+  .decision-dialog > .modal-head .grow { flex: 1; min-width: 0; }
+  .decision-dialog > .modal-head p { margin: 2px 0 0; overflow-wrap: anywhere; }
+  .decision-dialog > .modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+  .decision-foot { flex: none; max-height: 50dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 14px 18px; border-top: 1px solid var(--border); }
+  .decision-foot .prov-actions { flex-wrap: wrap; }
+  .decision-box { display: flex; flex-direction: column; gap: 12px; align-self: stretch; }
+  .decision-terms { display: flex; flex-direction: column; gap: 6px; }
+  :is(.decision-box, .decision-foot, .decision-terms) p { margin: 0; font-size: 13px; line-height: 1.6; }
+  :is(.decision-box, .decision-foot, .decision-sec, .decision-dialog > .modal-body) .prov-note { padding: 0; }
+  .decision-terms .chip { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: 12px; line-height: 20px; }
+  :is(.decision-box, .decision-foot) textarea { min-height: 56px; }
+  .decision-plan { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .decision-tracker[open] { display: flex; flex-direction: column; gap: 8px; }
+  .next-links { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+  .next-links a { text-decoration: none; }
   .decision-sec { display: flex; flex-direction: column; gap: 8px; }
-  .decision-sec h4 {
+  .decision-sec > h4 {
     margin: 0; font-family: var(--font-mono); font-size: 10px; font-weight: 600;
     text-transform: uppercase; letter-spacing: 0.09em; color: var(--text-3);
   }

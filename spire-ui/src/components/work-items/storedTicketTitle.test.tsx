@@ -8,7 +8,7 @@ import { FakeSocket } from '../../test/fakeSocket';
 import { queryWrapper } from '../../test/queryWrapper';
 import { SIGNED_IN } from '../../test/workItemsList';
 import * as approvalsApi from './approvalsApi';
-import DecisionPanel from './DecisionPanel';
+import DecisionDialog from './DecisionDialog';
 import WorkItemDetail from './WorkItemDetail';
 import * as preparation from './workPreparationApi';
 
@@ -66,7 +66,7 @@ it('does not repeat the live title when it already heads the page', async () => 
 });
 
 // A link to a decision can name an item that is not on the open list page.
-it('names the ticket of a decision by the stored title when the page gives none', async () => {
-  render(<MemoryRouter><DecisionPanel itemId={item.id} title={null} onClose={vi.fn()} onDecided={vi.fn()} /></MemoryRouter>, { wrapper: queryWrapper() });
+it('names the ticket of a decision by the stored title', async () => {
+  render(<MemoryRouter><DecisionDialog itemId={item.id} onClose={vi.fn()} onDecided={vi.fn()} /></MemoryRouter>, { wrapper: queryWrapper() });
   expect(await screen.findByText('TEST-stored title · TEST-42 · TEST-owner/TEST-repo')).toBeInTheDocument();
 });

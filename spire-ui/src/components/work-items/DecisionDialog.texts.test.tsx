@@ -6,7 +6,7 @@ import * as auth from '../../auth';
 import * as api from './approvalsApi';
 import * as preparation from './workPreparationApi';
 import * as draft from './workDraftApi';
-import DecisionPanel from './DecisionPanel';
+import DecisionDialog from './DecisionDialog';
 import { evidence, item, row } from '../../test/decisionPanelFixture';
 import { queryWrapper } from '../../test/queryWrapper';
 import { LOSSY_TEXTS } from '../../test/lossyTexts';
@@ -18,7 +18,7 @@ beforeEach(() => {
   vi.spyOn(api, 'approvals').mockResolvedValue([row]);
   vi.spyOn(gateway, 'getWorkItem').mockResolvedValue(item);
 });
-function show() { return render(<MemoryRouter><DecisionPanel itemId="TEST-item" title="TEST-ticket title" onClose={vi.fn()} onDecided={vi.fn()} /></MemoryRouter>, { wrapper: queryWrapper() }); }
+function show() { return render(<MemoryRouter><DecisionDialog itemId="TEST-item" onClose={vi.fn()} onDecided={vi.fn()} /></MemoryRouter>, { wrapper: queryWrapper() }); }
 
 const writtenSha = 'b'.repeat(64);
 function specGate(text: string) {

@@ -180,9 +180,7 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
     @Override
     public ReviewState evolve(ReviewState state, DomainEvent event) {
         return switch (event) {
-            case ReviewRequested e -> with(state, Status.REVIEWING, e.commit(),
-                    state.reviewedCommits(), state.summaryCommentId(), state.threads()).nextRound().withCancelReason(null)
-                    .withRunTrigger(e.trigger());
+            case ReviewRequested e -> requested(state, e);
             case ReviewSuperseded e -> state; // the paired ReviewRequested carries the new commit
             case ReviewOutcomeRecorded e -> state;
             case ReviewCompleted e -> {
@@ -207,12 +205,20 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
         };
     }
 
+    private static ReviewState requested(ReviewState state, ReviewRequested e) {
+        ReviewState next = with(state, Status.REVIEWING, e.commit(), state.reviewedCommits(), state.summaryCommentId(),
+                state.threads()).nextRound().withCancelReason(null).withRunTrigger(e.trigger());
+        if (e.ownClaims()) return next.withClaimRound(e.commit());
+        // A fresh round of a version from before the field works under the shared claims, whatever a newer version did first.
+        return RequestReview.startsAfresh(e.trigger()) ? next.withSharedClaims(e.commit()) : next;
+    }
+
     private static ReviewState with(ReviewState s, Status status, String currentCommit,
                                     Set<String> reviewed, String summaryCommentId,
                                     Map<String, ThreadState> threads) {
         return new ReviewState(s.reviewId(), s.repo(), s.prId(), status, currentCommit,
                 reviewed, summaryCommentId, threads, s.raisedFindingComments(), s.round(), s.cancelReason(),
-                s.runTrigger(), status == Status.FAILED ? s.failurePhase() : null);
+                s.runTrigger(), status == Status.FAILED ? s.failurePhase() : null, s.claimRounds());
     }
 
     private static String lastCommentOf(ReviewState s, String thread) {
@@ -238,6 +244,6 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
         raised.add(commentId);
         return new ReviewState(s.reviewId(), s.repo(), s.prId(), s.status(), s.currentCommit(),
                 s.reviewedCommits(), s.summaryCommentId(), s.threads(), Set.copyOf(raised), s.round(), s.cancelReason(),
-                s.runTrigger(), s.failurePhase());
+                s.runTrigger(), s.failurePhase(), s.claimRounds());
     }
 }

@@ -18,6 +18,9 @@ public sealed interface RecordCommand {
     /** force=true bypasses the reviewed-commit idempotency (FR-12, "/review"). */
     record RequestReview(String commit, String trigger, boolean force) implements RunRequest {
 
+        /** A Re-run, from the dashboard or a {@code /review} comment. */
+        public static final String TRIGGER_RERUN = "rerun";
+
         /** The dashboard's "Re-run as full review": the round count starts again (round-aware re-review, slice 4). */
         public static final String TRIGGER_RERUN_FULL = "rerun_full";
 
@@ -27,6 +30,16 @@ public sealed interface RecordCommand {
         /** Whether a request with {@code trigger} starts the round count again, so its round is a full review. */
         public static boolean resetsRounds(String trigger) {
             return TRIGGER_RERUN_FULL.equals(trigger) || TRIGGER_RETARGET.equals(trigger);
+        }
+
+        /**
+         * Whether a round with {@code trigger} was asked for on a commit that can have an answer already. Such a round
+         * works again and never takes what an earlier round of the commit stored; a push takes it.
+         */
+        public static boolean startsAfresh(String trigger) {
+            return TRIGGER_RERUN.equals(trigger) || TRIGGER_RERUN_FULL.equals(trigger)
+                    || ReviveReview.TRIGGER.equals(trigger) || RestartReview.TRIGGER.equals(trigger)
+                    || ContinueReview.started(trigger);
         }
     }
 

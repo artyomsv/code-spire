@@ -5,7 +5,7 @@ import * as gateway from '../../api';
 import * as auth from '../../auth';
 import * as api from './approvalsApi';
 import * as preparation from './workPreparationApi';
-import DecisionPanel from './DecisionPanel';
+import DecisionDialog from './DecisionDialog';
 import { evidence, item, row } from '../../test/decisionPanelFixture';
 import { queryWrapper } from '../../test/queryWrapper';
 
@@ -21,7 +21,7 @@ async function previewWith(threads: gateway.LandThread[] | null | undefined) {
   vi.spyOn(gateway, 'getWorkItem').mockResolvedValue({ ...item, phase: 'land',
     land: { state: 'not_started', reason: null, message: null, method: 'squash', ticketRule: 'comment', branchDeleted: null, note: null, checks: null,
       attempt: 0, attemptsAllowed: 3, fixInProgress: false, handedOver: false, stoppable: true, threads } });
-  render(<MemoryRouter><DecisionPanel itemId="TEST-item" title="TEST-ticket title" onClose={vi.fn()} onDecided={vi.fn()} /></MemoryRouter>, { wrapper: queryWrapper() });
+  render(<MemoryRouter><DecisionDialog itemId="TEST-item" onClose={vi.fn()} onDecided={vi.fn()} /></MemoryRouter>, { wrapper: queryWrapper() });
   return screen.findByRole('region', { name: 'What land will do' });
 }
 
@@ -44,7 +44,7 @@ it('says that an empty list resolves nothing', async () => {
 // artyomsv/code-spire#774: after a takeover the server refuses /approve alone, so no merge promises it.
 it('asks for the complete command to approve a merge', async () => {
   await previewWith([]);
-  const other = screen.getByRole('region', { name: 'Other ways to answer' });
+  const other = screen.getByRole('group', { name: 'Other ways to answer' });
   expect(other).toHaveTextContent('/reject alone also works');
   expect(other).toHaveTextContent('To approve, post the complete command.');
   expect(other).not.toHaveTextContent('/approve or /reject alone');
@@ -52,6 +52,6 @@ it('asks for the complete command to approve a merge', async () => {
 it('still offers the short form for another decision', async () => {
   vi.spyOn(api, 'approvals').mockResolvedValue([row]);
   vi.spyOn(gateway, 'getWorkItem').mockResolvedValue(item);
-  render(<MemoryRouter><DecisionPanel itemId="TEST-item" title="TEST-ticket title" onClose={vi.fn()} onDecided={vi.fn()} /></MemoryRouter>, { wrapper: queryWrapper() });
-  expect(await screen.findByRole('region', { name: 'Other ways to answer' })).toHaveTextContent('/approve or /reject alone also works');
+  render(<MemoryRouter><DecisionDialog itemId="TEST-item" onClose={vi.fn()} onDecided={vi.fn()} /></MemoryRouter>, { wrapper: queryWrapper() });
+  expect(await screen.findByRole('group', { name: 'Other ways to answer' })).toHaveTextContent('/approve or /reject alone also works');
 });

@@ -314,14 +314,13 @@ it('keeps the item and an open panel on screen while the page re-reads', async (
   vi.spyOn(api, 'getWorkItem').mockResolvedValueOnce(detail()).mockReturnValue(new Promise(() => {}));
   vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-title', body: 'TEST-body', trackerStatus: 'open' });
   vi.spyOn(approvalsApi, 'approvals').mockResolvedValue([]);
-  render(<MemoryRouter initialEntries={['/work-items/TEST-item-0?decide=1']}><Routes><Route path="/work-items/:id" element={<WorkItemDetail />} /></Routes></MemoryRouter>, { wrapper: queryWrapper() });
-  expect(await screen.findByRole('dialog', { name: 'Decision' })).toBeInTheDocument();
+  render(<MemoryRouter initialEntries={['/work-items/TEST-item-0?prepare=1']}><Routes><Route path="/work-items/:id" element={<WorkItemDetail />} /></Routes></MemoryRouter>, { wrapper: queryWrapper() });
+  expect(await screen.findByRole('dialog', { name: 'Prepare the task' })).toBeInTheDocument();
   const reads = vi.mocked(api.getWorkItem).mock.calls.length;
   fireEvent.click(screen.getByRole('button', { name: 'Refresh workflow' }));
-  // The panel reads the item too, so wait for the page's own re-read to start rather than a count.
   await waitFor(() => expect(vi.mocked(api.getWorkItem).mock.calls.length).toBeGreaterThan(reads));
   await act(async () => {});
-  expect(screen.getByRole('dialog', { name: 'Decision' })).toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: 'Prepare the task' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { level: 2, name: 'TEST-title' })).toBeInTheDocument();
 });
 it('shows a failed re-read beside the item it could not refresh', async () => {
@@ -332,14 +331,14 @@ it('shows a failed re-read beside the item it could not refresh', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('TEST-re-read failed');
   expect(screen.getByRole('heading', { level: 2, name: 'TEST-title' })).toBeInTheDocument();
 });
-// Review finding: both panels could be open at once from the address.
-it('opens one panel at a time', async () => {
+// An address from before the decision moved onto the page.
+it('opens no second panel for an old decision address', async () => {
   vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] });
   vi.spyOn(api, 'getWorkItem').mockResolvedValue(detail());
   vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-title', body: 'TEST-body', trackerStatus: 'open' });
   vi.spyOn(approvalsApi, 'approvals').mockResolvedValue([]);
   render(<MemoryRouter initialEntries={['/work-items/TEST-item-0?prepare=1&decide=1']}><Routes><Route path="/work-items/:id" element={<WorkItemDetail />} /></Routes></MemoryRouter>, { wrapper: queryWrapper() });
-  expect(await screen.findByRole('dialog', { name: 'Decision' })).toBeInTheDocument();
+  expect(await screen.findByRole('dialog', { name: 'Prepare the task' })).toBeInTheDocument();
   expect(screen.getAllByRole('dialog')).toHaveLength(1);
 });
 // Review finding: a recheck answering after a panel opened brought its notice back and re-read under the panel.

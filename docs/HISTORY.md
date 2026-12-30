@@ -6073,13 +6073,28 @@ review found that a late post still replaced the shown verdict of the new round,
 other reviews, and that a lock that failed to end made a stored result count twice. A third found that the thread of a late post could be given
 to the finding of the new round on the same line (`EarlierPostThreads`).
 
-**Review worker claims.** The following risk was identified by reading the code before multipart posting. V7 records parts by run, but the model call still needs checking. Its claims of a model call (`LLM`, `LLM:reconcile`) and of the native review
+**One path is left in the review worker** (closed after 0.9.2, see the next section), found by reading the code. Its claims of a model call (`LLM`, `LLM:reconcile`) and of the native review
 (`REVIEW`) name the commit and not the round. A Continue or a Re-run removes the claims once. A command of the older round that takes its claim after that
 stores its answer or its post under the new round, and the new round then uses it. No stop is needed. So wait for the end of a running review
 before Continue or Re-run. After a Stop, wait too: it does not end a worker command that already runs.
 
 **Upgrading.** No setting and no migration. Roll the orchestrator, then the review worker. A message of an older version has no `run` and is
 taken as before, so the protection starts when both are new and the messages of the older version are done.
+
+## A late command of an older round leaves nothing for a new one (2026-12-29)
+
+This is the path that was left in the review worker (artyomsv/code-spire#783). The orchestrator removed the claims of a commit once, and a command
+of the older round could claim again after that. Now a round that starts afresh on a commit has claims of its own: `GenerateReview`,
+`MergeFindings` and `PostComments` name the round (`claimRound`, folded by the aggregate from the triggers), and the worker keeps the claims under
+the commit and that round (`ClaimSpace`). A native review with a run token keeps its receipts by that token (V7). A push back to a commit still finds the answer that was paid for. The removal stays for the shared claims only, for a worker of
+an older version. A post of an older round that is sent again after a newer one posted writes nothing (`PostingRound`). The token and the claim
+round are read before a result is applied. A token that cannot be read stops the post; before, it went out with no token and counted as the
+current round's. Such a result is in the dead-letter queue: restore the database connection and replay it there.
+
+**Upgrading.** No setting and no migration. Use the order of the next section: drain, all orchestrators, then the review worker. A round that was
+requested before the upgrade keeps the shared claims (`ReviewRequested.ownClaims`), so its paid answer is found. An old worker ignores the round:
+without the drain, a round that it starts for a new orchestrator can pay once more. Roll both back together: an old orchestrator names no round,
+and a new worker then takes its Re-run of a commit that a later round posted on for an older one, and posts nothing.
 
 ## Recovery after an interrupted review post (2026-12-29)
 
@@ -6095,6 +6110,7 @@ no `Cache-Control`, so the browser could decide by itself how long to keep the p
 old release. `location /` now sends `no-cache`: the browser keeps its copy and asks first, and an unchanged file answers 304.
 `render.sh` checks the line, and `deploy/e2e.sh` checks the answer. A copy that was kept before the upgrade can need one last reload.
 
+<<<<<<< HEAD
 ## External ticket closure (2026-12-29)
 
 Work-source adapters now report a confirmed ticket state alongside the tracker's status text.
@@ -6125,3 +6141,22 @@ phase visible. A notice during the first read of **Past decisions** triggers a f
 read before the panel displays the result. Synthetic scan and dashboard fixtures cover
 invalid plans, plan takeover, expired plan decisions and stopped reviews with a pull
 request closed without merging. The deployment checks remain in [UNVERIFIED.md](UNVERIFIED.md).
+=======
+## A decision is answered where its text is (2026-12-30)
+
+Three places opened one side panel for an open decision, also on the item page, where the plan was already on screen. The panel drew the
+plan in a second form, narrow and long. Now the item page has the answers in the status box and the texts in their step, and the list offers
+two ways: a dialog over the list, or the item page on that step. A window up to 900 px gets the page only.
+
+- **`useDecision` checks the gate and the binding of its texts.** `DecisionBox` checks which step is open, and `DecisionAnswers` asks for the
+  notes that are required. A new screen that answers a decision needs all three, or it can offer Approve for a text it does not show.
+- **A failed read of a draft is not a lost draft.** The page says that it could not be read and reads it again on request.
+- **One request at a time.** "Prepare again from the ticket" and Stop wait for an answer that is on its way, and the answers wait for them.
+- **Approve needs the bound text on screen.** With another step open, the box shows a button to that step in its place. Reject stays.
+- **The plan is no longer shown in full at once.** It shows every title and one step, each text as it is stored. The warnings, the protected
+  paths and what a person must do are always on screen. The operator chose this on 2026-12-30.
+- **On the page the form outlives its decision.** An answered gate is locked until the item is read again, and the next decision opens by
+  itself. One that is replaced while a person reads it still asks for a separate review.
+
+An address with `?decide=1` on the item page opens the step that waits. No setting, no migration, and no change of the server.
+>>>>>>> spire-base-6f78e3f78a68f662511d15144fade4c6b210200a

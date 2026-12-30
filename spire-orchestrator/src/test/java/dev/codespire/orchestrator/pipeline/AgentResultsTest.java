@@ -156,6 +156,17 @@ class AgentResultsTest extends AgentResultsFixture {
         assertTrue(failures.isEmpty());
     }
 
+    /** The lead's reconcile is stored under this round's claims, so the merge must look there (artyomsv/code-spire#783). */
+    @Test
+    void theMergeNamesItsClaimRound() {
+        results.lifecycle = ClaimRoundFakes.startedAfresh(results.lifecycle);
+        results.planned(planned(List.of("security"), false));
+
+        results.answered(answer("security", 1));
+
+        assertEquals(ClaimRoundFakes.CLAIM_ROUND, merges().getFirst().claimRound());
+    }
+
     /** Review of PR #531: the merge carries the review's round, so the worker filters it as the round requires. */
     @Test
     void theMergeCarriesTheReviewRound() {

@@ -50,6 +50,8 @@ export const workKeys = {
    * them. `binding` names the gate and the preparation they were read for, so a new one is a new read.
    */
   evidence: (id: string, binding: string) => ['work-items', 'evidence', id, binding] as const,
+  /** Every ticket text read for one item, whatever it was read for. */
+  allEvidence: (id: string) => ['work-items', 'evidence', id] as const,
 };
 
 /**
