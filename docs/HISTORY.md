@@ -6187,3 +6187,13 @@ version against a local fake API, with no paid call (docs/UNVERIFIED.md).
 **Upgrading.** No setting and no migration. The run worker and the agent images can go in any order: the older Codex versions accept the switch.
 The catalog reaches an install before the new image does. Until then the Claude Code default for the two new models shows as `medium`,
 and the CLI sends `high`: choose a thinking level for them, or update the image first.
+
+## Encrypt new dead letters (V205)
+
+The orchestrator now encrypts the original Kafka value with Tink before inserting it. A UUID binding
+prevents swapping ciphertext between rows. Separate follow-up identifiers keep the V112 conversation
+root lookup possible without searching message bodies. V15 and V112 are unchanged.
+
+Stop every old orchestrator before upgrading. V205 requires an explicit format on insert, and old
+consumers acknowledge failed inserts. The new reader accepts plaintext only for rows marked legacy.
+This schema change leaves previously retained values in place regardless of status.

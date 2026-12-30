@@ -2799,9 +2799,9 @@ thread in under a minute, charged once per turn under `…|<thread>:<comment>|FO
   the author makes the answer name them twice.
 - **Paths not proven live.** A refused seat on a reply, an over-cap answer, a summary-thread reply (unless the proof
   runs one), Bitbucket and GitLab replies on a harness, and a dead-lettered `PostHarnessReply` replayed.
-- **Thread text rests in plain text when dead-lettered.** `PrepareHarnessReply`, `HarnessReplyPrepared` and
-  `PostHarnessReply` carry finding and thread text, and the answer, as `AnswerFollowUp` already does; a dead-lettered
-  copy lands in `dlq_entry.payload` until it is discarded.
+- **Retained harness replies.** New dead letters for `PrepareHarnessReply`, `HarnessReplyPrepared` and
+  `PostHarnessReply` encrypt the original value under V205. Legacy thread text and answers remain in
+  plaintext until migrated. Discard retains the value.
 
 **What evidence would settle it.** The step 7 live proof settled the main path (above). The rest needs: a push while a
 reply run works, a reply on a refused seat and on an API key, an over-cap answer, a reply on the summary thread, a
@@ -2839,13 +2839,11 @@ with no duplicate. Egress was `chatgpt.com` only.
   tail's findings carry no verdict). Each is proven against fakes, or not at all. Forks are step 8's entry. Replies are step 7's entry.
 - **Only the Docker arm copies inputs.** Another runtime arm would have to copy them into its init container too;
   `RunUnitSpec` checks the wiring, not that an arm wrote anything.
-- **The context text rests in plain text in two places.** `HarnessReviewPrepared` (on `cs.results`) and
+- **Harness review context travels inline.** `HarnessReviewPrepared` (on `cs.results`) and
   `ExecuteReviewRun` (on `cs.review-runs`) carry the context text (issue bodies, Confluence pages) that the blob store
   keeps encrypted, and `FinishHarnessReview` (on `cs.commands`) carries the agent's answer. On the bus that is
-  ADR-014's posture. A dead-lettered copy, though, lands in `dlq_entry.payload` as plain text, in the orchestrator's
-  Postgres, until it is discarded. No mechanism in this step (docs/SECURITY.md, encryption at rest). The stored
-  numbering and the finish's outcome sit in `comment_idempotency` in plain text, as the API path's stored review
-  result already does.
+  ADR-014's posture. V205 encrypts new dead-letter payloads in PostgreSQL. Older copies remain plaintext
+  until migrated, including replayed and discarded messages.
 - **Redelivery funds twice.** A redelivered `HarnessReviewPrepared`, or a redelivered `ContextAssembled` (which now
   sends a second `PrepareHarnessReview`, answered from the stored numbering), funds the run again before admission
   answers `AlreadyQueued`, so a seat token can be handed over for nothing. Step 5's note, unchanged; no test drives it.
@@ -4356,3 +4354,10 @@ Not proven live:
 - **A cancel that is shown late.** The status of a review follows `cs.events`, a second line. A cancel of a round that was closed can be shown after a reopening started the next round. This is so for each close, a webhook's too, and was so before.
 - **A partial GraphQL answer.** That GitHub gives the pull request beside an error of its checks is assumed from the GraphQL rules, not seen.
 - **A real rate limit during the check.** Tests show it with fakes: the account is asked nothing more, its next pass begins with the review that was refused, and other accounts go on.
+
+## Dead-letter encryption (V205)
+
+A live upgrade and administrator inspection and replay remain unverified. In a controlled environment,
+use a safe synthetic message to check that the stored row hides its body and replay preserves the original
+value, topic and key. Count legacy rows without displaying content with
+`SELECT count(*) FROM dlq_entry WHERE payload_encrypted IS FALSE`. V205 alone leaves those rows in plaintext.
