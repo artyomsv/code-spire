@@ -25,7 +25,9 @@ class WorkCheckRerunMigrationTest {
             for (String script : java.util.List.of("V210__work_check_rerun_head.sql",
                     "V211__work_check_rerun_runs.sql", "V212__work_check_handoff.sql")) {
                 assertTrue(rows.next(), script);
-                assertEquals(script, rows.getString(1));
+                // Quarkus can retain the classpath directory in Flyway history.
+                String installed = rows.getString(1).replace('\\', '/');
+                assertEquals(script, installed.substring(installed.lastIndexOf('/') + 1));
             }
             assertFalse(rows.next());
         }
