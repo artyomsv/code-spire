@@ -18,7 +18,7 @@ function draft(phase: DraftRetryPhase['phase'], used: number, pending: boolean):
     ...detail(), phase, generated: true, preparing: pending, reason: pending ? 'draft_retry_pending' : 'draft_run_failed',
     draftRetries: [{
       phase, used, limit: 2, earliestStart: pending ? earliestStart : null,
-      attempts: Array.from({ length: used + 1 }, (_, index) => ({
+      attempts: Array.from({ length: used + 1 }, (_, index): DraftRetryPhase['attempts'][number] => ({
         attemptId: String(index), runId: 'TEST:run:' + index, origin: index ? 'transient' : 'original',
         outcome: 'failed', cause: !pending && !used ? 'CREDENTIAL_REJECTED' : 'IMAGE_UNAVAILABLE',
       })),

@@ -29,7 +29,7 @@ export default function DraftRuns({ item }: { item: WorkItemDetail }) {
         <ol className="work-history">{attempts.map(({ attemptId, runId, origin, outcome, cause }, index) =>
           <li key={attemptId}>
             <span>{origin === 'transient' ? 'Automatic retry' : origin === 'validation' ? 'Validation retry'
-              : index === 0 ? 'Original run' : 'Revision'}</span> · {' '}
+              : index === 0 ? 'Original run' : 'Revision'}</span>{' · '}
             <span>{runId && <><RunLink runId={runId} /> · </>}{outcomes.get(outcome) ?? outcome}
               {cause && <> · <code>{cause}</code></>}</span>
           </li>)}</ol>
