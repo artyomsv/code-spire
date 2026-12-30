@@ -17,7 +17,7 @@ import java.sql.SQLException;
 import java.util.List;
 import javax.sql.DataSource;
 
-/** V213. Keep only safe identities and cause codes, independently of log sizes and repair rounds. */
+/** V216. Keep only safe identities and cause codes, independently of log sizes and repair rounds. */
 @ApplicationScoped
 public class WorkCheckHandoffs {
     @Inject WorkItemStore store;

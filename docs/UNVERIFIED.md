@@ -76,7 +76,7 @@ refused rerun with a located test. Recheck after a refusal and keep one log unav
 than five minutes after the claim to confirm the remaining evidence decides the outcome.
 Confirm a recovered download followed by a failed lint task does not qualify for publication.
 
-Built, not live-proven (artyomsv/code-spire#788). V211 limits each work item to one round per pull request head.
+Built, not live-proven (artyomsv/code-spire#788). V214 limits each work item to one round per pull request head.
 The integration tests cover competing sweeps, the wait, refusals, a lost answer and Recheck. On a live upgrade,
 check that an old try still counts, that restarting and selecting Recheck add no run on the same SHA, and that a new
 head gets its own round. Try a located service test and a failed summary in one workflow with an optional failure in another.
@@ -87,7 +87,7 @@ minutes are assumed). To settle it: a work item whose check fails on a download;
 job has a second attempt. A run older than 30 days is refused by GitHub with the same status as a missing permission, so the
 sentence on the page names the permission only.
 
-For V212, leave a workflow running after its required job turns green. Restart the factory and confirm it waits
+For V215, leave a workflow running after its required job turns green. Restart the factory and confirm it waits
 for the workflow, then starts one review outside the restart window without charging a repair. On partial recovery,
 check that the repair names only the remaining failure and uses its new job log. Change branch rules during the
 log read and verify that the factory discards the old decision. These scenarios still need a live pull request.
@@ -102,7 +102,7 @@ verification, one charge and one push despite redelivery. Keep the new head red 
 for its own checks. Repeat with a changed branch tip and with failed verification. Neither should push.
 Confirm a previously held repair stays unpublished during rollout.
 
-For V213, reproduce an external-only failure and a service test that recovers while a dependency
+For V216, reproduce an external-only failure and a service test that recovers while a dependency
 download still times out. Confirm both items wait for input with encrypted check details, no new
 batch or push and unchanged repair usage. Repeat the sweep, pull request watch and Recheck on the
 same SHA. Push a new commit and confirm one fresh rerun and another hand-off if only CI fails.
