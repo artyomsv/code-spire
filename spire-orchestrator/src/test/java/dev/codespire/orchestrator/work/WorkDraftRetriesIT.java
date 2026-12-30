@@ -29,6 +29,8 @@ class WorkDraftRetriesIT extends WorkPlanRunFixture {
     @Inject WorkDraftTransitions draftsUnderLock;
     @Inject FactoryRunProjection runs;
     @Inject WorkItemControl control;
+    @Inject WorkResumePreview previews;
+    @Inject dev.codespire.orchestrator.factory.RunCharges charges;
 
     private volatile Instant time = Instant.now().truncatedTo(ChronoUnit.SECONDS);
 
@@ -197,6 +199,47 @@ class WorkDraftRetriesIT extends WorkPlanRunFixture {
         assertNotEquals("draft_retry_pending", store.load(id).reason());
         assertEquals(0, count("SELECT count(*) FROM work_prepare_effect WHERE work_item_id=? AND retry_at IS NOT NULL", id));
         assertEquals(1, count("SELECT count(*) FROM work_prepare_effect WHERE work_item_id=?", id));
+    }
+
+    @Test
+    void recoverySchedulesOnceAndKeepsTheOriginalDeadline() throws Exception {
+        String id = started("spec-approve", 160);
+        var failed = failure(dispatched().runId());
+        runs.apply(failed);
+        charges.record(failed);
+        assertTrue(results.store(failed));
+        results.recover();
+        var parked = store.load(id);
+        assertEquals("draft_retry_pending", parked.reason());
+        advance(30);
+        results.recover();
+        saga.on(failed);
+        advance(30);
+        assertState(store.load(id), "spec", "active", "phase_started");
+        assertEquals(parked.progress().calls(), store.load(id).progress().calls());
+        assertEquals(1, milestones(id, "DRAFT_RUN_FAILED"));
+        assertNotEquals(failed.runId(), dispatched().runId());
+        prepare.drain();
+        assertEquals(2, draftRuns.size());
+    }
+
+    @Test
+    void resumingAfterSuspensionCannotReviveAnOldSchedule() throws Exception {
+        String id = started("spec-approve", 161);
+        saga.on(failure(dispatched().runId()));
+        time = time.plusSeconds(60);
+        var due = retries.due(100).stream().filter(row -> id.equals(row.id())).findFirst().orElseThrow();
+        control.suspend(id, "tracker", "TEST-suspend-" + UUID.randomUUID(), "900123", null);
+        var preview = previews.preview(id);
+        var request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.START_OVER,
+                preview.revision(), preview.binding(), "TEST-restart");
+        assertEquals(200, control.resume(id, "TEST-admin", request).status());
+        retries.start(due);
+        assertState(store.load(id), "spec", "awaiting_input", "specification_to_write");
+        draftSweep.sweep();
+        var fresh = dispatched();
+        assertEquals(due.generation() + 1, fresh.draft().generation());
+        assertEquals(0, count("SELECT count(*) FROM work_prepare_effect WHERE work_item_id=? AND transient_of IS NOT NULL", id));
     }
 
     @Test
