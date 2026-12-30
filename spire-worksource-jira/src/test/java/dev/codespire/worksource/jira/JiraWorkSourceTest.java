@@ -140,6 +140,7 @@ class JiraWorkSourceTest {
     }
     @Test void aSearchForChangesStartsBeforeTheTimeInEveryAccountZoneAndStatesTheLabelsAndTheTitle() {
         ObjectNode changed=ticket();((ObjectNode)changed.path("fields")).put("updated","2026-12-24T13:00:00.000+0200");
+        ((ObjectNode)changed.at("/fields/status")).putObject("statusCategory").put("key","done");
         ObjectNode unclear=changed.deepCopy().put("id","50002").put("key","TEST-43");((ObjectNode)unclear.path("fields")).remove("labels");
         ObjectNode result=mapper.createObjectNode().put("isLast",true);result.putArray("issues").add(changed).add(unclear);
         api.stubFor(get(urlPathEqualTo("/rest/api/2/search/jql"))
