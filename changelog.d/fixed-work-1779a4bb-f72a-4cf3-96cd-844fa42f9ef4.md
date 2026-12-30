@@ -1,5 +1,5 @@
 ---
-headline: Proxy image checks distinguish registry read failures from missing images
+headline: Generated specifications and plans retry transient failures without holding a slot
 ---
 - The run detail and one worker warning show the fault category and any HTTP status.
   Use the run ID to match them without exposing registry addresses or credentials.
@@ -9,3 +9,6 @@ headline: Proxy image checks distinguish registry read failures from missing ima
   250 ms then 750 ms, with at most two seconds total. A longer requested wait ends the check.
 - After a restart, a recorded specification or plan failure keeps its original outcome
   and counts usage once.
+- Each generated phase gets two retries per generation, due after one minute and then
+  five minutes. The next draft sweep queues the run. Permanent failures and exhausted
+  retries wait for manual recovery. Previously parked items stay parked.

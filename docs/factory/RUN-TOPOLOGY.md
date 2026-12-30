@@ -699,6 +699,22 @@ the default only if the full wait fits the remaining two-second sleep allowance 
 leaves time to send again. Otherwise the check fails immediately. A recovered check
 starts the unit normally and produces no terminal WARN.
 
+**Generated specifications and plans.** Once the worker returns a terminal failure, the
+orchestrator classifies its run cause with the review restart allowlist. Even a definitive
+image 404 can therefore lead to a fresh run with cause `IMAGE_UNAVAILABLE`. A rejected
+credential never does. The failed attempt releases its slot. Its `work_prepare_effect` row
+holds the item revision after the decision, retry ordinal and earliest start. Each generation
+allows two starts in each phase, one minute after the first transient failure and five minutes
+after the next. The draft sweep checks up to five due retries separately from ordinary
+preparation every 20 seconds by default. A backlog or a busy queue can delay execution.
+
+After observing the ticket outside the lock, the sweep validates the schedule against the
+locked history, completed attempt and current inputs. Consuming the wait, appending
+`PHASE_STARTED` and queuing a fresh effect commit together. The unique `transient_of` link
+counts starts across revisions. Only validation uses `retry_of`. A restart can pick up the
+wait or the queued effect. A stop, suspension or superseding decision cancels the wait.
+A permanent cause or exhausted budget leaves `draft_run_failed` for a person.
+
 The runtime starts the model proxy and waits up to 120 s for it to listen before the agent starts (the egress proxy
 waits 20 s). It listened in about 2 s in the live acceptance; once it was running and not seen listening within the
 earlier 30 s, cause unknown, and the run failed `RUNTIME_UNAVAILABLE` with nothing more to say. A sidecar that exits

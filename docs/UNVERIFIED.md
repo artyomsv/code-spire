@@ -4375,3 +4375,11 @@ On a live orchestrator, verify that generated specification and plan failures re
 first cause and classification across a restart and redelivery. Check for one usage charge,
 including a failure received after suspension, and confirm that a rejected credential leaves
 the item waiting for manual recovery without another dispatch.
+
+For each generated phase, keep a registry outage through three runs. Confirm another item
+can use the slot between runs. Restart during the first wait and run two orchestrators at
+the second deadline. Compare timestamps and run IDs for one start per deadline, after one
+minute and five minutes plus sweep and queue latency. Verify the third failure leaves
+`draft_run_failed`, Regenerate works and older parked items stay put. Repeat with recovery,
+revision and validation feedback, then stop or suspend during a wait and confirm the old
+schedule never runs after resume.

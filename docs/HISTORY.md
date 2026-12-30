@@ -6207,5 +6207,10 @@ by review restart. A registry 404 ends the request immediately, while the result
 `IMAGE_UNAVAILABLE` run cause still qualifies as transient. V205 adds nullable
 `failure_cause` and `failure_transient` to `work_prepare_effect` without backfilling past rows.
 The draft decision, usage and inbox acknowledgement now commit together. Recovery recognizes
-an earlier committed decision even if the inbox still shows it as pending. Failed drafts
-continue to wait in their phase for manual recovery.
+an earlier committed decision even if the inbox still shows it as pending.
+
+V206 lets generated specifications and plans recover from transient failures without
+holding a factory slot. Each phase can start two retries per generation, after one minute
+and then five minutes, on the next available draft sweep. A restart keeps the wait and a
+changed item cancels it. Permanent failures, exhausted retries and older parked items
+still need manual recovery. Invalid output retains its separate retry.
