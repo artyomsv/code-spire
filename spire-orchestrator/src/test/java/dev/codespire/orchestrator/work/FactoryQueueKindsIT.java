@@ -2,7 +2,10 @@ package dev.codespire.orchestrator.work;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -14,6 +17,7 @@ import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -35,14 +39,8 @@ class FactoryQueueKindsIT extends WorkStepsFixture {
     void resumedStepWaitsForCapacityAndClaimsOnce() throws Exception {
         String id = building("autonomous", 95, 2);
         dev.codespire.contract.command.RunCommand.ExecuteWorkRun parked = last();
-        passStep(id, "1".repeat(40), "TEST-first");
-        control.suspend(id, "tracker", "TEST-takeover", "900123", null);
-        WorkResumePreview.Preview preview = previews.preview(id);
-        WorkItemControl.ResumeRequest request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE, preview.revision(),
-                preview.binding(), "TEST-retry");
-        assertEquals(200, control.resume(id, "TEST-admin", request).status());
+        FactoryTurn turn = resumeSecondStep(id);
         assertEquals(List.of(Kind.CONTINUATION), queueKinds());
-        FactoryTurn turn = EffectDrain.turn(store.load(id).progress().attemptId());
         workerWithSlots(0);
         assertThrows(NoFreeSlot.class, () -> builds.dispatch(turn));
         assertEquals(2, heldCommands.size());
@@ -53,6 +51,69 @@ class FactoryQueueKindsIT extends WorkStepsFixture {
         assertEquals(3, heldCommands.size());
         assertEquals(parked.runId(), last().execution().startFromRunId());
         assertEquals(3, store.load(id).progress().runs());
+    }
+
+    private FactoryTurn resumeSecondStep(String id) throws Exception {
+        passStep(id, "1".repeat(40), "TEST-first");
+        control.suspend(id, "tracker", "TEST-takeover", "900123", null);
+        WorkResumePreview.Preview preview = previews.preview(id);
+        WorkItemControl.ResumeRequest request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE, preview.revision(),
+                preview.binding(), "TEST-retry");
+        assertEquals(200, control.resume(id, "TEST-admin", request).status());
+        return EffectDrain.turn(store.load(id).progress().attemptId());
+    }
+
+    @Test
+    void resumedStepReadsThePreparedHeadOnlyAfterTicketRecovery() throws Exception {
+        int ticket = 97;
+        String id = building("autonomous", ticket, 2);
+        String checkpoint = last().runId();
+        FactoryTurn turn = resumeSecondStep(id);
+        workerWithSlots(2);
+        long priorRuns = store.load(id).progress().runs();
+        int priorCommands = heldCommands.size();
+
+        Instant start = Instant.now();
+        class TestClock extends WorkClock {
+            Instant time = start;
+
+            @Override public Instant now() { return time; }
+        }
+        TestClock clock = new TestClock();
+        QuarkusMock.installMockForType(clock, WorkClock.class);
+        forge.resetRequests();
+        var outage = forge.stubFor(get(urlEqualTo(issuePath(ticket))).willReturn(aResponse().withStatus(503)));
+        var ticketRequest = getRequestedFor(urlEqualTo(issuePath(ticket)));
+
+        assertWaitingWithoutForgeReads(id, turn, priorRuns, priorCommands);
+        int reads = forge.findAll(ticketRequest).size();
+        assertTrue(reads > 0, "the resumed attempt must try to read its ticket");
+
+        clock.time = start.plus(WorkUnreadTicket.PAUSE.dividedBy(2));
+        assertWaitingWithoutForgeReads(id, turn, priorRuns, priorCommands);
+        forge.verify(reads, ticketRequest);
+
+        forge.removeStub(outage);
+        clock.time = start.plus(WorkUnreadTicket.PAUSE);
+        assertTrue(builds.dispatch(turn));
+        assertTrue(forge.findAll(ticketRequest).size() > reads, "the due retry must read the ticket again");
+        forge.verify(1, getRequestedFor(urlPathEqualTo("/repos/" + scope + "/branches/main")));
+        assertEquals(priorRuns + 1, store.load(id).progress().runs());
+        assertEquals(priorCommands + 1, heldCommands.size());
+        assertEquals(turn.attemptId(), last().work().buildAttemptId());
+        assertEquals(checkpoint, last().execution().startFromRunId());
+    }
+
+    private void assertWaitingWithoutForgeReads(String id, FactoryTurn turn, long priorRuns, int priorCommands) throws Exception {
+        assertFalse(builds.dispatch(turn));
+        var item = store.load(id);
+        assertEquals("active", item.workflowStatus(), item.reason());
+        assertEquals(turn.attemptId(), item.progress().attemptId());
+        assertEquals(1, count("SELECT count(*) FROM work_run_effect WHERE attempt_id=? AND state='pending'", turn.attemptId()));
+        assertEquals(priorRuns, item.progress().runs());
+        assertEquals(priorCommands, heldCommands.size());
+        forge.verify(0, getRequestedFor(urlPathEqualTo("/repos/" + scope + "/branches/main")));
+        forge.verify(0, getRequestedFor(urlPathMatching("/repos/" + scope + "/pulls(/.*)?")));
     }
 
     /** The build of an item is in {@link FactoryQueueViewIT}. */
