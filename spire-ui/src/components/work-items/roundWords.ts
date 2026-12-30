@@ -47,6 +47,7 @@ export const pushOf = ({ id }: ReviewFixView, pushes: DeliveredPush[] | null | u
 /** How the round ended. A round that pushed waits for the checks and the next review. */
 export function resultOf(round: ReviewFixView, push?: DeliveredPush): RoundResult {
   if (round.superseded) return { label: 'Superseded by Recheck', tone: 'muted' };
+  if (round.state === 'fixing' && round.outstanding?.length && (round.fixedHead || push || round.waitingHead)) return { label: 'Pushed', tone: 'iris' };
   if (round.state === 'fixing' && (round.fixedHead || push)) return { label: 'Pushed, waits for the review', tone: 'iris' };
   return RESULTS[round.state] ?? { label: round.state, tone: 'warn' };
 }

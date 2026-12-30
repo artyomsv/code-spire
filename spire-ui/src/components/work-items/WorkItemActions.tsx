@@ -7,10 +7,9 @@ import { canAdminister } from '../../auth';
 import { useMe } from '../../hooks/useMe';
 import ResumeDialog from './ResumeDialog';
 import SettingField from '../SettingField';
-import { composePreparation, pushAgain, workReviewFixes, type PushOpportunity } from './workPreparationApi';
+import { composePreparation, pushAgain, type PushOpportunity } from './workPreparationApi';
 import { retiredSource } from './workJourney';
-import { workKeys } from './workQueries';
-import { REVIEW_FIX_EVENTS } from './useReviewFixes';
+import { REVIEW_FIX_EVENTS, reviewFixQuery } from './useReviewFixes';
 import { workReason, workRefusal } from './workReasons';
 
 interface Props {
@@ -40,7 +39,7 @@ export default function WorkItemActions({ item, started, changed, isLocked = fal
   const landHintId = useId();
   // Whether a review fix holds the pull request is the server's to say (artyomsv/code-spire#623); asked only after one began.
   const fixedReview = item.events.some(event => REVIEW_FIX_EVENTS.includes(event.type) && event.generation === item.generation);
-  const reviewFix = useQuery({ queryKey: workKeys.reviewFixesOf(item.id, item.generation), queryFn: () => workReviewFixes(item.id), enabled: fixedReview });
+  const reviewFix = useQuery({ ...reviewFixQuery(item), enabled: fixedReview });
   const push = useMutation({ mutationFn: (offer: PushOpportunity) => pushAgain(item.id, offer), retry: false });
   const offer = reviewFix.isSuccess && reviewFix.isFetchedAfterMount && fixedReview
     && item.reason === 'review_fix_forge_refused' && item.workflowStatus === 'awaiting_input'

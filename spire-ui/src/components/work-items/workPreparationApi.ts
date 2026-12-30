@@ -147,6 +147,7 @@ export const workSteps = (id: string) => read<WorkStepsView>(`/api/work-items/${
 export interface ReviewFixTarget { number: number; key: string; severity: string; location: string; message: string; threadRef: string | null; blocking: boolean }
 /** A target the fixer left, with the reason it gave. Agent-written text: shown as text, never as markup. */
 export interface ReviewFixLeft { number: number; reason: string }
+export interface OutstandingCheck { number: number; name?: string; cause?: string | null; explanation?: string }
 /** One review fix batch: one round of the loop on the delivered pull request. */
 export interface ReviewFixView {
   id: string;
@@ -161,6 +162,9 @@ export interface ReviewFixView {
   note: string | null;
   targets: ReviewFixTarget[];
   left: ReviewFixLeft[];
+  outstanding?: OutstandingCheck[];
+  /** Delivered commit while this round awaits its fresh checks and review. */
+  waitingHead?: string | null;
   stillOpen: number | null;
   sameModel: boolean;
   createdAt: string;
@@ -181,6 +185,8 @@ export const pushAgain = (id: string, offer: PushOpportunity) =>
 export interface ReviewFixesView { publishedReview?: boolean; inProgress: boolean; handedOver: boolean; stoppable: boolean; rounds: ReviewFixView[];
   /** The attempt that the rounds are of; absent from an older server. */
   generation?: number;
+  sequence?: number;
+  handoff?: { head: string; checks: OutstandingCheck[] } | null;
   pushAgain?: PushOpportunity | null;
   /** Set when the latest failed checks had logs longer than the CI log limit. */
   logNotice?: CheckLogNotice | null }
