@@ -12,8 +12,8 @@ import org.jboss.logging.Logger;
 
 /**
  * Runs check repairs beside the review sweep. Reading why checks failed can take 20 seconds and more for each item, and
- * the sweep observes every posted review in turn, so it only offers a skip here and goes on. At most {@link #WORKERS}
- * skips are read at once, and one skip at most once in {@link #RETRY}. A skip that finds no free worker is offered
+ * the sweep observes every posted review in turn, so it only offers a check read here and goes on. At most {@link #WORKERS}
+ * requests are read at once, and one round at most once in {@link #RETRY}. A request that finds no free worker is offered
  * again by the next sweep.
  */
 @ApplicationScoped
@@ -30,6 +30,10 @@ public class WorkReviewCheckQueue {
 
     /** @return whether a worker took the skip now */
     boolean offer(WorkReviewCheckRepairs.Skip skip) {
+        return offer(skip, () -> repairs.repair(skip));
+    }
+
+    synchronized boolean offer(WorkReviewCheckRepairs.Skip skip, Runnable read) {
         Instant now = clock.now();
         nextTry.values().removeIf(at -> !at.isAfter(now));
         // The attempt and the round: a recheck or a new skip of the same item is a new question.
@@ -37,16 +41,16 @@ public class WorkReviewCheckQueue {
         if (nextTry.containsKey(key) || running.contains(key) || !workers.tryAcquire()) return false;
         running.add(key);
         nextTry.put(key, now.plus(RETRY));
-        Thread.ofVirtual().name("review-check-repair").start(() -> run(key, skip));
+        Thread.ofVirtual().name("review-check-repair").start(() -> run(key, skip, read));
         return true;
     }
 
-    private void run(String key, WorkReviewCheckRepairs.Skip skip) {
+    private void run(String key, WorkReviewCheckRepairs.Skip skip, Runnable read) {
         try {
-            repairs.repair(skip);
+            read.run();
         } catch (RuntimeException failure) {
             // The type only: a forge error can quote its response.
-            LOG.warnf("work item %s: the failed checks of its skipped review could not be handled (%s); tried again in %d s",
+            LOG.warnf("work item %s: the checks of its review could not be handled (%s); tried again in %d s",
                     skip.item().workItemId(), failure.getClass().getSimpleName(), RETRY.toSeconds());
         } finally {
             running.remove(key);

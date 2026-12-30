@@ -23,10 +23,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeoutException;
 
-/**
- * The reasons the logs and annotations of the failed checks give, inside one time budget. The checks are the ones the
- * review gate counted, each with its own handles, so nothing here looks a check up by name or adds one the gate does not hold.
- */
+/** Reads evidence only for counted failures, within one time budget. */
 final class WorkReviewCheckRead {
     static final int MAX_JOBS = 12;
     static final int MAX_SECTION = 18_000;
@@ -67,7 +64,7 @@ final class WorkReviewCheckRead {
     }
 
     private static boolean readable(FailedCheck check) {
-        return !check.name().isBlank() && !check.conclusion().isBlank() && !"completed".equals(check.conclusion());
+        return (check.commitStatus() || !check.name().isBlank()) && !check.conclusion().isBlank() && !"completed".equals(check.conclusion());
     }
 
     private record Identity(String log, String annotation) {
@@ -97,21 +94,24 @@ final class WorkReviewCheckRead {
     }
 
     private Evidence targets(List<FailedCheck> failed) throws InterruptedException {
-        // Reserve direct capacity before any discovery can schedule work. Handleless statuses share no identity.
+        List<FailedCheck> directJobs = WorkReviewChecks.jobs(failed);
+        // Reserve direct capacity before any discovery can schedule work.
+        anonymous = failed.size() - directJobs.size();
         Set<Identity> reserved = new HashSet<>();
-        for (FailedCheck check : failed) {
+        for (FailedCheck check : directJobs) {
             Identity id = identity(check);
             if (id.absent()) anonymous++;
             else reserved.add(id);
         }
         if (reserved.size() + anonymous > MAX_JOBS) return new Evidence(Outcome.INSUFFICIENT);
+        if (directJobs.isEmpty()) return render(failed, List.of());
         CheckRead<List<String>> files = submit(new CheckRead.Name("CI files", ask.head()),
                 () -> source.fetchCiDefinitions(ask.repo(), ask.head()));
-        for (FailedCheck check : failed) {
+        for (FailedCheck check : directJobs) {
             Identity id = identity(check);
             if (!id.absent()) schedule(direct, id, new CheckRun(check.name(), check.conclusion(), id.log()));
         }
-        if (ask.scope() == CheckScope.REQUIRED || ask.scope() == CheckScope.ALL && reserved.size() > 1) startDiscovery(failed);
+        if (ask.scope() == CheckScope.REQUIRED || ask.scope() == CheckScope.ALL && reserved.size() > 1) startDiscovery(directJobs);
         List<String> definitions = files.await(deadline - ask.budget().toNanos() / 2);
         return render(failed, definitions);
     }
@@ -119,6 +119,10 @@ final class WorkReviewCheckRead {
     private Evidence render(List<FailedCheck> failed, List<String> definitions) throws InterruptedException {
         List<WorkReviewFixPrompt.Target> targets = new ArrayList<>();
         for (FailedCheck check : failed) {
+            if (check.commitStatus()) {
+                targets.add(WorkReviewFixPrompt.status(targets.size() + 1, WorkReviewChecks.description(check, ask.scrub())));
+                continue;
+            }
             Identity id = identity(check);
             String message = id.absent() ? CheckDiagnostics.UNAVAILABLE : message(direct.entries.get(id));
             if (CheckDiagnostics.UNAVAILABLE.equals(message) && expansions.containsKey(id)) {
@@ -238,7 +242,8 @@ final class WorkReviewCheckRead {
         for (Job cause : causes) {
             Identity id = cause.id();
             if (id.log() == null || id.annotation() == null
-                    || ask.failed().stream().noneMatch(check -> "failure".equals(check.conclusion()) && identity(check).equals(id))
+                    || ask.failed().stream().noneMatch(check -> !check.commitStatus()
+                            && "failure".equals(check.conclusion()) && identity(check).equals(id))
                     || CheckDiagnostics.UNAVAILABLE.equals(message(direct.entries.get(id)))) return false;
         }
         return true;
@@ -288,7 +293,7 @@ final class WorkReviewCheckRead {
         CheckLogNotice notice = tails.notice(logsKnown && !overflow ? logs.size() : -1);
         if (overflow || !fits(targets))
             return new Evidence(Outcome.INSUFFICIENT, List.of(), notice);
-        if (targets.stream().allMatch(target -> CheckDiagnostics.UNAVAILABLE.equals(target.message())))
+        if (targets.stream().noneMatch(WorkReviewFixPrompt::hasEvidence))
             return new Evidence(complete ? Outcome.UNLOCATED : Outcome.INSUFFICIENT, List.of(), notice);
         return new Evidence(Outcome.READY, List.copyOf(targets), notice);
     }

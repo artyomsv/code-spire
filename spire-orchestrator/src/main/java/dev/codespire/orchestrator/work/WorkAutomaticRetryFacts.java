@@ -47,6 +47,7 @@ class WorkAutomaticRetryFacts {
     private static final String UNSETTLED_ITEM = "SELECT 1 FROM (SELECT CAST(? AS text) AS work_item_id, now() AS created_at) f WHERE NOT ("
             + WorkReviewFixHeads.ITEM_SETTLED + ")";
 
+    @Inject WorkClock clock;
     @Inject WorkLandFixes landFixes;
     @Inject LandSettings landSettings;
 
@@ -61,7 +62,7 @@ class WorkAutomaticRetryFacts {
      * @param repairMark the mark that used up the head's repair, or null
      */
     record Facts(Set<Kind> kinds, boolean busy, Set<String> mergedBases, WorkItemEvent repairMark) {
-        private static final Facts NONE = new Facts(Set.of(), false, Set.of(), null);
+        static final Facts NONE = new Facts(Set.of(), false, Set.of(), null);
 
         Facts {
             kinds = Set.copyOf(kinds);
@@ -79,7 +80,7 @@ class WorkAutomaticRetryFacts {
         String head = item.progress().execution().head();
         Set<String> merged = new HashSet<>(WorkReviewFixHeads.mergedBases(c, item, head));
         merged.addAll(landFixes.mergedBases(c, item, head));
-        return new Facts(kinds(c, history), busy(c, item, review), merged,
+        return new Facts(kinds(c, history, review), busy(c, item, review), merged,
                 WorkAutomaticRetry.used(history, head, Kind.REPAIR).orElse(null));
     }
 
@@ -89,11 +90,16 @@ class WorkAutomaticRetryFacts {
                 : item.progress().limitReached(item.policy().limits(), "review");
     }
 
-    private Set<Kind> kinds(Connection c, List<WorkItemEvent> history) throws SQLException {
+    private Set<Kind> kinds(Connection c, List<WorkItemEvent> history, WorkReviewStatusReader.Observation review) throws SQLException {
         WorkItemEvent item = history.getLast();
         Set<Kind> kinds = EnumSet.noneOf(Kind.class);
         if (!WorkReview.reviewAuto(item)) return kinds;
         kinds.addAll(WorkAutomaticRetry.allowed(item, ended(c, item)));
+        if (WorkAutomaticRetry.landGate(item) && (!"approve".equals(item.policy().effective().get(WorkPolicy.Phase.LAND))
+                || !item.progress().execution().reviewId().equals(review.review()) || review.reason() != null
+                || item.gate().expiresAt() == null
+                || !item.gate().expiresAt().isAfter(clock.now())
+                || repaired(history, item) || WorkReviewFixHeads.made(c, item, item.progress().execution().head()))) return Set.of();
         boolean atLand = WorkItemLifecycle.landHandedOver(item);
         if (!"approve".equals(item.policy().effective().get(WorkPolicy.Phase.LAND))) {
             kinds.remove(Kind.CONTINUE);
@@ -105,6 +111,14 @@ class WorkAutomaticRetryFacts {
         String head = item.progress().execution().head();
         kinds.removeIf(kind -> WorkAutomaticRetry.used(history, head, kind).isPresent());
         return kinds;
+    }
+
+    /** A new approval on the same commit never renews a repair, even if its batch was superseded. */
+    private static boolean repaired(List<WorkItemEvent> history, WorkItemEvent item) {
+        String head = item.progress().execution().head();
+        return history.stream().anyMatch(event -> event.generation() == item.generation()
+                && ("REVIEW_FIX_REQUESTED".equals(event.milestone()) || "LAND_FIX_REQUESTED".equals(event.milestone()))
+                && event.progress().execution() != null && head.equals(event.progress().execution().head()));
     }
 
     /** How the round or the land fix that the item's hand-off ended had ended. */
@@ -130,7 +144,9 @@ class WorkAutomaticRetryFacts {
     }
 
     private static boolean busy(Connection c, WorkItemEvent item, WorkReviewStatusReader.Observation review) throws SQLException {
-        return "review_in_progress".equals(review.reason())
+        return WorkAutomaticRetry.landGate(item) && (WorkPullRequestWatch.liveEffect(c, item)
+                || WorkReviewFixRows.fixHeld(c, item.progress().execution().reviewId()))
+                || "review_in_progress".equals(review.reason())
                 || review.review() != null && WorkReviewFixRows.manualFixHoldsNow(c, review.review())
                 || unsettledItem(c, item) || unsettled(c, item, UNSETTLED_ROUND) || unsettled(c, item, UNSETTLED_LAND_FIX);
     }

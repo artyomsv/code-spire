@@ -143,7 +143,11 @@ class WorkAutomaticRetryViewIT extends WorkAutomaticRetryFixture {
         watch.check();
         boolean isAwaited = waiting.waitsFor.stream().anyMatch(what.values::contains);
         assertEquals(marksBefore + (isAwaited ? 1 : 0), marks(id).size(), store.load(id).reason());
-        if (isAwaited) assertNull(resource.get(id).automaticRetry(), "it goes on, so it waits for nobody");
+        if (isAwaited && WorkAutomaticRetry.landGate(store.load(id))) {
+            AutomaticRetry gate = resource.get(id).automaticRetry();
+            assertEquals(waiting == Waiting.REPAIR_MADE ? "used" : "person", gate.state());
+            assertTrue(gate.waitsFor().isEmpty(), "this head already had a repair");
+        } else if (isAwaited) assertNull(resource.get(id).automaticRetry());
         else assertEquals(shown, resource.get(id).automaticRetry());
     }
 

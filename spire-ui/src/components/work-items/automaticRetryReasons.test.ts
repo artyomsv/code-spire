@@ -7,6 +7,10 @@ describe('automatic try (artyomsv/code-spire#754)', () => {
     expect(workReason(reason)).toContain(`The factory ${words} by itself: `);
   });
 
+  it('explains why the land approval disappeared', () => {
+    expect(workReason('retry_land_status')).toContain('withdrew the land approval request');
+  });
+
   it.each([['publication_failed', 'The push did not succeed. '], ['gate_rejected', 'The verify gate was rejected. '],
     ['gate_expired', 'Nobody answered the verify gate in time. '], [null, 'The run was cancelled. ']])('names why a round stopped: %s', (note, cause) => {
     expect(roundReason('review_fix_stopped', note)).toBe(cause + workReason('review_fix_stopped'));
