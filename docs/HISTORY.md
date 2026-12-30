@@ -6335,3 +6335,9 @@ null cause reports a store outage. The wire record and permit checks are unchang
 worker and store, including a second item's build retry, stale reports, the one-minute
 delay and recovery from a genuine outage report. These tests do not exercise Docker
 image pruning or a live store.
+
+Docker now exposes local publisher image inspection and a separate fetch through
+`PublisherImages`. Both use the publication host's Docker client. The fetch shares
+the unit image pull timeout and registry matching, then verifies the exact reference.
+`DockerPublisherImagesTest` uses a fake client and controls completion without waiting.
+The worker still claims before pulling until it adopts this capability.

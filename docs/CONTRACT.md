@@ -143,6 +143,11 @@ The cause `publisher_image_pull` means Docker needs the publisher image before i
 It uses the existing optional string field. An absent or null cause still reports a store outage. Every non-null cause,
 including one unknown to the receiver, leaves store health unchanged.
 
+Docker offers the optional `PublisherImages` runtime capability. Local inspection distinguishes a missing image from
+a daemon fault. Fetch checks again, pulls only a missing image with the usual registry credentials and ten-minute
+timeout, then checks the exact reference on the same daemon. Both operations take only the image reference and
+return fixed outcomes. Neither creates a container or authorizes publication.
+
 Only a delivery in `publishing` with the same run ID, attempt UUID and exact permit `issuedAt` returns to `pending`.
 Duplicate or late reports cannot postpone the retry, withdraw a newer permit or reopen a completed delivery.
 After one minute the same attempt can receive a fresh permit. An image pull uses the existing `publisher_not_ready`
