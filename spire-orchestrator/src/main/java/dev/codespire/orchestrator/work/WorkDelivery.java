@@ -274,8 +274,8 @@ public class WorkDelivery {
                 || !Objects.equals(spent.mergedBaseTip(), fresh.mergedBaseTip()))
             throw new SQLException("Repair lease or base changed");
     }
-    private Claim claim(Effect expected,WorkItemTransitions.Observation observed) {
-        UUID parked = null;
+    private Claim claim(Effect expected,WorkItemTransitions.Observation observed) { return claim(expected, observed, null); }
+    private Claim claim(Effect expected,WorkItemTransitions.Observation observed,UUID parked) {
         try(Connection c=dataSource.getConnection()) {
             if(!transitions.current(c,observed))return null;
             WorkItemTransitions.lockItem(c,expected.item());
