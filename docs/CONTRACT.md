@@ -337,6 +337,16 @@ An unclassified runtime exception gives `UNKNOWN` without a status. Only a direc
 404 for the requested manifest gives `NOT_FOUND`. The detail is for operators. Consumers
 should use the cause for policy decisions.
 
+On Kubernetes each registry GET has at most three attempts for timeouts, connection loss
+(including a broken body), HTTP 429 or 5xx. The worker holds the factory slot throughout
+the check. One 90-second deadline covers all requests, bodies and waits. Each attempt,
+including its body, has at most 30 seconds or the time left, whichever is shorter.
+The lookup allows two seconds of sleep in total. Missing or malformed `Retry-After` uses
+250 ms before the second attempt and 750 ms before the third. A valid seconds value or
+HTTP date replaces that delay. Past dates allow an immediate retry. If the full delay
+exceeds the sleep budget or reaches the deadline, the worker reports the fault immediately.
+Cancellation and interruption end the lookup.
+
 **The vendor's request id.** The model proxy writes `spire-request <route> <status> id=<id>` for an answer that carries
 `x-request-id`, `openai-request-id` or `request-id` (the first of them; `[A-Za-z0-9_-]{1,128}`, never a value holding
 the credential). The run worker keeps the last id of each route, and the detail of a run its agent failed ends with the

@@ -6194,3 +6194,10 @@ A failed preflight used to suggest building the proxy image even when the regist
 unreachable. The run worker now reports the fault category and any HTTP status in the
 `IMAGE_UNAVAILABLE` detail and one WARN with the run ID. Only a direct 404 for the requested
 manifest reports a missing image. The worker omits the image address and exception text.
+
+A brief registry fault could end a run before the unit started. The Kubernetes worker now
+retries the affected request up to twice for a timeout, lost connection, 429 or 5xx.
+The factory slot stays occupied for the lookup, bounded at 90 seconds with at most 30
+seconds per attempt including the body. Waits default to 250 ms then 750 ms and total at
+most two seconds across the lookup. A longer `Retry-After` than the remaining allowance
+ends the check. Recovery keeps the original manifest pin and leaves no failure warning.

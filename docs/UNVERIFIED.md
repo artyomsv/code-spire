@@ -4359,7 +4359,14 @@ Not proven live:
 
 ## Model proxy image diagnostics (2026-12-30)
 
-On a deployed Kubernetes worker, induce a registry 503 and a connection loss before headers.
+On a deployed Kubernetes worker, sustain a registry 503 and then a connection loss before headers through all attempts.
 Compare each stored `IMAGE_UNAVAILABLE` detail with the single WARN for that run ID in collected
 logs. Check for HTTP 503 only in the first case and verify that neither output contains test
 credentials, signed addresses, reply text or a stack trace. Check the startup log separately.
+
+Repeat with a single 503, a truncated config body and a 429 with `Retry-After` in seconds
+and as an HTTP date. Verify the original pin and labels, one unit start and no terminal
+WARN. Check the registry logs for credential-free redirect retries and at most three sends
+per request. Confirm 250 ms then 750 ms fallback waits, two seconds of total sleep and
+immediate failure on an excessive hint. Stall bodies across stages and verify the slot stays
+occupied during the check, with 30 seconds per attempt and 90 seconds overall.

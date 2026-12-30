@@ -687,6 +687,18 @@ tag or digest means the image was missing. A 404 from the token service, a redir
 a platform manifest or a configuration blob means the registry could not be read. A 200 with
 `DIGEST`, `SIZE` or `INVALID_DATA` means the worker refused the returned content.
 
+The run keeps its factory slot during the Kubernetes lookup. A timeout, lost connection,
+429 or 5xx can repeat just that GET twice, including token requests and redirected reads.
+The worker keeps the first successful manifest pin and checks downstream digests. Each
+document is limited to 4 MiB and each token reply to 64 KiB. Up to three redirect hops
+carry no registry credentials. A redirect from HTTPS to HTTP ends the check.
+
+Allow up to 90 seconds overall, including at most 30 seconds per attempt through the
+last body byte. Retry waits default to 250 ms and 750 ms. A valid `Retry-After` replaces
+the default only if the full wait fits the remaining two-second sleep allowance and
+leaves time to send again. Otherwise the check fails immediately. A recovered check
+starts the unit normally and produces no terminal WARN.
+
 The runtime starts the model proxy and waits up to 120 s for it to listen before the agent starts (the egress proxy
 waits 20 s). It listened in about 2 s in the live acceptance; once it was running and not seen listening within the
 earlier 30 s, cause unknown, and the run failed `RUNTIME_UNAVAILABLE` with nothing more to say. A sidecar that exits
