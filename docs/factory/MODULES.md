@@ -365,7 +365,7 @@ except ignored and left-out items. Incremental passes skip that extra work. The 
 clears the IDs and ends the pass. Starting a new pass also clears any old IDs.
 
 **Blocked closures get another read.** A matching closed ticket that cannot complete its
-item leaves one request in `work_closure_recheck` per source, item and generation (V202).
+item leaves one request in `work_closure_recheck` per source, item and generation (V206).
 The last page of an incremental pass adds these requests, even on an empty list. Listed
 and recovery reads take precedence. A full pass covers the same tickets independently.
 Each check reads the current ticket and repeats the eligibility and delivery checks.
