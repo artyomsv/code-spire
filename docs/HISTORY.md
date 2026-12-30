@@ -6228,8 +6228,9 @@ root lookup possible without searching message bodies. V15 and V112 are unchange
 
 **Upgrade procedure**
 
-1. Stop every old orchestrator and keep old writers offline. V210 drops the default for
-   `payload_encrypted`. Old writers omit this required flag and acknowledge failed inserts, losing messages.
+1. Stop every old orchestrator before upgrading. During rolling overlap V210 accepts old inserts
+   with `payload_encrypted` defaulting to false for this release. These rows remain plaintext until
+   the next successful sweep. Keep inspection and replay off old pods because they cannot read ciphertext.
 2. Start the upgraded orchestrator with the existing Tink keyset. Let Flyway run in order. On upgrades
    crossing V112, it reads pending plaintext `FollowUpPosted` messages to file conversation-root receipts
    and skips invalid JSON. V210 then marks all retained rows as legacy. Flyway alone leaves them in plaintext.
@@ -6237,7 +6238,8 @@ root lookup possible without searching message bodies. V15 and V112 are unchange
    encrypts pending, replayed and discarded values in batches of up to 100 and checks for zero legacy rows.
    A failed batch rolls back and stops startup. After a failure or interruption, check the database and
    Tink configuration, correct the cause and restart with the same keyset. Committed batches are skipped.
-4. Verify completion without displaying payloads. The following count must be zero.
+4. The orchestrator repeats the sweep every minute to catch late inserts. Once all old writers have
+   stopped, wait for a successful sweep and verify completion without displaying payloads. The following count must be zero.
 
 ```sql
 SELECT count(*) FROM dlq_entry WHERE payload_encrypted IS FALSE;

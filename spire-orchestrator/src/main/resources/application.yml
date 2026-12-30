@@ -639,6 +639,7 @@ spire:
 "%test":
   spire:
     build-stores-interval: "off"
+    dlq-sweep-interval: "off"
     work-gate-expiry-interval: "off"
     work-limit-stop-interval: "off"
     work-preparation-interval: "off"

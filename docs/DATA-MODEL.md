@@ -838,7 +838,7 @@ greatest-answer-id cutoff, which the greatest surviving id could not establish; 
 
 `dlq_entry` (**V15**, **V210**) retains the Kafka value in `payload TEXT NOT NULL`. New rows store base64
 Tink ciphertext bound to `dlq-entry:<canonical UUID>:payload` and set `payload_encrypted BOOLEAN NOT NULL`
-to true. V210 marks existing rows false, then drops the default. Only the startup migration reads
+to true. V210 keeps a false default for one release to cover older writers. Only the startup and periodic sweeps read
 false rows as plaintext. In UUID order it locks up to 100 rows per transaction across all statuses and
 replaces each payload, identifiers and flag together. It preserves the UUID, routing, reason, status and both
 timestamps. Inspection and replay reject any remaining false row.

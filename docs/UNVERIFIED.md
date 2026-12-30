@@ -4366,6 +4366,8 @@ messages, including a `ReviewGenerated` with distinctive whitespace and non-ASCI
   in all three statuses. Interrupt the sweep after a committed batch and restart with the same keyset.
   Confirm committed ciphertext stays unchanged and messaging waits for completion. Expect zero from
   `SELECT count(*) FROM dlq_entry WHERE payload_encrypted IS FALSE`.
+- Simulate a late previous-release insert after startup. Verify the next scheduled sweep encrypts it
+  and the legacy count stays zero after old writers stop.
 - As `spire-admin`, inspect the pending review with `GET /api/dlq` and replay it with
   `POST /api/dlq/{id}/replay`. Compare the Kafka key and exact UTF-8 bytes on `cs.results` with the input.
   Verify the retained PostgreSQL row contains ciphertext and no synthetic finding before and after replay.

@@ -29,6 +29,7 @@ class DlqStorageTest {
 
     @Inject DataSource dataSource;
     @Inject DlqRepository repository;
+    @Inject DlqPayloadMigration migration;
     @Inject EncryptionService encryption;
 
     @AfterEach
@@ -82,10 +83,15 @@ class DlqStorageTest {
     }
 
     @Test
-    void formatIsRequiredEvenForOldWriters() {
-        SQLException failure = assertThrows(SQLException.class, () -> execute(
-                "INSERT INTO dlq_entry (id, original_topic, payload) VALUES (?, 'cs.commands', 'TEST-old')", id));
-        assertEquals("23502", failure.getSQLState());
+    void previousReleaseInsertAfterStartupIsEncryptedOnTheNextSweep() throws SQLException {
+        execute("""
+                INSERT INTO dlq_entry (id, original_topic, message_type, payload)
+                VALUES (?, 'cs.results', 'FollowUpPosted', '%s')
+                """.formatted(VALUE), id);
+        assertThrows(IllegalStateException.class, () -> repository.get(id));
+        migration.sweepLateWrites();
+        assertEncrypted();
+        assertEquals(VALUE, repository.get(id).orElseThrow().payload());
     }
 
     @Test

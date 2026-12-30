@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.dlq;
 
 import io.quarkus.runtime.StartupEvent;
+import io.quarkus.scheduler.Scheduled;
 import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
@@ -27,6 +28,13 @@ class DlqPayloadMigration {
         migrate(BATCH_SIZE);
     }
 
+    // Old consumers may commit plaintext after startup during a rolling update.
+    @Scheduled(every = "${spire.dlq-sweep-interval:1m}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
+            skipExecutionIf = Scheduled.ApplicationNotRunning.class)
+    void sweepLateWrites() {
+        migrate(BATCH_SIZE);
+    }
+
     void migrate(int batchSize) {
         try (Connection connection = dataSource.getConnection()) {
             connection.setAutoCommit(false);
@@ -43,7 +51,7 @@ class DlqPayloadMigration {
             while (replaceBatch(connection, batchSize) > 0) {
                 connection.commit();
             }
-            verifyComplete(connection);
+            // The empty locking query verifies completion. Later inserts belong to the next sweep.
             connection.commit();
         } catch (SQLException | RuntimeException failure) {
             connection.rollback();
@@ -88,16 +96,6 @@ class DlqPayloadMigration {
         update.setObject(5, id);
         if (update.executeUpdate() != 1) {
             throw new IllegalStateException("Dead-letter replacement failed");
-        }
-    }
-
-    private static void verifyComplete(Connection connection) throws SQLException {
-        try (PreparedStatement query = connection.prepareStatement(
-                "SELECT count(*) FROM dlq_entry WHERE payload_encrypted IS FALSE");
-             ResultSet rows = query.executeQuery()) {
-            if (!rows.next() || rows.getLong(1) != 0) {
-                throw new IllegalStateException("Legacy dead letters remain");
-            }
         }
     }
 }

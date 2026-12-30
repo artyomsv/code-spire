@@ -1,7 +1,8 @@
 ---
 headline: New and retained dead-letter payloads are encrypted in PostgreSQL
 ---
-- Stop all old orchestrators before upgrading. Older writers cannot insert into the new schema.
+- Stop all old orchestrators before upgrading. During rolling overlap, older writers can still insert
+  plaintext. A sweep runs every minute to encrypt late arrivals.
   Startup encrypts retained messages across all statuses. If interrupted, restart with the same
   keyset to resume from the last committed batch.
 - Verify that `SELECT count(*) FROM dlq_entry WHERE payload_encrypted IS FALSE` returns zero.
