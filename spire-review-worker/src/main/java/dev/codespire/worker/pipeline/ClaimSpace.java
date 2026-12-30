@@ -12,7 +12,7 @@ import dev.codespire.contract.command.ActionCommand.PostComments;
 final class ClaimSpace {
 
     /** Part of stored keys: another value loses every claim of a fresh round. */
-    private static final String ROUND_SEPARATOR = "#";
+    private static final String ROUND_SEPARATOR = PostComments.CLAIM_ROUND_SEPARATOR;
 
     private ClaimSpace() {
     }

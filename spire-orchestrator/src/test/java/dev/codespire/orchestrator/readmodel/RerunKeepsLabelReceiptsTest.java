@@ -43,16 +43,28 @@ class RerunKeepsLabelReceiptsTest {
     void aRerunDropsTheCachedResultButKeepsTheRunsLabelReceipt() throws SQLException {
         String id = ReviewIds.reviewId(REPO, 4180L);
         String receipt = LabelChecksFailed.RECEIPT_PREFIX + 3;
-        String posted = PostComments.ROUND_MARK_PREFIX + 2;
         createWorkerTable();
-        insertClaim(id, "LLM");
-        insertClaim(id, receipt);
-        insertClaim(id, posted);
+        insertClaim(id, COMMIT, "LLM");
+        insertClaim(id, COMMIT, receipt);
 
         projection.clearWorkerIdempotency(id);
 
-        assertEquals(List.of(receipt, posted), anchorsOf(id),
-                "the ci-failed receipt and the mark of the round that posted survive the re-run, so no older post writes over it");
+        assertEquals(List.of(receipt), anchorsOf(id), "only the ci-failed receipt survives the re-run");
+    }
+
+    @Test
+    void aRerunKeepsWhatARoundWithItsOwnClaimsPosted() throws SQLException {
+        String id = ReviewIds.reviewId(REPO, 4181L);
+        String ownClaims = COMMIT + PostComments.CLAIM_ROUND_SEPARATOR + 2;
+        createWorkerTable();
+        insertClaim(id, COMMIT, "reply:TEST-shared");
+        insertClaim(id, ownClaims, "reply:TEST-thread");
+        insertClaim(id, COMMIT + PostComments.CLAIM_ROUND_SEPARATOR + "posting", "TEST-mark");
+
+        projection.clearWorkerIdempotency(id);
+
+        assertEquals(List.of("TEST-mark", "reply:TEST-thread"), anchorsOf(id).stream().sorted().toList(),
+                "a post of that round that is sent again finds its replies, and an older one finds the mark");
     }
 
     /** The same shape ReviewProjectionTest creates, so either test may create it first. */
@@ -66,11 +78,11 @@ class RerunKeepsLabelReceiptsTest {
         }
     }
 
-    private void insertClaim(String reviewId, String anchorKey) throws SQLException {
+    private void insertClaim(String reviewId, String commit, String anchorKey) throws SQLException {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO worker.comment_idempotency (review_id, commit, anchor_key) VALUES (?, ?, ?)")) {
             ps.setString(1, reviewId);
-            ps.setString(2, COMMIT);
+            ps.setString(2, commit);
             ps.setString(3, anchorKey);
             ps.executeUpdate();
         }

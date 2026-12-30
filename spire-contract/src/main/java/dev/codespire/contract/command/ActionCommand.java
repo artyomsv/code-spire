@@ -421,8 +421,8 @@ public sealed interface ActionCommand {
                         Boolean reviewerMayApprove, String runToken, Boolean verdictLabels,
                         List<DecidedFinding> declined, int claimRound, int dispatchRevision) implements ActionCommand {
 
-        /** The worker's mark of a claim round that posted on a commit; a dashboard Re-run keeps it. */
-        public static final String ROUND_MARK_PREFIX = "POSTED_ROUND#";
+        /** Between a commit and its claim round in the worker's claim keys; a dashboard Re-run keeps every such claim. */
+        public static final String CLAIM_ROUND_SEPARATOR = "#";
 
         public PostComments(String reviewId, RepoRef repo, long prId, String commit,
                         ReviewResult findings, String scmCredential,

@@ -6086,7 +6086,7 @@ taken as before, so the protection starts when both are new and the messages of 
 This is the path that was left in the review worker (artyomsv/code-spire#783). The orchestrator removed the claims of a commit once, and a command
 of the older round could claim again after that. Now a round that starts afresh on a commit has claims of its own: `GenerateReview`,
 `MergeFindings` and `PostComments` name the round (`claimRound`, folded by the aggregate from the triggers), and the worker keeps the claims under
-the commit and that round (`ClaimSpace`). A native review with a run token keeps its receipts by that token (V7). A push back to a commit still finds the answer that was paid for. The removal stays, for a worker of
+the commit and that round (`ClaimSpace`). A native review with a run token keeps its receipts by that token (V7). A push back to a commit still finds the answer that was paid for. The removal stays for the shared claims only, for a worker of
 an older version. A post of an older round that is sent again after a newer one posted writes nothing (`PostingRound`). The token and the claim
 round are read before a result is applied. A token that cannot be read stops the post; before, it went out with no token and counted as the
 current round's. Such a result is in the dead-letter queue: restore the database connection and replay it there.

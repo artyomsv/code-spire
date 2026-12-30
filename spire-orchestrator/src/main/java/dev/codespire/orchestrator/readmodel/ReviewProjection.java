@@ -1432,14 +1432,14 @@ public class ReviewProjection {
      * (cached LLM result + posted-comment slots) AND its assembled-context blobs. Each guarded independently because
      * the worker schema — or a given table within it — may be absent (worker never started / migrated). Used by
      * {@link #clearWorkerIdempotency} (re-run), which must leave no worker orphans behind; archiving does NOT call it.
-     * Kept: a skipped run's ci-failed receipts and the marks of the rounds that posted, so a replayed old command never
-     * writes over a re-run. The context blob is deleted by {@code review_id}, so it catches every blob of the review.
+     * Kept: a skipped run's ci-failed receipts and every claim of a round that has its own (the marks of the rounds that
+     * posted too): the re-run uses none of them, and a replayed old post finds what it wrote. Blobs go by {@code review_id}.
      */
     private void deleteWorkerClaims(Connection c, String reviewId) throws SQLException {
         if (tableExists(c, "worker.comment_idempotency")) {
             deleteBy(c, "DELETE FROM worker.comment_idempotency WHERE review_id = ? AND NOT starts_with(anchor_key, '"
-                    + dev.codespire.contract.command.ActionCommand.LabelChecksFailed.RECEIPT_PREFIX + "') AND NOT starts_with("
-                    + "anchor_key, '" + dev.codespire.contract.command.ActionCommand.PostComments.ROUND_MARK_PREFIX + "')", reviewId);
+                    + dev.codespire.contract.command.ActionCommand.LabelChecksFailed.RECEIPT_PREFIX + "') AND strpos(commit, '"
+                    + dev.codespire.contract.command.ActionCommand.PostComments.CLAIM_ROUND_SEPARATOR + "') = 0", reviewId);
         }
         if (tableExists(c, "worker.context_blob")) {
             deleteBy(c, "DELETE FROM worker.context_blob WHERE review_id = ?", reviewId);

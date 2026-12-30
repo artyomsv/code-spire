@@ -10,8 +10,9 @@ import org.jboss.logging.Logger;
  */
 final class PostingRound {
 
-    /** The commit part of the marks: no claim space has this name. The orchestrator clears no mark, a Re-run included. */
-    private static final String SPACE_SUFFIX = "#posting";
+    /** The commit part of the marks: no claim space has this name, and a Re-run clears none that has the separator. */
+    private static final String SPACE_SUFFIX = PostComments.CLAIM_ROUND_SEPARATOR + "posting";
+    private static final String MARK_PREFIX = "POSTED_ROUND#";
     private static final String STARTED = "started";
     private static final Logger LOG = Logger.getLogger(PostingRound.class);
 
@@ -22,14 +23,14 @@ final class PostingRound {
     static boolean admits(CommentIdempotencyStore store, PostComments command) {
         String space = command.commit() + SPACE_SUFFIX;
         int newest = store.postedFor(command.reviewId(), space).keySet().stream()
-                .mapToInt(mark -> Integer.parseInt(mark.substring(PostComments.ROUND_MARK_PREFIX.length()))).max().orElse(0);
+                .mapToInt(mark -> Integer.parseInt(mark.substring(MARK_PREFIX.length()))).max().orElse(0);
         if (newest > command.claimRound()) {
             LOG.warnf("Abandoning PostComments for %s: it is of claim round %d, and round %d posted on %s",
                     command.reviewId(), command.claimRound(), newest, command.commit());
             return false;
         }
         if (newest < command.claimRound()) {
-            String mark = PostComments.ROUND_MARK_PREFIX + command.claimRound();
+            String mark = MARK_PREFIX + command.claimRound();
             store.claim(command.reviewId(), space, mark);
             store.markPosted(command.reviewId(), space, mark, STARTED);
         }
