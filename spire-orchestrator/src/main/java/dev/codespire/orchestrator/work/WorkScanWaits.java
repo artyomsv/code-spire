@@ -38,6 +38,19 @@ class WorkScanWaits {
     @Inject ProviderRegistry providers;
     @Inject ForgeApiHeadroom headroom;
 
+    /** Stop before the checkpoint, leaving the current candidate and its failure count intact. */
+    static final class Paused extends RuntimeException {}
+
+    void proposal(WorkSourceRegistry.Source source, dev.codespire.orchestrator.provider.ScmProvider factory) {
+        if (waits(source)) throw new Paused();
+        var low = headroom.lowUntil(ForgeApiSources.scm(factory.baseUrl(), factory.botAccountId()));
+        if (low.isPresent()) {
+            rateLimited(source, low.orElseThrow());
+            throw new Paused();
+        }
+        spent(source.id(), 1);
+    }
+
     /** What the scan itself may send of the budget. */
     static int scanShare(WorkSourceType type) {
         return REQUEST_BUDGET - WorkTitleRecheck.mostRequests(type, WorkTitleRecheck.TICKETS_PER_PASS);

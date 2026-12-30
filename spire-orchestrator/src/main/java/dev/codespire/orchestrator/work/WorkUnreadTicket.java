@@ -26,6 +26,7 @@ class WorkUnreadTicket {
     /** Longer than the window of a rate limit, which is an hour. */
     static final Duration LONGEST = Duration.ofHours(2);
     static final Duration PAUSE = Duration.ofMinutes(1);
+    private static final Duration OUTAGE_GAP = Duration.ofHours(3);
     /** The policy or the labels are not those that admitted the attempt. Each caller has its own word for it. */
     static final String POLICY_CHANGED = "policy_changed";
     /** Work that ended while it waited is asked for no more, so its entry is dropped by age. */
@@ -33,8 +34,14 @@ class WorkUnreadTicket {
     private static final Duration CLEANUP = Duration.ofHours(1);
     private static final Logger LOG = Logger.getLogger(WorkUnreadTicket.class);
 
-    /** @param since the first read without an answer @param next when the tracker is asked again @param failure of the last read */
-    private record Wait(Instant since, Instant next, String failure) {
+    /** Only a failed read advances lastRead. The first failure of this outage sets the deadline. */
+    private record Wait(Instant since, Instant lastRead, Instant next, String failure) {
+        Wait merge(Wait fresh) {
+            if (!fresh.lastRead().isBefore(lastRead.plus(OUTAGE_GAP))) {
+                return fresh;
+            }
+            return new Wait(since, fresh.lastRead(), fresh.next(), fresh.failure());
+        }
     }
 
     @Inject
@@ -98,7 +105,7 @@ class WorkUnreadTicket {
         Instant now = clock.now();
         forgetOld(now);
         Instant next = nextRead(observed, now);
-        Wait noted = waits.merge(attempt, new Wait(now, next, failure), (old, fresh) -> new Wait(old.since(), next, failure));
+        Wait noted = waits.merge(attempt, new Wait(now, now, next, failure), Wait::merge);
         LOG.warnf("attempt %s: its ticket could not be read (%s) since %s; the next read is at %s", attempt, failure, noted.since(), next);
     }
 

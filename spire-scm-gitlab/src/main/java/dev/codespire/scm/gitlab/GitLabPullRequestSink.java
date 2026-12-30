@@ -9,6 +9,8 @@ import dev.codespire.contract.scm.RepoRef;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -106,6 +108,23 @@ public class GitLabPullRequestSink implements PullRequestSink, PullRequestCloser
             if (match.isPresent()) return match;
         }
         return Optional.empty();
+    }
+
+    @Override
+    public Map<Long, String> closedProposals(RepoRef repo, List<Long> numbers) {
+        if (numbers.isEmpty() || numbers.size() > MAX_PROPOSALS_PER_READ) return Map.of();
+        String path = mergeRequestsPath(repo) + "?scope=all&state=all&per_page=50"
+                + numbers.stream().map(n -> "&iids%5B%5D=" + n).collect(java.util.stream.Collectors.joining());
+        JsonNode rows = client.getJson(path);
+        if (!rows.isArray() || rows.size() != numbers.size()) return Map.of();
+        Map<Long, String> closed = new HashMap<>();
+        for (JsonNode row : rows) {
+            if (!row.path("iid").isIntegralNumber()) return Map.of();
+            PullRequestRef ref = read(row, "GET", path);
+            if (proposal(ref, row).map(Proposal::state).orElse(null) != ProposalState.CLOSED
+                    || closed.put(ref.number(), ref.url()) != null) return Map.of();
+        }
+        return closed;
     }
 
     @Override

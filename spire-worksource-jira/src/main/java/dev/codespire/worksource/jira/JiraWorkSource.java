@@ -1,5 +1,6 @@
 package dev.codespire.worksource.jira;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.context.jira.*;
@@ -27,7 +28,8 @@ public final class JiraWorkSource implements WorkSource {
     public record Scope(String projectId, String name) {}
 
     public JiraWorkSource(JiraConfig config, ObjectMapper mapper, String projectId, String name) {
-        read = new JiraClient(config, mapper);
+        read = new JiraClient(config, mapper.copy().enable(
+                DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY, DeserializationFeature.FAIL_ON_TRAILING_TOKENS));
         write = JiraApiConnection.writer(config, mapper);
         this.mapper = mapper;
         base = config.baseUrl().replaceAll("/+$", ""); origin = ForgeOrigin.of(base);
@@ -125,17 +127,7 @@ public final class JiraWorkSource implements WorkSource {
             JsonNode response = ticketEvidence(read, issuePath(issue) + "?fields=project,summary,description,status,labels,updated").body();
             WorkIssueLocation found = location(response);
             if (!found.ref().equals(issue.ref())) return new Fetch.Unavailable("The issue identity changed.");
-            JsonNode fields = response.path("fields");
-            requireArray(fields.path("labels"));
-            Set<String> labels = new HashSet<>();
-            for (JsonNode label : fields.path("labels")) {
-                if (!label.isTextual() || label.asText().isBlank()) throw failure("Malformed current labels.");
-                labels.add(label.asText());
-            }
-            JsonNode description = fields.path("description");
-            if (!description.isMissingNode() && !description.isNull() && !description.isTextual()) throw failure("Unsupported Jira description format.");
-            return new Fetch.Found(new WorkTicket(found, fields.path("summary").asText(""), description.asText(""),
-                    fields.path("status").path("name").asText(""), labels, TrackerTime.parse(fields.path("updated").asText(""))));
+            return new Fetch.Found(JiraTicket.read(found, response.path("fields")));
         } catch (RuntimeException unavailable) {
             return new Fetch.Unavailable("Jira ticket unavailable; check the selected account and project scope.",
                     unavailable instanceof WorkSourceException safe && safe.accessLost(), WorkSourceException.retryAtOf(unavailable));

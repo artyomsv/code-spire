@@ -82,7 +82,7 @@ public class WorkGateResource {
 
     private View view(String itemId,String issueKey,UUID gateId) {
         var history = store.history(itemId);
-        var gate = WorkItemTransitions.gateFromHistory(history, gateId);
+        var gate = WorkGateHistory.read(history, gateId);
         boolean continued = "land".equals(gate.phase()) && gate.itemRevision() > 0 && gate.itemRevision() <= history.size()
                 && WorkContinuedLand.continued(history.subList(0, (int) gate.itemRevision()));
         boolean available = !continued && "land".equals(gate.phase()) && channels.approvalAvailable(store.load(itemId).repositoryId());

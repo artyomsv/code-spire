@@ -202,9 +202,11 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   reported one new bug, charged once under `…#run2|RECONCILE` at cost 0; a rename kept the three open findings at the
   new path with no duplicate; `chatgpt.com` only. Open: an unreachable prior head, a replayed finish fault, a stale
   round's late message, an API key or a refused seat on a re-review, an over-cap answer are proven
-  against fakes only; dead-lettered harness messages keep the context in `dlq_entry.payload` in plain text, a
-  redelivery funds twice, and a stuck `reviewing` review is left with Stop, then Re-run (docs/UNVERIFIED.md, the step 5 and
-  step 6 entries). Step 7 answers a reply on a harness repository with one `FOLLOWUP` run per turn, after every
+  against fakes only. Redelivery funds twice, and a stuck `reviewing` review is left with Stop, then Re-run
+  (docs/UNVERIFIED.md, the step 5 and step 6 entries). Harness reviews and replies carry sensitive text inline
+  on Kafka. The orchestrator encrypts new and retained `dlq_entry.payload` values with Tink (V210 and startup
+  sweep). Replay and discard retain the ciphertext. See docs/HISTORY.md for the upgrade order.
+  Step 7 answers a reply on a harness repository with one `FOLLOWUP` run per turn, after every
   conversation policy check: the worker prepares `/inputs/thread.md` and claims `followup:<commentId>`
   (`PrepareHarnessReply` → `HarnessReplyPrepared`), the run is charged once under the API reply's own identity, and
   the worker posts the answer (`PostHarnessReply` → `FollowUpGenerated` with no usage, `FollowUpPosted`). A push never
@@ -580,7 +582,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
 - **Tracker scan** (artyomsv/code-spire#638, V179; in CI, not live-proven). A ticket with no factory label gets no item, from a scan or a
   webhook, and an old untouched one is `left_out` (`WorkIdleItems`; its history decides, never its row alone). A pass asks for
   changes since the last complete pass (`WorkScanPass`): anything that leaves a ticket unread must call `WorkScanPass.incomplete`, or that ticket is
-  never read again. A new cause that lets a ticket matter without a change needs a place in the basis or in `addStopped`.
+  never read again. A new cause that lets a ticket matter without a change needs a place in the basis or in `WorkScanBatch.remaining`.
   An item that a failed read stopped is read on every pass and goes on after a good read (`WorkScanRecovery`). Each list page builds its own
   client, which checks the project behind the name: never share one between pages.
   Outside the scan use `WorkEvidence.orUnanswered()`: a decision made while the label audit failed is not repaired for six hours. The scan stops for its

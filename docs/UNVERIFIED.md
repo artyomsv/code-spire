@@ -73,6 +73,12 @@ Built, not live-proven (artyomsv/code-spire#825). Tests on a real database and a
 and after its push, and of a permit that is out. A ticket that was deleted looks like an outage, so its work also waits 2 hours before it
 stops. The item page does not say that the work waits; the orchestrator logs each read without an answer.
 
+The three-hour gap still needs a deployment check for a pending build and a verified delivery (artyomsv/code-spire#826).
+Keep the same orchestrator running, fail a ticket read, and check again during the first minute without another
+tracker request. Leave three hours between actual failed reads. Confirm the second failure leaves the item active
+without dispatch or a publication permit, then keep failing each minute and confirm refusal with
+`tracker_unavailable` exactly two hours after that second failure.
+
 ## Continue after a restart (2026-12-29)
 
 Built, not live-proven (artyomsv/code-spire#783). Tests on a real database stop the orchestrator between the round and its wait, let a
@@ -2825,9 +2831,10 @@ thread in under a minute, charged once per turn under `…|<thread>:<comment>|FO
   the author makes the answer name them twice.
 - **Paths not proven live.** A refused seat on a reply, an over-cap answer, a summary-thread reply (unless the proof
   runs one), Bitbucket and GitLab replies on a harness, and a dead-lettered `PostHarnessReply` replayed.
-- **Thread text rests in plain text when dead-lettered.** `PrepareHarnessReply`, `HarnessReplyPrepared` and
-  `PostHarnessReply` carry finding and thread text, and the answer, as `AnswerFollowUp` already does; a dead-lettered
-  copy lands in `dlq_entry.payload` until it is discarded.
+- **Retained harness replies.** Kafka carries thread text and answers inline. V210 and the startup sweep
+  protect new and retained PostgreSQL payloads for `PrepareHarnessReply`, `HarnessReplyPrepared` and
+  `PostHarnessReply` with Tink. Replay and discard retain the ciphertext. Live verification is pending
+  [below](#dead-letter-encryption-v210).
 
 **What evidence would settle it.** The step 7 live proof settled the main path (above). The rest needs: a push while a
 reply run works, a reply on a refused seat and on an API key, an over-cap answer, a reply on the summary thread, a
@@ -2865,13 +2872,12 @@ with no duplicate. Egress was `chatgpt.com` only.
   tail's findings carry no verdict). Each is proven against fakes, or not at all. Forks are step 8's entry. Replies are step 7's entry.
 - **Only the Docker arm copies inputs.** Another runtime arm would have to copy them into its init container too;
   `RunUnitSpec` checks the wiring, not that an arm wrote anything.
-- **The context text rests in plain text in two places.** `HarnessReviewPrepared` (on `cs.results`) and
+- **Harness review context travels inline.** `HarnessReviewPrepared` (on `cs.results`) and
   `ExecuteReviewRun` (on `cs.review-runs`) carry the context text (issue bodies, Confluence pages) that the blob store
   keeps encrypted, and `FinishHarnessReview` (on `cs.commands`) carries the agent's answer. On the bus that is
-  ADR-014's posture. A dead-lettered copy, though, lands in `dlq_entry.payload` as plain text, in the orchestrator's
-  Postgres, until it is discarded. No mechanism in this step (docs/SECURITY.md, encryption at rest). The stored
-  numbering and the finish's outcome sit in `comment_idempotency` in plain text, as the API path's stored review
-  result already does.
+  ADR-014's posture. The orchestrator encrypts new PostgreSQL dead letters with Tink and sweeps older
+  copies at startup, including replayed and discarded messages. The [live upgrade check](#dead-letter-encryption-v210)
+  remains outstanding.
 - **Redelivery funds twice.** A redelivered `HarnessReviewPrepared`, or a redelivered `ContextAssembled` (which now
   sends a second `PrepareHarnessReview`, answered from the stored numbering), funds the run again before admission
   answers `AlreadyQueued`, so a seat token can be handed over for nothing. Step 5's note, unchanged; no test drives it.
@@ -4382,3 +4388,93 @@ Not proven live:
 - **A cancel that is shown late.** The status of a review follows `cs.events`, a second line. A cancel of a round that was closed can be shown after a reopening started the next round. This is so for each close, a webhook's too, and was so before.
 - **A partial GraphQL answer.** That GitHub gives the pull request beside an error of its checks is assumed from the GraphQL rules, not seen.
 - **A real rate limit during the check.** Tests show it with fakes: the account is asked nothing more, its next pass begins with the review that was refused, and other accounts go on.
+
+## Dead-letter encryption (V210)
+
+The following checks remain unverified on a live stack. Use a controlled environment and safe synthetic
+messages, including a `ReviewGenerated` with distinctive whitespace and non-ASCII text.
+
+- Follow the [upgrade procedure](HISTORY.md#encrypt-new-and-retained-dead-letters-v210) with legacy rows
+  in all three statuses. Interrupt the sweep after a committed batch and restart with the same keyset.
+  Confirm committed ciphertext stays unchanged and messaging waits for completion. Expect zero from
+  `SELECT count(*) FROM dlq_entry WHERE payload_encrypted IS FALSE`.
+- Simulate a late previous-release insert after startup. Verify the next scheduled sweep encrypts it
+  and the legacy count stays zero after old writers stop.
+- As `spire-admin`, inspect the pending review with `GET /api/dlq` and replay it with
+  `POST /api/dlq/{id}/replay`. Compare the Kafka key and exact UTF-8 bytes on `cs.results` with the input.
+  Verify the retained PostgreSQL row contains ciphertext and no synthetic finding before and after replay.
+- Corrupt a synthetic ciphertext. Confirm the administrator can still inspect healthy rows, see the
+  unreadable marker and discard the damaged UUID. Verify replay never publishes the marker.
+- Race two replays of one pending entry. Expect one confirmed send and one HTTP 409. Separately, force
+  a send failure and verify the entry remains pending. Check downstream delivery before retrying if the
+  acknowledgement or commit was uncertain. Confirm a successful retry removes it from pending attention.
+
+## External ticket closure (2026-12-29)
+
+**Pending operator check after deployment.** The automated fixtures use synthetic tickets.
+After a successful full pass, check artyomsv/code-spire#627, artyomsv/code-spire#645,
+artyomsv/code-spire#623 and artyomsv/code-spire#620 without editing tickets, answering
+decisions or manually changing any item. Each must appear in **Finished** with **Completed**
+and “The ticket was closed outside the factory.” on the list and detail. Verify the last
+phase and history, no pending decision, no approval alert, and neither **Resume** nor
+**Raise limits**.
+
+Keep a filtered list and a detail page open during the pass. Verify that **Needs you**,
+**Stopped**, **Finished**, the bell count and **Past decisions** update without a reload.
+Check that viewers cannot re-admit and that an administrator sees the re-admission action.
+
+Close a ticket during preparation and another while a stopped item has an open pull
+request. Restart the orchestrator, let preparation finish and close the pull request
+without merging. With no new tracker changes, check that incremental scans read each
+ticket once and complete eligible items. Repeat with a temporary read failure, then
+with a ticket reopened before the retry. Verify that reopening preserves the decision
+and ends targeted reads. Check that a merge keeps the normal land result and effects.
+
+Check an enabled source whose open list is empty. Confirm the full pass reads each
+unlisted unfinished ticket once, including after a budget pause and orchestrator restart.
+Compare tracker and proposal requests with scan spending. Check that a factory account
+near its limit pauses proposal reads and that the candidate survives a rate limit.
+During repeated incomplete passes, confirm that a newly confidential title disappears.
+Before a scan observes closure, verify that an administrator cannot re-admit a stopped
+item while its ticket is closed. At a verify gate, check that closing the ticket releases
+the parked build and preserves the failed check in history. Count both reads and the audit pages
+for open recovery tickets. Confirm a refused ticket hides its title and keeps its decision.
+After a successful full pass, verify completion for artyomsv/code-spire#627,
+artyomsv/code-spire#645, artyomsv/code-spire#623 and artyomsv/code-spire#620.
+
+On each tracker, let a full pass finish, disable issue notifications and close a waiting
+test ticket while removing its factory label. Confirm the next incremental pass completes
+it with one ticket read and no label audit. Check request counts for unchanged tickets
+separately from the three title checks and failed-read recovery. Repeat with a ticket
+reopened before the current read and verify that its decision stays open. Restore
+notifications and overlap a close delivery with a scan to check for a single completion.
+
+The adapter fixtures cover ticket state. Live reads still need checking against open and closed
+issues on GitHub and GitLab and against Jira projects with custom or localized status names.
+Check that the account can read the Jira category key and that an absent category stays unknown.
+
+On GitHub and GitLab, close an eligible test issue without changing labels between scans.
+Confirm the authenticated notification alone completes its item. Redeliver it and check
+for a single completion. On another issue, delay delivery until after reopening and
+check that its approval stays open. Repeat with tracker access refused, then restore
+access and redeliver while the issue is still closed.
+
+Verify that overlapping observations of one closed ticket
+add a single completion, remove the approval from attention and keep it in decision history.
+Check that late answers and expiry leave the item completed and that the factory sends no
+build, merge or tracker request as a result of completion. Check a stopped review with a
+reopened pull request and again after it closes without a merge. Verify that takeover during
+a plan run preserves its late usage. With the land rule set to close, check that the returning
+ticket notification leaves one landing, one post-land comment and one ticket close.
+
+On test tickets, verify that reopening and relabeling leave the earlier generation
+completed. Try ordinary readmission and regeneration as a viewer and as an administrator.
+Check refusal during a tracker outage and with a reopened pull request. After restoring
+access and closing the pull request without merging, confirm that the administrator can
+start exactly one generation under the current policy and still see the earlier history.
+
+Verify that a second close during administrator readmission prevents both reuse and regeneration until a fresh open read.
+On each forge, use a test item with 100 closed, unmerged pull requests. Verify that other
+tickets advance. Pause the retry after its first bulk request and reopen an early pull
+request. Check that the next attempt reads it again and leaves the item unchanged.
+Close it without merging and confirm that a fresh check of both batches completes the item.

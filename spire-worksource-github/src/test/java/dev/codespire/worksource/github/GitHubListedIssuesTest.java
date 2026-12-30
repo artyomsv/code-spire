@@ -3,6 +3,7 @@ package dev.codespire.worksource.github;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.codespire.worksource.TicketTitle;
+import dev.codespire.worksource.WorkPage;
 import dev.codespire.worksource.WorkSource;
 import java.time.Instant;
 import java.util.List;
@@ -12,6 +13,26 @@ import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class GitHubListedIssuesTest extends GitHubWorkSourceFixture {
+    @Test void changesIncludeClosedIssuesAndExcludePullRequestsAcrossPages() {
+        String page = "/repos/" + scope + "/issues?state=all&sort=created&direction=asc&per_page=100&page=";
+        ObjectNode pull = ticket().put("state", "closed");
+        pull.putObject("pull_request");
+        String since = "&since=2026-12-24T10:00:00Z";
+        api.stubFor(get(urlEqualTo(page + 1 + since)).willReturn(okJson(mapper.createArrayNode().add(ticket()).toString())
+                .withHeader("Link", "<" + api.baseUrl() + page + 2 + since + ">; rel=\"next\"")));
+        api.stubFor(get(urlEqualTo(page + 2 + since)).willReturn(okJson(mapper.createArrayNode()
+                .add(pull).add(ticket().put("state", "closed").put("number", 43).put("id", 50002)).toString())));
+        Instant changed = Instant.parse("2026-12-24T10:00:00.987Z");
+        WorkPage<WorkSource.ListedIssue> first = source.listedIssues(null, changed);
+        TicketTitle title = new TicketTitle("TEST-ticket", Instant.parse("2026-09-13T12:00:00Z"));
+        assertEquals(List.of(WorkSource.ListedIssue.known(issue, Set.of("TEST-suggest")).titled(title)), first.items());
+        assertNotNull(first.nextCursor());
+        WorkPage<WorkSource.ListedIssue> second = source.listedIssues(first.nextCursor(), changed);
+        assertEquals(1, second.items().size());
+        assertEquals("43", second.items().getFirst().issue().issueKey());
+        assertNull(second.nextCursor());
+    }
+
     @Test void listEvidenceDistinguishesEmptyAndCompleteFromUnknownWithoutReadingIssues() {
         var empty = ticket();
         empty.putArray("labels");

@@ -92,5 +92,7 @@ re-review charged one `RECONCILE` set and no `REVIEW` set, and the rename re-rep
 - **Paths not proven live** (docs/UNVERIFIED.md, the step 6 entry): a re-review whose prior head is unreachable (the
   compare is null), a finish fault dead-lettered and replayed, a stale round's failure or prepared message, a seat
   refused during a re-review, a re-review on an API key, an over-cap answer, a fork, and replies (`FOLLOWUP`, step 7).
-- **A dead-lettered harness message keeps the context in plain text** in `dlq_entry.payload`, and a redelivery funds
-  the run twice (docs/UNVERIFIED.md, the step 6 entry).
+- **V210 closed the plaintext storage gap.** At acceptance, a dead-lettered harness message kept
+  context in plain text in `dlq_entry.payload`. V210 and the sweep encrypt new and retained values
+  at rest. Administrators can still inspect the decrypted message. Redelivery still funds the run
+  twice (docs/UNVERIFIED.md, the step 6 entry).

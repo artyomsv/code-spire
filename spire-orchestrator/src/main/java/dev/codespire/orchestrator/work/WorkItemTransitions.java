@@ -25,6 +25,7 @@ public class WorkItemTransitions {
     @Inject WorkPhaseCapability capability;
     @Inject WorkItemArtifacts storedArtifacts;
     @Inject WorkGateAnswers answers;
+    @Inject WorkGateHistory gates;
     @Inject WorkPhaseProgression phases;
     @Inject WorkRestart restart;
     public record Observation(WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy, WorkEvidence evidence, WorkArtifacts.Evidence artifacts,WorkPreparation preparation) {
@@ -62,7 +63,7 @@ public class WorkItemTransitions {
 
     WorkRestart.SourceState sourceState(String id) { return restart.sourceState(id); }
     public Outcome resume(String id,long expectedRevision,boolean readmit) {
-        return restart.resume(id,expectedRevision,readmit);
+        return restart.resume(id, expectedRevision, readmit ? WorkRestart.Mode.READMIT : WorkRestart.Mode.RECHECK);
     }
 
     @Inject WorkRestartClosure closures;
@@ -88,7 +89,9 @@ public class WorkItemTransitions {
     }
     Outcome recordLateResult(String id,PhaseResult result) { return phases.recordLateResult(id,result); }
     Outcome advance(String id,long expected,Observation observed,boolean readmit,PhaseResult result) {
-        return phases.advance(id,expected,observed,readmit,result);
+        var mode = readmit ? WorkRestart.Mode.READMIT : WorkRestart.Mode.RECHECK;
+        return phases.advance(new WorkPhaseProgression.Command(id, expected, observed, result,
+                new WorkRestart.Request(null, mode, null, null)));
     }
 
     /**
@@ -215,30 +218,16 @@ public class WorkItemTransitions {
                 // Expiry needs local serialization, never a successful remote authority read.
                 var source=sources.get(c,reference.sourceId(),true).orElseThrow(NotFoundException::new);
                 policies.get(c,source.repositoryId(),true);
-                lockItem(c,id);var history=store.history(id);WorkItemEvent item=(WorkItemEvent)history.getLast().payload();
-                WorkGate gate=item.gate();
-                if(gate==null || !gate.id().equals(gateId) || !"OPEN".equals(gate.state()) || gate.expiresAt()==null || clock.now().isBefore(gate.expiresAt()))return;
-                decide(c,new Decision(history,expire(item,gate),"gate-expiry:"+gateId));
+                lockItem(c, id);
+                answers.expire(c, store.history(id), gateId);
             }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
             catch(java.io.IOException failure){throw new IllegalStateException("Cannot encode gate expiry",failure);}
         });
     }
 
-    WorkItemEvent expire(WorkItemEvent item,WorkGate gate) {
-        return state(item,"stopped","gate_expired","WORK_ITEM_REFUSED",gate.resolve("EXPIRED",null,null,null),item.progress().reserve(false));
-    }
-    public WorkGate gateFromHistory(String id,UUID gateId) {
-        return gateFromHistory(store.history(id), gateId);
-    }
-    static WorkGate gateFromHistory(List<EventEnvelope> history, UUID gateId) {
-        return history.reversed().stream().map(event->((WorkItemEvent)event.payload()).gate())
-                .filter(gate->gate!=null && gateId.equals(gate.id())).findFirst().orElseThrow(NotFoundException::new);
-    }
-    public String gateItem(UUID gate) {
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT work_item_id FROM work_item_gate WHERE id=?")) {
-            ps.setObject(1,gate);try(ResultSet rs=ps.executeQuery()){if(!rs.next())throw new NotFoundException();return rs.getString(1);}
-        }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-    }
+    public WorkGate gateFromHistory(String id, UUID gateId) { return gates.read(id, gateId); }
+    public String gateItem(UUID gate) { return gates.itemId(gate); }
+
     WorkItemEvent require(String id) {
         WorkItemEvent item=store.load(id);if(item==null)throw new NotFoundException();return item;
     }
@@ -291,12 +280,16 @@ public class WorkItemTransitions {
 
     /** Same lock order as registration and intake: repository/account/source, policy, item. */
     public boolean current(Connection c, Observation observed) throws SQLException {
-        WorkSourceRegistry.Source current=sources.get(c,observed.source().id(),true).orElse(null);
-        return current!=null && current.version().equals(observed.source().version())
-                && current.accountId().equals(observed.source().accountId())
-                && current.allowedActors().equals(observed.source().allowedActors())
-                && current.enabled()==observed.source().enabled()
-                && policies.get(c,current.repositoryId(),true).revision()==observed.policy().revision();
+        return current(c, observed.source(), observed.policy().revision());
+    }
+
+    boolean current(Connection c, WorkSourceRegistry.Source observed, long policyRevision) throws SQLException {
+        WorkSourceRegistry.Source current=sources.get(c,observed.id(),true).orElse(null);
+        return current!=null && current.repositoryId().equals(observed.repositoryId()) && current.version().equals(observed.version())
+                && current.accountId().equals(observed.accountId())
+                && current.allowedActors().equals(observed.allowedActors())
+                && current.enabled()==observed.enabled()
+                && policies.get(c,current.repositoryId(),true).revision()==policyRevision;
     }
 
     static void lockItem(Connection c,String id) throws SQLException {

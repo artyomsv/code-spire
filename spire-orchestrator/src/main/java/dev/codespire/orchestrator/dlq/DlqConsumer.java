@@ -1,7 +1,5 @@
 package dev.codespire.orchestrator.dlq;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.smallrye.reactive.messaging.annotations.Blocking;
 import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -43,6 +41,7 @@ public class DlqConsumer {
     @Inject
     DlqRepository repository;
 
+<<<<<<< HEAD
     @Inject
     ObjectMapper mapper;
 
@@ -53,10 +52,13 @@ public class DlqConsumer {
 
     RetryWait retryWait = Thread::sleep;
 
+=======
+>>>>>>> spire-base-e1fea9303a63fca693e8f12a4761fc9902b705a9
     @Incoming("dlq-in")
     @Blocking(ordered = true)
     @Acknowledgment(Acknowledgment.Strategy.MANUAL)
     public CompletionStage<Void> on(Message<String> record) {
+<<<<<<< HEAD
         IncomingKafkaRecordMetadata<String, String> metadata =
                 record.getMetadata(IncomingKafkaRecordMetadata.class).orElse(null);
         DlqInsert entry = toInsert(record.getPayload(), metadata);
@@ -70,10 +72,22 @@ public class DlqConsumer {
                 // Keep the ordered channel pending without triggering the connector's ignore path.
                 return new CompletableFuture<>();
             }
+=======
+        IncomingKafkaRecordMetadata<String, String> metadata = null;
+        try {
+            metadata = record.getMetadata(IncomingKafkaRecordMetadata.class).orElse(null);
+            persist(record.getPayload(), metadata);
+        } catch (RuntimeException e) {
+            String position = metadata == null ? "unknown position"
+                    : "partition " + metadata.getPartition() + " offset " + metadata.getOffset();
+            LOG.error("Dropping cs.dlq record at " + position + " after persistence failure",
+                    new IllegalStateException(DlqStorageFailure.describe(e)));
+>>>>>>> spire-base-e1fea9303a63fca693e8f12a4761fc9902b705a9
         }
         return record.ack();
     }
 
+<<<<<<< HEAD
     private boolean storeOrDrop(DlqInsert entry, String location, boolean warned) {
         try {
             repository.record(entry);
@@ -150,6 +164,10 @@ public class DlqConsumer {
         String type = messageType(payload);
         return new DlqInsert(deliveryId(metadata), keyOf(metadata), type, DlqTopics.forType(type),
                 reasonOf(metadata), payload);
+=======
+    private void persist(String payload, IncomingKafkaRecordMetadata<String, String> metadata) {
+        repository.record(new DlqRepository.Input(UUID.randomUUID(), keyOf(metadata), reasonOf(metadata), payload));
+>>>>>>> spire-base-e1fea9303a63fca693e8f12a4761fc9902b705a9
     }
 
     private static UUID deliveryId(IncomingKafkaRecordMetadata<?, ?> metadata) {
@@ -173,16 +191,5 @@ public class DlqConsumer {
         }
         Header header = metadata.getHeaders().lastHeader(REASON_HEADER);
         return header == null || header.value() == null ? null : new String(header.value(), StandardCharsets.UTF_8);
-    }
-
-    private String messageType(String payload) {
-        if (payload == null) {
-            return "";
-        }
-        try {
-            return mapper.readTree(payload).path("type").asText("");
-        } catch (JsonProcessingException e) {
-            return "";
-        }
     }
 }

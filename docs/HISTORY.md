@@ -6143,6 +6143,38 @@ no `Cache-Control`, so the browser could decide by itself how long to keep the p
 old release. `location /` now sends `no-cache`: the browser keeps its copy and asks first, and an unchanged file answers 304.
 `render.sh` checks the line, and `deploy/e2e.sh` checks the answer. A copy that was kept before the upgrade can need one last reload.
 
+## External ticket closure (2026-12-29)
+
+Work-source adapters now report a confirmed ticket state alongside the tracker's status text.
+Jira uses the status category, so a status named Done can still describe work in progress.
+The workflow can now record external closure and supersede outstanding decisions in one
+transaction. A stale ticket read cannot overwrite a newer decision. Active work and uncertain
+delivery or merge outcomes block completion. Fresh forge reads cover pull requests in earlier
+executions and late proposals after Stop. Land retains its result and ticket actions.
+An administrator can re-admit a reopened ticket under current policy. Both ordinary
+readmission and draft regeneration check the ticket and previous deliveries again.
+Passive observations leave the completed generation intact.
+Authenticated issue notifications and staged scan candidates now check the current ticket
+against the item revision captured before the read. Closed tickets bypass label admission
+and scan recovery. Open tickets still need two matching reads around the label audit.
+Incremental scans now discover closed tickets on all three trackers, including known
+tickets that lost their factory labels. GitHub still lists only open issues on full passes.
+Recovery reuses an open ticket read only if no other decision intervened.
+Full passes now check unfinished tickets omitted from discovery. Migration V205 records
+coverage across pages and restarts. The updated scan basis schedules a full pass after
+upgrade. A ticket checked only for closure needs one read, including when it remains open.
+Migration V206 keeps blocked closures in the incremental scan until a fresh read confirms
+reopening or the item finishes, leaves scope or changes generation. Listed and recovery
+checks share the read. A stopped review can now finish after its pull request closes
+without another ticket notification. For long histories, each retry now checks the full
+set in bulk. A count saved before a pause could miss a pull request that reopened meanwhile.
+
+Work items now explains external completion under **Finished** and keeps the interrupted
+phase visible. A notice during the first read of **Past decisions** triggers a fresh
+read before the panel displays the result. Synthetic scan and dashboard fixtures cover
+invalid plans, plan takeover, expired plan decisions and stopped reviews with a pull
+request closed without merging. The deployment checks remain in [UNVERIFIED.md](UNVERIFIED.md).
+
 ## A decision is answered where its text is (2026-12-30)
 
 Three places opened one side panel for an open decision, also on the item page, where the plan was already on screen. The panel drew the
@@ -6167,6 +6199,12 @@ On 2026-12-30 GitHub could not be read for about three minutes. At that moment a
 missing answer as a refusal: `review_fix_publication_failed`, a person needed, the build not pushed. The start of a build had the same
 fault. A draft and a land waited already. Now all four wait (`WorkUnreadTicket`, artyomsv/code-spire#825).
 
+Review of artyomsv/code-spire#826 identified a risk when a hold or an unavailable host or build store interrupts reads.
+A build or delivery could be refused on its first failed read after the interruption. Each attempt now tracks both
+the first failure of the outage and the latest actual failure reading the ticket or its bound texts. A failed read
+at least three hours after the previous one starts a fresh two hours. Checks that reuse a cached failure advance
+neither time. Continuous retries still expire two hours after the first failure even when the reason changes.
+
 The wait is in memory and not in the row. A restart reads at once and counts the 2 hours again, which costs a read and never the work, and
 no migration is needed.
 
@@ -6188,6 +6226,7 @@ version against a local fake API, with no paid call (docs/UNVERIFIED.md).
 The catalog reaches an install before the new image does. Until then the Claude Code default for the two new models shows as `medium`,
 and the CLI sends `high`: choose a thinking level for them, or update the image first.
 
+<<<<<<< HEAD
 ## Dead-letter storage during an outage and on redelivery (2026-12-30)
 
 An outage could prevent both processing a review result and saving its dead letter. The
@@ -6215,3 +6254,40 @@ The orchestrator disables that age check only on `dlq-in`. Throttled offset trac
 Kafka connectivity checks and datasource readiness remain active. Automated tests simulate
 connection loss, pool timeout, interruption and a lost commit response. The multi-minute
 outage and probe check remains outstanding in `docs/UNVERIFIED.md`.
+=======
+## Encrypt new and retained dead letters (V210)
+
+The orchestrator now encrypts the original Kafka value with Tink before inserting it. A UUID binding
+prevents swapping ciphertext between rows. Separate follow-up identifiers keep the V112 conversation
+root lookup possible without searching message bodies. V15 and V112 are unchanged.
+
+**Upgrade procedure**
+
+1. Stop every old orchestrator before upgrading. During rolling overlap V210 accepts old inserts
+   with `payload_encrypted` defaulting to false for this release. These rows remain plaintext until
+   the next successful sweep. Keep inspection and replay off old pods because they cannot read ciphertext.
+2. Start the upgraded orchestrator with the existing Tink keyset. Let Flyway run in order. On upgrades
+   crossing V112, it reads pending plaintext `FollowUpPosted` messages to file conversation-root receipts
+   and skips invalid JSON. V210 then marks all retained rows as legacy. Flyway alone leaves them in plaintext.
+3. Allow startup to finish before serving traffic. Before scheduling and messaging start, the sweep
+   encrypts pending, replayed and discarded values in batches of up to 100 and checks for zero legacy rows.
+   A failed batch rolls back and stops startup. Errors identify the exception type, SQLState for
+   database failures and UUID for row failures. After a failure or interruption, check the database and
+   Tink configuration, correct the cause and restart with the same keyset. Committed batches are skipped.
+4. The orchestrator repeats the sweep every minute to catch late inserts. Once all old writers have
+   stopped, wait for a successful sweep and verify completion without displaying payloads. The following count must be zero.
+
+```sql
+SELECT count(*) FROM dlq_entry WHERE payload_encrypted IS FALSE;
+```
+
+Only an operator may authorize disposal of legacy messages instead of migration. Disposal must remove
+the plaintext rows. Marking them `discarded` leaves the payload intact. Historical backups are unchanged.
+
+In a controlled environment, use a safe synthetic message for the
+[administrator inspection and replay checks](UNVERIFIED.md#dead-letter-encryption-v210).
+Replay waits for Kafka confirmation before marking a pending row replayed. While holding the row lock,
+the producer allows 5 seconds for metadata or buffer space and 10 seconds for delivery (5 seconds per
+request). Failures identify the row, topic and exception type. If confirmation is lost
+or the database commit fails, check downstream delivery before retrying to avoid duplicates.
+>>>>>>> spire-base-e1fea9303a63fca693e8f12a4761fc9902b705a9

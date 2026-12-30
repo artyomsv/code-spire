@@ -43,15 +43,27 @@ class GitLabWorkWebhookTest {
         var labels=root.putObject("changes").putObject("labels");labels.putArray("previous");labels.putArray("current").addObject().put("title","TEST-auto");
         root.putObject("user").put("id",900123);return root;
     }
-    @Test void authenticatedIssueReachesTheDedicatedTopicWithItsStableKey() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"update","close","reopen"})
+    void authenticatedIssueReachesTheDedicatedTopicWithItsStableKey(String action) throws Exception {
         var from=TopicWatermark.of(companion,"cs.work-integration");
+        var root = payload();
+        ((ObjectNode) root.path("object_attributes")).put("action", action);
+        if (!"update".equals(action)) root.remove("changes");
         given().header("X-Gitlab-Event","Issue Hook").header("X-Gitlab-Token",hook.secret())
-                .body(mapper.writeValueAsBytes(payload())).post("/webhooks/gitlab/"+hook.repo().webhookKey()).then().statusCode(202);
+                .body(mapper.writeValueAsBytes(root)).post("/webhooks/gitlab/"+hook.repo().webhookKey()).then().statusCode(202);
         var task=companion.consumeStrings().fromOffsets(from,1);task.awaitCompletion(Duration.ofSeconds(15));
         var record=task.getFirstRecord();WorkSourceDelivery delivery=mapper.readValue(record.value(),WorkSourceDelivery.class);
         assertEquals(source,delivery.sourceId());assertEquals(repository,delivery.repositoryId());
         assertEquals(WorkItemIds.of(ScmType.GITLAB,hook.repo().forgeOrigin(),delivery.repo(),delivery.signal().issue().ref()),record.key());
         assertFalse(record.value().contains("TEST-private-title"));assertFalse(record.value().contains("TEST-private-body"));
+        assertNull(delivery.signal().activity());
+        assertEquals(HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(mapper.writeValueAsBytes(root))), delivery.deliveryId());
+        if (!"update".equals(action)) {
+            assertNull(delivery.signal().hint());
+            return;
+        }
         assertEquals("900123",delivery.signal().hint().trackerActorId());assertEquals("TEST-auto",delivery.signal().hint().label());
     }
     @Test void wrongTokenIsRejectedBeforeIssueTranslation() throws Exception {

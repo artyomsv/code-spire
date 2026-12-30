@@ -57,10 +57,18 @@ class WorkTitleRecheck {
     private static final long ROUND_NANOS = TimeUnit.SECONDS.toNanos(20);
     private static final String PASS_ENDED = "SELECT 1 FROM work_source"
             + " WHERE id = ? AND scan_batch IS NULL AND scan_cursor IS NULL AND health = 'healthy'";
-    /** A ticket checked after the previous round was returned by this pass, or read by something else since. */
-    private static final String LINE = "SELECT w.id, w.issue_id, w.issue_key, w.tracker_url FROM work_item w"
-            + " WHERE w.source_id = ? AND (w.title IS NOT NULL OR NOT w.left_out) AND (w.title_checked_at IS NULL OR w.title_checked_at <= ?)"
-            + " ORDER BY w.title_checked_at NULLS FIRST, w.id LIMIT " + TICKETS_PER_PASS;
+    // A round during a long pass must not put the first pages back in line when the pass ends.
+    private static final String LINE = """
+            SELECT w.id,w.issue_id,w.issue_key,w.tracker_url FROM work_item w JOIN work_source s ON s.id=w.source_id
+             WHERE w.source_id=? AND (w.title IS NOT NULL OR NOT w.left_out)
+               AND (w.title_checked_at IS NULL OR w.title_checked_at <= least(?::timestamptz,
+                    CASE WHEN ? THEN s.scan_last_pass_started_at ELSE s.scan_pass_started_at END))
+               AND NOT EXISTS (SELECT 1 FROM work_scan_seen seen WHERE seen.source_id=w.source_id AND seen.issue_id=w.issue_id)
+               AND (s.scan_pass_started_at IS NULL OR s.scan_pass_since IS NOT NULL
+                    OR s.health='scan_unavailable' OR (s.scan_batch IS NOT NULL AND s.scan_next_cursor IS NULL)
+                    OR w.left_out OR w.workflow_status IN ('completed','retired','not_eligible'))
+             ORDER BY w.title_checked_at NULLS FIRST,w.id LIMIT ?
+            """;
 
     @Inject
     DataSource dataSource;
@@ -88,10 +96,12 @@ class WorkTitleRecheck {
     private record Answer<T>(T value, Instant retryAt) {
     }
 
+    private enum Round { BEFORE_SCAN, AFTER_PASS }
+
     /** Called after each scan that did not fail; it does something only when that scan ended its pass. Never fails the scan. */
     void afterScan(UUID sourceId) {
         try {
-            if (passEnded(sourceId)) round(sourceId);
+            if (passEnded(sourceId)) round(sourceId, Round.AFTER_PASS);
         } catch (SQLException | RuntimeException failure) {
             LOG.warnf(failure, "Ticket titles of work source %s were not checked", sourceId);
         }
@@ -107,7 +117,7 @@ class WorkTitleRecheck {
             boolean overdue = isOverdue(sourceId);
             if (!skipped.contains(sourceId) && passEnded(sourceId)) return false;
             if (!overdue && !waits.startsWindow(sourceId)) return false;
-            round(sourceId);
+            round(sourceId, Round.BEFORE_SCAN);
         } catch (SQLException | RuntimeException failure) {
             LOG.warnf(failure, "Ticket titles of work source %s were not checked", sourceId);
         }
@@ -120,10 +130,10 @@ class WorkTitleRecheck {
         return since != null && !now.toInstant().isBefore(since.toInstant().plus(WorkScanWaits.BUDGET_WINDOW_MINUTES, ChronoUnit.MINUTES));
     }
 
-    private void round(UUID sourceId) throws SQLException {
+    private void round(UUID sourceId, Round round) throws SQLException {
         WorkSourceRegistry.Source source = sources.get(sourceId).orElseThrow();
         Timestamp previous = lastRound.get(sourceId);
-        List<Kept> line = previous == null ? List.of() : line(source, previous);
+        List<Kept> line = previous == null ? List.of() : line(source, previous, round);
         // The round before stays the last one, so the next round takes the same tickets.
         if (!line.isEmpty() && !waits.hasRoomFor(source, mostRequests(source.type(), line.size()))) {
             skipped.add(sourceId);
@@ -154,14 +164,35 @@ class WorkTitleRecheck {
         }
     }
 
-    private List<Kept> line(WorkSourceRegistry.Source source, Timestamp previous) throws SQLException {
+    private List<Kept> line(WorkSourceRegistry.Source source, Timestamp previous, Round round) throws SQLException {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(LINE)) {
             ps.setObject(1, source.id());
             ps.setTimestamp(2, previous);
+            ps.setBoolean(3, round == Round.AFTER_PASS);
+            ps.setInt(4, TICKETS_PER_PASS);
             try (ResultSet rs = ps.executeQuery()) {
                 List<Kept> line = new ArrayList<>();
                 while (rs.next()) line.add(kept(source, rs));
+                if (!line.isEmpty() && round == Round.BEFORE_SCAN) prioritizePending(c, source.id(), line);
                 return line;
+            }
+        }
+    }
+
+    /** Let the queued fetch check access too. Keep its delivery id and its failure count. */
+    private static void prioritizePending(Connection c, UUID source, List<Kept> line) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
+                UPDATE work_scan_candidate SET title_due=title_due OR (closure_only AND failures=0 AND EXISTS (
+                        SELECT 1 FROM work_scan_candidate p WHERE p.source_id=work_scan_candidate.source_id AND NOT p.closure_only))
+                 WHERE source_id=? AND issue_id=ANY(?) RETURNING issue_id
+                """)) {
+            ps.setObject(1, source);
+            ps.setArray(2, c.createArrayOf("text", line.stream().map(k -> k.issue().ref().issueId()).toArray()));
+            try (ResultSet rows = ps.executeQuery()) {
+                while (rows.next()) {
+                    String issue = rows.getString(1);
+                    line.removeIf(k -> k.issue().ref().issueId().equals(issue));
+                }
             }
         }
     }
