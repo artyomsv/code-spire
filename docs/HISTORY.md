@@ -6244,6 +6244,6 @@ text stays out of events, logs and hand-off reasons.
 
 For either trigger the publisher updates the existing branch only under its expected-head guard.
 The repaired commit goes through checks and review on the same pull request. A clear review can
-arrive before checks finish, so the observer checks the live head and counted results again before
-opening a fresh land gate. The old gate cannot approve that commit. Live verification is pending
+arrive before checks finish, so a worker checks the live head and counted results again before
+opening a fresh land gate. A late failure returns to repair or hand-off. The old gate cannot approve that commit. Live verification is pending
 under “The order of database migrations” in `UNVERIFIED.md`.

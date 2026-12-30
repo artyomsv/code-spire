@@ -39,6 +39,7 @@ public class WorkReviewCheckRepairs {
     /** The skip is claimed for a review, which starts after the commit. Never stored on the item. */
     private static final String REVIVING = "review_reviving";
 
+    @Inject dev.codespire.orchestrator.readmodel.ReviewFixFindings findings;
     @Inject WorkItemStore store;
     @Inject WorkItemTransitions transitions;
     @Inject WorkSourceRegistry sources;
@@ -53,8 +54,15 @@ public class WorkReviewCheckRepairs {
     /** The review gate's own read: the live pull request and the checks the repository waits for (V151). */
     @Inject ChecksReader gate;
 
-    /** An item at review and the skipped or waiting review it was seen with. */
-    record Skip(WorkItemEvent item, WorkReviewStatusReader.Observation observed) {
+    /** An item at review and the skipped, waiting or clear posted review it was seen with. */
+    record Skip(WorkItemEvent item, WorkReviewStatusReader.Observation observed, WorkReview.Posted posted) {
+        Skip(WorkItemEvent item, WorkReviewStatusReader.Observation observed) { this(item, observed, null); }
+
+        boolean completed(ReviewState state) {
+            return state.round() == observed.round() && state.status() == ReviewState.Status.COMPLETED
+                    && item.progress().execution().head().equals(state.currentCommit());
+        }
+
         /** Whether the review still waits, on a conflict, rather than having been skipped for failed checks. */
         boolean waiting() { return WorkReviewStatusReader.CONFLICT.equals(observed.reason()); }
 
@@ -79,15 +87,18 @@ public class WorkReviewCheckRepairs {
     /** The review's current run is the one observed: still waiting on this head, or ended by its failed checks. */
     private boolean runStands(WorkItemEvent item, Skip skip) {
         ReviewState state = lifecycle.currentState(skip.observed().review());
+        if (skip.posted() != null) return skip.completed(state);
         boolean stands = skip.waiting() ? state.isReviewing() : checksFailed(state);
         return stands && skip.observed().round() == state.round() && item.progress().execution().head().equals(state.currentCommit());
     }
 
     /** Nothing is written while a forge cannot be read or the checks may still pass: the next try reads again. */
-    void repair(Skip skip) {
+    void repair(Skip skip) { repair(skip, null); }
+
+    void repair(Skip skip, ChecksVerdict read) {
         WorkCheckReruns.Tries tries = reruns.of(skip.item().progress().attemptId());
         if (tries.fresh()) return;
-        Measured measured = measure(skip, tries);
+        Measured measured = measure(skip, tries, read);
         if (measured == null) return;
         boolean review = measured.evidence().outcome() == WorkReviewChecks.Outcome.NOT_RESTARTED && tries.restarts();
         WorkItemTransitions.Outcome outcome = locked(new Decision(skip, measured, review));
@@ -108,7 +119,7 @@ public class WorkReviewCheckRepairs {
     /** @param review the checks pass and nothing keeps a review from starting, so the skip is claimed for one */
     private record Decision(Skip skip, Measured measured, boolean review) {}
 
-    private Measured measure(Skip skip, WorkCheckReruns.Tries tries) {
+    private Measured measure(Skip skip, WorkCheckReruns.Tries tries, ChecksVerdict read) {
         WorkItemEvent item = skip.item();
         WorkSourceRegistry.Source source = sources.get(item.sourceId()).orElseThrow();
         String review = skip.observed().review();
@@ -116,7 +127,7 @@ public class WorkReviewCheckRepairs {
                 || !review.equals(ReviewIds.reviewId(source.repository(), item.progress().execution().pullRequest().number()))) return null;
         WorkItemTransitions.Observation authority = transitions.observe(item.sourceId(), item.issue());
         if (!selected(authority, item)) return null; // The next intake pass gives the item its new policy.
-        ChecksVerdict verdict = gate.read(ChecksWait.admitted(skip.run(), item.repositoryId()));
+        ChecksVerdict verdict = read != null ? read : gate.read(ChecksWait.admitted(skip.run(), item.repositoryId()));
         // A review is next, on a head that conflicts too: it comes before a repair. The check resolver starts it as well, but it
         // stops looking after the window of the setting, and an item must not wait for ever.
         boolean passed = !skip.waiting() && verdict.pullRequestOpen() && verdict.kind() == ChecksVerdict.Kind.GREEN;
@@ -191,9 +202,19 @@ public class WorkReviewCheckRepairs {
 
     // Revival, a start and a skip claim the row before taking the round lock. Freeze the claim through the item commit.
     // A verdict read in one "Wait for" setting decides nothing after a save of another, as in the review wait's own claim.
-    private static boolean stillHeld(Connection c, WorkItemEvent item, Decision decision) throws SQLException {
+    private boolean stillHeld(Connection c, WorkItemEvent item, Decision decision) throws SQLException {
         WorkReviewStatusReader.Observation observed = decision.skip().observed();
         CheckScope asked = decision.measured().asked();
+        WorkReview.Posted posted = decision.skip().posted();
+        if (posted != null) {
+            if (!findings.read(c, observed.review(), posted.rule()).equals(posted.open())) return false;
+            if (asked == null) return true;
+            try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM repository WHERE id=? AND checks_scope=? FOR SHARE")) {
+                ps.setObject(1, item.repositoryId());
+                ps.setString(2, asked.name());
+                try (ResultSet rows = ps.executeQuery()) { return rows.next(); }
+            }
+        }
         try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM review_checks_wait WHERE review_id=? AND repository_id=?"
                 + " AND head_commit=? AND round=? AND state=" + (decision.skip().waiting() ? "'waiting' AND conflicting" : "'skipped'")
                 + (asked == null ? "" : StartReviewSetting.STILL_ASKED)

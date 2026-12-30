@@ -1091,9 +1091,10 @@ The same pull request returns to review without the previous review decision.
 
 A skipped review for failed checks or a posted blocker on the new head goes through the normal repair
 limits. For a clear review, the observer reads the counted checks again on the open pull request.
-Pending, missing, unreadable or failed checks and a different live head keep the item at review
-(`review_waiting_for_checks`). A green read and a clear posted result for the current completed
-round on that commit allow a new land gate. Duplicate delivery reports and delayed reviews of the
+A worker reads at most once per attempt and round each minute. Pending checks, a different live
+head or a transient read failure keep the item at review (`review_waiting_for_checks`). Final failures
+go through the counted repair or hand-off path. A clear result for the current completed round
+allows a fresh gate when all counted checks pass or there are none. Duplicate delivery reports and delayed reviews of the
 old head cannot open it. The new gate names the repaired commit and needs its own approval.
 
 **Check repair evidence.** `WorkReviewChecks.read(item, red, scope)` gets the failed checks of the gate's own verdict

@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.lifecycle.ReviewState;
+import dev.codespire.orchestrator.work.WorkReviewCheckRepairs.Skip;
 import dev.codespire.contract.work.*;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.readmodel.ReviewFixFindings;
@@ -61,14 +62,21 @@ public class WorkReview {
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT id FROM work_item WHERE phase='review' AND workflow_status='active' ORDER BY updated_at LIMIT 20");ResultSet rs=ps.executeQuery()) {
             while(rs.next())ids.add(rs.getString(1));
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-        for(String id:ids)observe(id).ifPresent(checkQueue::offer);
+        for (String id : ids) enqueue(id);
+    }
+
+    void enqueue(String id) {
+        observe(id).ifPresent(skip -> {
+            if (skip.posted() == null) checkQueue.offer(skip);
+            else checkQueue.offer(skip, () -> check(skip));
+        });
     }
     /** One item's whole step, a check repair included. The sweep gives that part to {@link WorkReviewCheckQueue}. */
     public void advance(String id) {
-        observe(id).ifPresent(checkRepairs::repair);
+        observe(id).ifPresent(this::check);
     }
     /** @return the skip a check repair must answer; empty when the item's review was handled here */
-    private Optional<WorkReviewCheckRepairs.Skip> observe(String id) {
+    private Optional<Skip> observe(String id) {
         var item=store.load(id);if(item==null || !"review".equals(item.phase()) || !"active".equals(item.workflowStatus()))return Optional.empty();
         WorkExecution execution=item.progress().execution();
         if(execution==null || execution.pullRequest()==null){waiting(item,"delivered_pr_required");return Optional.empty();}
@@ -78,14 +86,19 @@ public class WorkReview {
             minimum = continued.round(item);
             if (minimum == 0) { waiting(item, "review_request_pending"); return Optional.empty(); }
         } else requests.ensure(item,0,()->sameAttempt(item,store.load(id))); // marking it ready asked the forge
-        var skip=new WorkReviewCheckRepairs.Skip(item,statuses.now(item, minimum));
+        Skip skip=new Skip(item,statuses.now(item, minimum));
         if(checkRepairs.repairable(skip))return Optional.of(skip);
         String reason=skip.observed().reason();
         // A person's /fix the loop waited for has pushed: hand over, since nothing re-reviews the head the item holds.
         if("review_head_not_observed".equals(reason) && WorkReviewFixes.waitedForManualFix(WorkItemTransitions.facts(store.history(id)),item)
                 && !fixRows.manualFixLiveNow(skip.observed().review()))reviewFixes.manualFixPushed(item,skip.observed().review());
         else if(reason!=null)waiting(item,waitReason(item,skip.observed()));
-        else posted(item,skip.observed());
+        else {
+            Posted posted = result(item, skip.observed()).orElse(null);
+            if (posted == null) waiting(item, "review_result_pending");
+            else if (posted.clear() && statusPush(item)) return Optional.of(new Skip(item, skip.observed(), posted));
+            else finish(skip, posted);
+        }
         return Optional.empty();
     }
     /** While no review of this head is known, a refused request for the reviewer is what the operator can act on. */
@@ -93,22 +106,30 @@ public class WorkReview {
         boolean known=observed.review()!=null && !"review_head_not_observed".equals(observed.reason());
         return known?observed.reason():requests.refusal(item).orElse(observed.reason());
     }
-    /** The reviewer posted a result on the delivered head: end the round it answers, then complete, fix or wait. */
-    private void posted(WorkItemEvent item,WorkReviewStatusReader.Observation observed) {
-        Posted posted=result(item,observed).orElse(null);
-        if(posted==null){waiting(item,"review_result_pending");return;}
-        boolean repairedStatus = posted.clear() && statusPush(item);
-        if (repairedStatus) {
-            var run = new ChecksWait.Run(observed.review(), item.progress().execution().head(), observed.round());
-            var verdict = checks.read(ChecksWait.admitted(run, item.repositoryId()));
-            if (!verdict.pullRequestOpen() || verdict.kind() != ChecksVerdict.Kind.GREEN) {
-                waiting(item, "review_waiting_for_checks");
-                return;
-            }
+    /** The sweep delegates live reads to the check queue. */
+    private void check(Skip skip) {
+        if (skip.posted() == null) {
+            checkRepairs.repair(skip);
+            return;
         }
-        if ((repairedStatus || fixRows.anyFixing(item.workItemId(),item.generation()))
-                && !roundEnded(item,observed,posted,repairedStatus)) return;
-        if(!posted.clear()){blocked(item,observed,posted.rule());return;}
+        WorkItemEvent item = skip.item();
+        ChecksVerdict verdict = checks.read(ChecksWait.admitted(skip.run(), item.repositoryId()));
+        if (!verdict.pullRequestOpen()) return;
+        if (verdict.lasting() || verdict.kind() == ChecksVerdict.Kind.RED) {
+            checkRepairs.repair(skip, verdict);
+        } else if (verdict.kind() == ChecksVerdict.Kind.PENDING || verdict.kind() == ChecksVerdict.Kind.UNREADABLE) {
+            waiting(item, "review_waiting_for_checks");
+        } else {
+            finish(skip, skip.posted());
+        }
+    }
+
+    private void finish(Skip skip, Posted posted) {
+        WorkItemEvent item = skip.item();
+        WorkReviewStatusReader.Observation observed = skip.observed();
+        if ((skip.posted() != null || fixRows.anyFixing(item.workItemId(), item.generation()))
+                && !roundEnded(skip, posted)) return;
+        if (!posted.clear()) { blocked(item, observed, posted.rule()); return; }
         // Review spend already belongs to the existing reviewer ledger. Merely observing it is not another call.
         transitions.complete(item.workItemId(),new WorkItemTransitions.PhaseResult(item.progress().attemptId(),true,0,0,0,true,
                 item.progress().execution().reviewed(observed.review())));
@@ -116,11 +137,11 @@ public class WorkReview {
     /** A restart can fall between recording the push's review and completing the phase. Include done rows. */
     private boolean statusPush(WorkItemEvent item) {
         if (item.progress().repairs() == 0) return false;
-        var facts = WorkItemTransitions.facts(store.history(item.workItemId()));
+        List<WorkItemEvent> facts = WorkItemTransitions.facts(store.history(item.workItemId()));
         if (!WorkReviewFixLifecycle.inProgress(facts)) return false;
-        var request = WorkReviewFixLifecycle.request(facts);
+        WorkItemEvent request = WorkReviewFixLifecycle.request(facts);
         try (Connection c = dataSource.getConnection()) {
-            var batch = fixRows.stored(c, request.progress().attemptId(), false);
+            WorkReviewFixRows.Stored batch = fixRows.stored(c, request.progress().attemptId(), false);
             if (batch == null) throw new IllegalStateException("Missing review fix " + request.progress().attemptId());
             return batch.base() != null && batch.targets().stream()
                     .anyMatch(target -> WorkReviewFixPrompt.isStatus(target) && WorkReviewFixPrompt.hasEvidence(target));
@@ -144,14 +165,15 @@ public class WorkReview {
         boolean clear() {return open.blocking().isEmpty();}
     }
     /** @return false when the review or the item changed since it was observed; the next pass looks again */
-    private boolean roundEnded(WorkItemEvent item,WorkReviewStatusReader.Observation observed,Posted posted,boolean repairedStatus) {
-        var result=rounds.holding(observed.review(),()->transitions.underLock(item.workItemId(),(c,history,current)->{
+    private boolean roundEnded(Skip skip, Posted posted) {
+        WorkItemEvent item = skip.item();
+        WorkReviewStatusReader.Observation observed = skip.observed();
+        WorkItemTransitions.Outcome result=rounds.holding(observed.review(),()->transitions.underLock(item.workItemId(),(c,history,current)->{
             if(!sameAttempt(item,current) || !observed.equals(statuses.locked(c,current)))return null;
             // A re-run can already be admitted while its header is still being projected.
             ReviewState state = lifecycle.currentState(observed.review());
             if (state.round() > observed.round()) return null;
-            if (repairedStatus && (state.round() != observed.round() || state.status() != ReviewState.Status.COMPLETED
-                    || !item.progress().execution().head().equals(state.currentCommit()))) return null;
+            if (skip.posted() != null && !skip.completed(state)) return null;
             if(!fixFindings.read(c,observed.review(),posted.rule()).equals(posted.open()))return null;
             reviewFixes.reviewed(c,WorkItemTransitions.facts(history),new WorkReviewFixes.PostedReview(observed.review(),posted.open()));
             return new WorkItemTransitions.Outcome(200,"review_observed",current);

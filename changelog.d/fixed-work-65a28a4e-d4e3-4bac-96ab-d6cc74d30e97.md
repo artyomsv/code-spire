@@ -8,4 +8,4 @@ headline: Automatic review can repair migration collisions before land approval
 - The fixer uses the merged base to renumber branch migrations and update references.
   If the base cannot be confirmed, the factory waits without spending an attempt.
 - The repair updates the same pull request and preserves competing pushes. The repaired
-  commit needs green checks, a fresh passing review and a new land approval.
+  commit needs all counted checks to pass, a fresh passing review and a new land approval.
