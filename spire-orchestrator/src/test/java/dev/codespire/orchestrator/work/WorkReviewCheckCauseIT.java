@@ -18,7 +18,7 @@ class WorkReviewCheckCauseIT extends WorkReviewChecksFixture {
 
     @Test void encryptedBatchKeepsEachCauseWithItsNumberAfterSummaryGrouping() throws Exception {
         String id = delivered(61);
-        failedShards(id);
+        failedShardsWithUnreadableJobs(id);
         forge.stubFor(get(urlEqualTo("/repos/" + scope + "/actions/jobs/13/logs"))
                 .willReturn(ok("Could not download plugin TEST-private: connection timed out")));
         observer.advance(id);

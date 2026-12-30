@@ -3,12 +3,14 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.StepSummary;
+import dev.codespire.contract.work.WorkProgress;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -83,7 +85,7 @@ class WorkCheckExternalIT extends WorkCheckRerunFixture {
         skipped(id, ChecksWaitStatus.CHECKS_FAILED);
         forge.stubFor(post(urlEqualTo(again())).willReturn(aResponse().withStatus(201).withBody("{}")));
         for (int attempt = 1; attempt <= 2; attempt++) {
-            failedShards(attempt, true);
+            failedShardsWithReadableJobs(attempt);
             String jobs = "/repos/" + scope + "/actions/jobs/" + attempt;
             forge.stubFor(get(urlEqualTo(jobs + "2/logs")).willReturn(ok("ServiceTest > request FAILED")));
             forge.stubFor(get(urlEqualTo(jobs + "3/logs")).willReturn(ok(TIMEOUT)));
@@ -113,38 +115,52 @@ class WorkCheckExternalIT extends WorkCheckRerunFixture {
 
     @Test void mixedRepairPublishesOnceAndTheNewHeadMustPassItsOwnGate() throws Exception {
         String id = delivered(61);
-        var before = store.load(id).progress();
+        WorkProgress before = store.load(id).progress();
         int checks = verifies.size(), pushes = publications.size();
-        var fix = mixedRepair(id);
-        var ready = correction(fix, ONLY_TIMEOUT);
-        saga.on(ready);
-        saga.on(ready);
-        assertEquals("verify", store.load(id).phase());
+        RunCommand.ExecuteWorkRun fix = mixedRepair(id);
+        RunResult.RunWorkReady ready = correction(fix, ONLY_TIMEOUT);
         long afterBuild = before.wallSeconds() + ready.activeWallSeconds();
-        assertEquals(afterBuild, store.load(id).progress().wallSeconds());
-        assertEquals(pushes, publications.size());
-        assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", fix.runId()));
-        var verifying = fixResource.get(id).rounds().getFirst();
-        assertNull(verifying.waitingHead());
-        assertEquals(2, verifying.outstanding().getFirst().number());
-        assertEquals(CheckCause.DEPENDENCY_TRANSFER.explanation(), verifying.outstanding().getFirst().explanation());
-        assertFalse(mapper.writeValueAsString(verifying).contains("TEST-private"));
+        WorkReviewFixResource.Round verifying = verifyBuild(id, ready, afterBuild, pushes);
         String encrypted = batchColumn(id, 1, "encode(left_targets,'hex')");
         assertNotNull(encrypted);
-        var attempt = verifyPassed(id);
-        var permit = pushed(id, fix, attempt);
-        assertEquals(HEAD, permit.permit().expectedRemoteHead());
-        assertEquals(FIXED, permit.permit().head());
-        saga.on(new RunResult.RunFinished(fix.runId(), "refs/heads/" + fix.execution().branch(),
-                List.of("TEST-file"), List.of(), Map.of("INPUT", 7L), false, List.of()));
-        delivery.advance(attempt);
+        publishCorrection(id, fix);
         assertEquals(checks + 1, verifies.size());
         assertEquals(pushes + 1, publications.size());
         assertEquals(before.calls() + 1, store.load(id).progress().calls());
         // verifyPassed reports one millisecond per command, rounded up to one second in total.
         assertEquals(afterBuild + 1, store.load(id).progress().wallSeconds());
         assertEquals("review", store.load(id).phase());
-        var published = fixResource.get(id).rounds().getFirst();
+        assertFreshGateAndHistory(id, verifying, encrypted);
+        assertEquals(pushes + 1, publications.size());
+    }
+
+    private WorkReviewFixResource.Round verifyBuild(String id, RunResult.RunWorkReady ready, long afterBuild, int pushes) throws Exception {
+        saga.on(ready);
+        saga.on(ready);
+        assertEquals("verify", store.load(id).phase());
+        assertEquals(afterBuild, store.load(id).progress().wallSeconds());
+        assertEquals(pushes, publications.size());
+        assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", ready.runId()));
+        WorkReviewFixResource.Round verifying = fixResource.get(id).rounds().getFirst();
+        assertNull(verifying.waitingHead());
+        assertEquals(2, verifying.outstanding().getFirst().number());
+        assertEquals(CheckCause.DEPENDENCY_TRANSFER.explanation(), verifying.outstanding().getFirst().explanation());
+        assertFalse(mapper.writeValueAsString(verifying).contains("TEST-private"));
+        return verifying;
+    }
+
+    private void publishCorrection(String id, RunCommand.ExecuteWorkRun fix) throws Exception {
+        UUID attempt = verifyPassed(id);
+        RunCommand.PublishWorkRun permit = pushed(id, fix, attempt);
+        assertEquals(HEAD, permit.permit().expectedRemoteHead());
+        assertEquals(FIXED, permit.permit().head());
+        saga.on(new RunResult.RunFinished(fix.runId(), "refs/heads/" + fix.execution().branch(),
+                List.of("TEST-file"), List.of(), Map.of("INPUT", 7L), false, List.of()));
+        delivery.advance(attempt);
+    }
+
+    private void assertFreshGateAndHistory(String id, WorkReviewFixResource.Round verifying, String encrypted) throws Exception {
+        WorkReviewFixResource.Round published = fixResource.get(id).rounds().getFirst();
         assertEquals(HEAD, published.reviewedHead());
         assertEquals(FIXED, published.waitingHead());
         assertEquals(verifying.outstanding(), published.outstanding());
@@ -157,13 +173,12 @@ class WorkCheckExternalIT extends WorkCheckRerunFixture {
         sent(2);
         assertEquals("ci_failed", batchColumn(id, 1, "state"));
         assertEquals(FIXED, batchColumn(id, 1, "fixed_head"));
-        var historical = fixResource.get(id).rounds().getFirst();
+        WorkReviewFixResource.Round historical = fixResource.get(id).rounds().getFirst();
         assertEquals(published.outstanding(), historical.outstanding());
         assertNull(historical.waitingHead());
         assertEquals(encrypted, batchColumn(id, 1, "encode(left_targets,'hex')"));
         assertEquals(List.of(new WorkReviewFixPrompt.Left(2, "TEST-private")),
                 reviewFixes.list(id, store.load(id).generation()).getFirst().left());
-        assertEquals(pushes + 1, publications.size());
     }
 
     @Test void anotherCommitWithoutChangedFilesCannotExcuseTheTimeout() throws Exception {

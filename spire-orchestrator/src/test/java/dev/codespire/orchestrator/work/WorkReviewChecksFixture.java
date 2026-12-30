@@ -213,12 +213,20 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
                       done
             """;
 
-    void failedShards(String id) throws Exception {
+    void failedShardsWithUnreadableJobs(String id) throws Exception {
         skipped(id, ChecksWaitStatus.CHECKS_FAILED);
-        failedShards(1, false);
+        shardJobs(1);
     }
 
-    void failedShards(int attempt, boolean eligible) {
+    void failedShardsWithReadableJobs(int attempt) {
+        List<String> jobs = shardJobs(attempt);
+        for (int index = 1; index < jobs.size(); index++) {
+            int job = attempt * 10 + index + 1;
+            forge.stubFor(get(urlEqualTo("/repos/" + scope + "/actions/jobs/" + job)).willReturn(okJson(jobs.get(index))));
+        }
+    }
+
+    private List<String> shardJobs(int attempt) {
         gateReads(HEAD);
         String repo = "/repos/" + scope;
         forge.stubFor(get(urlPathEqualTo(repo + "/commits/" + HEAD + "/status")).willReturn(okJson("{\"statuses\":[]}")));
@@ -236,7 +244,7 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
                      "conclusion":"failure","check_run_url":"%s%s/check-runs/%d",
                      "steps":[{"name":"Check results","status":"completed","conclusion":"failure"}]}
                     """.formatted(job, name, attempt, HEAD, forge.baseUrl(), repo, job + 100));
-            if (eligible || index == 1) forge.stubFor(get(urlEqualTo(repo + "/actions/jobs/" + job)).willReturn(okJson(jobs.getLast())));
+            if (index == 1) forge.stubFor(get(urlEqualTo(repo + "/actions/jobs/" + job)).willReturn(okJson(jobs.getLast())));
             String log = index == 1 ? "exit code 1" : index == 2 ? "PriceTest > roundsUp FAILED" : "OrderTest > build FAILED";
             forge.stubFor(get(urlEqualTo(repo + "/actions/jobs/" + job + "/logs")).willReturn(ok(log)));
         }
@@ -245,6 +253,7 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
         forge.stubFor(get(urlPathEqualTo(repo + "/actions/runs/1/jobs")).willReturn(okJson(
                 "{\"total_count\":3,\"jobs\":[" + String.join(",", jobs) + "]}")));
         workflowAtHead(repo, attempt);
+        return jobs;
     }
 
     private void workflowAtHead(String repo, int attempt) {
