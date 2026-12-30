@@ -15,11 +15,10 @@ import javax.sql.DataSource;
 import org.jboss.logging.Logger;
 
 /**
- * Durable coordinate pages; each reconciliation and checkpoint commit in the same transaction.
+ * Label reconciliation commits with its checkpoint. A closure can safely replay before checkpointing.
  *
- * <p>The list decides what is read: a ticket itself is read only when the list shows a factory label, when the list does
- * not state its labels, or when it has an item already, so a removed label is still seen. {@link WorkScanPass} says from
- * which time the list is asked, and {@link WorkScanWaits} when the scan stops for its budget or for the forge's limit.
+ * <p>{@link WorkScanPage} selects listed tickets. {@link WorkScanBatch} adds recovery and full-pass checks.
+ * {@link WorkScanWaits} decides when the scan stops for its budget or for the forge's limit.
  */
 @ApplicationScoped
 public class WorkSourceScanner {
@@ -34,6 +33,7 @@ public class WorkSourceScanner {
     @Inject WorkIdleItems idle;
     @Inject WorkScanBatch batch;
     @Inject WorkScanRecovery recovery;
+    @Inject WorkTicketClosure closure;
     private final WorkScanClients clients = new WorkScanClients();
     private static final int MAX_ITEMS_PER_SWEEP = 10;
 
@@ -158,65 +158,68 @@ public class WorkSourceScanner {
             if (Thread.currentThread().isInterrupted()) return false;
             // Before the first one too: listing the page may have spent the last of the budget.
             if (waits.waits(source)) return true;
-            if (guarded(source, candidate, () -> store.retiredId(source, candidate.issue()) != null)) {
-                if (!committed(source, policyRevision, candidate, null)) return false;
-                continue;
-            }
-            int cost = clientCost(source);
-            WorkEvidence observation = read(source, candidate);
-            // A stopping server is not a ticket that cannot be read.
-            if (Thread.currentThread().isInterrupted()) return false;
-            waits.spent(source.id(), cost + observation.reading().requests());
-            // The tracker refuses everyone now, so this ticket keeps its place and its tries.
-            if (observation.retryAt() != null) return rateLimited(source, observation.retryAt());
-            if (observation.failure() != null) {
-                batch.setAside(source, candidate);
-                // A stopped item's ticket may be gone for good, which says nothing about the source.
-                if (!candidate.stopped()) {
-                    clients.drop(source.id());
-                    return unavailable(source.id(), "Evidence collection failed: " + observation.failure());
-                }
-            } else if (!committed(source, policyRevision, candidate, observation)) return false;
-            else {
-                WorkScanRecovery.Tried tried = recovery.resume(source, observation);
-                waits.spent(source.id(), tried.requests());
-                // The item is still stopped, so the pass after the reset reads it again.
-                if (tried.retryAt() != null) return rateLimited(source, tried.retryAt());
-            }
-            // Finish at a durable candidate boundary. One bounded observation may reach this deadline.
+            if (!check(new Check(source, policyRevision, candidate))) return false;
             if (System.nanoTime() >= deadline) return true;
         }
         return true;
     }
 
-    /**
-     * One ticket, read once. A listed ticket whose audit did not answer is still recorded, and holds the pass's time, so it
-     * is listed again. For the ticket of a stopped item, which no list names again, that is a failed read. An audit that is
-     * too long holds nothing: another read of it ends at the same page.
-     */
-    private WorkEvidence read(WorkSourceRegistry.Source source, WorkScanBatch.Candidate candidate) {
-        WorkEvidence observation = WorkEvidence.collect(() -> client(source), candidate.issue(), null);
-        return candidate.stopped() ? observation.orReadAgain() : observation;
+    private record Check(WorkSourceRegistry.Source source, long policyRevision, WorkScanBatch.Candidate candidate) {}
+
+    private boolean check(Check check) {
+        WorkSourceRegistry.Source source = check.source();
+        WorkScanBatch.Candidate candidate = check.candidate();
+        if (guarded(source, candidate, () -> store.retiredId(source, candidate.issue()) != null))
+            return guarded(source, candidate, () -> commit(check, null, null));
+        int cost = clientCost(source);
+        WorkTicketClosure.Binding binding = closure.beforeRead(source, check.policyRevision(), candidate.issue().ref());
+        // A paused incremental candidate can outlive its request, even across re-admission.
+        if (candidate.recheck() != null && (binding == null || !candidate.recheck().equals(binding.recheck())))
+            return guarded(source, candidate, () -> commit(check, null, null));
+        WorkObservation read = candidate.closureOnly() ? WorkEvidence.closureOnly(() -> client(source), candidate.issue())
+                : WorkEvidence.intake(() -> client(source), candidate.issue(), null);
+        if (Thread.currentThread().isInterrupted()) return false;
+        waits.spent(source.id(), cost + read.reading().requests());
+        if (read instanceof WorkEvidence evidence)
+            return handleEvidence(check, binding, candidate.stopped() ? evidence.orReadAgain() : evidence);
+        // Check proposals outside the checkpoint transaction. A replay sees the completed revision.
+        return guarded(source, candidate, () -> {
+            if (read instanceof WorkObservation.Closed closed) {
+                boolean completed = closure.reconcile(binding, closed.fetch(), WorkTicketClosure.Origin.SCAN);
+                return commit(check, null, completed ? null : closed.fetch().ticket());
+            }
+            closure.reopened(binding);
+            return commit(check, null, ((WorkObservation.Current) read).fetch().ticket());
+        });
     }
 
-    private boolean committed(WorkSourceRegistry.Source source, long policyRevision, WorkScanBatch.Candidate candidate, WorkEvidence observation) {
-        return guarded(source, candidate, () -> commit(source, policyRevision, candidate, observation));
+    private boolean handleEvidence(Check check, WorkTicketClosure.Binding binding, WorkEvidence observation) {
+        WorkSourceRegistry.Source source = check.source();
+        WorkScanBatch.Candidate candidate = check.candidate();
+        if (observation.retryAt() != null) return rateLimited(source, observation.retryAt());
+        if (observation.failure() != null) {
+            batch.setAside(source, candidate);
+            if (candidate.stopped()) return true;
+            clients.drop(source.id());
+            return unavailable(source.id(), "Evidence collection failed: " + observation.failure());
+        }
+        if (observation.state() == WorkTicket.State.OPEN) closure.reopened(binding);
+        if (!guarded(source, candidate, () -> commit(check, observation, null))) return false;
+        if (binding == null || binding.preparing() || observation.state() != WorkTicket.State.OPEN) return true;
+        WorkScanRecovery.Tried tried = recovery.afterCheckpoint(binding, observation, candidate.deliveryId());
+        waits.spent(source.id(), tried.requests());
+        return tried.retryAt() == null || rateLimited(source, tried.retryAt());
     }
 
     /** A damaged history must yield its place even when it fails before the tracker read. */
     private boolean guarded(WorkSourceRegistry.Source source, WorkScanBatch.Candidate candidate,
                             java.util.function.BooleanSupplier operation) {
         try { return operation.getAsBoolean(); }
+        catch (WorkScanWaits.Paused paused) { return false; }
         catch (RuntimeException failure) {
             try { batch.setAside(source, candidate); }
             catch (RuntimeException second) { failure.addSuppressed(second); }
             throw failure;
-        }
-    }
-
-    private record Scope(WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy) {
-        String id(WorkIssueLocation issue) {
-            return WorkItemIds.of(source.scm(), source.forgeOrigin(), source.repository(), issue.ref());
         }
     }
 
@@ -235,54 +238,31 @@ public class WorkSourceScanner {
                         rs.next(); if (rs.getObject(1) != null) return Stage.STALE;
                     }
                 }
-                Scope scope = new Scope(source, policy);
                 WorkPage<ListedIssue> page = listed.page();
-                var pending = toVerify(c, scope, page);
-                titles.refresh(c, listedTitles(scope, page));
-                if (listed.pass().first()) {
-                    listed.pass().begin(c, source.id());
-                    WorkScanBatch.addStopped(c, source, pending);
-                }
-                if (pending.isEmpty()) {
-                    batch.advance(c, source.id(), page.nextCursor());
-                    return Stage.ADVANCED;
-                }
-                batch.write(c, new WorkScanBatch.Page(source.id(), page.nextCursor(), pending));
-                return Stage.PENDING;
+                WorkScanPage scoped = new WorkScanPage(source, policy, page);
+                List<WorkIssueLocation> pending = scoped.toVerify(c, idle);
+                titles.refresh(c, scoped.titles());
+                if (listed.pass().first()) listed.pass().begin(c, source.id());
+                if (batch.write(c, new WorkScanBatch.Page(source.id(), page.nextCursor(), pending, listed.pass()))) return Stage.PENDING;
+                batch.advance(c, source.id(), page.nextCursor());
+                return Stage.ADVANCED;
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         });
     }
 
-    private List<WorkScanBatch.Staged> toVerify(Connection c, Scope scope, WorkPage<ListedIssue> page) throws SQLException {
-        var source = scope.source();
-        List<WorkScanBatch.Staged> pending = new ArrayList<>();
-        for (ListedIssue candidate : page.items()) {
-            var issue = candidate.issue();
-            var ref = issue.ref();
-            if (ref.type() != source.type() || !ref.origin().equals(source.origin())
-                    || !ref.projectId().equals(source.projectId())) throw new WorkSourceException("Candidate is outside the source.");
-            // The list can rule a factory label out, never in: who applied one is read from the ticket's own audit.
-            boolean isUnlabelled = candidate.completeLabels()
-                    .map(labels -> Collections.disjoint(labels, scope.policy().mappings().keySet())).orElse(false);
-            if (!isUnlabelled || idle.isKnown(c, scope.id(issue))) pending.add(new WorkScanBatch.Staged(issue, false));
-        }
-        return pending;
-    }
-
-    /** What the list says, so a ticket that needs no read of its own still gets its new title and labels. */
-    private static Map<String, TicketTitle> listedTitles(Scope scope, WorkPage<ListedIssue> page) {
-        Map<String, TicketTitle> listed = new HashMap<>();
-        for (ListedIssue candidate : page.items())
-            if (candidate.title() != null) listed.put(scope.id(candidate.issue()), candidate.title().labelled(candidate.labels()));
-        return listed;
-    }
-
-    private boolean commit(WorkSourceRegistry.Source source, long policyRevision, WorkScanBatch.Candidate candidate, WorkEvidence evidence) {
+    private boolean commit(Check check, WorkEvidence evidence, WorkTicket ticket) {
+        WorkSourceRegistry.Source source = check.source();
+        long policyRevision = check.policyRevision();
+        WorkScanBatch.Candidate candidate = check.candidate();
         return QuarkusTransaction.requiringNew().call(() -> {
             try (Connection c = dataSource.getConnection()) {
                 if (currentPolicy(c, source, policyRevision) == null) return false;
                 if (!candidate.equals(batch.next(c, source))) return false;
-                String delivery = "scan-" + candidate.batch() + "-" + candidate.position();
+                if (ticket != null) {
+                    String id = WorkItemIds.of(source.scm(), source.forgeOrigin(), source.repository(), candidate.issue().ref());
+                    titles.refresh(c, id, ticket.observedTitle().labelled(ticket.currentLabels()));
+                }
+                String delivery = candidate.deliveryId();
                 if (evidence != null && store.reconcile(source, policyRevision, evidence, delivery) == null) throw new IllegalStateException("Scan authority changed");
                 // Its labels have no applier until the audit answers, so the next pass must ask again.
                 if (evidence != null && evidence.reading().auditFailed()) WorkScanPass.incomplete(c, source.id());

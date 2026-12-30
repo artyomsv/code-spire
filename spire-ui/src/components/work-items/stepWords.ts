@@ -24,7 +24,7 @@ export function stepState(cell: Cell): string {
   if (cell === 'now-waiting' || cell === 'now-queued' || cell === 'now-running') return 'editing';
   if (cell === 'now-blocked') return 'missing';
   if (cell === 'now-failed') return 'failed';
-  if (cell === 'now-stopped' || cell === 'now-ignored') return 'stopped';
+  if (cell === 'visited' || cell === 'now-stopped' || cell === 'now-ignored') return 'stopped';
   return 'later';
 }
 
@@ -37,6 +37,7 @@ export function stateWords(cell: Cell): string {
     case 'now-running': return 'running';
     case 'now-blocked': return 'waiting for input';
     case 'now-failed': return 'failed';
+    case 'visited': return 'previously attempted';
     case 'now-stopped': return 'stopped';
     case 'now-ignored': return 'not eligible';
     default: return 'not started';

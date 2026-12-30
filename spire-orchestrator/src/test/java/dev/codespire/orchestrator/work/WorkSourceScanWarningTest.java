@@ -20,6 +20,7 @@ class WorkSourceScanWarningTest extends WorkFixture {
     @jakarta.inject.Inject WorkIdleItems idle;
     @jakarta.inject.Inject WorkScanBatch batch;
     @jakarta.inject.Inject WorkScanRecovery recovery;
+    @jakarta.inject.Inject WorkTicketClosure closure;
 
     @Test void reportsOnlyTheSafeReasonFromTheCandidateTask() throws Exception {
         WorkSourceException safe = new WorkSourceException("TEST-pagination rejected");
@@ -191,6 +192,7 @@ class WorkSourceScanWarningTest extends WorkFixture {
         subject.idle = idle;
         subject.batch = batch;
         subject.recovery = recovery;
+        subject.closure = closure;
         subject.sources = new WorkSourceRegistry() {
             @Override public Optional<Source> get(UUID id) { return sources.get(id); }
             @Override Optional<Source> get(Connection c, UUID id, boolean lock) throws SQLException {

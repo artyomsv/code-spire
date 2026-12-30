@@ -30,7 +30,8 @@ record WorkScanPass(boolean first, Instant startedAt, Instant since, String basi
 
     /** The policy, the versions of the source, its repository and its account, and the allowlist, as one word. */
     static String basisOf(WorkSourceRegistry.Source source, long policyRevision) {
-        return WorkPreparation.digest(policyRevision + "\n" + WorkItemTransitions.authority(source));
+        // Older passes cannot certify full coverage.
+        return WorkPreparation.digest("coverage-v1\n" + policyRevision + "\n" + WorkItemTransitions.authority(source));
     }
 
     /** The pass that the source's cursor is in, or the one that begins now. */
@@ -57,6 +58,7 @@ record WorkScanPass(boolean first, Instant startedAt, Instant since, String basi
 
     /** Records the pass with its first page, in the same transaction, so the two cannot disagree after a crash. */
     void begin(Connection c, UUID source) throws SQLException {
+        clearSeen(c, source);
         try (PreparedStatement ps = c.prepareStatement("UPDATE work_source SET scan_pass_started_at=?,scan_pass_since=?,"
                 + "scan_pass_basis=?,scan_incomplete=false WHERE id=?")) {
             ps.setTimestamp(1, Timestamp.from(startedAt));
@@ -84,8 +86,10 @@ record WorkScanPass(boolean first, Instant startedAt, Instant since, String basi
      * keeps the request for the usual next pass, and does not start again at once.
      */
     static void finish(Connection c, UUID source, String basisNow) throws SQLException {
+        clearSeen(c, source);
         try (PreparedStatement ps = c.prepareStatement("""
                 UPDATE work_source s SET
+                    scan_last_pass_started_at=s.scan_pass_started_at,
                     scan_watermark=CASE WHEN p.complete THEN s.scan_pass_started_at ELSE s.scan_watermark END,
                     scan_watermark_basis=CASE WHEN p.complete THEN s.scan_pass_basis ELSE s.scan_watermark_basis END,
                     scan_full_at=CASE WHEN p.complete AND s.scan_pass_since IS NULL THEN s.scan_pass_started_at ELSE s.scan_full_at END,
@@ -102,6 +106,13 @@ record WorkScanPass(boolean first, Instant startedAt, Instant since, String basi
             ps.setString(1, basisNow);
             ps.setString(2, basisNow);
             ps.setObject(3, source);
+            ps.executeUpdate();
+        }
+    }
+
+    private static void clearSeen(Connection c, UUID source) throws SQLException {
+        try (var ps = c.prepareStatement("DELETE FROM work_scan_seen WHERE source_id=?")) {
+            ps.setObject(1, source);
             ps.executeUpdate();
         }
     }

@@ -21,6 +21,22 @@ class WorkAttentionTest extends WorkPolicyFixture {
     WorkGate open() throws Exception {
         configureClamp();WorkItemEvent running=startSpecification();transitions.complete(itemId,completed(running));return store.load(itemId).gate();
     }
+    @jakarta.inject.Inject WorkTicketClosure closure;
+
+    @Test void externalCompletionClearsBothApprovalAndClampAttention() throws Exception {
+        WorkGate gate = open();
+        assertTrue(hasClampAttention());
+        assertTrue(attention("WORK_APPROVAL_OPEN", issue.issueKey()));
+        var binding = closure.beforeRead(sources.get(source).orElseThrow(), policies.get(repository).revision(), issue.ref());
+        var ticket = new dev.codespire.worksource.WorkTicket(issue, "TEST-title", "", "closed", Set.of(LABEL),
+                null, Instant.now(), dev.codespire.worksource.WorkTicket.State.CLOSED);
+        assertTrue(closure.reconcile(binding, new dev.codespire.worksource.WorkSource.Fetch.Found(ticket)));
+        assertFalse(hasClampAttention());
+        assertFalse(attention("WORK_APPROVAL_OPEN", issue.issueKey()));
+        assertEquals("SUPERSEDED", transitions.gateFromHistory(itemId, gate.id()).state());
+        assertEquals(binding.revision() + 1, store.history(itemId).size());
+    }
+
     @Test void answeringTheGateRemovesItsCurrentAttentionCondition() throws Exception {
         WorkGate gate=open();assertTrue(attention("WORK_APPROVAL_OPEN",issue.issueKey()));
         assertEquals(200,transitions.answer(gate.id(),gate.version(),"TEST-answer",false,null,"TEST-attention-admin").status());

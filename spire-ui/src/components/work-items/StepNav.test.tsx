@@ -17,6 +17,15 @@ it('names each step with its state, and marks the open one', () => {
     .map(button => button.getAttribute('aria-label'))).toEqual(['Step 2: Specification, done']);
 });
 
+it('keeps completed steps after a rewind and excludes attempts in older generations', () => {
+  const event = { sequence: 1, type: 'PHASE_COMPLETED', reason: 'phase_completed', occurredAt: '2026-12-29T00:00:00Z' };
+  render(<StepNav item={{ ...item, phase: 'build', workflowStatus: 'completed', reason: 'ticket_closed_externally',
+    generation: 2, events: [{ ...event, phase: 'review', generation: 1 }, { ...event, phase: 'verify', generation: 2 }] }}
+    open="build" choose={vi.fn()} />);
+  expect(screen.getByRole('button', { name: 'Step 5: Verify, done' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Step 7: Review, not started' })).toBeInTheDocument();
+});
+
 it('says who decides a later step', () => {
   render(<StepNav item={{ ...item, effectiveModes: { REVIEW: 'auto', DELIVER: 'off', LAND: 'approve' } }} open="plan" choose={vi.fn()} />);
   expect(screen.getByRole('button', { name: 'Step 6: Deliver, not started, off' })).toBeInTheDocument();

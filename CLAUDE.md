@@ -582,7 +582,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
 - **Tracker scan** (artyomsv/code-spire#638, V179; in CI, not live-proven). A ticket with no factory label gets no item, from a scan or a
   webhook, and an old untouched one is `left_out` (`WorkIdleItems`; its history decides, never its row alone). A pass asks for
   changes since the last complete pass (`WorkScanPass`): anything that leaves a ticket unread must call `WorkScanPass.incomplete`, or that ticket is
-  never read again. A new cause that lets a ticket matter without a change needs a place in the basis or in `addStopped`.
+  never read again. A new cause that lets a ticket matter without a change needs a place in the basis or in `WorkScanBatch.remaining`.
   An item that a failed read stopped is read on every pass and goes on after a good read (`WorkScanRecovery`). Each list page builds its own
   client, which checks the project behind the name: never share one between pages.
   Outside the scan use `WorkEvidence.orUnanswered()`: a decision made while the label audit failed is not repaired for six hours. The scan stops for its
