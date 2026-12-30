@@ -89,9 +89,13 @@ class WorkScanRecoveryIT extends WorkPreparedFixture {
     @Test
     void aGoodReadGoesOnWithTheItem() throws Exception {
         String id = stoppedAtVerify();
+        expectFullPass();
+        forge.resetRequests();
 
         assertTrue(scanner.scan(source));
 
+        forge.verify(2, getRequestedFor(urlEqualTo(endpoint())));
+        forge.verify(1, getRequestedFor(urlPathEqualTo(endpoint() + "/timeline")));
         WorkItemEvent item = store.load(id);
         assertEquals("verify", item.phase());
         assertEquals("active", item.workflowStatus());

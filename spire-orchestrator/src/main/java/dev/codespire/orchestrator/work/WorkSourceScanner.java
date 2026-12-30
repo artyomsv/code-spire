@@ -165,20 +165,24 @@ public class WorkSourceScanner {
             }
             int cost = clientCost(source);
             var binding = closure.beforeRead(source, policyRevision, candidate.issue().ref());
-            var read = WorkEvidence.intake(() -> client(source), candidate.issue(), null);
+            var read = candidate.closureOnly() ? WorkEvidence.closureOnly(() -> client(source), candidate.issue())
+                    : WorkEvidence.intake(() -> client(source), candidate.issue(), null);
             // A stopping server is not a ticket that cannot be read.
             if (Thread.currentThread().isInterrupted()) return false;
             waits.spent(source.id(), cost + read.reading().requests());
-            if (read instanceof WorkObservation.Closed closed) {
+            if (!(read instanceof WorkEvidence observation)) {
                 // Check proposals outside the checkpoint transaction. A replay sees the completed revision.
                 if (!guarded(source, candidate, () -> {
-                    closure.reconcile(binding, closed.fetch());
-                    return commit(source, policyRevision, candidate, null);
+                    WorkTicket ticket;
+                    if (read instanceof WorkObservation.Closed closed) {
+                        closure.reconcile(binding, closed.fetch());
+                        ticket = closed.fetch().ticket();
+                    } else ticket = ((WorkObservation.Current) read).fetch().ticket();
+                    return commit(source, policyRevision, candidate, null, ticket);
                 })) return false;
                 if (System.nanoTime() >= deadline) return true;
                 continue;
             }
-            WorkEvidence observation = (WorkEvidence) read;
             // An unlisted recovery candidate needs an answered audit. Listed audit failures hold the pass below.
             if (candidate.stopped()) observation = observation.orReadAgain();
             // The tracker refuses everyone now, so this ticket keeps its place and its tries.
@@ -204,7 +208,7 @@ public class WorkSourceScanner {
     }
 
     private boolean committed(WorkSourceRegistry.Source source, long policyRevision, WorkScanBatch.Candidate candidate, WorkEvidence observation) {
-        return guarded(source, candidate, () -> commit(source, policyRevision, candidate, observation));
+        return guarded(source, candidate, () -> commit(source, policyRevision, candidate, observation, null));
     }
 
     /** A damaged history must yield its place even when it fails before the tracker read. */
@@ -243,23 +247,17 @@ public class WorkSourceScanner {
                 WorkPage<ListedIssue> page = listed.page();
                 var pending = toVerify(c, scope, page);
                 titles.refresh(c, listedTitles(scope, page));
-                if (listed.pass().first()) {
-                    listed.pass().begin(c, source.id());
-                    WorkScanBatch.addStopped(c, source, pending);
-                }
-                if (pending.isEmpty()) {
-                    batch.advance(c, source.id(), page.nextCursor());
-                    return Stage.ADVANCED;
-                }
-                batch.write(c, new WorkScanBatch.Page(source.id(), page.nextCursor(), pending));
-                return Stage.PENDING;
+                if (listed.pass().first()) listed.pass().begin(c, source.id());
+                if (batch.write(c, source.id(), page.nextCursor(), pending, listed.pass().since() == null)) return Stage.PENDING;
+                batch.advance(c, source.id(), page.nextCursor());
+                return Stage.ADVANCED;
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         });
     }
 
-    private List<WorkScanBatch.Staged> toVerify(Connection c, Scope scope, WorkPage<ListedIssue> page) throws SQLException {
+    private List<WorkIssueLocation> toVerify(Connection c, Scope scope, WorkPage<ListedIssue> page) throws SQLException {
         var source = scope.source();
-        List<WorkScanBatch.Staged> pending = new ArrayList<>();
+        Map<String, WorkIssueLocation> pending = new LinkedHashMap<>();
         for (ListedIssue candidate : page.items()) {
             var issue = candidate.issue();
             var ref = issue.ref();
@@ -268,9 +266,9 @@ public class WorkSourceScanner {
             // The list can rule a factory label out, never in: who applied one is read from the ticket's own audit.
             boolean isUnlabelled = candidate.completeLabels()
                     .map(labels -> Collections.disjoint(labels, scope.policy().mappings().keySet())).orElse(false);
-            if (!isUnlabelled || idle.isKnown(c, scope.id(issue))) pending.add(new WorkScanBatch.Staged(issue, false));
+            if (!isUnlabelled || idle.isKnown(c, scope.id(issue))) pending.putIfAbsent(ref.issueId(), issue);
         }
-        return pending;
+        return List.copyOf(pending.values());
     }
 
     /** What the list says, so a ticket that needs no read of its own still gets its new title and labels. */
@@ -281,11 +279,16 @@ public class WorkSourceScanner {
         return listed;
     }
 
-    private boolean commit(WorkSourceRegistry.Source source, long policyRevision, WorkScanBatch.Candidate candidate, WorkEvidence evidence) {
+    private boolean commit(WorkSourceRegistry.Source source, long policyRevision, WorkScanBatch.Candidate candidate,
+                           WorkEvidence evidence, WorkTicket ticket) {
         return QuarkusTransaction.requiringNew().call(() -> {
             try (Connection c = dataSource.getConnection()) {
                 if (currentPolicy(c, source, policyRevision) == null) return false;
                 if (!candidate.equals(batch.next(c, source))) return false;
+                if (ticket != null) {
+                    String id = WorkItemIds.of(source.scm(), source.forgeOrigin(), source.repository(), candidate.issue().ref());
+                    titles.refresh(c, id, ticket.observedTitle().labelled(ticket.currentLabels()));
+                }
                 String delivery = candidate.deliveryId();
                 if (evidence != null && store.reconcile(source, policyRevision, evidence, delivery) == null) throw new IllegalStateException("Scan authority changed");
                 // Its labels have no applier until the audit answers, so the next pass must ask again.

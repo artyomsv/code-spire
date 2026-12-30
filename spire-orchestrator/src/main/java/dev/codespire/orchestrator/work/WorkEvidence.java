@@ -92,16 +92,22 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
     }
 
     public static WorkEvidence collect(Supplier<WorkSource> factory, WorkIssueLocation issue, LabelEvent hint) {
-        return (WorkEvidence) collect(factory, issue, hint, false);
+        return (WorkEvidence) collect(factory, issue, hint, Mode.AUDIT);
     }
 
     static WorkObservation intake(Supplier<WorkSource> factory, WorkIssueLocation issue, LabelEvent hint) {
-        return collect(factory, issue, hint, true);
+        return collect(factory, issue, hint, Mode.INTAKE);
     }
 
-    private static WorkObservation collect(Supplier<WorkSource> factory, WorkIssueLocation issue, LabelEvent hint, boolean intake) {
+    static WorkObservation closureOnly(Supplier<WorkSource> factory, WorkIssueLocation issue) {
+        return collect(factory, issue, null, Mode.CLOSURE);
+    }
+
+    private enum Mode { AUDIT, INTAKE, CLOSURE }
+
+    private static WorkObservation collect(Supplier<WorkSource> factory, WorkIssueLocation issue, LabelEvent hint, Mode mode) {
         Request request = new Request(issue, hint, new AtomicInteger());
-        FutureTask<WorkObservation> task = new FutureTask<>(() -> read(factory.get(), request, intake));
+        FutureTask<WorkObservation> task = new FutureTask<>(() -> read(factory.get(), request, mode));
         Thread.ofVirtual().start(task);
         try { return task.get(20, TimeUnit.SECONDS); }
         catch (Exception failure) {
@@ -112,7 +118,7 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
     }
 
     static WorkEvidence read(WorkSource source, WorkIssueLocation requested, LabelEvent hint) {
-        return (WorkEvidence) read(source, new Request(requested, hint, new AtomicInteger()), false);
+        return (WorkEvidence) read(source, new Request(requested, hint, new AtomicInteger()), Mode.AUDIT);
     }
 
     /** What is asked, and how many requests that sent so far. A read that is cut off still knows what it cost. */
@@ -141,16 +147,17 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
     /** @param retryAt when a rate limit refused the audit; its events then count for nothing */
     private record Audited(List<LabelEvent> events, Audit end, Instant retryAt) {}
 
-    private static WorkObservation read(WorkSource source, Request request, boolean intake) {
+    private static WorkObservation read(WorkSource source, Request request, Mode mode) {
         WorkSource.Fetch first = request.fetch(source, request.issue());
         if (!(first instanceof WorkSource.Fetch.Found before)) return request.unavailable(retryAt(first));
         WorkIssueLocation location = before.ticket().location();
         if (!request.issue().ref().equals(location.ref()))
             return failed(request.issue(), "issue_identity_changed", request.reading(null, Audit.ANSWERED));
-        if (intake) {
+        if (mode != Mode.AUDIT) {
             if (before.ticket().state() == WorkTicket.State.CLOSED)
                 return new WorkObservation.Closed(before, request.reading(null, Audit.NONE));
             if (before.ticket().state() != WorkTicket.State.OPEN) return request.unavailable(null);
+            if (mode == Mode.CLOSURE) return new WorkObservation.Current(before, request.reading(null, Audit.NONE));
         }
         Audited audited = audit(source, request, location);
         // A limit is not an audit that cannot be had: labels must not lose their applier for it.
@@ -165,7 +172,7 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
         // A verified hint can explain an unknown label, but cannot complete a missing audit page.
         if (!complete && request.hint() != null) audited.events().addFirst(request.hint());
         boolean consistent = before.ticket().startedAt(null).equals(after.ticket().startedAt(null));
-        if (intake && !consistent) return failed(request.issue(), "tracker_changed_during_read", reading);
+        if (mode != Mode.AUDIT && !consistent) return failed(request.issue(), "tracker_changed_during_read", reading);
         return new WorkEvidence(after.ticket().location(), LabelReconciler.reconcile(
                 request.issue().ref(), after.ticket().currentLabels(), audited.events(), complete), null, after.ticket().observedTitle(), reading,
                 consistent ? digest(after.ticket()) : null, consistent ? after.ticket().state() : WorkTicket.State.UNKNOWN);

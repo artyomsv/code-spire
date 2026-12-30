@@ -22,6 +22,62 @@ class WorkScanCostTest extends WorkScanFixture {
     @Inject WorkScanWaits waits;
 
     @Test
+    void fullPassSharesListedRecoveryAndClosureReadsAcrossPages() throws Exception {
+        var first = labelled(61);
+        var later = labelled(62);
+        var closed = labelled(63);
+        lists(first, later, closed, labelled(64), labelled(65));
+        assertTrue(scanner.scan(source));
+        stop(id(62));
+        stop(id(65));
+        answers(63, closed.put("state", "closed"));
+        listsWithNext(1, first, first);
+        forge.stubFor(get(urlEqualTo(list(2))).willReturn(okJson(array(first, later, later).toString())));
+        expectFullPass();
+        execute("UPDATE work_source SET scan_spent=0 WHERE id=?", source);
+
+        int requests = sent(this::wholePass);
+
+        assertEquals(2 * 2 + 3 * 3 + 2, requests);
+        assertEquals(requests, count("SELECT scan_spent FROM work_source WHERE id=?", source));
+        for (int number : List.of(61, 62, 65)) {
+            assertEquals(2, reads(path(number)));
+            assertEquals(1, reads(path(number) + "/timeline?per_page=100&page=1"));
+        }
+        assertEquals(1, reads(path(63)));
+        assertEquals(1, reads(path(64)));
+        assertEquals("ticket_closed_externally", store.load(id(63)).reason());
+        assertEquals(0, count("SELECT count(*) FROM work_scan_seen WHERE source_id=?", source));
+    }
+
+    @Test
+    void emptyFullListResumesItsBacklogAcrossBudgetAndSweepBoundaries() throws Exception {
+        lists(java.util.stream.IntStream.rangeClosed(61, 72).mapToObj(this::labelled).toArray(ObjectNode[]::new));
+        assertTrue(scanner.scan(source));
+        assertTrue(scanner.scan(source));
+        lists();
+        expectFullPass();
+        executeWith("UPDATE work_source SET scan_spent=?,scan_spent_since=now() WHERE id=?", SHARE - 3, source);
+        forge.resetRequests();
+
+        assertTrue(scanner.scan(source));
+        assertNull(time("scan_full_at"));
+        assertEquals(11, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND closure_only", source));
+        assertFalse(scanner.scan(source));
+        assertEquals(3, forge.getAllServeEvents().size());
+        execute("UPDATE work_source SET scan_resume_at=NULL,scan_spent_since=now()-interval '6 minutes' WHERE id=?", source);
+
+        assertTrue(scanner.scan(source));
+        assertNull(time("scan_full_at"));
+        assertEquals(1, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?", source));
+        assertTrue(scanner.scan(source));
+        assertNotNull(time("scan_full_at"));
+        assertEquals(11, count("SELECT scan_spent FROM work_source WHERE id=?", source));
+        assertEquals(14, forge.getAllServeEvents().size());
+        for (int number = 61; number <= 72; number++) assertEquals(1, reads(path(number)));
+    }
+
+    @Test
     void oneClientServesAPageAndItsTickets() throws Exception {
         lists(labelled(61), labelled(62), labelled(63));
         forge.resetRequests();
