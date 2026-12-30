@@ -838,13 +838,37 @@ trigger drops the review's rows in the same statement.
 `counted_at` TIMESTAMPTZ, PK all three. One row per bot answer counted as a turn, written in the same statement that
 raises `review_thread.turn_count`, so a resent or replayed `FollowUpPosted` (A, B, A) never counts an answer twice.
 V110 records each thread's last answer counted before the table existed, and **V111** every earlier one, from the
-answer's own `review_thread` row (`root_ref`). **V112** treats every `FollowUpPosted` still pending in `dlq_entry` as
-counted, since one that failed between the count and its row is named nowhere: its replay counts nothing.
+answer's own `review_thread` row (`root_ref`). **V112** files a receipt under the conversation root for a pending
+`FollowUpPosted` with all three identifiers, skipping invalid JSON. It treats the answer as counted because a
+failure between the count and its row leaves no evidence. Replaying that answer counts nothing.
 Which other old answers may already be in the count is named nowhere, so the boundary is on the event: a
 `FollowUpPosted` emitted since the receipts exist says `countsTurn` and is counted once (`bumpTurn`); one recorded
 before them does not, and is filed here without a count or a change of `last_comment_id` (`fileAnswer`), whatever path
 brings it back and in whatever order. A receipt therefore means "seen", not "counted". **V113** created a per-thread
 greatest-answer-id cutoff, which the greatest surviving id could not establish; **V114** drops it.
+
+`dlq_entry` (**V15**, **V210**) retains the Kafka value in `payload TEXT NOT NULL`. New rows store base64
+Tink ciphertext bound to `dlq-entry:<canonical UUID>:payload` and set `payload_encrypted BOOLEAN NOT NULL`
+to true. V210 keeps a false default for one release to cover older writers. Only the startup and periodic sweeps read
+false rows as plaintext. In UUID order it locks up to 100 rows per transaction across all statuses and
+replaces each payload, identifiers and flag together. It preserves the UUID, routing, reason, status and both
+timestamps. Lists mark remaining false rows as awaiting encryption. Replay rejects them.
+The UUID, Kafka key, message type, original topic, reason, status and timestamps remain readable.
+Before encryption of a `FollowUpPosted`, the orchestrator extracts `reviewId`, `threadRef.value` and `commentId`
+independently into nullable TEXT columns `review_id`, `thread_ref` and `comment_id`. Missing or unusable
+identifiers stay null. Invalid JSON still gets encrypted. The sweep uses the stored `message_type`.
+For pending follow-ups, left join `review_thread` on review and thread and use `COALESCE(t.root_ref, d.thread_ref)`
+for the receipt thread. V112 still runs on plaintext before V210. No new lookup needs to parse the payload.
+
+Replay locks the row with `SELECT ... FOR UPDATE` and checks for pending status before decrypting.
+The lock spans Kafka confirmation and the pending-to-replayed update. Other replays and discards of
+that row wait. After a successful commit, another replay returns HTTP 409. A send failure rolls back
+the transaction so the entry can be retried. Both transitions retain the ciphertext and refresh
+attention after commit. Attention reads only the pending count and latest creation time.
+
+Kafka delivery and the PostgreSQL commit are separate. If Kafka accepts the record but confirmation
+is lost or the transaction rolls back, the row stays pending. Check downstream processing before
+retrying because the same record can be delivered twice.
 
 `review_finding` (the review output — the durable corpus the dashboard and learned memory read, P4 /
 ADR-027, **V36**): `id` BIGSERIAL PK, `review_id` TEXT, `round` INT, `commit_sha` TEXT, `path` TEXT,

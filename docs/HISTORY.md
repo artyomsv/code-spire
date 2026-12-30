@@ -6199,6 +6199,12 @@ On 2026-12-30 GitHub could not be read for about three minutes. At that moment a
 missing answer as a refusal: `review_fix_publication_failed`, a person needed, the build not pushed. The start of a build had the same
 fault. A draft and a land waited already. Now all four wait (`WorkUnreadTicket`, artyomsv/code-spire#825).
 
+Review of artyomsv/code-spire#826 identified a risk when a hold or an unavailable host or build store interrupts reads.
+A build or delivery could be refused on its first failed read after the interruption. Each attempt now tracks both
+the first failure of the outage and the latest actual failure reading the ticket or its bound texts. A failed read
+at least three hours after the previous one starts a fresh two hours. Checks that reuse a cached failure advance
+neither time. Continuous retries still expire two hours after the first failure even when the reason changes.
+
 The wait is in memory and not in the row. A restart reads at once and counts the 2 hours again, which costs a read and never the work, and
 no migration is needed.
 
@@ -6220,6 +6226,7 @@ version against a local fake API, with no paid call (docs/UNVERIFIED.md).
 The catalog reaches an install before the new image does. Until then the Claude Code default for the two new models shows as `medium`,
 and the CLI sends `high`: choose a thinking level for them, or update the image first.
 
+<<<<<<< HEAD
 ## One automatic rerun round per pull request head (2026-12-30)
 
 V210 keeps an item's automatic rerun limit across review attempts, including Recheck. V200 rows survive the upgrade.
@@ -6267,3 +6274,40 @@ The page now identifies checks awaiting human input even when no repair started.
 keeps its outstanding checks on the reviewed commit and shows when a push awaits fresh CI and review.
 The page matches live waits to the item's event sequence. Withheld names and older records keep
 numbered identifiers. Check reports and raw diagnostics stay private.
+=======
+## Encrypt new and retained dead letters (V210)
+
+The orchestrator now encrypts the original Kafka value with Tink before inserting it. A UUID binding
+prevents swapping ciphertext between rows. Separate follow-up identifiers keep the V112 conversation
+root lookup possible without searching message bodies. V15 and V112 are unchanged.
+
+**Upgrade procedure**
+
+1. Stop every old orchestrator before upgrading. During rolling overlap V210 accepts old inserts
+   with `payload_encrypted` defaulting to false for this release. These rows remain plaintext until
+   the next successful sweep. Keep inspection and replay off old pods because they cannot read ciphertext.
+2. Start the upgraded orchestrator with the existing Tink keyset. Let Flyway run in order. On upgrades
+   crossing V112, it reads pending plaintext `FollowUpPosted` messages to file conversation-root receipts
+   and skips invalid JSON. V210 then marks all retained rows as legacy. Flyway alone leaves them in plaintext.
+3. Allow startup to finish before serving traffic. Before scheduling and messaging start, the sweep
+   encrypts pending, replayed and discarded values in batches of up to 100 and checks for zero legacy rows.
+   A failed batch rolls back and stops startup. Errors identify the exception type, SQLState for
+   database failures and UUID for row failures. After a failure or interruption, check the database and
+   Tink configuration, correct the cause and restart with the same keyset. Committed batches are skipped.
+4. The orchestrator repeats the sweep every minute to catch late inserts. Once all old writers have
+   stopped, wait for a successful sweep and verify completion without displaying payloads. The following count must be zero.
+
+```sql
+SELECT count(*) FROM dlq_entry WHERE payload_encrypted IS FALSE;
+```
+
+Only an operator may authorize disposal of legacy messages instead of migration. Disposal must remove
+the plaintext rows. Marking them `discarded` leaves the payload intact. Historical backups are unchanged.
+
+In a controlled environment, use a safe synthetic message for the
+[administrator inspection and replay checks](UNVERIFIED.md#dead-letter-encryption-v210).
+Replay waits for Kafka confirmation before marking a pending row replayed. While holding the row lock,
+the producer allows 5 seconds for metadata or buffer space and 10 seconds for delivery (5 seconds per
+request). Failures identify the row, topic and exception type. If confirmation is lost
+or the database commit fails, check downstream delivery before retrying to avoid duplicates.
+>>>>>>> spire-base-e1fea9303a63fca693e8f12a4761fc9902b705a9
