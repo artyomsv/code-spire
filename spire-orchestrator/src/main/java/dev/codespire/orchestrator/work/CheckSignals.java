@@ -8,7 +8,8 @@ import java.util.regex.Pattern;
 /** Reverse scan of one job. Keep only signals, including a transfer's immediately following network error. */
 final class CheckSignals {
     private static final Pattern POSSIBLE = Pattern.compile(
-            "(?i)runner|job|download|fetch|transfer|could not (?:get|head)|timed? ?out|reset|refused|assertion|compilation|tests? failed");
+            "(?i)runner|job|download|fetch|transfer|could not (?:get|head)|timed? ?out|reset|refused"
+            + "|assertion|compilation|tests? failed|task|failed to execute goal");
     // Reduce dependency URLs to a noun before the scrub removes URLs. Never retain the host, path or query.
     private static final Pattern ARTIFACT = Pattern.compile("(?i)https?://[^\\s?'\"]+\\.(?:jar|pom|module|aar|tgz)(?:\\?\\S*)?(?=['\"\\s]|$)");
     private static final Pattern TRANSFER = Pattern.compile(
@@ -29,8 +30,12 @@ final class CheckSignals {
             + "|running on runner .{1,120} has exceeded the maximum execution time|timed out after \\d+ minutes?)\\b");
     private static final Pattern CONFLICT = Pattern.compile("(?i)\\b(?:AssertionError|assertion failed|compilation failed|tests? failed)\\b");
 
+    private static final Pattern TASK_FAILURE = Pattern.compile(
+            "(?i)\\b(?:execution failed for task|task\\s+\\S+\\s+failed|failed to execute goal)\\b");
+
     private final Set<CheckCause> causes = EnumSet.noneOf(CheckCause.class);
     private boolean network;
+    private boolean laterTaskFailed;
 
     void line(SecretScrub scrub, String raw) {
         boolean following = network;
@@ -38,8 +43,10 @@ final class CheckSignals {
         if (!POSSIBLE.matcher(raw).find()) return;
         String line = CheckDiagnostics.clean(scrub, ARTIFACT.matcher(raw).replaceAll("artifact"));
         network = NETWORK.matcher(line).find();
-        if ((network || following) && TRANSFER.matcher(line).find() || network && PROGRESS.matcher(line).find())
+        if (!laterTaskFailed && ((network || following) && TRANSFER.matcher(line).find()
+                || network && PROGRESS.matcher(line).find()))
             causes.add(CheckCause.DEPENDENCY_TRANSFER);
+        laterTaskFailed |= TASK_FAILURE.matcher(line).find();
         if (RUNNER.matcher(line).find()) causes.add(CheckCause.RUNNER_LOST);
         if (LIMIT.matcher(line).find()) causes.add(CheckCause.TIME_LIMIT);
         if (CONFLICT.matcher(line).find()) causes.add(CheckCause.UNKNOWN);
@@ -47,10 +54,15 @@ final class CheckSignals {
 
     void boundary() { network = false; }
 
-    void include(CheckSignals group) { causes.addAll(group.causes); }
+    void include(CheckSignals group) {
+        if (laterTaskFailed) group.causes.remove(CheckCause.DEPENDENCY_TRANSFER);
+        causes.addAll(group.causes);
+        laterTaskFailed |= group.laterTaskFailed;
+    }
 
     void clear() {
         causes.clear();
+        laterTaskFailed = false;
         boundary();
     }
 

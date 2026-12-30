@@ -68,6 +68,7 @@ when its post was already on its way: then the pull request shows both, and the 
 Check a workflow awaiting approval, a green review gate with factory workflow reads denied and a
 refused rerun with a located test. Recheck after a refusal and keep one log unavailable for more
 than five minutes after the claim to confirm the remaining evidence decides the outcome.
+Confirm a recovered download followed by a failed lint task does not qualify for publication.
 
 Built, not live-proven (artyomsv/code-spire#788). V210 limits each work item to one round per pull request head.
 The integration tests cover competing sweeps, the wait, refusals, a lost answer and Recheck. On a live upgrade,

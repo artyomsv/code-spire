@@ -1104,7 +1104,7 @@ a required check, but never supplies that check's own cause. A missing cause in 
 
 A readable, untruncated job log with unambiguous handles and successful reads of any available annotations
 can establish `DEPENDENCY_TRANSFER` (an explicit dependency fetch with a network error on the same or next
-line), `RUNNER_LOST` (a runner disconnect) or `TIME_LIMIT` (a job execution limit, including the gate's
+line and no later task failure), `RUNNER_LOST` (a runner disconnect) or `TIME_LIMIT` (a job execution limit, including the gate's
 `timed_out` conclusion). The bounded scan uses the same failed steps as code diagnostics. Only fixed
 explanations survive. Missing plugin versions, generic exits, ambiguous signals and unreadable diagnostics
 without a code location stay `UNKNOWN`.

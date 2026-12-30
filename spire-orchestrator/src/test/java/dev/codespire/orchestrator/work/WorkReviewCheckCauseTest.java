@@ -56,6 +56,12 @@ class WorkReviewCheckCauseTest {
         }
     }
 
+    @Test void aLaterTaskFailureDisqualifiesAnEarlierTransferTimeout() {
+        assertEquals(UNKNOWN, cause(DOWNLOAD + "\nRetry succeeded\n> Task :lint FAILED"));
+        assertEquals(UNKNOWN, cause(DOWNLOAD + "\nExecution failed for task ':check'."));
+        assertEquals(DEPENDENCY_TRANSFER, cause("Execution failed for task ':check'.\n" + DOWNLOAD));
+    }
+
     @Test void codeAndAnnotationsOverrideAnExternalSignal() {
         Fake source = new Fake();
         source.held = List.of(annotated("build", "1", "2"));
