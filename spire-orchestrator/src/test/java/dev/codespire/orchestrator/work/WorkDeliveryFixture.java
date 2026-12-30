@@ -55,5 +55,15 @@ abstract class WorkDeliveryFixture extends WorkPreparedFixture {
         var execution=store.load(id).progress().execution();var run=runs.find(execution.runId()).orElseThrow();
         saga.on(new RunResult.RunFinished(run.runId(),"refs/heads/"+run.branch(),List.of("TEST-result"),List.of(),Map.of("INPUT",7L),false, List.of()));
     }
+    void disableDelivery() {
+        var high=profiles.get("autonomous");UUID lower=UUID.randomUUID();extraProfiles.add(lower);
+        var modes=new EnumMap<WorkPolicy.Phase,String>(high.modes());modes.put(WorkPolicy.Phase.DELIVER,"off");
+        policies.createVersion(new WorkPolicy.Profile(lower,"TEST-no-delivery-"+lower,1,1_000_000_492,modes,high.limits()));
+        var policy=policies.get(repository);Map<String,WorkPolicyRegistry.Pin> mappings=new HashMap<>();
+        policy.mappings().forEach((key,p)->mappings.put(key,new WorkPolicyRegistry.Pin(p.id(),p.version())));
+        policies.save(repository,new WorkPolicyRegistry.Input(policy.revision(),new WorkPolicyRegistry.Pin(lower,1),mappings));
+        assertTrue(sources.get(source).orElseThrow().enabled());
+        assertTrue(sources.get(source).orElseThrow().allowedActors().contains("900123"));
+    }
     String proposed(boolean draft){return "{\"number\":901,\"html_url\":\"https://forge.example.test/TEST-pull/901\",\"draft\":"+draft+"}";}
 }

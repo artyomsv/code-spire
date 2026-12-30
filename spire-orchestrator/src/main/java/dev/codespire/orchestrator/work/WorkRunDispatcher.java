@@ -31,6 +31,7 @@ public class WorkRunDispatcher {
     @Inject WorkRetryStores retryStores;
     @Inject WorkStarts starts;
     @Inject StaleManualFixes manualFixes;
+    @Inject WorkUnreadTicket unread;
 
     /** What a claim works from: the item as it was read before, the authority observed then, and the partitions asked for last. */
     private record Claim(String itemId,FactoryTurn turn,WorkItemEvent read,WorkItemTransitions.Observation observed,KnownPartitions known,Evidence evidence) {}
@@ -58,9 +59,11 @@ public class WorkRunDispatcher {
         Optional<WorkItemEvent> resumed = facts.reversed().stream().filter(event -> "PHASE_STARTED".equals(event.milestone())
                 && attempt.equals(event.progress().attemptId())).findFirst().filter(WorkRunDispatcher::retry);
         boolean fix = resumed.isPresent() && WorkStepLifecycle.entryMode(facts).fixesPullRequest();
-        var observed = transitions.observe(read);
-        ResumeTargets.Targets pull = fix ? targets.read(read, read.preparation().baseBranch(), observed.source()) : null;
-        String base = resumed.isPresent() && !fix ? preparedHead(read) : null;
+        var observed = unread.observe(attempt, read);
+        // The claim refuses or waits without the ticket, so the forge is not asked either.
+        boolean answered = WorkUnreadTicket.isAnswered(observed);
+        ResumeTargets.Targets pull = fix && answered ? targets.read(read, read.preparation().baseBranch(), observed.source()) : null;
+        String base = resumed.isPresent() && !fix && answered ? preparedHead(read) : null;
         boolean available = resumed.map(event -> stores.checkpointAvailable(event.control().resumeCheckpointRun())).orElse(true);
         Claim claim=new Claim(itemId,turn,read,observed,turn.topic().get(),new Evidence(base, available, pull));
         Claimed claimed=QuarkusTransaction.requiringNew().call(()->claim(claim));
@@ -142,6 +145,7 @@ public class WorkRunDispatcher {
                     .filter(event->"PHASE_STARTED".equals(event.milestone()) && attempt.equals(event.progress().attemptId()))
                     .findFirst().orElseThrow(()->new IllegalStateException("Build attempt has no admission decision"));
             String refusal=refusal(c,claim,item,admitted);
+            if(refusal!=null && unread.mustWait(attempt,refusal))return null;
             if(refusal!=null) { stop(c,history,item,attempt,refusal);return null; }
             return take(c,claim,history,admitted);
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
@@ -211,9 +215,8 @@ public class WorkRunDispatcher {
     }
     /** Why this build may not go out, or null when it may. */
     private String refusal(Connection c,Claim claim,WorkItemEvent item,WorkItemEvent admitted) throws SQLException {
-        WorkItemTransitions.Observation observed=claim.observed();
-        String refusal=observed.evidence().failure()!=null?observed.evidence().failure():observed.artifacts().failure();
-        if(refusal==null && (!transitions.select(observed,item).equals(admitted.policy()) || observed.policy().revision()!=admitted.policyRevision()))refusal="policy_changed_before_dispatch";
+        String refusal=unread.refusal(claim.observed(),item,admitted);
+        if(WorkUnreadTicket.POLICY_CHANGED.equals(refusal))refusal="policy_changed_before_dispatch";
         if (refusal == null && retry(admitted)) refusal = retryRefusal(c, new RetryCheck(item, admitted, claim.evidence()));
         if(refusal==null && !transport.available())refusal="publication_hold_unavailable";
         return refusal;

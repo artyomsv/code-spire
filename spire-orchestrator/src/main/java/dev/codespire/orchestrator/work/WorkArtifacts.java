@@ -26,11 +26,13 @@ public class WorkArtifacts {
      *
      * @param steps every step of the plan, in order; {@code instruction} is the first one's until steps are built one by one
      * @param retryAt when a tracker that refused a read for its rate limit answers again; null for any other result
+     * @param unanswered whether the tracker gave no answer, so a later read may find the texts as they were approved. False
+     *        for one that did answer, with a ticket that is gone or a body that cannot be used
      */
     public record Evidence(String failure,String specification,String instruction,String detail,List<Step> steps,
-                           List<String> operatorActions,Instant retryAt) {
+                           List<String> operatorActions,Instant retryAt,boolean unanswered) {
         public Evidence(String failure, String specification, String instruction, String detail, List<Step> steps, List<String> operatorActions) {
-            this(failure, specification, instruction, detail, steps, operatorActions, null);
+            this(failure, specification, instruction, detail, steps, operatorActions, null, false);
         }
         public Evidence(String failure, String specification, String instruction, String detail, List<Step> steps) {
             this(failure, specification, instruction, detail, steps, List.of());
@@ -42,7 +44,9 @@ public class WorkArtifacts {
         }
         public static Evidence absent() { return new Evidence(null,null,null,null); }
         static Evidence refused(String failure,String detail) { return new Evidence(failure,null,null,detail); }
-        static Evidence unavailable(Instant retryAt) { return new Evidence("artifacts_unavailable",null,null,null,List.of(),List.of(),retryAt); }
+        static Evidence unavailable(ArtifactUnavailable cause) {
+            return new Evidence("artifacts_unavailable",null,null,null,List.of(),List.of(),cause.retryAt(),cause.unanswered);
+        }
     }
     public Reference resolve(WorkSourceRegistry.Source source,String key) {
         return bounded(()-> {
@@ -81,7 +85,7 @@ public class WorkArtifacts {
                     return Evidence.refused("artifacts_changed","plan_changed");
                 return approved(preparation, specification.body(), plan.body());
             });
-        } catch(ArtifactUnavailable unavailable) { return Evidence.unavailable(unavailable.retryAt); }
+        } catch(ArtifactUnavailable unavailable) { return Evidence.unavailable(unavailable); }
     }
 
     /** The step limit was applied at acceptance. A later limit does not unmake an approved plan. */
@@ -129,10 +133,15 @@ public class WorkArtifacts {
     }
     public static final class ArtifactUnavailable extends RuntimeException {
         private final Instant retryAt;
-        ArtifactUnavailable() { this(null); }
-        ArtifactUnavailable(Instant retryAt) {
+        private final boolean unanswered;
+        /** The tracker answered, and what it gave cannot be used. */
+        ArtifactUnavailable() { this(null,false); }
+        /** The tracker gave no answer. */
+        ArtifactUnavailable(Instant retryAt) { this(retryAt,true); }
+        private ArtifactUnavailable(Instant retryAt,boolean unanswered) {
             super("Tracker artifacts are unavailable; check the references and selected source account");
-            this.retryAt=retryAt;
+            this.retryAt=retryAt;this.unanswered=unanswered;
         }
+        Instant retryAt() { return retryAt; }
     }
 }

@@ -41,6 +41,12 @@ GitHub's documented rule, not seen here. To settle it: read the merge box of suc
 in the prompt of a conflict repair is not measured. The status has no log, so a work item whose pull request has it and no conflict
 goes to a person: a repair is not told the text of a status, and the check cannot run again.
 
+## A ticket that cannot be read for a while (2026-12-30)
+
+Built, not live-proven (artyomsv/code-spire#825). Tests on a real database and a fake forge show the wait of a build, of a delivery before
+and after its push, and of a permit that is out. A ticket that was deleted looks like an outage, so its work also waits 2 hours before it
+stops. The item page does not say that the work waits; the orchestrator logs each read without an answer.
+
 ## Continue after a restart (2026-12-29)
 
 Built, not live-proven (artyomsv/code-spire#783). Tests on a real database stop the orchestrator between the round and its wait, let a

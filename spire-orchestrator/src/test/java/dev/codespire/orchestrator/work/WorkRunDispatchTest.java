@@ -216,8 +216,8 @@ class WorkRunDispatchTest extends WorkPreparedFixture {
     @Test void unavailableCurrentEvidenceCannotDispatch() throws Exception {
         String id=ready();forge.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo("/repos/"+scope+"/issues/56"))
                 .willReturn(com.github.tomakehurst.wiremock.client.WireMock.aResponse().withStatus(503)));
-        dispatcher.drain();assertEquals(0,runCount(id));assertTrue(dispatched.isEmpty());assertEquals("stopped",store.load(id).workflowStatus());
-        assertEquals("tracker_unavailable",store.load(id).reason());assertFalse(store.load(id).progress().reserved());
+        dispatcher.drain();assertEquals(0,runCount(id));assertTrue(dispatched.isEmpty());
+        assertEquals("active",store.load(id).workflowStatus(),"no answer is not a no (artyomsv/code-spire#825)");
     }
     @Test void missingFactoryBindingCannotFallBackToTheTrackerAccount() throws Exception {
         String id=ready();execute("DELETE FROM repository_account WHERE repository_id=? AND role='FACTORY'",repository);dispatcher.drain();
