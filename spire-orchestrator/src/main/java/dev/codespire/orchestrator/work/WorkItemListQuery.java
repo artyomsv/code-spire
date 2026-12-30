@@ -44,7 +44,14 @@ class WorkItemListQuery {
                   OR preparation_mode = 'generated' AND (phase = 'spec' AND reason = 'specification_to_write'
                                                          OR phase = 'plan' AND reason = 'plan_to_write'
                   OR reason = 'draft_retry_pending' AND EXISTS (
-                      SELECT 1 FROM work_prepare_effect e WHERE e.work_item_id = work_item.id
+                      SELECT 1 FROM work_prepare_effect e JOIN work_phase_attempt p ON p.id = e.attempt_id
+                       WHERE e.work_item_id = work_item.id AND NOT work_item.left_out
+                         AND p.work_item_id = e.work_item_id AND p.generation = e.generation
+                         AND p.phase = work_item.phase AND p.state = 'completed'
+                         AND e.state = 'done' AND e.result_processed AND e.failure_transient
+                         AND e.retry_ordinal = 1 + (SELECT count(*) FROM work_prepare_effect prior
+                             WHERE prior.work_item_id = e.work_item_id AND prior.generation = e.generation
+                               AND prior.kind = e.kind AND prior.transient_of IS NOT NULL)
                          AND e.generation = work_item.generation AND e.kind = upper(work_item.phase)
                          AND e.retry_revision = work_item.revision AND e.retry_at IS NOT NULL)))
              AND NOT EXISTS (SELECT 1 FROM work_item_preparation_attempt a

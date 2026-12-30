@@ -50,6 +50,10 @@ class WorkDraftRetriesIT extends WorkPlanRunFixture {
         draftSweep.sweep();
     }
 
+    private WorkDraftHistory.Phase shown(String id, String phase) {
+        return resource.get(id).draftRetries().stream().filter(row -> phase.equals(row.phase())).findFirst().orElseThrow();
+    }
+
     private String running(String phase) throws Exception {
         return "spec".equals(phase) ? started("spec-approve", 151) : planRunning("plan-approve", 152);
     }
@@ -75,12 +79,23 @@ class WorkDraftRetriesIT extends WorkPlanRunFixture {
             assertFalse(finished.reserved());
             assertEquals(1, count("SELECT count(*) FROM work_item WHERE id=? AND NOT slot_reserved", id));
             assertEquals(1, count("SELECT count(*) FROM work_phase_attempt WHERE id=? AND state='completed'", attempt));
-            if (ordinal == 3) break;
+            var view = shown(id, phase);
+            assertEquals(ordinal, view.attempts().size());
+            assertEquals(ordinal - 1, view.used());
+            assertEquals(2, view.limit());
+            assertEquals(new WorkDraftHistory.Attempt(attempt, command.runId(), ordinal == 1 ? "original" : "transient",
+                    "failed", "IMAGE_UNAVAILABLE"), view.attempts().getLast());
+            assertEquals(ordinal < 3, resource.get(id).preparing());
+            if (ordinal == 3) {
+                assertNull(view.earliestStart());
+                break;
+            }
             long delay = ordinal == 1 ? 60 : 300;
             assertEquals(1, count("""
                     SELECT count(*) FROM work_prepare_effect WHERE attempt_id=? AND retry_revision=? AND retry_ordinal=?
                        AND retry_at=? AND result_processed AND state='done'
                     """, attempt, store.history(id).size(), ordinal, java.sql.Timestamp.from(time.plusSeconds(delay))));
+            assertEquals(time.plusSeconds(delay), view.earliestStart());
             advance(delay - 1);
             assertEquals(finished, store.load(id).progress());
             assertState(store.load(id), phase, "awaiting_input", "draft_retry_pending");
@@ -105,6 +120,7 @@ class WorkDraftRetriesIT extends WorkPlanRunFixture {
                 """, id, phase));
         assertEquals(200, draftsUnderLock.regenerate(id, store.history(id).size()).status());
         assertEquals(generation + 1, store.load(id).generation());
+        assertNull(resource.get(id).draftRetries());
     }
 
     @ParameterizedTest
@@ -126,11 +142,17 @@ class WorkDraftRetriesIT extends WorkPlanRunFixture {
         assertEquals(1, count("SELECT count(*) FROM work_prepare_effect WHERE transient_of=?", first.draft().attemptId()));
         assertEquals(1, count("SELECT count(*) FROM work_phase_attempt WHERE work_item_id=? AND state='started'", id));
         var retry = dispatched();
+        assertNull(shown(id, phase).earliestStart());
+        assertEquals("running", shown(id, phase).attempts().getLast().outcome());
         assertNotEquals(first.runId(), retry.runId());
         assertNotEquals(first.draft().attemptId(), retry.draft().attemptId());
         assertEquals(first.execution().prompt(), retry.execution().prompt());
         saga.on(artifact(retry, "spec".equals(phase) ? SPEC : plan(1)));
         assertState(store.load(id), phase, "waiting_approval", "spec".equals(phase) ? "specification_written" : "plan_written");
+        var success = shown(id, phase);
+        assertNull(success.earliestStart());
+        assertEquals(List.of(first.runId(), retry.runId()), success.attempts().stream().map(WorkDraftHistory.Attempt::runId).toList());
+        assertEquals("succeeded", success.attempts().getLast().outcome());
         assertEquals(1, count("SELECT count(*) FROM work_prepare_effect WHERE run_id=? AND result_processed", retry.runId()));
     }
 
@@ -172,6 +194,11 @@ class WorkDraftRetriesIT extends WorkPlanRunFixture {
         saga.on(artifact(dispatched(), WorkSpecRunIT.WITHOUT_CONTEXT));
         assertState(store.load(id), "spec", "awaiting_input", "spec_invalid");
         assertEquals(1, milestones(id, "DRAFT_RETRY_REQUESTED"));
+        var spec = shown(id, "spec");
+        assertEquals(2, spec.used());
+        assertEquals(List.of("original", "transient", "validation", "transient"),
+                spec.attempts().stream().map(WorkDraftHistory.Attempt::origin).toList());
+        assertEquals("invalid", spec.attempts().getLast().outcome());
     }
 
     @ParameterizedTest
@@ -193,6 +220,10 @@ class WorkDraftRetriesIT extends WorkPlanRunFixture {
             case "attempt" -> executeWith("UPDATE work_phase_attempt SET state='superseded' WHERE id=?", stale.attempt());
             case "regenerate" -> assertEquals(200, draftsUnderLock.regenerate(id, store.history(id).size()).status());
             default -> fail(change);
+        }
+        if (List.of("stop", "suspend", "attempt", "revision").contains(change)) {
+            assertNull(shown(id, "spec").earliestStart());
+            assertFalse(resource.get(id).preparing());
         }
         retries.start(stale);
         if (!"regenerate".equals(change)) draftSweep.sweep();
@@ -273,6 +304,26 @@ class WorkDraftRetriesIT extends WorkPlanRunFixture {
         assertEquals(137, stopped.progress().costMillicents());
         assertEquals(1, stopped.progress().calls());
         assertEquals(1, count("SELECT count(*) FROM work_item WHERE id=? AND NOT slot_reserved", id));
+    }
+
+    @Test
+    void legacyFailuresKeepTheirOutcomeAndDispatchChangesNotifyThePage() throws Exception {
+        String id = started("spec-approve", 162);
+        var command = dispatched();
+        saga.on(new RunFailed(command.runId(), "CREDENTIAL_REJECTED", "TEST", false, Map.of("INPUT", 10L), List.of()));
+        var terminal = shown(id, "spec");
+        assertEquals(0, terminal.used());
+        assertNull(terminal.earliestStart());
+        assertEquals("CREDENTIAL_REJECTED", terminal.attempts().getFirst().cause());
+        executeWith("UPDATE work_prepare_effect SET failure_cause=NULL,failure_transient=NULL WHERE run_id=?", command.runId());
+        var legacy = shown(id, "spec").attempts().getFirst();
+        assertNull(legacy.cause());
+        assertEquals("failed", legacy.outcome());
+        try (NoticeTap tap = NoticeTap.listen()) {
+            executeWith("UPDATE work_prepare_effect SET run_id='TEST-dispatch' WHERE run_id=?", command.runId());
+            assertTrue(tap.drain(Duration.ofMillis(500)).contains(id));
+            assertEquals("TEST-dispatch", shown(id, "spec").attempts().getFirst().runId());
+        }
     }
 
     @Test
