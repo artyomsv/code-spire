@@ -124,6 +124,7 @@ final class ReviewDelivery {
                     "Pull request is no longer open on this head.", false, 1)
                     .withRunToken(command.runToken()).withDispatchRevision(command.dispatchRevision());
         }
+        if (!PostingRound.admits(idempotency, command)) return null; // a newer round posted here, so there is nothing to report
         Diff diff = null;
         if (part == null || part.receipt.pages == null) {
             new ReviewBase(idempotency, diffSource, ReviewBase.Target.of(command.reviewId(), pr)).remember(command.commit());

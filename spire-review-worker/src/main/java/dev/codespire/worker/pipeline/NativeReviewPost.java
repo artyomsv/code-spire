@@ -212,7 +212,7 @@ final class NativeReviewPost {
         receipt.threads.putAll(accepted.inlineThreads());
         part.save();
         if (legacy()) {
-            idempotency.markPosted(command.reviewId(), command.commit(), REVIEW_KEY, ReviewMark.of(accepted));
+            idempotency.markPosted(command.reviewId(), ClaimSpace.of(command), REVIEW_KEY, ReviewMark.of(accepted));
         }
     }
 

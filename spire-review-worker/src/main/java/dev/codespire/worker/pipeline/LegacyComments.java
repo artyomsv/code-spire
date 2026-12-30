@@ -34,7 +34,7 @@ final class LegacyComments {
     CommentsPosted post(CommentSink commentSink, PostComments command, Diff diff) {
         ReviewResult review = command.findings();
         BackoffBudget backoffBudget = new BackoffBudget(worker.rateLimitBudgetSeconds);
-        Map<String, String> previouslyPosted = idempotency.postedFor(command.reviewId(), command.commit());
+        Map<String, String> previouslyPosted = idempotency.postedFor(command.reviewId(), ClaimSpace.of(command));
         List<CommentsPosted.ThreadOutcome> outcomes = new ReviewThreadActions(idempotency).actOnVerdicts(commentSink, command);
         List<CommentsPosted.PostedInline> posted = new ArrayList<>();
         List<Finding> unanchored = new ArrayList<>();
@@ -62,7 +62,7 @@ final class LegacyComments {
             return;
         }
         String key = anchor.get().anchorKey();
-        switch (idempotency.claim(command.reviewId(), command.commit(), key)) {
+        switch (idempotency.claim(command.reviewId(), ClaimSpace.of(command), key)) {
             case CommentIdempotencyStore.Claim.AlreadyPosted already -> {
                 LOG.debugf("Skipping already-posted inline %s for %s", key, command.reviewId());
                 posted.add(new CommentsPosted.PostedInline(already.postedRef(),
@@ -79,7 +79,7 @@ final class LegacyComments {
                     // The THREAD is what gets recorded — the id a human's reply arrives under, and the only
                     // thing the core does with a posted finding. What that id IS stays the adapter's
                     // business: a comment id on GitHub and Bitbucket, a discussion id on GitLab.
-                    idempotency.markPosted(command.reviewId(), command.commit(), key, ref.thread().value());
+                    idempotency.markPosted(command.reviewId(), ClaimSpace.of(command), key, ref.thread().value());
                     posted.add(new CommentsPosted.PostedInline(ref.thread().value(),
                             finding.path(), finding.range().startLine()));
                     pace();
@@ -185,7 +185,7 @@ final class LegacyComments {
     /** @return the summary THREAD ref, or null when posting it failed (ReviewFailed emitted). */
     private String postSummary(CommentSink commentSink, PostComments command, ReviewResult review,
                                List<Finding> unanchored, List<Finding> failed) {
-        return switch (idempotency.claim(command.reviewId(), command.commit(), ReviewWorker.SUMMARY_KEY)) {
+        return switch (idempotency.claim(command.reviewId(), ClaimSpace.of(command), ReviewWorker.SUMMARY_KEY)) {
             case CommentIdempotencyStore.Claim.AlreadyPosted already -> {
                 LOG.debugf("Skipping already-posted summary for %s", command.reviewId());
                 yield already.postedRef();
@@ -199,7 +199,7 @@ final class LegacyComments {
                     // conversation key AND what updateComment rewrites next round. Recording the
                     // comment id instead left core casting a comment id to a ThreadRef — the same
                     // "a comment is its own thread root" assumption that broke inline replies.
-                    idempotency.markPosted(command.reviewId(), command.commit(), ReviewWorker.SUMMARY_KEY,
+                    idempotency.markPosted(command.reviewId(), ClaimSpace.of(command), ReviewWorker.SUMMARY_KEY,
                             summary.thread().value());
                     yield summary.thread().value();
                 } catch (RuntimeException e) {

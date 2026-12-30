@@ -88,7 +88,7 @@ final class ReconcileCall {
     /** The reconcile of {@code command}'s prior run, replayed from its claim when one is already posted. */
     Reconciliation run(GenerateReview command, Sources sources) {
         PriorRun prior = command.priorRun();
-        switch (ports.idempotency().claim(command.reviewId(), command.commit(), RECONCILE_KEY)) {
+        switch (ports.idempotency().claim(command.reviewId(), ClaimSpace.of(command), RECONCILE_KEY)) {
             case CommentIdempotencyStore.Claim.AlreadyPosted already -> {
                 ReconcileOutcome outcome = readOutcome(already.postedRef());
                 return new Reconciliation(exclusionsFrom(outcome.verdicts(), prior.findings()), outcome);
@@ -102,7 +102,7 @@ final class ReconcileCall {
         List<FindingVerdict> resolved = Declines.resolved(basis.remapped(),
                 Declines.resolvedThreads(sources.clients().comments(), at), trust);
         ReconcileOutcome outcome = judge(command, sources, new Judged(basis, basis.remapped(), at, trust), resolved);
-        ports.idempotency().markPosted(command.reviewId(), command.commit(), RECONCILE_KEY, writeOutcome(outcome));
+        ports.idempotency().markPosted(command.reviewId(), ClaimSpace.of(command), RECONCILE_KEY, writeOutcome(outcome));
         return new Reconciliation(basis.remapped(), outcome);
     }
 

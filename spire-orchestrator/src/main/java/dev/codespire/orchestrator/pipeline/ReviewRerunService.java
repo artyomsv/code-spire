@@ -37,7 +37,7 @@ public class ReviewRerunService {
     private static final Logger LOG = Logger.getLogger(ReviewRerunService.class);
 
     /** The trigger of a plain dashboard Re-run, which keeps the round count. */
-    static final String RERUN = "rerun";
+    static final String RERUN = RecordCommand.RequestReview.TRIGGER_RERUN;
 
     /** The run a re-run asks for: the review, its stored commit and the trigger. */
     private record RoundRequest(String reviewId, String commit, String trigger) {

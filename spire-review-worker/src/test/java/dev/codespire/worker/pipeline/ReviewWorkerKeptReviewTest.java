@@ -19,6 +19,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** A review known to be on the forge is not lost by a later call that fails (artyomsv/code-spire#727). */
@@ -39,6 +40,41 @@ class ReviewWorkerKeptReviewTest {
         assertEquals(ReviewVerdict.REQUEST_CHANGES, fx.lastCommentsPosted().postedVerdict());
         assertEquals(first.inline(), fx.lastCommentsPosted().inline());
         assertEquals(0, forge.finds, "nothing is missing, so it is not looked for again");
+    }
+
+    /** The older round posted after the newer one was admitted: its marks are not the newer round's (artyomsv/code-spire#783). */
+    @Test
+    void aRoundThatStartsAfreshPostsItsOwnReviewBesideALateOneOfAnOlderRound() {
+        fx.postOneFinding(sink);
+        List<CommentsPosted.PostedInline> older = fx.lastCommentsPosted().inline();
+        fx.claimRound = 2;
+        fx.runToken = "run-3";
+
+        fx.postOneFinding(sink);
+        assertEquals(2, sink.reviewPosts.size(), "the newer round posts its own review");
+        assertEquals(1, sink.reviewPosts.getLast().comments().size(), "with its own comment");
+        List<CommentsPosted.PostedInline> own = fx.lastCommentsPosted().inline();
+        assertEquals(1, own.size());
+        assertNotEquals(older, own, "on a thread of its own");
+
+        fx.postOneFinding(sink);
+        assertEquals(2, sink.reviewPosts.size(), "sent again, it finds its own mark");
+        assertEquals(own, fx.lastCommentsPosted().inline());
+    }
+
+    /** An older round's post sent again after a newer one posted must not change the review back (artyomsv/code-spire#783). */
+    @Test
+    void anOlderRoundWritesNothingAfterANewerOnePosted() {
+        fx.claimRound = 2;
+        fx.postOneFinding(sink);
+        List<String> calls = List.copyOf(sink.calls);
+        fx.claimRound = 0;
+        fx.runToken = "run-1";
+
+        fx.postOneFinding(sink);
+
+        assertEquals(calls, sink.calls, "nothing was written on the forge");
+        assertEquals(1, fx.emitted.size(), "and nothing is reported");
     }
 
     /** Its thread is not known: it is looked for again, and the finding is not posted a second time. */

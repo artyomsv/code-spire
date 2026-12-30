@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.readmodel;
 
 import dev.codespire.contract.command.ActionCommand.LabelChecksFailed;
+import dev.codespire.contract.command.ActionCommand.PostComments;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.scm.RepoRef;
 import io.quarkus.test.junit.QuarkusTest;
@@ -43,12 +44,27 @@ class RerunKeepsLabelReceiptsTest {
         String id = ReviewIds.reviewId(REPO, 4180L);
         String receipt = LabelChecksFailed.RECEIPT_PREFIX + 3;
         createWorkerTable();
-        insertClaim(id, "LLM");
-        insertClaim(id, receipt);
+        insertClaim(id, COMMIT, "LLM");
+        insertClaim(id, COMMIT, receipt);
 
         projection.clearWorkerIdempotency(id);
 
         assertEquals(List.of(receipt), anchorsOf(id), "only the ci-failed receipt survives the re-run");
+    }
+
+    @Test
+    void aRerunKeepsWhatARoundWithItsOwnClaimsPosted() throws SQLException {
+        String id = ReviewIds.reviewId(REPO, 4181L);
+        String ownClaims = COMMIT + PostComments.CLAIM_ROUND_SEPARATOR + 2;
+        createWorkerTable();
+        insertClaim(id, COMMIT, "reply:TEST-shared");
+        insertClaim(id, ownClaims, "reply:TEST-thread");
+        insertClaim(id, COMMIT + PostComments.CLAIM_ROUND_SEPARATOR + "posting", "TEST-mark");
+
+        projection.clearWorkerIdempotency(id);
+
+        assertEquals(List.of("TEST-mark", "reply:TEST-thread"), anchorsOf(id).stream().sorted().toList(),
+                "a post of that round that is sent again finds its replies, and an older one finds the mark");
     }
 
     /** The same shape ReviewProjectionTest creates, so either test may create it first. */
@@ -62,11 +78,11 @@ class RerunKeepsLabelReceiptsTest {
         }
     }
 
-    private void insertClaim(String reviewId, String anchorKey) throws SQLException {
+    private void insertClaim(String reviewId, String commit, String anchorKey) throws SQLException {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO worker.comment_idempotency (review_id, commit, anchor_key) VALUES (?, ?, ?)")) {
             ps.setString(1, reviewId);
-            ps.setString(2, COMMIT);
+            ps.setString(2, commit);
             ps.setString(3, anchorKey);
             ps.executeUpdate();
         }

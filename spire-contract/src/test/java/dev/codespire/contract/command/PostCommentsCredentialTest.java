@@ -27,7 +27,8 @@ class PostCommentsCredentialTest {
                 .withVerdict(ReviewVerdict.REQUEST_CHANGES, ReviewVerdict.COMMENT, false)
                 .withRunToken("TEST-run")
                 .withVerdictLabels(true)
-                .withDeclined(List.of(decided));
+                .withDeclined(List.of(decided))
+                .withClaimRound(4);
 
         PostComments held = sent.withScmCredential(null);
 

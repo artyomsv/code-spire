@@ -6073,13 +6073,28 @@ review found that a late post still replaced the shown verdict of the new round,
 other reviews, and that a lock that failed to end made a stored result count twice. A third found that the thread of a late post could be given
 to the finding of the new round on the same line (`EarlierPostThreads`).
 
-**Review worker claims.** The following risk was identified by reading the code before multipart posting. V7 records parts by run, but the model call still needs checking. Its claims of a model call (`LLM`, `LLM:reconcile`) and of the native review
+**One path is left in the review worker** (closed after 0.9.2, see the next section), found by reading the code. Its claims of a model call (`LLM`, `LLM:reconcile`) and of the native review
 (`REVIEW`) name the commit and not the round. A Continue or a Re-run removes the claims once. A command of the older round that takes its claim after that
 stores its answer or its post under the new round, and the new round then uses it. No stop is needed. So wait for the end of a running review
 before Continue or Re-run. After a Stop, wait too: it does not end a worker command that already runs.
 
 **Upgrading.** No setting and no migration. Roll the orchestrator, then the review worker. A message of an older version has no `run` and is
 taken as before, so the protection starts when both are new and the messages of the older version are done.
+
+## A late command of an older round leaves nothing for a new one (2026-12-29)
+
+This is the path that was left in the review worker (artyomsv/code-spire#783). The orchestrator removed the claims of a commit once, and a command
+of the older round could claim again after that. Now a round that starts afresh on a commit has claims of its own: `GenerateReview`,
+`MergeFindings` and `PostComments` name the round (`claimRound`, folded by the aggregate from the triggers), and the worker keeps the claims under
+the commit and that round (`ClaimSpace`). A native review with a run token keeps its receipts by that token (V7). A push back to a commit still finds the answer that was paid for. The removal stays for the shared claims only, for a worker of
+an older version. A post of an older round that is sent again after a newer one posted writes nothing (`PostingRound`). The token and the claim
+round are read before a result is applied. A token that cannot be read stops the post; before, it went out with no token and counted as the
+current round's. Such a result is in the dead-letter queue: restore the database connection and replay it there.
+
+**Upgrading.** No setting and no migration. Use the order of the next section: drain, all orchestrators, then the review worker. A round that was
+requested before the upgrade keeps the shared claims (`ReviewRequested.ownClaims`), so its paid answer is found. An old worker ignores the round:
+without the drain, a round that it starts for a new orchestrator can pay once more. Roll both back together: an old orchestrator names no round,
+and a new worker then takes its Re-run of a commit that a later round posted on for an older one, and posts nothing.
 
 ## Recovery after an interrupted review post (2026-12-29)
 

@@ -48,7 +48,7 @@ final class StandaloneComments {
                 continue;
             }
             if (part.number() == 1 && (command.runToken() == null || command.runToken().isBlank())) {
-                ports.idempotency().markPosted(command.reviewId(), command.commit(), key, thread);
+                ports.idempotency().markPosted(command.reviewId(), ClaimSpace.of(command), key, thread);
             }
             Finding first = group.findings().getFirst();
             inline.add(new CommentsPosted.PostedInline(thread, first.path(), first.range().startLine()));

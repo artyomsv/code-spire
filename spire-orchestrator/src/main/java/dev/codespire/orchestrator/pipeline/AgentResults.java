@@ -281,14 +281,14 @@ public class AgentResults {
             return;
         }
         Optional<String> scm = workerCredentials.packForReview(key.reviewId());
-        if (scm.isEmpty()) {
-            // The lease lapses and the sweep sends it again once the account is back.
+        if (scm.isEmpty()) { // the lease lapses, and the sweep sends it again once the account is back
             timeline.record("result", "skipped:MergeFindings", key.reviewId(), "no enabled SCM provider");
             return;
         }
         commands.emit(new MergeFindings(key.reviewId(), ReviewIds.parse(key.reviewId()).repo(), merge.held().prId(),
                 key.commit(), key.run(), merge.answered(), failed, projection.priorRunFor(key.reviewId()).orElse(null),
-                merge.held().verdicts(), scm.get()).withReviewRound(saga.reviewRoundOf(key.reviewId())));
+                merge.held().verdicts(), scm.get()).withReviewRound(saga.reviewRoundOf(key.reviewId()))
+                .withClaimRound(lifecycle.currentState(key.reviewId()).claimRound(key.commit())));
     }
 
     /**
