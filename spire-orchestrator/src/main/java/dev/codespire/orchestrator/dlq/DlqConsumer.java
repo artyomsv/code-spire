@@ -7,6 +7,7 @@ import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.apache.kafka.common.header.Header;
+import org.eclipse.microprofile.reactive.messaging.Acknowledgment;
 import org.eclipse.microprofile.reactive.messaging.Incoming;
 import org.eclipse.microprofile.reactive.messaging.Message;
 import org.jboss.logging.Logger;
@@ -17,6 +18,7 @@ import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
 /**
@@ -25,9 +27,10 @@ import java.util.concurrent.CompletionStage;
  * Without Kafka metadata each message gets a fresh ID.
  * A data exception or a rejected null payload gets one fixed diagnostic and one acknowledgement.
  * PostgreSQL errors can quote the entire row, so never log the exception or any record fields.
- * Storage failures here must NEVER re-throw: application.yml wires {@code failure-strategy: ignore}
- * on {@code dlq-in} specifically so a hiccup here cannot loop the record back onto the DLQ it was
- * already dropped from — there is no further queue for it to go to.
+ * Other storage failures hold this ordered delivery until a local retry succeeds or confirms
+ * rejection. Only dlq-in disables the pending-record age check. Database health still applies.
+ * Never pass storage failures to the connector's ignore strategy, which prevents DLQ loops but
+ * would advance past the unstored record. Interruption leaves it pending for redelivery.
  */
 @ApplicationScoped
 public class DlqConsumer {
@@ -41,18 +44,40 @@ public class DlqConsumer {
     @Inject
     ObjectMapper mapper;
 
+    @FunctionalInterface
+    interface RetryWait {
+        void pause(long millis) throws InterruptedException;
+    }
+
+    RetryWait retryWait = Thread::sleep;
+
     @Incoming("dlq-in")
-    @Blocking
+    @Blocking(ordered = true)
+    @Acknowledgment(Acknowledgment.Strategy.MANUAL)
     public CompletionStage<Void> on(Message<String> record) {
-        DlqInsert entry = null;
-        try {
-            entry = toInsert(record);
-            repository.record(entry);
-        } catch (RuntimeException failure) {
-            if (entry != null && contentRejected(failure, entry.payload())) {
-                LOG.error("Dropping dead letter because PostgreSQL rejected its content");
-            } else {
-                LOG.error("Dropping dead letter after a storage failure");
+        DlqInsert entry = toInsert(record);
+        boolean warned = false;
+        while (true) {
+            try {
+                repository.record(entry);
+                break;
+            } catch (RuntimeException failure) {
+                if (contentRejected(failure, entry.payload())) {
+                    LOG.error("Dropping dead letter because PostgreSQL rejected its content");
+                    break;
+                }
+                if (!warned) {
+                    LOG.warn("Dead-letter storage failed, retrying locally");
+                    warned = true;
+                }
+                // record() has closed its JDBC resources before we wait.
+                try {
+                    retryWait.pause(5_000);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    // Keep the ordered channel pending without triggering the connector's ignore path.
+                    return new CompletableFuture<>();
+                }
             }
         }
         return record.ack();

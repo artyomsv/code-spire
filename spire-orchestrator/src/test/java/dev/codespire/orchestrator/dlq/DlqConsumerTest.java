@@ -9,6 +9,8 @@ import java.sql.SQLTimeoutException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletionStage;
+import java.util.function.Consumer;
 
 import static dev.codespire.orchestrator.dlq.DlqDelivery.deliver;
 import static org.junit.jupiter.api.Assertions.*;
@@ -17,13 +19,113 @@ class DlqConsumerTest {
     private final List<DlqInsert> attempts = new ArrayList<>();
     private final DlqConsumer consumer = new DlqConsumer();
 
+    private Consumer<DlqInsert> store = entry -> {};
+
     DlqConsumerTest() {
+        consumer.retryWait = millis -> fail("Unexpected retry");
         consumer.mapper = new ObjectMapper();
         consumer.repository = new DlqRepository() {
             @Override public void record(DlqInsert entry) {
                 attempts.add(entry);
+                store.accept(entry);
             }
         };
+    }
+
+    @Test void retriesTheSameDeliveryUntilStoredThenReturnsItsAck() {
+        var events = new ArrayList<String>();
+        var pending = new ArrayList<DlqInsert>();
+        var delivery = new DlqDelivery("cs.dlq", 1, 23, "TEST-key", DlqDelivery.PAYLOAD, "último") {
+            @Override public CompletionStage<Void> ack() {
+                events.add("ack");
+                return super.ack();
+            }
+        };
+        store = entry -> {
+            events.add("attempt");
+            assertSame(attempts.getFirst(), entry);
+            assertEquals(0, delivery.acks);
+            assertEquals(0, delivery.nacks);
+            if (attempts.size() == 1) {
+                throw new IllegalStateException(new SQLException("TEST-secret", "08006"));
+            }
+            if (attempts.size() == 2) {
+                throw new IllegalStateException(new SQLTimeoutException("TEST-acquisition timeout"));
+            }
+            pending.add(entry);
+        };
+        consumer.retryWait = millis -> {
+            assertTrue(millis > 0);
+            assertEquals(0, delivery.acks);
+            assertEquals(0, delivery.nacks);
+            assertTrue(pending.isEmpty());
+            events.add("wait");
+        };
+
+        assertSame(delivery.acknowledged, consumer.on(delivery));
+        assertEquals(List.of("attempt", "wait", "attempt", "wait", "attempt", "ack"), events);
+        assertEquals(List.of(new DlqInsert(UUID.fromString("4eb9cbfc-3f53-398e-92d0-b2a5382e93aa"),
+                "TEST-key", "ReviewGenerated", "cs.results", "último", DlqDelivery.PAYLOAD)), pending);
+        assertEquals(1, delivery.acks);
+        assertEquals(0, delivery.nacks);
+    }
+
+    @Test void interruptedWaitLeavesDeliveryUnsettledForRedelivery() {
+        var delivery = new DlqDelivery("cs.dlq", 1, 23, "TEST-key", DlqDelivery.PAYLOAD, "último");
+        store = entry -> {
+            if (attempts.size() == 1) {
+                throw new IllegalStateException("TEST-unavailable");
+            }
+        };
+        consumer.retryWait = millis -> { throw new InterruptedException(); };
+        try {
+            var result = consumer.on(delivery);
+            assertTrue(Thread.currentThread().isInterrupted());
+            assertFalse(result.toCompletableFuture().isDone());
+        } finally {
+            Thread.interrupted();
+        }
+        assertEquals(1, attempts.size());
+        assertEquals(0, delivery.acks);
+        assertEquals(0, delivery.nacks);
+
+        deliver(consumer, "cs.dlq", 1, 23, "TEST-key");
+        assertEquals(2, attempts.size());
+        assertEquals(attempts.getFirst(), attempts.getLast());
+    }
+
+    @Test void keepsRetryingUnclassifiedFailuresWithoutExhaustingABudget() {
+        store = entry -> {
+            if (attempts.size() <= 100) {
+                throw new IllegalStateException("TEST-unavailable");
+            }
+        };
+        var waits = new ArrayList<Long>();
+        consumer.retryWait = millis -> waits.add(millis);
+        consumer.on(Message.of("raw")).toCompletableFuture().join();
+        assertEquals(101, attempts.size());
+        assertTrue(attempts.stream().allMatch(entry -> entry == attempts.getFirst()));
+        assertEquals(100, waits.size());
+        assertTrue(waits.stream().allMatch(millis -> millis > 0));
+    }
+
+    @Test void confirmedRejectionEndsRetriesAndLetsTheNextRecordThrough() {
+        store = entry -> {
+            if (attempts.size() == 1) {
+                throw new IllegalStateException("TEST-unavailable");
+            }
+            if (attempts.size() == 2) {
+                throw new IllegalStateException(new SQLException("TEST-secret", "22021"));
+            }
+        };
+        var waits = new ArrayList<Integer>();
+        consumer.retryWait = millis -> waits.add(attempts.size());
+        deliver(consumer, "cs.dlq", 1, 23, "TEST-key");
+        assertEquals(List.of(1), waits);
+        assertEquals(2, attempts.size());
+        deliver(consumer, "cs.dlq", 1, 24, "TEST-key");
+        assertEquals(3, attempts.size());
+        assertNotEquals(attempts.getFirst().id(), attempts.getLast().id());
     }
 
     @Test void followsWrappedJdbcNextExceptions() {

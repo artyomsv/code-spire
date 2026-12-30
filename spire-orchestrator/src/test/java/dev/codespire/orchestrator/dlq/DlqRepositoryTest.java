@@ -48,6 +48,7 @@ class DlqRepositoryTest {
         var attempts = new ArrayList<DlqInsert>();
         var subject = new DlqConsumer();
         subject.mapper = new ObjectMapper();
+        subject.retryWait = millis -> fail("Rejected content must not retry");
         subject.repository = new DlqRepository() {
             @Override public void record(DlqInsert entry) {
                 attempts.add(entry);
@@ -55,15 +56,7 @@ class DlqRepositoryTest {
             }
         };
 
-        var lines = new ArrayList<LogRecord>();
-        var logger = Logger.getLogger(DlqConsumer.class.getName());
-        var capture = new Handler() {
-            @Override public void publish(LogRecord line) { lines.add(line); }
-            @Override public void flush() { }
-            @Override public void close() { }
-        };
-        logger.addHandler(capture);
-        try {
+        assertDiagnostic("Dropping dead letter because PostgreSQL rejected its content", () -> {
             DlqDelivery.deliver(subject, "cs.dlq", 0, offset, key, payload, "TEST-private-header");
             assertEquals(1, attempts.size());
             assertEquals(payload, attempts.getFirst().payload());
@@ -75,12 +68,55 @@ class DlqRepositoryTest {
             assertEquals(1, stored.size());
             assertEquals(DlqDelivery.PAYLOAD, stored.getFirst().payload());
             assertEquals("pending", stored.getFirst().status());
+        });
+    }
+
+    @Test void lostCommitResponseRetriesWithoutReplacingTheRow() throws SQLException {
+        var subject = new DlqConsumer();
+        subject.mapper = new ObjectMapper();
+        var attempts = new ArrayList<DlqInsert>();
+        subject.repository = new DlqRepository() {
+            @Override public void record(DlqInsert entry) {
+                attempts.add(entry);
+                DlqRepositoryTest.this.repository.record(entry);
+                if (attempts.size() == 1) {
+                    throw new IllegalStateException(new SQLException("TEST-secret", "08006"));
+                }
+            }
+        };
+        var committed = new ArrayList<DlqEntry>();
+        subject.retryWait = millis -> {
+            assertEquals(1, attempts.size());
+            committed.addAll(entries());
+            assertEquals(1, committed.size());
+            assertEquals("pending", committed.getFirst().status());
+        };
+
+        assertDiagnostic("Dead-letter storage failed, retrying locally",
+                () -> DlqDelivery.deliver(subject, "cs.dlq", 0, offset, key));
+        assertEquals(2, attempts.size());
+        assertSame(attempts.getFirst(), attempts.getLast());
+        assertEquals(committed, entries());
+        assertDuplicateUnchanged(committed.getFirst());
+    }
+
+    private static void assertDiagnostic(String expected, Runnable exercise) {
+        var lines = new ArrayList<LogRecord>();
+        var logger = Logger.getLogger(DlqConsumer.class.getName());
+        var capture = new Handler() {
+            @Override public void publish(LogRecord line) { lines.add(line); }
+            @Override public void flush() { }
+            @Override public void close() { }
+        };
+        logger.addHandler(capture);
+        try {
+            exercise.run();
         } finally {
             logger.removeHandler(capture);
         }
         assertEquals(1, lines.size());
         var diagnostic = lines.getFirst();
-        assertEquals("Dropping dead letter because PostgreSQL rejected its content", diagnostic.getMessage());
+        assertEquals(expected, diagnostic.getMessage());
         assertNull(diagnostic.getThrown());
         assertTrue(diagnostic.getParameters() == null || diagnostic.getParameters().length == 0);
     }
