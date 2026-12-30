@@ -6,6 +6,7 @@ import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -114,6 +115,38 @@ class WorkTicketClosureTest extends WorkTicketClosureFixture {
         };
         assertEquals(itemId, concurrent.accept(delivery));
         assertEquals("gate_expired", store.load(itemId).reason());
+    }
+
+    private boolean approvalAttention(String code) {
+        List<Map<String, Object>> rows = given().get("/api/attention").then().statusCode(200)
+                .extract().jsonPath().getList("$");
+        return rows.stream().anyMatch(row -> code.equals(row.get("code")) && issue.issueKey().equals(row.get("subject")));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"awaiting_input,plan_invalid", "suspended,human_takeover", "stopped,gate_expired",
+            "waiting_approval,approval_required"})
+    void fullScanMovesThePlanToFinishedAndWithdrawsAttention(String status, String reason) throws Exception {
+        plan(status, reason);
+        long revision = store.history(itemId).size();
+        assertEquals("gate_expired".equals(reason), approvalAttention("WORK_APPROVAL_EXPIRED"));
+        assertEquals("waiting_approval".equals(status), approvalAttention("WORK_APPROVAL_OPEN"));
+        lists();
+        forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(ticket().put("state", "closed").toString())));
+        assertTrue(scanner.scan(source));
+
+        WorkClosureAssertions.finished(repository, itemId, "plan");
+        assertFalse(approvalAttention("WORK_APPROVAL_EXPIRED"));
+        assertFalse(approvalAttention("WORK_APPROVAL_OPEN"));
+        assertTrue(given().queryParam("item", itemId).get("/api/approvals").then().statusCode(200)
+                .extract().jsonPath().getList("$").isEmpty());
+        var past = given().queryParam("item", itemId).queryParam("history", true).get("/api/approvals")
+                .then().statusCode(200).extract().jsonPath();
+        assertEquals(List.of("waiting_approval".equals(status) ? "SUPERSEDED" : "EXPIRED"), past.getList("gate.state"));
+        assertEquals(409, selections.resume(itemId, revision, false).status());
+        assertEquals(409, raises.raise(new WorkLimitRaises.Command(itemId, revision, false, 1, 0,
+                "TEST-late", null, "TEST-operator")).status());
+        assertEquals(revision + 1, store.history(itemId).size());
     }
 
     @Test void aListedCandidateUsesTheSameGuardedCloseWithoutAnAudit() throws Exception {

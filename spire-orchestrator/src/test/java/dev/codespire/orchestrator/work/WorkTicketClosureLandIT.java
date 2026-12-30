@@ -47,6 +47,7 @@ class WorkTicketClosureLandIT extends WorkLandFixture {
         assertEquals(2, forge.findAll(getRequestedFor(urlEqualTo(issues + "/61"))).size());
         assertEquals(WorkItemLifecycle.EXTERNAL_CLOSURE, store.load(id).reason());
         assertEquals(0, count("SELECT count(*) FROM work_closure_recheck WHERE work_item_id=?", id));
+        WorkClosureAssertions.finished(repository, id, "review");
         assertEquals(0, landings(id));
         assertEquals(0, merges());
     }
