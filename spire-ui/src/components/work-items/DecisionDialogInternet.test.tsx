@@ -6,7 +6,7 @@ import * as auth from '../../auth';
 import * as api from './approvalsApi';
 import * as preparation from './workPreparationApi';
 import * as draft from './workDraftApi';
-import DecisionPanel from './DecisionPanel';
+import DecisionDialog from './DecisionDialog';
 import { queryWrapper } from '../../test/queryWrapper';
 
 const artifact = (key: string): preparation.Artifact => ({ sha256: key.repeat(64).slice(0, 64),
@@ -31,7 +31,7 @@ beforeEach(() => {
   vi.spyOn(gateway, 'getWorkItem').mockResolvedValue(item);
   vi.spyOn(preparation, 'preparationEvidence').mockResolvedValue(evidence);
 });
-function show() { return render(<MemoryRouter><DecisionPanel itemId="TEST-item" title="TEST-ticket title" onClose={vi.fn()} onDecided={decided} /></MemoryRouter>, { wrapper: queryWrapper() }); }
+function show() { return render(<MemoryRouter><DecisionDialog itemId="TEST-item" onClose={vi.fn()} onDecided={decided} /></MemoryRouter>, { wrapper: queryWrapper() }); }
 
 // The answer opens the internet for the agent, so both kinds of plan decision say what it opens.
 it('a written plan says what approving lets the agent open', async () => {

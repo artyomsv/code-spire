@@ -111,7 +111,7 @@ describe('stylesheet contract', () => {
    *  so the window showed two scroll bars. Only the panel body may scroll while a panel is open. */
   it('stops the page behind an open side panel from scrolling', () => {
     const css = readFileSync(join(SRC, 'index.css'), 'utf8');
-    expect(css).toMatch(/html:has\(\.panel-overlay\)\s*\{[^}]*overflow:\s*hidden/);
+    expect(css).toMatch(/html:has\(\.panel-overlay, \.decision-dialog\)\s*\{[^}]*overflow:\s*hidden/);
   });
 
   /** Live land acceptance (2026-10-24): a disabled Stop land looked exactly like an enabled one, so a click on it

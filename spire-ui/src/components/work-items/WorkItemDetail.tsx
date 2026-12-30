@@ -7,7 +7,7 @@ import { formatEventTime, formatShortTime } from '../../format';
 import SidePanel from '../SidePanel';
 import AutomaticRetry from './AutomaticRetry';
 import RefusalEvidence from './RefusalEvidence';
-import DecisionPanel from './DecisionPanel';
+import DecisionBox from './DecisionBox';
 import ItemStatusBox from './ItemStatusBox';
 import StepNav from './StepNav';
 import RaiseLimits from './RaiseLimits';
@@ -17,6 +17,7 @@ import WorkItemPolicy from './WorkItemPolicy';
 import WorkItemPreparation from './WorkItemPreparation';
 import WorkItemSteps from './WorkItemSteps';
 import { personName } from './personName';
+import { useDecision } from './useDecision';
 import { useItemPanel } from './useItemPanel';
 import { useOpenStep } from './useOpenStep';
 import { stoppedByOperator } from './workCommandReasons';
@@ -56,8 +57,8 @@ function useDetail() {
   const blocked = itemQuery.data?.id === id && (retiredSource(itemQuery.data) || stoppedByOperator(itemQuery.data));
   const panel = asked === 'prepare' && blocked ? null : asked;
   const actions = useItemActions(id, panel);
-  // Preparation edits need a stable snapshot. The decision panel checks both live reads and asks
-  // the operator to open a replacement explicitly before it offers any answers.
+  // Preparation edits need a stable snapshot. A decision follows the feed: it checks both live reads and asks the
+  // operator to open a replacement explicitly before it offers any answers.
   const feed = useWorkItemChanges({ enabled: panel !== 'prepare' });
   // The item on screen must be the one the address names; until its own read lands, show none. Each
   // read is keyed on the id, so this guard only matters if the server ever answered for another item.
@@ -132,7 +133,6 @@ function CurrentActions({ item, open, start, action, setNotice }: DetailView) {
     <AutomaticRetry retry={item.automaticRetry} />
     {item.reason === 'run_usage_unknown' && <Link className="btn-ghost sm" to="/settings/ai-providers?tab=models">Model prices</Link>}
     {!retiredSource(item) && !stoppedByOperator(item) && next?.label === 'Prepare the task' && <button className="btn sm" type="button" disabled={stopping} onClick={() => open('prepare')}>Prepare the task</button>}
-    {item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN' && <button className="btn sm" type="button" disabled={stopping} onClick={() => open('decide')}>Review the {item.gate.phase} decision</button>}
     {takenOver(item) && <TakeoverNotice item={item} />}
     <WorkItemActions key={`${item.id}:${item.revision}`} item={item} started={start} changed={changed} />
     {/* Not keyed by the revision: a live update must not close the panel under a note that is being written. */}
@@ -140,9 +140,13 @@ function CurrentActions({ item, open, start, action, setNotice }: DetailView) {
   </>;
 }
 
+/** Keyed by the item, so a note outlives a new revision and never follows a person to another item. */
 function Workflow(view: DetailView) {
-  const { item, tracker, notice } = view;
+  const { item, tracker, notice, start, setNotice } = view;
   const step = useOpenStep(item);
+  const isStopping = useStoppingWorkItem(item.id);
+  const isDeciding = item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN';
+  const decision = useDecision(item.id, { isEnabled: isDeciding, onDecided: message => { start(); setNotice(message); } });
   return <>
     {/* Generated specifications have no ticket digest to compare. */}
     {!retiredSource(item) && !stoppedByOperator(item) && !item.generated && item.preparation?.specification.origin === 'STORED' && tracker.value
@@ -154,8 +158,13 @@ function Workflow(view: DetailView) {
         {tracker.value.composedRefusal && <> As it stands now it could not be prepared at all: {workReason(tracker.value.composedRefusal)}</>}</p>}
     {notice && <p className="prov-note work-notice" role="status">{notice}</p>}
     <StepNav item={item} open={step.open} choose={step.choose} />
-    <ItemStatusBox item={item} actions={<><RefusalEvidence item={item} /><CurrentActions {...view} /></>} />
-    <WorkItemSteps item={item} open={step.open} />
+    <ItemStatusBox item={item} actions={<>
+      {isDeciding ? <DecisionBox decision={decision} item={item} step={step} isLocked={isStopping} /> : <RefusalEvidence item={item} />}
+      {/* The answer that was refused ended its decision, so the reason has no box to stand in. */}
+      {!isDeciding && decision.answerError && <p className="prov-error" role="alert">{decision.answerError}</p>}
+      <CurrentActions {...view} />
+    </>} />
+    <WorkItemSteps item={item} open={step.open} decision={isDeciding ? decision : undefined} />
   </>;
 }
 
@@ -208,10 +217,8 @@ export default function WorkItemDetail() {
     {error && <p className="prov-error" role="alert">{error}</p>}
     {!item ? !error && <p className="prov-note" role="status" aria-busy="true">Loading work item…</p> : <>
       <ItemHeading {...view} item={item} />
-      <Workflow {...view} item={item} />
+      <Workflow key={item.id} {...view} item={item} />
       <ItemHistory item={item} tracker={tracker} />
-      {panel === 'decide' && <DecisionPanel key={item.id} itemId={item.id} title={titleOf(item, tracker)} onClose={close}
-        onDecided={message => { close(); view.setNotice(message); }} />}
       {panel === 'prepare' && panelItem && <SidePanel title="Prepare the task" subtitle={`${item.issueKey} · ${item.repository}`} busy={false} onClose={close}
         actions={<button className="btn-ghost" type="button" onClick={close}>Close</button>}>
         <WorkItemPreparation key={`preparation:${panelItem.id}:${panelItem.revision}`} item={panelItem} changed={() => { close(); reread('The prepared task was registered.'); }} />

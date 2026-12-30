@@ -9,10 +9,12 @@ import VerifyResult, { resultReason } from './VerifyResult';
 import BuildEvidence from './BuildEvidence';
 import DeliveryEvidence from './DeliveryEvidence';
 import DraftArtifact from './DraftArtifact';
+import DecisionTexts from './DecisionTexts';
 import ReviewFindings from './ReviewFindings';
 import LandBlocks from './LandBlocks';
 import ReviewFixRounds from './ReviewFixRounds';
 import { planApprovalOf } from './approvalOf';
+import type { Decision } from './useDecision';
 import { useDraft } from './useDraft';
 import { useItemReview } from './useItemReview';
 import { STEPS_BINDING } from './workPreparationApi';
@@ -145,8 +147,8 @@ function LandCommands({ item }: { item: StepItem }) {
   </p>)}</>;
 }
 
-/** What a step has to show: its proof from the current attempt, and what an earlier attempt left behind by name only. */
-export default function StepEvidence({ item, phase }: { item: StepItem; phase: JourneyPhase }) {
+/** Its proof from the current attempt, and what an earlier attempt left behind by name only. */
+function StepProof({ item, phase }: { item: StepItem; phase: JourneyPhase }) {
   switch (phase) {
     case 'intake': return <Intake item={item} />;
     case 'spec': return <><Prepared item={item} part="specification" /><DraftArtifact item={item} part="spec" /></>;
@@ -157,4 +159,23 @@ export default function StepEvidence({ item, phase }: { item: StepItem; phase: J
     case 'review': return <><ReviewRecorded item={item} /><ReviewFindings item={item} /><ReviewFixRounds item={item} /></>;
     default: return <DeliveryEvidence item={item} />;
   }
+}
+
+interface Props {
+  item: StepItem;
+  phase: JourneyPhase;
+  decision?: Decision;
+}
+
+/**
+ * What a step has to show. While its texts are being approved, the ones the decision binds stand in place of the
+ * reader's form of them: nobody may approve one text and read another.
+ */
+export default function StepEvidence({ item, phase, decision }: Props) {
+  if (!decision || decision.texts.phase !== phase || !decision.texts.hasTexts) return <StepProof item={item} phase={phase} />;
+  // The status box above shows what the checks found, beside the answers to it.
+  if (phase === 'verify') return <><DecisionTexts decision={decision} /><AcceptedUnverified item={item} /></>;
+  if (phase !== 'spec' && phase !== 'plan') return <><DecisionTexts decision={decision} /><StepProof item={item} phase={phase} /></>;
+  // Only an administrator is given the texts, so for others the step says why they are missing.
+  return <><DecisionTexts decision={decision} />{!decision.isAdmin && <DraftArtifact item={item} part={phase} />}</>;
 }

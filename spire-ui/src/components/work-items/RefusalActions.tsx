@@ -10,6 +10,8 @@ interface Props {
   item: WorkItemDetail;
   note: string;
   answering: Answering;
+  /** Another request holds the item, so no answer may start. */
+  isLocked?: boolean;
   send: (answer: Send) => Promise<void>;
 }
 
@@ -24,11 +26,11 @@ const DONE: Record<RefusalAction, string> = {
  * The answers to a protected-path refusal: Retry this step, Deliver accepted steps, Stop. Stop releases the accepted
  * work that waits, so it asks first (the .codespire rule for a destructive action).
  */
-export default function RefusalActions({ gate, item, note, answering, send }: Props) {
+export default function RefusalActions({ gate, item, note, answering, isLocked = false, send }: Props) {
   const [confirming, setConfirming] = useState(false);
   const actions = item.refusalDecision?.actions ?? [];
   const accepted = item.refusalDecision?.acceptedSteps ?? [];
-  const busy = answering !== null;
+  const busy = isLocked || answering !== null;
 
   function answer(action: RefusalAction) {
     return send({ kind: KIND[action], bind: `${gate.id}:${gate.version}:${action}`, approve: action !== 'stop', done: DONE[action],

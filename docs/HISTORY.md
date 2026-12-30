@@ -6094,3 +6094,19 @@ After 0.9.1 went live, a browser showed the dashboard of 0.9.0 with the version 
 no `Cache-Control`, so the browser could decide by itself how long to keep the page, and that page names the hashed files of the
 old release. `location /` now sends `no-cache`: the browser keeps its copy and asks first, and an unchanged file answers 304.
 `render.sh` checks the line, and `deploy/e2e.sh` checks the answer. A copy that was kept before the upgrade can need one last reload.
+
+## A decision is answered where its text is (2026-12-30)
+
+Three places opened one side panel for an open decision, also on the item page, where the plan was already on screen. The panel drew the
+plan in a second form, narrow and long. Now the item page has the answers in the status box and the texts in their step, and the list offers
+two ways: a dialog over the list, or the item page on that step. A window up to 900 px gets the page only.
+
+- **`useDecision` holds every check.** The page and the dialog draw it. A new screen that answers a decision must use it, or it can offer
+  Approve for a text it does not show.
+- **Approve needs the bound text on screen.** With another step open, the box shows a button to that step in its place. Reject stays.
+- **The plan is no longer shown in full at once.** It shows every title and one step, each text as it is stored. The warnings, the protected
+  paths and what a person must do are always on screen. The operator chose this on 2026-12-30.
+- **On the page the form outlives its decision.** An answered gate is locked until the item is read again, and the next decision opens by
+  itself. One that is replaced while a person reads it still asks for a separate review.
+
+An address with `?decide=1` on the item page opens the step that waits. No setting, no migration, and no change of the server.

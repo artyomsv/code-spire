@@ -40,6 +40,7 @@ interface DetailProps extends ResultProps {
   number: number;
   /** The reader opened a text of this step, so a live update must not move them to another one. */
   keep: () => void;
+  isDecision: boolean;
 }
 
 interface TabsProps {
@@ -66,7 +67,7 @@ function StepTabs({ id, tab, choose }: TabsProps) {
 }
 
 /** One step in three tabs. */
-function StepDetail({ step, number, row, state, isKnown, keep }: DetailProps) {
+function StepDetail({ step, number, row, state, isKnown, keep, isDecision }: DetailProps) {
   const id = useId();
   const [tab, setTab] = useState<TabId>('done');
   function choose(next: TabId) {
@@ -77,8 +78,8 @@ function StepDetail({ step, number, row, state, isKnown, keep }: DetailProps) {
     <h4>{step.title}</h4>
     <StepTabs id={id} tab={tab} choose={choose} />
     <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`} onClickCapture={keep}>
-      {tab === 'done' && <StepText text={step.doneWhen} label={`Step ${number} done when`} proof={state === 'passed' ? 'passed' : 'open'} />}
-      {tab === 'instructions' && <StepText text={step.instruction} label={`Step ${number} instructions`} />}
+      {tab === 'done' && <StepText text={step.doneWhen} label={`Step ${number} done when`} isDecision={isDecision} proof={state === 'passed' ? 'passed' : 'open'} />}
+      {tab === 'instructions' && <StepText text={step.instruction} label={`Step ${number} instructions`} isDecision={isDecision} />}
       {tab === 'result' && <BuildResult row={row} state={state} isKnown={isKnown} />}
     </div>
   </section>;
@@ -106,10 +107,12 @@ interface Props {
   problem?: string | null;
   /** The item's work waits in the line for a build slot, so the step it stands at does not run. */
   isWaiting?: boolean;
+  /** The plan is being approved, so each text opens as it is stored. */
+  isDecision?: boolean;
 }
 
 /** The plan as a list with one step open beside it: the one that runs or failed, else the first, until a person picks another. */
-export default function PlanSteps({ steps, rows, problem = null, isWaiting = false }: Props) {
+export default function PlanSteps({ steps, rows, problem = null, isWaiting = false, isDecision = false }: Props) {
   const [picked, setPicked] = useState<string | null>(null);
   const rowOf = (index: number) => rows.find(row => row.index === index);
   const current = steps.findIndex((_, index) => ['building', 'verifying', 'failed', 'refused'].includes(rowOf(index)?.state ?? ''));
@@ -128,7 +131,7 @@ export default function PlanSteps({ steps, rows, problem = null, isWaiting = fal
           isOpen={index === open} pick={() => setPicked(step.id)} />)}
       </ol>
       <StepDetail key={steps[open].id} step={steps[open]} number={open + 1} row={rowOf(open)} state={stateOf(open)}
-        isKnown={problem === null} keep={() => setPicked(steps[open].id)} />
+        isKnown={problem === null} keep={() => setPicked(steps[open].id)} isDecision={isDecision} />
     </div>
   </>;
 }

@@ -10,10 +10,14 @@ import WorkItems from './WorkItems';
 import WorkItemDetail from './WorkItemDetail';
 import { queryWrapper } from '../../test/queryWrapper';
 import { FakeSocket } from '../../test/fakeSocket';
+import { openWideWindow } from '../../test/wideWindow';
 import { SIGNED_IN, item, listOf, mockListReads, showList } from '../../test/workItemsList';
 
-// A decision replaced while the operator reads it: the list's panel and the item's history.
-beforeEach(mockListReads);
+// A decision replaced while the operator reads it: the list's dialog and the item's history.
+beforeEach(() => {
+  mockListReads();
+  openWideWindow();
+});
 
 const BINDING = 'TEST-binding';
 function detail(): Detail {
@@ -81,23 +85,37 @@ it('shows the superseded reason in history alongside the current verify decision
       { sequence: 1, type: 'GATE_SUPERSEDED', reason: 'labels_changed_requires_new_decision', occurredAt: item().updatedAt },
       { sequence: 2, type: 'GATE_OPENED', reason: 'verify_unverified', occurredAt: item().updatedAt },
     ] });
+  vi.spyOn(approvalsApi, 'approvals').mockResolvedValue([{ ...openGate(), gate }]);
   showDetail();
-  expect(await screen.findByRole('button', { name: 'Review the verify decision' })).toBeEnabled();
+  expect(await screen.findByRole('button', { name: 'Stop' })).toBeEnabled();
   fireEvent.click(screen.getByText('Full history'));
   expect(screen.getByText(/GATE_SUPERSEDED/)).toHaveTextContent('labels or the people who applied them');
   expect(screen.queryByText(/Re-admit under current policy/)).toBeNull();
 });
 
 // A decision opens beside the list, from the row that needs it; approving never needs a second page.
-it('opens an open decision from its row in a side panel', async () => {
+it('offers an open decision from its row in a dialog and on the item page', async () => {
   const waiting = { ...item(), workflowStatus: 'waiting_approval', phase: 'plan', gate: { id: 'TEST-gate', version: 1, state: 'OPEN' as const, phase: 'plan', generation: 1,
     itemRevision: 1, policyRevision: 1, artifact: null, openedAt: '2026-09-13T12:00:00Z', expiresAt: '2999-01-01T00:00:00Z', resolver: null, channel: null, note: null } };
   vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [waiting], total: 1, offset: 0, limit: 50 });
   showList();
   expect(await screen.findByRole('link', { name: 'Review the plan decision' })).toHaveAttribute('href', '/work-items?filter=needs-you&decide=TEST-item-0');
+  expect(screen.getByRole('link', { name: 'Open the plan' })).toHaveAttribute('href', '/work-items/TEST-item-0?step=plan');
 });
 
-it('renders the decision panel named by the address', async () => {
+// A phone has no room for the dialog, so the address of one leads to the page; a window made narrow later keeps the note.
+it('opens the item page for a decision address in a narrow window', async () => {
+  vi.mocked(window.matchMedia).mockRestore();
+  vi.spyOn(auth, 'fetchMe').mockResolvedValue(SIGNED_IN);
+  vi.spyOn(api, 'getWorkItems').mockResolvedValue(listOf(item()));
+  render(<MemoryRouter initialEntries={['/work-items?decide=TEST-item-0']}><Routes>
+    <Route path="/work-items" element={<WorkItems />} />
+    <Route path="/work-items/:id" element={<p>TEST-item page</p>} />
+  </Routes></MemoryRouter>, { wrapper: queryWrapper() });
+  expect(await screen.findByText('TEST-item page')).toBeInTheDocument();
+});
+
+it('renders the decision named by the address', async () => {
   vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] });
   vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item()], total: 1, offset: 0, limit: 50 });
   vi.spyOn(api, 'getWorkItem').mockResolvedValue(detail());
@@ -133,7 +151,7 @@ it('reads an open decision again when its item changes', async () => {
   await waitFor(() => expect(api.getWorkItem).toHaveBeenCalledTimes(items + 1));
 });
 
-// The gate was answered on the tracker: the panel must stop offering an answer the server would refuse.
+// The gate was answered on the tracker: the dialog must stop offering an answer the server would refuse.
 it('hides Approve when a notice closes the decision elsewhere', async () => {
   vi.spyOn(api, 'getWorkItem').mockResolvedValue(waitingItem());
   let open = true;

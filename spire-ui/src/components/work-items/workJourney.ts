@@ -127,10 +127,23 @@ export function journeyCells(item: Pick<WorkItemRow, 'phase' | 'workflowStatus' 
   });
 }
 
+export interface ActionLink {
+  label: string;
+  to: string;
+}
+
 export interface NextAction {
   label: string;
   /** A route inside the dashboard. */
   to: string;
+  /** The same decision on the item page, for a person who wants the whole item beside it. */
+  page?: ActionLink;
+}
+
+/** An item's page, open on the step whose decision waits. */
+export function decisionPage(id: string, phase: string): ActionLink {
+  const label = phase === 'plan' ? 'Open the plan' : phase === 'spec' ? 'Open the specification' : 'Open the item';
+  return { label, to: `/work-items/${encodeURIComponent(id)}?step=${encodeURIComponent(phase)}` };
 }
 
 /** The factory writes these drafts itself (M4 slice 3), so they ask a person for nothing until a try has failed. */
@@ -141,7 +154,7 @@ const PREPARATION_REASONS = new Set(['specification_required', 'artifacts_change
 
 /**
  * The one thing a person can do next, or null when the item waits on nobody. An open decision opens
- * in the side panel of the list itself, so approving never needs a second page; the list behind it keeps `repo` and the
+ * in a dialog over the list itself, so approving never needs a second page; the list behind it keeps `repo` and the
  * search `q`.
  */
 export function nextAction(item: WorkItemRow, repo = '', q = ''): NextAction | null {
@@ -151,7 +164,7 @@ export function nextAction(item: WorkItemRow, repo = '', q = ''): NextAction | n
     const params = new URLSearchParams({ filter: 'needs-you', decide: item.id });
     if (repo) params.set('repo', repo);
     if (q) params.set('q', q);
-    return { label: `Review the ${item.gate.phase} decision`, to: `/work-items?${params}` };
+    return { label: `Review the ${item.gate.phase} decision`, to: `/work-items?${params}`, page: decisionPage(item.id, item.gate.phase) };
   }
   // Unknown usage is a missing price or a missing measurement; the row cannot tell which, so it sends
   // the reader to the item, whose build step links the run and the model prices.

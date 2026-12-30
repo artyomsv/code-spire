@@ -2,20 +2,25 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import * as api from '../../api';
 import * as auth from '../../auth';
-import { showDetail, deferred, SIGNED_IN, waitingItem } from './workItemTestFixture';
+import * as approvalsApi from './approvalsApi';
+import * as preparationApi from './workPreparationApi';
+import { BINDING, showDetail, deferred, openGate, SIGNED_IN, waitingItem } from './workItemTestFixture';
 
 it('locks the plan decision while Stop is pending even when a live read changes the revision', async () => {
   const request = deferred<api.WorkItemOutcome>();
   vi.spyOn(api, 'stopLand').mockReturnValue(request.promise);
   vi.spyOn(auth, 'fetchMe').mockResolvedValue(SIGNED_IN);
   const current = vi.spyOn(api, 'getWorkItem').mockResolvedValue(waitingItem());
+  vi.spyOn(approvalsApi, 'approvals').mockResolvedValue([openGate()]);
+  vi.spyOn(preparationApi, 'preparationEvidence').mockResolvedValue({ reason: null, detail: null, specification: 'TEST-specification', instruction: 'TEST-step', binding: BINDING });
   showDetail();
   fireEvent.change(await screen.findByRole('textbox', { name: 'Stop note' }), { target: { value: 'TEST-manual delivery' } });
-  const decision = { name: 'Review the plan decision' };
-  expect(screen.getByRole('button', decision)).toBeEnabled();
+  const decision = { name: 'Approve' };
+  await waitFor(() => expect(screen.getByRole('button', decision)).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Stop work item' }));
   fireEvent.click(screen.getByRole('button', { name: 'Confirm stop' }));
   await waitFor(() => expect(screen.getByRole('button', decision)).toBeDisabled());
+  expect(screen.getByRole('button', { name: 'Reject' })).toBeDisabled();
   current.mockResolvedValue({ ...waitingItem(), revision: 2 });
   fireEvent.click(screen.getByRole('button', { name: 'Refresh workflow' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

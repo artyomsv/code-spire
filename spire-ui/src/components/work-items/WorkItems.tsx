@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router';
+import { Navigate, useSearchParams } from 'react-router';
 import { ListTodo } from 'lucide-react';
 import { getWorkItems, type WorkItemPage, type WorkWorkflowStatus } from '../../api';
 import { canAdminister } from '../../auth';
 import { formatEventTime } from '../../format';
 import { useMe } from '../../hooks/useMe';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { PAGE_SIZE, useListParams, type ListParams } from '../../hooks/useListParams';
 import Pager from '../Pager';
 import { fetchWorkSources, rescanWorkSource } from './workSourcesApi';
@@ -18,7 +19,8 @@ import { workKeys } from './workQueries';
 import BuildSlots from './BuildSlots';
 import WorkItemFilters from './WorkItemFilters';
 import WorkItemTable from './WorkItemTable';
-import DecisionPanel from './DecisionPanel';
+import DecisionDialog from './DecisionDialog';
+import { HAS_ROOM_FOR_DIALOG } from './NextActionLinks';
 import PastDecisions from './PastDecisions';
 
 // Re-exported so the screens that already import it from here keep one import path.
@@ -175,9 +177,26 @@ function WorkResults({ list, page, loading, outdated, error, onRetry }: ResultsP
   </>;
 }
 
+interface ListDecisionProps {
+  itemId: string;
+  onClose: () => void;
+  onDecided: (notice: string) => void;
+}
+
+/**
+ * The decision the address names. The width is read once: a window that gets narrow later must not close the dialog
+ * under a note that is being written.
+ */
+function ListDecision({ itemId, onClose, onDecided }: ListDecisionProps) {
+  const hasRoom = useMediaQuery(HAS_ROOM_FOR_DIALOG);
+  const [isDialog] = useState(hasRoom);
+  if (!isDialog) return <Navigate replace to={`/work-items/${encodeURIComponent(itemId)}`} />;
+  return <DecisionDialog itemId={itemId} onClose={onClose} onDecided={onDecided} />;
+}
+
 export default function WorkItems() {
   const [params, setParams] = useSearchParams();
-  // A new filter closes the decision panel and past decisions, as it always did; a search leaves them open.
+  // A new filter closes the decision and past decisions, as it always did; a search leaves them open.
   const list = useListParams({ filters: FILTER_IDS, fallback: 'all', resetKeys: ['decide', 'history'] });
   const query = useWorkItemPage(list);
   const refresh = useRefresh();
@@ -190,7 +209,7 @@ export default function WorkItems() {
     <WorkItemFilters list={list} page={page} />
     <WorkResults list={list} page={page} loading={query.isFetching} outdated={query.isPlaceholderData} error={query.error}
       onRetry={() => void query.refetch()} />
-    {deciding && <DecisionPanel key={deciding} itemId={deciding} title={null} onClose={() => without('decide')}
+    {deciding && <ListDecision key={deciding} itemId={deciding} onClose={() => without('decide')}
       onDecided={message => { refresh.setNotice(message); without('decide'); }} />}
     {params.get('history') && <PastDecisions onClose={() => without('history')} />}
   </div></section>;

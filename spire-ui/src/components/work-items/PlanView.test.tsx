@@ -15,6 +15,9 @@ const plan = (title: string): WrittenPlan => ({
 
 afterEach(cleanup);
 
+const only = (instruction: string): WrittenPlan => ({ ...plan('TEST'), steps: [{ id: 'TEST-s1', title: 'TEST-title', instruction, doneWhen: 'TEST-done' }] });
+const openInstructions = () => fireEvent.click(screen.getByRole('tab', { name: 'Instructions' }));
+
 it('keeps manual actions separate from the executable count and renders them as text', () => {
   const action = 'Require individual jobs in the ruleset and check a fresh PR <b>TEST</b>';
   const { container } = render(<PlanView plan={{ ...plan('TEST-step-1'), operatorActions: [action] }} />);
@@ -41,18 +44,19 @@ it('shows the server findings and clears warnings on a revised four-step plan wi
 });
 
 it('folds nothing, and shows a long instruction in full', () => {
-  const steps = [{ id: 'TEST-s1', title: 'TEST-title', instruction: 'TEST one. Then `a. B` two.', doneWhen: 'TEST-done' }];
-  const { container } = render(<PlanView plan={{ ...plan('TEST'), steps }} />);
+  const instruction = 'TEST one. Then `a. B` two.';
+  const { container } = render(<PlanView plan={only(instruction)} />);
   expect(container.querySelector('details')).toBeNull();
-  expect(screen.queryByRole('tab')).toBeNull();
-  expect(screen.getByLabelText('Step TEST-s1 instruction').textContent).toBe(steps[0].instruction);
+  openInstructions();
+  expect(screen.getByLabelText('Step 1 instructions').textContent).toBe(instruction);
   fireEvent.click(screen.getByRole('button', { name: 'Show formatted' }));
-  expect(screen.getByLabelText('Step TEST-s1 instruction')).toHaveTextContent('TEST one.Then a. B two.');
+  expect(screen.getByLabelText('Step 1 instructions')).toHaveTextContent('TEST one.Then a. B two.');
 });
 
 it.each(LOSSY_TEXTS)('opens on each character of an instruction: %s', instruction => {
-  render(<PlanView plan={{ ...plan('TEST'), steps: [{ id: 'TEST-s1', title: 'TEST-title', instruction, doneWhen: 'TEST-done' }] }} />);
-  expect(screen.getByLabelText('Step TEST-s1 instruction').textContent).toBe(instruction);
+  render(<PlanView plan={only(instruction)} />);
+  openInstructions();
+  expect(screen.getByLabelText('Step 1 instructions').textContent).toBe(instruction);
 });
 
 it('names what a person must do', () => {
@@ -67,9 +71,11 @@ it('lists numbered titles, the instruction each build is given, and done-when li
   const steps = within(list).getAllByRole('listitem');
   expect(steps).toHaveLength(2);
   expect(steps[0]).toHaveTextContent('TEST-step-1');
-  expect(steps[0]).toHaveTextContent('Done when: TEST-done-1');
-  expect(within(steps[0]).getByLabelText('Step TEST-s1 instruction')).toHaveTextContent('TEST-instruction-1');
-  expect(steps[1]).toHaveTextContent('Done when: TEST-done-2');
+  expect(screen.getByLabelText('Step 1 done when').textContent).toBe('TEST-done-1');
+  openInstructions();
+  expect(screen.getByLabelText('Step 1 instructions').textContent).toBe('TEST-instruction-1');
+  fireEvent.click(within(steps[1]).getByRole('button'));
+  expect(screen.getByLabelText('Step 2 done when').textContent).toBe('TEST-done-2');
   expect(screen.getByText(DIGEST.slice(0, 12), { exact: false })).toBeInTheDocument();
 });
 
@@ -97,8 +103,8 @@ it('says what happens to a build when the setup has no check commands', () => {
 });
 
 it('writes out where a link in an instruction goes', () => {
-  const steps = [{ id: 'TEST-s1', title: 'TEST-title', instruction: 'Read [the docs](https://example.test/a)', doneWhen: 'TEST-done' }];
-  render(<PlanView plan={{ ...plan('TEST'), steps }} />);
+  render(<PlanView plan={only('Read [the docs](https://example.test/a)')} />);
+  openInstructions();
   fireEvent.click(screen.getByRole('button', { name: 'Show formatted' }));
-  expect(screen.getByLabelText('Step TEST-s1 instruction')).toHaveTextContent('Read the docs (https://example.test/a)');
+  expect(screen.getByLabelText('Step 1 instructions')).toHaveTextContent('Read the docs (https://example.test/a)');
 });

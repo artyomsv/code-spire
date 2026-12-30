@@ -5,7 +5,7 @@ import * as gateway from '../../api';
 import * as auth from '../../auth';
 import * as api from './approvalsApi';
 import * as draft from './workDraftApi';
-import DecisionPanel from './DecisionPanel';
+import DecisionDialog from './DecisionDialog';
 import { queryWrapper } from '../../test/queryWrapper';
 
 const digest = 'd'.repeat(64);
@@ -29,7 +29,7 @@ function show(phase: 'spec' | 'plan', setupChanged: boolean) {
   vi.spyOn(api, 'approvals').mockResolvedValue([{ workItemId: 'TEST-item', issueKey: 'TEST-42', trackerCommand: '/approve TEST-gate 2 TEST-artifact', gate: { ...gate, phase } }]);
   vi.spyOn(gateway, 'getWorkItem').mockResolvedValue({ ...item, phase, gate: { ...gate, phase } });
   vi.spyOn(draft, 'workDraft').mockResolvedValue(written(setupChanged));
-  render(<MemoryRouter><DecisionPanel itemId="TEST-item" title="TEST-ticket" onClose={vi.fn()} onDecided={vi.fn()} /></MemoryRouter>, { wrapper: queryWrapper() });
+  render(<MemoryRouter><DecisionDialog itemId="TEST-item" onClose={vi.fn()} onDecided={vi.fn()} /></MemoryRouter>, { wrapper: queryWrapper() });
 }
 
 // Approving binds the setup the draft was made for, so the settings saved since must not be shown as what is approved.

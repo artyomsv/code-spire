@@ -7,7 +7,7 @@ import * as auth from '../../auth';
 import * as api from './approvalsApi';
 import * as preparation from './workPreparationApi';
 import * as draft from './workDraftApi';
-import DecisionPanel from './DecisionPanel';
+import DecisionDialog from './DecisionDialog';
 import PastDecisions from './PastDecisions';
 import { evidence, failedItem, item, resultGateRow, row } from '../../test/decisionPanelFixture';
 import { workKeys } from './workQueries';
@@ -31,7 +31,7 @@ async function approvable() {
   await waitFor(() => expect(button).toBeEnabled());
   return button;
 }
-function show() { return render(<MemoryRouter><DecisionPanel itemId="TEST-item" title="TEST-ticket title" onClose={vi.fn()} onDecided={decided} /></MemoryRouter>, { wrapper: queryWrapper() }); }
+function show() { return render(<MemoryRouter><DecisionDialog itemId="TEST-item" onClose={vi.fn()} onDecided={decided} /></MemoryRouter>, { wrapper: queryWrapper() }); }
 
 // How it pays is part of what the gate binds, and which text is which was not said (feedback, 2026-09-27).
 it('shows how the build pays and labels the specification and the plan', async () => {
@@ -44,6 +44,7 @@ it('shows how the build pays and labels the specification and the plan', async (
 
 // The old card showed a digest and a generation number. An approver has to see what they approve.
 it('shows what the gate binds before offering an answer', async () => {
+  vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, title: 'TEST-ticket title' });
   show();
   expect(await screen.findByText('TEST-the one step')).toBeInTheDocument();
   expect(screen.getByText('TEST-specification text')).toBeInTheDocument();
@@ -354,6 +355,17 @@ it('Revise needs a note and hides after three', async () => {
   expect(screen.queryByRole('button', { name: 'Revise with a note' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
 });
+it('offers the item page on the step that waits, and closes only on request', async () => {
+  const onClose = vi.fn();
+  render(<MemoryRouter><DecisionDialog itemId="TEST-item" onClose={onClose} onDecided={decided} /></MemoryRouter>, { wrapper: queryWrapper() });
+  await approvable();
+  expect(screen.getByRole('link', { name: 'Open the plan' })).toHaveAttribute('href', '/work-items/TEST-item?step=plan');
+  // A click beside the dialog would throw away a note.
+  fireEvent.click(screen.getByRole('dialog').parentElement!);
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
 it('offers no Revise on a permission decision', async () => {
   show();
   await approvable();
@@ -366,7 +378,7 @@ it('shares the item read with the screen behind it', async () => {
   const client = createQueryClient();
   client.setQueryData(workKeys.item('TEST-item'), item);
   render(<QueryClientProvider client={client}><MemoryRouter>
-    <DecisionPanel itemId="TEST-item" title="TEST-ticket title" onClose={vi.fn()} onDecided={decided} /></MemoryRouter></QueryClientProvider>);
+    <DecisionDialog itemId="TEST-item" onClose={vi.fn()} onDecided={decided} /></MemoryRouter></QueryClientProvider>);
   expect(await screen.findByRole('dialog', { name: 'Approve the plan' })).toBeInTheDocument();
 });
 
@@ -380,7 +392,7 @@ it('offers no answer until the item names the same gate as the decision', async 
   const client = createQueryClient();
   client.setQueryData(workKeys.item('TEST-item'), failedItem);
   render(<QueryClientProvider client={client}><MemoryRouter>
-    <DecisionPanel itemId="TEST-item" title="TEST-ticket title" onClose={vi.fn()} onDecided={decided} /></MemoryRouter></QueryClientProvider>);
+    <DecisionDialog itemId="TEST-item" onClose={vi.fn()} onDecided={decided} /></MemoryRouter></QueryClientProvider>);
   expect(await screen.findByText(/read at different moments/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Retry build' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();

@@ -1,6 +1,6 @@
 # Decide where the plan is
 
-Status: waits for the operator's approval.
+Status: approved by the operator on 2026-12-30.
 
 ## Why
 

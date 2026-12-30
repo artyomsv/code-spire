@@ -1,45 +1,23 @@
-import SidePanel from '../SidePanel';
+import type { Decision, DecisionProps } from './useDecision';
 
-const UNCONFIRMED = 'Could not confirm the current decision. Close the panel and open it again.';
+/** Whether the decision on screen ended while a person read it, so that nothing of it may be answered. */
+export const isDecisionOver = (decision: Decision) => decision.closed || decision.replacement !== null;
 
-interface ClosedProps {
-  error: string;
-  /** A read or an answer is still out, so a replacement may yet arrive. */
-  checking: boolean;
-  busy: boolean;
-  onClose: () => void;
-}
-
-/** The decision this panel showed was answered, expired or replaced, and no replacement is known yet. */
-export function DecisionClosed({ error, checking, busy, onClose }: ClosedProps) {
-  return <SidePanel title="Decision closed" busy={busy} onClose={onClose}
-    actions={<button className="btn-ghost" type="button" disabled={busy} onClick={onClose}>Close</button>}>
-    <p className="prov-error" role="alert">{error}</p>
-    <p className="prov-note">{checking ? 'Checking for a new decision…' : UNCONFIRMED}</p>
-  </SidePanel>;
-}
-
-interface ReplacedProps {
-  phase: string;
-  title: string | null;
-  error: string;
-  readFailed: boolean;
-  reading: boolean;
-  busy: boolean;
-  onReview: () => void;
-  onClose: () => void;
-}
-
-/** A new decision replaced the one on screen. It opens only on request, with an empty form. */
-export function DecisionReplaced({ phase, title, error, readFailed, reading, busy, onReview, onClose }: ReplacedProps) {
-  return <SidePanel title="Decision replaced" subtitle={title} busy={busy} onClose={onClose}
-    actions={<>
-      {!readFailed && <button className="btn" type="button" disabled={busy || reading} onClick={onReview}>
-        Review the new {phase} decision</button>}
-      <button className="btn-ghost" type="button" disabled={busy} onClick={onClose}>Close</button>
-    </>}>
+/**
+ * The decision on screen was answered, expired or replaced. A new one opens only on request, with an empty form: nobody
+ * may answer a question that changed under their hand.
+ */
+export default function DecisionReplaced({ decision }: DecisionProps) {
+  const { closed, replacement, error, readError, reading, answering, reviewReplacement } = decision;
+  const unconfirmed = 'Could not confirm the current decision. Load this page again.';
+  return <>
     {error && <p className="prov-error" role="alert">{error}</p>}
-    <p className="prov-note">{readFailed ? UNCONFIRMED
-      : 'A new decision is available. Review it separately. Your previous answer does not carry over.'}</p>
-  </SidePanel>;
+    {closed && <p className="prov-note">{reading || answering !== null ? 'Checking for a new decision…' : unconfirmed}</p>}
+    {!closed && replacement && <>
+      <p className="prov-note">{readError ? unconfirmed
+        : 'A new decision is available. Review it separately. Your previous answer does not carry over.'}</p>
+      {!readError && <div className="prov-actions"><button className="btn sm" type="button" disabled={answering !== null || reading} onClick={reviewReplacement}>
+        Review the new {replacement.phase} decision</button></div>}
+    </>}
+  </>;
 }

@@ -66,23 +66,29 @@ it('keeps a chosen step when a live update moves the item', async () => {
   expect(openSteps()).toEqual(['Step 3: Plan']);
 });
 
-it('shows why the item waits and the decision button with another step open', async () => {
+it('shows why the item waits and the way to the plan with another step open', async () => {
   await show({ ...waitingItem(), reason: 'approval_required' }, '?step=intake');
   expect(openSteps()).toEqual(['Step 1: Picked up']);
   const box = within(screen.getByRole('region', { name: 'Where it stands' }));
-  expect(box.getByRole('button', { name: 'Review the plan decision' })).toBeInTheDocument();
+  expect(await box.findByRole('button', { name: 'Show the plan' })).toBeInTheDocument();
   expect(box.getByText('An operator decision is required before this phase can start.')).toBeInTheDocument();
 });
 
 it('keeps the step when a panel opens and closes', async () => {
-  await show(waitingItem(), '?step=build');
-  fireEvent.click(screen.getByRole('button', { name: 'Review the plan decision' }));
+  await show({ ...detail(), reason: 'specification_required' }, '?step=build');
+  fireEvent.click(await screen.findByRole('button', { name: 'Prepare the task' }));
   const panel = await screen.findByRole('dialog');
-  expect(screen.getByTestId('search')).toHaveTextContent('?step=build&decide=1');
+  expect(screen.getByTestId('search')).toHaveTextContent('?step=build&prepare=1');
   await act(async () => {});
   fireEvent.click(within(panel).getAllByRole('button', { name: 'Close' })[0]);
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(screen.getByTestId('search').textContent).toBe('?step=build');
+});
+
+it('opens the step that waits for an old decision address', async () => {
+  await show(waitingItem(), '?step=build&decide=1');
+  await waitFor(() => expect(openSteps()).toEqual(['Step 3: Plan']));
+  expect(screen.getByTestId('search').textContent).toBe('');
 });
 
 it('says who decides a step that has not started', async () => {
