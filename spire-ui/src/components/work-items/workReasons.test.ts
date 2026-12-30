@@ -139,7 +139,8 @@ describe('every land reason (M4 land)', () => {
     expect(workReason('review_fix_checks_unlocated')).toContain('Access is not the problem');
     expect(workReason('review_fix_checks_rerun_refused')).toContain('Actions: Read and write');
     expect(workReason('review_fix_checks_not_restarted')).toContain('Automatic restart');
-    expect(workReason('review_checks_run_again')).toContain('again');
+    expect(workReason('review_checks_run_again')).toContain('at most one automatic rerun per pull request head');
+    expect(workReason('review_fix_checks_rerun_refused')).not.toContain('no failed check');
     expect(workReason('review_fix_checks_left')).toContain('Nothing was pushed');
     expect(workReason('review_fix_checks_unreported')).toContain('Nothing was pushed');
     expect([...REVIEW_FIX_HANDOFF_REASONS].sort()).toEqual([...contract].sort());
