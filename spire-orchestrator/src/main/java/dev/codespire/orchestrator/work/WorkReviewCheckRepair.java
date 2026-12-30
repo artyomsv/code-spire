@@ -15,16 +15,15 @@ record WorkReviewCheckRepair(String reviewId, WorkReviewChecks.Evidence evidence
     /** Whether the head has room: yes; no, a Recheck may not replace its round; no, it had its round; no, one merged this base commit. */
     enum Place { FREE, HELD, MADE, TRIED }
 
-<<<<<<< HEAD
     /** A complete read with no located work. A conflict or a related code clue still needs its repair. */
     boolean externalOnly() {
         return base == null && cause == Cause.CHECKS_FAILED && evidence.outcome() == WorkReviewChecks.Outcome.UNLOCATED
                 && !evidence.retryable() && !evidence.targets().isEmpty()
                 && evidence.targets().stream().allMatch(target -> target.cause().external());
-=======
+    }
+
     boolean conflicts() {
         return WorkReviewFixRows.conflicts(base);
->>>>>>> spire-base-2860d2292b24430562032cbee1fee33d33801590
     }
 
     boolean checksLocated() {

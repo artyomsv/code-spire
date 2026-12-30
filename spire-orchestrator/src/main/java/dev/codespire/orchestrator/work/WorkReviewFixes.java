@@ -122,13 +122,9 @@ public class WorkReviewFixes {
 
     /** Only a repair of the same checks asks {@code replace}: it protects against a second build for them, not for a conflict. */
     private WorkReviewCheckRepair.Place place(Connection c, List<EventEnvelope> history, WorkReviewCheckRepair repair) throws SQLException {
-<<<<<<< HEAD
         // An infrastructure failure alone must never release or replace a held build.
         if (repair.externalOnly()) return WorkReviewCheckRepair.Place.HELD;
-        if (repair.base() == null && !recheck.replace(c, history, repair)) return WorkReviewCheckRepair.Place.HELD;
-=======
         if (!repair.conflicts() && !recheck.replace(c, history, repair)) return WorkReviewCheckRepair.Place.HELD;
->>>>>>> spire-base-2860d2292b24430562032cbee1fee33d33801590
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
         String head = item.progress().execution().head();
         WorkReviewFixHeads.release(c, item, head);

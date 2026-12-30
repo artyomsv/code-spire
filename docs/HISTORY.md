@@ -6324,7 +6324,6 @@ failure and see when to re-admit or stop. V213 sends change notices for dispatch
 attempt state so an open page follows the same snapshot without polling. Older results
 keep their recorded outcome even when the cause was never stored.
 
-<<<<<<< HEAD
 ## One automatic rerun round per pull request head (2026-12-30)
 
 V215 keeps an item's automatic rerun limit across review attempts, including Recheck. V200 rows survive the upgrade.
@@ -6372,7 +6371,7 @@ The page now identifies checks awaiting human input even when no repair started.
 keeps its outstanding checks on the reviewed commit and shows when a push awaits fresh CI and review.
 The page matches live waits to the item's event sequence. Withheld names and older records keep
 numbered identifiers. Check reports and raw diagnostics stay private.
-=======
+
 ## Automatic review repairs migration collisions reported by commit status (2026-12-30)
 
 The GitHub review rollup used to discard the explanation that REST returned for a failed commit status.
@@ -6400,4 +6399,3 @@ The repaired commit goes through checks and review on the same pull request. A c
 arrive before checks finish, so a worker checks the live head and counted results again before
 opening a fresh land gate. A late failure returns to repair or hand-off. The old gate cannot approve that commit. Live verification is pending
 under “The order of database migrations” in `UNVERIFIED.md`.
->>>>>>> spire-base-2860d2292b24430562032cbee1fee33d33801590

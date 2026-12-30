@@ -54,7 +54,7 @@ public class WorkReviewChecks {
 
     static boolean readable(List<FailedCheck> failed) {
         return !failed.isEmpty() && failed.size() < dev.codespire.contract.port.PullRequestLander.MAX_FAILED_CHECKS
-                && failed.stream().allMatch(check -> !check.name().isBlank() && !check.conclusion().isBlank()
+                && failed.stream().allMatch(check -> (check.commitStatus() || !check.name().isBlank()) && !check.conclusion().isBlank()
                         && !"completed".equals(check.conclusion()));
     }
 

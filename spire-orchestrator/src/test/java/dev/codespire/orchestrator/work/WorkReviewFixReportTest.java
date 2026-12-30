@@ -53,7 +53,8 @@ class WorkReviewFixReportTest {
         for (Stored batch : List.of(checks(TEST, check(2, null)), checks(TEST, check(2, UNKNOWN)),
                 checks(check(1, TIME_LIMIT), DOWNLOAD), checks(check(1, UNKNOWN), DOWNLOAD),
                 checks(TEST, check(1, RUNNER_LOST)), checks(TEST, check(3, TIME_LIMIT)),
-                new Stored("old", MIXED.targets(), "checks", new WorkReviewFixRows.Base("main", "tip")),
+                new Stored("old", MIXED.targets(), "checks", new WorkReviewFixRows.Base("main", "tip", true)),
+                new Stored("old", MIXED.targets(), "checks", new WorkReviewFixRows.Base("main", "tip", false)),
                 new Stored("old", MIXED.targets(), "conflict", null)))
             assertNotNull(WorkReviewFixReport.of(batch, "old", ready(LEFT)).reason());
     }

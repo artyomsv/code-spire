@@ -1285,19 +1285,13 @@ For a repair with located work, the same cumulative limits apply as for findings
 handed round names the exhausted policy limit in `note`. Recheck preserves the limit
 hand-off in history. Neither outcome dispatches a run or charges the skipped review.
 
-<<<<<<< HEAD
 **Checks run again first** (artyomsv/code-spire#788). For an automatic skip on an open, current head without a conflict,
 the factory offers the settled red gate one rerun before reading repair logs, even for a located test or source failure.
-It uses every failure the gate counted, including summaries. The saved setting can ask for required checks while the gate counts
+It uses every failed job the gate counted, including summaries. The saved setting can ask for required checks while the gate counts
 all checks when the branch requires none. Dispatch rechecks both scopes. The factory requests failed jobs once per distinct
 workflow run. If reruns are disabled, unsupported or impossible, diagnostics decide between repair and hand-off as before.
 `CheckReruns.possible` says
-whether it can: every failed check is known, each is a job of the forge's own CI that failed or ran out of time, and its run ended the
-=======
-**Checks run again first** (artyomsv/code-spire#788). When a skipped review has no usable repair evidence and
-nothing conflicts, the factory tries to run failed jobs again before it hands the item over (`WorkCheckReruns`). `CheckReruns.possible` says
 whether it can: every submitted job is known, each is a job of the forge's own CI that failed or ran out of time, and its run ended the
->>>>>>> spire-base-2860d2292b24430562032cbee1fee33d33801590
 same way (never cancelled) with that job in its newest attempt. No job of the run may be cancelled, also one that the review does not
 wait for, because the forge starts what depends on a failed job too. A run with jobs at work is waited for. Each try is a row of
 `work_check_rerun`, written under the item lock; the item then waits at `review_checks_run_again` (one `REVIEW_WAITING` event, and no

@@ -37,7 +37,6 @@ class WorkReviewCheckHandoffIT extends WorkReviewFixFixture {
         });
     }
 
-<<<<<<< HEAD
     @Test void anUnknownCheckPreventsAnExternalOnlyDecisionAndKeepsTheLogNotice() throws Exception {
         String id = delivered(61);
         var external = new WorkReviewFixPrompt.Target(1, "check:1", "BLOCKER", CheckDiagnostics.UNNAMED,
@@ -54,7 +53,8 @@ class WorkReviewCheckHandoffIT extends WorkReviewFixFixture {
         handedAtReview(id, "review_fix_checks_insufficient", HEAD);
         assertEquals(logs, fixResource.get(id).logNotice());
         assertTrue(fixResource.get(id).rounds().isEmpty());
-=======
+    }
+
     @Test void cleanPinReachesTheWorkspaceWithOnlyTheCheckTarget() throws Exception {
         String id = delivered(61);
         decide(id, READY, CLEAN);
@@ -86,7 +86,6 @@ class WorkReviewCheckHandoffIT extends WorkReviewFixFixture {
         repairsUsed(id, WorkProgress.REPAIRS_PER_ITEM);
         decide(id, READY, CLEAN);
         handedAtReview(id, "review_fix_item_limit_reached", HEAD);
->>>>>>> spire-base-2860d2292b24430562032cbee1fee33d33801590
     }
 
     @Test void checksThatNameNoPlaceAreToldApartFromChecksThatCannotBeRead() throws Exception {
