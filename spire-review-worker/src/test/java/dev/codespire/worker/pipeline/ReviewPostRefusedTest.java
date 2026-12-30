@@ -33,9 +33,35 @@ class ReviewPostRefusedTest {
     }
 
     @Test
+    void shorterRetryAfterCannotHideTheSpentWindowReset() {
+        long reset = Instant.now().getEpochSecond() + 3600;
+        GitHubApiException refusal = HttpRateLimit.mark(new GitHubApiException(403, "POST", "/reviews", "TEST", true, 90),
+                new Response(Map.of("Retry-After", List.of("90"), "x-ratelimit-remaining", List.of("0"),
+                        "x-ratelimit-reset", List.of(Long.toString(reset)))));
+        assertTrue(ReviewPostRefused.delay(refusal) > 3500);
+    }
+
+    @Test
     void aRefusalThatWasNotMarkedKeepsItsOwnSeconds() {
         assertEquals(90, new ReviewPostRefused(new GitHubApiException(403, "POST", "/reviews", "TEST", true, 90)).retryAfterSeconds());
         assertNull(new ReviewPostRefused(new GitHubApiException(429, "POST", "/reviews")).retryAfterSeconds());
+    }
+
+    @Test
+    void boundedPostsHonorHttpDatesAndQuotaReset() {
+        Instant future = Instant.now().plusSeconds(7200);
+        String date = java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(
+                future.atZone(java.time.ZoneOffset.UTC));
+        for (Response response : List.of(new Response(Map.of("Retry-After", List.of(date))),
+                new Response(Map.of("x-ratelimit-remaining", List.of("0"),
+                        "x-ratelimit-reset", List.of(Long.toString(future.getEpochSecond())))))) {
+            GitHubApiException refusal = HttpRateLimit.mark(
+                    new GitHubApiException(403, "POST", "/reviews", "TEST", true, null), response);
+            dev.codespire.contract.command.ActionCommand.PostComments command =
+                    new dev.codespire.contract.command.ActionCommand.PostComments("review",
+                            new dev.codespire.contract.scm.RepoRef("owner", "repo"), 1, "head", null, null);
+            assertTrue(ReviewDelivery.postFailure(command, refusal).retryAfterSeconds() > 7100);
+        }
     }
 
     /** Only the status, the headers and the body are read. */

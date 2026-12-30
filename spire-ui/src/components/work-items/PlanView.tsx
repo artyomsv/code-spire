@@ -1,4 +1,4 @@
-import { UserRound } from 'lucide-react';
+import AttentionBox from '../AttentionBox';
 import ShortText from './ShortText';
 import StepText from './StepText';
 import { sentences } from './sentences';
@@ -11,13 +11,12 @@ export function PlanWarnings({ review }: { review: PlanReview }) {
     {review.noRetry && <p className="prov-error" role="alert">
       First attempts will use every remaining build run. No retry will be available.
     </p>}
-    {review.findings.length > 0 && <section aria-label="Protected paths">
-      <strong className="prov-error">Protected paths require manual review</strong>
-      <p className="prov-note">The factory cannot change these paths. Assign any required edits to a person before approving.</p>
+    {review.findings.length > 0 && <AttentionBox label="Protected paths" title="Protected paths require manual review"
+      summary="The factory cannot change these paths. Assign any required edits to a person before approving.">
       <ul>
         {review.findings.map(({ step, path }) => <li key={step + ':' + path}>Step {step} — <code>{path}</code></li>)}
       </ul>
-    </section>}
+    </AttentionBox>}
   </>;
 }
 
@@ -37,12 +36,11 @@ interface ActionsProps {
 /** What the factory will not do. It is the one part of a plan that asks something of the reader. */
 export function OperatorActions({ actions, isDecision = false, trackerUrl }: ActionsProps) {
   if (!actions?.length) return null;
-  return <section className="must-do" aria-label="You must do this">
-    <p className="must-head"><UserRound size={15} aria-hidden="true" /><strong>You must do this</strong> <span>The factory does not run these actions.</span></p>
+  return <AttentionBox label="You must do this" title="You must do this" note="The factory does not run these actions.">
     <ul aria-label="Operator actions">
       {actions.map((action, index) => isDecision ? <li key={index}>{action}</li> : <Action key={index} text={action} trackerUrl={trackerUrl} />)}
     </ul>
-  </section>;
+  </AttentionBox>;
 }
 
 interface Props {

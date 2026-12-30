@@ -420,7 +420,21 @@ public sealed interface ActionCommand {
                         List<FindingVerdict> verdicts, String priorSummaryRef,
                         int suppressedCount, ReviewVerdict assessment, ReviewVerdict verdict,
                         Boolean reviewerMayApprove, String runToken, Boolean verdictLabels,
-                        List<DecidedFinding> declined) implements ActionCommand {
+                        List<DecidedFinding> declined, int dispatchRevision) implements ActionCommand {
+        public PostComments(String reviewId, RepoRef repo, long prId, String commit,
+                        ReviewResult findings, String scmCredential,
+                        List<FindingVerdict> verdicts, String priorSummaryRef,
+                        int suppressedCount, ReviewVerdict assessment, ReviewVerdict verdict,
+                        Boolean reviewerMayApprove, String runToken, Boolean verdictLabels,
+                        List<DecidedFinding> declined) {
+            this(reviewId, repo, prId, commit, findings, scmCredential, verdicts, priorSummaryRef,
+                    suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels, declined, 0);
+        }
+
+        public PostComments withDispatchRevision(int revision) {
+            return new PostComments(reviewId, repo, prId, commit, findings, scmCredential, verdicts, priorSummaryRef,
+                    suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels, declined, revision);
+        }
 
         public PostComments {
             verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
@@ -444,7 +458,7 @@ public sealed interface ActionCommand {
         public PostComments withDeclined(List<DecidedFinding> replacement) {
             return new PostComments(reviewId, repo, prId, commit, findings, scmCredential, verdicts,
                     priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels,
-                    replacement);
+                    replacement, dispatchRevision);
         }
 
         public PostComments(String reviewId, RepoRef repo, long prId, String commit,
@@ -493,13 +507,13 @@ public sealed interface ActionCommand {
          */
         public PostComments withSuppressedCount(int replacement) {
             return new PostComments(reviewId, repo, prId, commit, findings, scmCredential, verdicts,
-                    priorSummaryRef, replacement, assessment, verdict, reviewerMayApprove, runToken, verdictLabels, declined);
+                    priorSummaryRef, replacement, assessment, verdict, reviewerMayApprove, runToken, verdictLabels, declined, dispatchRevision);
         }
 
         /** The orchestrator's decision (ADR-047 D4), enumerated once, next to the record. */
         public PostComments withVerdict(ReviewVerdict assessment, ReviewVerdict verdict, boolean reviewerMayApprove) {
             return new PostComments(reviewId, repo, prId, commit, findings, scmCredential, verdicts,
-                    priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels, declined);
+                    priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels, declined, dispatchRevision);
         }
 
         /**
@@ -510,13 +524,13 @@ public sealed interface ActionCommand {
          */
         public PostComments withRunToken(String runToken) {
             return new PostComments(reviewId, repo, prId, commit, findings, scmCredential, verdicts,
-                    priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels, declined);
+                    priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels, declined, dispatchRevision);
         }
 
         /** The repository's "Verdict labels" setting (V120), enumerated once, next to the record. */
         public PostComments withVerdictLabels(boolean replacement) {
             return new PostComments(reviewId, repo, prId, commit, findings, scmCredential, verdicts,
-                    priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, replacement, declined);
+                    priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, replacement, declined, dispatchRevision);
         }
 
         /**
@@ -526,7 +540,7 @@ public sealed interface ActionCommand {
         public PostComments withScmCredential(String replacement) {
             return new PostComments(reviewId, repo, prId, commit, findings, replacement, verdicts,
                     priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels,
-                    declined);
+                    declined, dispatchRevision);
         }
     }
 

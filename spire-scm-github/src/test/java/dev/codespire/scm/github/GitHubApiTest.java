@@ -1,18 +1,11 @@
 package dev.codespire.scm.github;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.github.tomakehurst.wiremock.WireMockServer;
-import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import dev.codespire.contract.scm.CommentRef;
 import dev.codespire.contract.scm.Diff;
 import dev.codespire.contract.scm.InlineAnchor;
-import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.scm.Side;
 import dev.codespire.contract.scm.ThreadRef;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
@@ -29,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** DiffSource + CommentSink against a WireMock GitHub (request shapes per SCM-MAPPING §GitHub). */
-class GitHubApiTest {
+class GitHubApiTest extends GitHubApiFixture {
 
     @Test void readsTheExactEncodedBranchHeadForResume() {
         server.stubFor(get(urlEqualTo("/repos/TEST-owner/TEST-repo/branches/TEST%2Fbranch")).willReturn(aResponse().withStatus(200).withBody("{\"name\":\"TEST/branch\",\"commit\":{\"sha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}}")));
@@ -42,52 +35,6 @@ class GitHubApiTest {
     @Test void malformedCommitCannotSupplyTheResumeHead() {
         server.stubFor(get(urlEqualTo("/repos/TEST-owner/TEST-repo/branches/TEST%2Fbranch")).willReturn(aResponse().withStatus(200).withBody("{\"name\":\"TEST/branch\",\"commit\":{\"sha\":\"TEST-not-a-commit\"}}")));
         assertThrows(IllegalStateException.class,()->diffSource.fetchBranchHead(new RepoRef("TEST-owner","TEST-repo"),"TEST/branch"));
-    }
-
-    private static WireMockServer server;
-    private static GitHubDiffSource diffSource;
-    private static GitHubCommentSink commentSink;
-    private static final RepoRef REPO = new RepoRef("sandbox", "demo-repo");
-
-    @BeforeAll
-    static void start() {
-        server = new WireMockServer(WireMockConfiguration.options().dynamicPort());
-        server.start();
-        GitHubClient client = new GitHubClient(
-                new GitHubConfig("http://localhost:" + server.port(), "test-token", "test-secret"),
-                new ObjectMapper());
-        diffSource = new GitHubDiffSource(client);
-        commentSink = new GitHubCommentSink(client);
-    }
-
-    @AfterAll
-    static void stop() {
-        server.stop();
-    }
-
-    @BeforeEach
-    void reset() {
-        server.resetAll();
-    }
-
-    @Test
-    void fetchesPullRequest() {
-        server.stubFor(get(urlEqualTo("/repos/sandbox/demo-repo/pulls/42"))
-                .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody("""
-                        { "number": 42, "title": "Add feature", "body": "desc",
-                          "head": { "ref": "feature/x", "sha": "abc123def456" },
-                          "base": { "ref": "main", "sha": "base000" },
-                          "user": { "id": 5150, "login": "jdoe" },
-                          "html_url": "https://github.com/sandbox/demo-repo/pull/42" }
-                        """)));
-
-        PullRequest pr = diffSource.fetchPullRequest(REPO, 42);
-        assertEquals("Add feature", pr.title());
-        assertEquals("feature/x", pr.sourceBranch());
-        assertEquals("main", pr.targetBranch());
-        assertEquals("abc123def456", pr.headCommit());
-        assertEquals("5150", pr.author().providerUserId());
-        assertEquals("jdoe", pr.author().username());
     }
 
     @Test

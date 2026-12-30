@@ -22,7 +22,7 @@ public class WorkItemResource {
     private static final Logger LOG = Logger.getLogger(WorkItemResource.class);
     @Inject WorkItemSnapshot snapshot;
     @Inject WorkItemStore store;
-    @Inject WorkRefusalAnswers refusals;
+    @Inject WorkItemDetailView detail;
     @Inject WorkSourceRegistry sources;
     @Inject WorkItemTransitions transitions;
     @Inject WorkItemControl control;
@@ -143,7 +143,7 @@ public class WorkItemResource {
                        /** What Spire still starts by itself while the item waits for a person (artyomsv/code-spire#754); null in the list. */
                        WorkAutomaticRetryView.AutomaticRetry automaticRetry,
                        /** The repairs this item may have, granted ones included; null when its history cannot be read. */
-                       Long maxRepairs,
+                       Long maxRepairs, Instant postNextAttemptAt,
                        /** The pull request as the periodic read saw it last, to show and never to decide on; null before that, and in the list. */
                        WorkPullRequestStates.State pullRequestState,
                        /** What the factory pushed to it in this attempt, the oldest first; null when the history cannot be read. */
@@ -233,33 +233,12 @@ public class WorkItemResource {
         WorkItemSnapshot.Moment<WorkItemSnapshot.Facts> moment;
         try { moment = snapshot.item(id); }
         catch (IllegalArgumentException invalid) { throw new NotFoundException(); }
-        return view(moment.read(), moment.places(), automaticRetry.of(moment.read().events()));
-    }
-
-    /** The names, the land row and the settings are read here, a moment after the snapshot. */
-    private View view(WorkItemSnapshot.Facts facts, Map<String, FactoryQueueView.Place> places, WorkAutomaticRetryView.AutomaticRetry retry) {
-        String id = facts.id();
-        List<EventEnvelope> events = facts.events();
-        if (events.isEmpty()) throw new NotFoundException();
-        WorkItemEvent item = (WorkItemEvent) events.getLast().payload();
-        WorkSourceRegistry.Source source = sourceOf(item.sourceId());
-        return new View(id, item.sourceId(), item.repositoryId(), source.repository().full(), item.issue().issueKey(), item.issue().link().toString(),
-                item.generation(), item.phase(), item.workflowStatus(), item.reason(),
-                WorkItemRows.profileOf(item), events.size(), events.getLast().occurredAt(),
-                item.policy().ignored(), WorkItemMilestones.of(events),
-                item.policy().effective(), item.admittedModes(), item.policy().reason(), WorkItemRows.profile(item.policy().ceiling()), item.policy().applied(),
-                item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
-                facts.preparationHealth(),land.of(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
-                item.draft()!=null,store.pushObservedAfterStop(item),refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title(),WorkLimitRaises.stopShown(events),retry,item.maxRepairs(),facts.pullRequest(),WorkPushes.of(events));
+        return detail.view(moment.read(), moment.places(), automaticRetry.of(moment.read().events()));
     }
 
     private WorkSourceRegistry.Source sourceOf(UUID id) {
         return sources.get(id).orElseThrow(NotFoundException::new);
     }
-
-    @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;
-
-    @Inject WorkLandView land;
 
     @Inject WorkAutomaticRetryView automaticRetry;
 

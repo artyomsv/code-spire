@@ -61,7 +61,10 @@ export default {
     c('or', 'or', 'store the findings, decide the verdict'),
     a('or', 'rw', 'cs.commands: PostComments'),
     c('rw', 'forge', 'post the review and the inline comments'),
-    a('rw', 'or', 'cs.results: CommentsPosted'),
+    a('rw', 'or', 'cs.results: PostProgress between parts or ReviewFailed on failure'),
+    c('or', 'or', 'Manual retry after failure: ResumePosting → ReviewPostingResumed on the same round'),
+    a('or', 'rw', 'cs.commands: scheduler repeats PostComments when due, if work remains'),
+    a('rw', 'or', 'cs.results: CommentsPosted after all parts'),
     c('or', 'ui', 'WebSocket frame: /api/ws/reviews'),
 
     { band: 'The same review on a harness: these steps take the place of GenerateReview' },

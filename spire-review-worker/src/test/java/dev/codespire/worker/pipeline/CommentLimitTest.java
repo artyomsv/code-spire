@@ -3,7 +3,7 @@ package dev.codespire.worker.pipeline;
 import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.LineRange;
 import dev.codespire.contract.review.Severity;
-import dev.codespire.worker.pipeline.NativeReviewPost.Anchored;
+import dev.codespire.worker.pipeline.ReviewPart.Group;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /** Which comments of a large review go with it (artyomsv/code-spire#721). */
 class CommentLimitTest {
 
-    private final Map<String, Anchored> anchored = new LinkedHashMap<>();
+    private final Map<String, Group> anchored = new LinkedHashMap<>();
 
     @Test
     void aReviewAtTheLimitTakesEveryComment() {
@@ -37,7 +37,7 @@ class CommentLimitTest {
     }
 
     private void anchor(String key, Severity... severities) {
-        anchored.put(key, new Anchored(null, Arrays.stream(severities)
+        anchored.put(key, new Group(null, Arrays.stream(severities)
                 .map(severity -> new Finding("src/TEST.java", new LineRange(1, 1), severity, key, null)).toList()));
     }
 }

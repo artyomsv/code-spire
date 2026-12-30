@@ -82,6 +82,10 @@ public class CommentIdempotencyStore {
     @Inject
     EncryptionService encryption;
 
+    ReviewPartStore parts() {
+        return new ReviewPartStore(dataSource, encryption);
+    }
+
     private SealedPayloads sealing() {
         return new SealedPayloads(encryption);
     }

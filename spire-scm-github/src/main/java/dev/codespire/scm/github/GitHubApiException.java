@@ -13,6 +13,12 @@ public class GitHubApiException extends RuntimeException implements ScmApiExcept
     private final boolean rateLimited;
     private final Integer retryAfterSeconds;
     private final String detail;
+    private final boolean contentCreationLimited;
+
+    @Override
+    public boolean isContentCreationLimited() {
+        return contentCreationLimited;
+    }
 
     public GitHubApiException(int status, String method, String path) {
         this(status, method, path, null);
@@ -26,10 +32,18 @@ public class GitHubApiException extends RuntimeException implements ScmApiExcept
     /** rateLimited marks GitHub's 403-shaped (secondary) and GraphQL rate limits explicitly. */
     public GitHubApiException(int status, String method, String path, String detail,
                               boolean rateLimited, Integer retryAfterSeconds) {
-        super(message(status, method, path, detail));
-        this.status = status;
-        this.rateLimited = rateLimited;
-        this.retryAfterSeconds = retryAfterSeconds;
+        this(new Request(status, method, path), detail, new Limit(rateLimited, retryAfterSeconds, false));
+    }
+
+    private record Request(int status, String method, String path) {}
+    private record Limit(boolean limited, Integer seconds, boolean content) {}
+
+    private GitHubApiException(Request request, String detail, Limit limit) {
+        super(message(request.status(), request.method(), request.path(), detail));
+        this.contentCreationLimited = limit.content();
+        this.status = request.status();
+        this.rateLimited = limit.limited();
+        this.retryAfterSeconds = limit.seconds();
         this.detail = detail;
     }
 
@@ -37,8 +51,19 @@ public class GitHubApiException extends RuntimeException implements ScmApiExcept
     static GitHubApiException of(String method, String path, HttpResponse<String> response) {
         String snippet = bodySnippet(response.body());
         boolean rateLimited = GitHubLimitHeaders.limited(response.statusCode(), response.headers(), snippet);
-        return HttpRateLimit.mark(new GitHubApiException(response.statusCode(), method, path, snippet, rateLimited,
-                GitHubLimitHeaders.retryAfterSeconds(response.headers())), response);
+        // A failed GET may follow an accepted POST, even when it reports the same limit.
+        String message = response.body() == null ? "" : response.body().toLowerCase(java.util.Locale.ROOT);
+        boolean content = rateLimited && "POST".equals(method)
+                && path.matches("/repos/[^/]+/[^/]+/pulls/[0-9]+/(reviews|comments)")
+                && response.headers().allValues("x-ratelimit-remaining").stream().noneMatch("0"::equals)
+                && message.contains("secondary rate limit")
+                && (message.contains("content creation") || message.contains("content-creation")
+                    || message.contains("creating content") || message.contains("create content")
+                    || message.contains("creating more content") || message.contains("create more content")
+                    || message.contains("creating too much content"));
+        return HttpRateLimit.mark(new GitHubApiException(new Request(response.statusCode(), method, path),
+                content ? "Content creation limited" : snippet, new Limit(rateLimited,
+                GitHubLimitHeaders.retryAfterSeconds(response.headers()), content)), response);
     }
 
     /** Truncated response-body excerpt for error messages — no headers, so no secrets. */

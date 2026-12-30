@@ -71,7 +71,7 @@ export default {
       ['`GenerateAgentReview` (on `cs.agent-reviews`)', '`AgentReviewWorker`', '`AgentReviewGenerated`'],
       ['`MergeFindings`', '`MergeWorker`', '`FindingsMerged`'],
       ['`VerifyFindings`', '`VerifyWorker`', '`FindingsVerified`'],
-      ['`PostComments`', '`ReviewWorker`', '`CommentsPosted`'],
+      ['`PostComments`', '`ReviewWorker`', '`PostProgress`, `CommentsPosted` or `ReviewFailed`'],
       ['`LabelChecksFailed`', '`ChecksFailedLabel`', '`ChecksFailedLabelled`'],
       ['`PrepareHarnessReview`, `FinishHarnessReview`', '`HarnessReviewWorker`', '`HarnessReviewPrepared`, `HarnessReviewGenerated`'],
       ['`PrepareHarnessReply`, `PostHarnessReply`', '`HarnessReplyWorker`', '`HarnessReplyPrepared`, `FollowUpPosted`'],
@@ -85,11 +85,11 @@ export default {
       ['5. Call the model', '`WorkerLlmProvider`', 'Builds the prompt with `ReviewPromptBuilder`. `DiffBudget` sizes the diff from the window of the model, and `DiffSelection` cuts it at file boundaries and lists the files left out. The call has a circuit breaker and a claim, so a redelivery does not pay twice.'],
       ['6. Parse', '`FindingsParser`', 'Turns the answer into findings. Saves the result before it emits `ReviewGenerated`.'],
       ['6b. Verify', '`VerifyWorker`', 'A separate command. One paid call checks up to 20 MINOR or higher findings against the diff of their files (`VerifyPrompt`, a 24,000-token diff budget). A finding is dropped only when the answer marks it `confirmed: false`. A finding over the cap, one whose file is not in the diff or does not fit, and one the answer leaves out are all kept unchecked. A failed call keeps every finding.'],
-      ['7. Post', '`ReviewWorker.postComments`', 'Checks the head again. Posts a forge review (GitHub) or inline comments. Every post has a claim.'],
+      ['7. Post', '`ReviewWorker.postComments`', 'Checks the head again. Posts a forge review (GitHub) or inline comments. Between bounded parts it emits `PostProgress` and yields until the scheduler sends another command.'],
       ['8. Escape', '`MarkdownHtmlEscape`', 'Escapes raw HTML in each finished comment, outside Markdown code.'],
     ] },
     { h: 'Data it owns', p: [
-      'Postgres schema `worker`, six migrations. `comment_idempotency` holds the claims. `context_blob` holds the encrypted context. `code_symbol` is the symbol index, pruned every 24 hours.',
+      'Postgres schema `worker`, seven migrations through V7. `review_part` stores encrypted plans and receipts per run and part. `comment_idempotency` holds the claims. `context_blob` holds the encrypted context. `code_symbol` is the symbol index, pruned every 24 hours.',
       'There is no object store. The `BlobStore` port is backed by Postgres.',
     ] },
     { h: 'Limits that shape it', items: [

@@ -34,7 +34,8 @@ final class WorkerFailures {
             if (t instanceof ScmApiException api && (api.status() >= 500 || api.isRateLimited())) {
                 return true;
             }
-            if (t instanceof UncheckedIOException || t instanceof IOException || t instanceof TimeoutException
+            if (t instanceof dev.codespire.contract.port.CommentSink.LookupIncomplete
+                    || t instanceof UncheckedIOException || t instanceof IOException || t instanceof TimeoutException
                     || t instanceof SQLException || t instanceof ProviderCircuits.CircuitOpenException) {
                 return true;
             }

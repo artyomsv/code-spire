@@ -2,7 +2,7 @@ package dev.codespire.worker.pipeline;
 
 import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.Severity;
-import dev.codespire.worker.pipeline.NativeReviewPost.Anchored;
+import dev.codespire.worker.pipeline.ReviewPart.Group;
 
 import java.util.Comparator;
 import java.util.List;
@@ -26,7 +26,7 @@ final class CommentLimit {
      * The anchors whose comments follow one by one; the most severe go with the review. Asked with all anchors of the run,
      * so that a redelivery makes the same choice.
      */
-    static Set<String> rest(Map<String, Anchored> anchored) {
+    static Set<String> rest(Map<String, Group> anchored) {
         return anchored.entrySet().stream()
                 .sorted(Comparator.comparing(entry -> worst(entry.getValue().findings()))) // stable: equal ones keep their order
                 .skip(COMMENTS)

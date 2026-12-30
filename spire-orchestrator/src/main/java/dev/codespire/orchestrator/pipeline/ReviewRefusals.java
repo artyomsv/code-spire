@@ -25,7 +25,7 @@ final class ReviewRefusals {
     private static final Logger LOG = Logger.getLogger(ReviewRefusals.class);
 
     /** What it writes to. */
-    record Sinks(ReviewProjection projection, PostPendingStore postPending, TimelineBroadcaster timeline,
+    record Sinks(ReviewProjection projection, TimelineBroadcaster timeline,
                  ReviewLifecycleService lifecycle) {
     }
 
@@ -75,7 +75,6 @@ final class ReviewRefusals {
     void refuse(Call call, Reason reason) {
         String reviewId = call.reviewId();
         sinks.projection().clearScheduledRetry(reviewId);
-        PostPendingStore.release(sinks.postPending(), reviewId); // an earlier run's held post: the review ends here
         sinks.timeline().record("result", "refused:" + call.phase(), reviewId, reason.detail());
         sinks.projection().updateStatus(reviewId, "refused", call.stage());
         sinks.projection().setNote(reviewId, reason.note());

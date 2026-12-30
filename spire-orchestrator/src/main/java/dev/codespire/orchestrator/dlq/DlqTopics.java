@@ -21,7 +21,7 @@ final class DlqTopics {
             "PrepareHarnessReview", "FinishHarnessReview", "PrepareHarnessReply", "PostHarnessReply", "MergeFindings");
 
     private static final Set<String> RESULT_EVENT_TYPES = Set.of(
-            "DiffFetched", "ContextAssembled", "ReviewGenerated", "FindingsVerified", "CommentsPosted",
+            "DiffFetched", "ContextAssembled", "ReviewGenerated", "FindingsVerified", "CommentsPosted", "PostProgress",
             "ReviewFailed", "FollowUpGenerated", "FollowUpPosted", "HarnessReviewPrepared", "HarnessReviewGenerated",
             "HarnessReviewFailed", "HarnessReplyPrepared", "AgentsPlanned", "AgentReviewGenerated", "FindingsMerged");
 

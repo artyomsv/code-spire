@@ -85,6 +85,7 @@ public class ReviewRestarts {
         Optional<AutomaticRestart> values = settings.current().filter(AutomaticRestart::failed);
         ReviewState state = lifecycle.currentState(reviewId);
         if (values.isEmpty() || state.status() != ReviewState.Status.FAILED || state.round() != round
+                || "post-comments".equals(state.failurePhase())
                 || store.find(reviewId).filter(row -> row.round() >= state.round()).isPresent()) {
             return false;
         }

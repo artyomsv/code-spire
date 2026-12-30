@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import { AlertTriangle } from 'lucide-react';
 import { getWorkItemRepositories, type WorkItemPage } from '../../api';
 import { useSearchText, type ListParams } from '../../hooks/useListParams';
+import AttentionBox from '../AttentionBox';
 import RepositoryFilter from '../RepositoryFilter';
 import SearchField from '../SearchField';
 import { FILTERS, filterById, nextAction, type NextAction } from './workJourney';
@@ -35,7 +35,7 @@ interface WaitingTicketProps {
  */
 function WaitingTicket({ issueKey, repository, title, action }: WaitingTicketProps) {
   return <li>
-    <span className="attn-ticket"><span className="prov-sub">Ticket {issueKey} · {repository}</span>{title && <q>{title}</q>}</span>
+    <span className="waiting-ticket"><span className="prov-sub">Ticket {issueKey} · {repository}</span>{title && <q>{title}</q>}</span>
     <Link className="btn sm" to={action.to} aria-label={`${action.label}, ticket ${issueKey} in ${repository}`}>{action.label}</Link>
   </li>;
 }
@@ -53,14 +53,10 @@ function NeedsYouBanner({ list, page, onShow }: NeedsYouBannerProps) {
       title={row.title} action={action} />] : [];
   });
   if (needs === null || needs === 0) return null;
-  return <div className="attn" role="region" aria-label="Needs you">
-    <AlertTriangle size={17} aria-hidden="true" />
-    <div className="grow">
-      <b>{needs === 1 ? '1 item needs you' : `${needs} items need you`}</b>
-      {actions && actions.length > 0 && <ul className="attn-items">{actions.slice(0, 3)}</ul>}
-    </div>
-    {(list.filter !== 'needs-you' || list.q) && <button className="btn sm" type="button" onClick={onShow}>Show them</button>}
-  </div>;
+  return <AttentionBox label="Needs you" isInset title={needs === 1 ? '1 item needs you' : `${needs} items need you`}
+    aside={(list.filter !== 'needs-you' || list.q) && <button className="btn-ghost sm" type="button" onClick={onShow}>Show them</button>}>
+    {actions && actions.length > 0 && <ul className="waiting-items">{actions.slice(0, 3)}</ul>}
+  </AttentionBox>;
 }
 
 /** The head of the list: what needs a person, the search, the repository and the status filters with their counts. */

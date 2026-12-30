@@ -147,6 +147,8 @@ public class ResultSaga {
     @Inject
     VerifyPendingStore verifyPending;
 
+    java.time.Clock postClock = java.time.Clock.systemUTC();
+
     @Inject PostPendingStore postPending; // each post until it is on the forge (V142); null in a test saga: none held
 
     /**
@@ -284,6 +286,7 @@ public class ResultSaga {
             // repo/prId are derived from the reviewId itself — no in-memory
             // registry, nothing lost on restart or scale-out (finding H2).
             case DiffFetched e -> ifCurrentRun(e.reviewId(), e.commit(), "DiffFetched", () -> {
+                if (posting(e.reviewId(), e.commit())) return;
                 // Task 5: refuse before the context fan-out ever runs — per-issue API calls, a bounded
                 // 20s wait and an encrypted blob write, all otherwise spent on a diff we will not review.
                 // The diff statistics live only on THIS event (ContextAssembled carries none of them),
@@ -317,6 +320,7 @@ public class ResultSaga {
                         .withCiContext(e.ciContext()).withRun(e.run()));
             });
             case ContextAssembled e -> ifCurrentRun(e.reviewId(), e.commit(), "ContextAssembled", () -> {
+                if (posting(e.reviewId(), e.commit())) return;
                 projection.appendEvent(e.reviewId(), "result", "ContextAssembled", "context assembled");
                 projection.updateStage(e.reviewId(), ReviewProjection.STAGE_REVIEW);
                 // A new round clears the last round's refusal, so a re-run no longer refused drops its attention row.
@@ -383,6 +387,7 @@ public class ResultSaga {
                 // Charged first and outside the staleness guard, for the reason ReviewGenerated's charge is.
                 charges().verified(e);
                 earlierRuns.unlessEarlier(e, () -> ifCurrentRun(e.reviewId(), e.commit(), "FindingsVerified", () -> {
+                    if (posting(e.reviewId(), e.commit())) return;
                     ReviewGenerated verified = e.asGenerated();
                     if (!verifyPending.claimForAnswer(verified, e.run(),
                             java.time.Instant.now().plusSeconds(VERIFY_POST_LEASE_SECONDS))) {
@@ -398,50 +403,9 @@ public class ResultSaga {
                     verifyPending.done(e.reviewId(), e.commit(), e.run());
                 }));
             }
-            case CommentsPosted e -> {
-                projection.appendEvent(e.reviewId(), "result", "CommentsPosted", e.inline().size() + " inline comments");
-                // Scope A: every inline finding's comment id is a thread we own — a reply there engages the bot.
-                // Record its (path, line) too so the review detail can nest that finding's conversation.
-                // (The partial-retry reconstruction branch in the worker emits (anchorKey, 0); such a row simply
-                //  won't match a finding loc and its thread falls to General discussion — never lost.)
-                for (CommentsPosted.PostedInline inline : e.inline()) {
-                    // Key ownership by the THREAD, not the comment: GitLab's discussion id differs from
-                    // Ownership is keyed by the THREAD a reply arrives under; what that id is belongs to the
-                    // adapter (a comment on GitHub/Bitbucket, a discussion on GitLab).
-                    threads.markFindingThread(e.reviewId(), new ThreadRef(inline.threadRef()),
-                            inline.path(), inline.line());
-                }
-                // Flag the summary thread so its replies classify as "general" (not a finding). is_ours unchanged.
-                threads.markSummaryThread(e.reviewId(), new ThreadRef(e.summaryThreadRef()));
-                // ADR-019: a reconciled thread's outcome lands on the timeline and, when the finding
-                // is confirmed fixed, flags the thread resolved for the detail view.
-                for (var outcome : e.threadOutcomes()) {
-                    if (outcome.resolved()) {
-                        threads.markResolved(e.reviewId(), new ThreadRef(outcome.threadRef()));
-                    }
-                    projection.appendEvent(e.reviewId(), "result",
-                            outcome.resolved() ? "ThreadResolved" : "ThreadReplied",
-                            outcome.status().name().toLowerCase(java.util.Locale.ROOT).replace('_', ' '),
-                            outcome.threadRef());
-                }
-                // The threads above are on the forge whichever run posted them; the rest is the current run's only.
-                earlierRuns.unlessEarlier(e, () -> {
-                    // P4/ADR-027: a finding's thread ref is born here, not at generation, so the rows
-                    // that keep a null one are exactly those generated and never posted -- a degraded
-                    // run's partial list, or a per-finding post failure. That distinction is the point.
-                    findings.recordThreadRefs(e.reviewId(), e.inline());
-                    projection.updateStage(e.reviewId(), ReviewProjection.STAGE_POSTING);
-                    lifecycle.handle(e.reviewId(), new RecordCommand.RecordCommentsPosted(
-                            e.commit(), e.summaryThreadRef(), e.inline().size()));
-                    PostPendingStore.release(postPending, e.reviewId()); // after it: a failure above keeps it held
-                    // recordPosted matches the commit too: findings_json may already hold a newer head's findings.
-                    projection.recordPosted(e.reviewId(), e.commit(), e.summaryThreadRef(), e.runToken());
-                    if (e.postedVerdict() != null) {
-                        projection.recordPostedVerdict(e.reviewId(), e.commit(), e.postedVerdict(), e.reviewRef(), e.reviewUrl());
-                    }
-                    labelFailures.record(e.reviewId(), e.commit(), e.labelFailure());
-                });
-            }
+            case IntegrationEvent.PostProgress e -> delivery().locked(e.reviewId(), () -> delivery().progress(e));
+            case CommentsPosted e -> earlierRuns.unlessEarlier(e, () -> delivery().posted(e),
+                    () -> delivery().recordThreads(e));
             case FollowUpGenerated e -> {
                 projection.appendEvent(new EventLine(e.reviewId(), "result", "FollowUpGenerated",
                         Previews.of(e.answerText()), e.threadRef().value(), e.triggeringCommentId()));
@@ -522,8 +486,11 @@ public class ResultSaga {
             // Decided and applied under the review's round lock, so a forced re-run cannot start round N+1 between the
             // launch's round check and a refusal that would end it (review of PR #370, code-quality/M-1).
             case HarnessReviewPrepared e -> ifCurrentRun(e.reviewId(), e.commit(), "HarnessReviewPrepared",
-                    () -> harnessLaunch.launch(e,
-                            decision -> applyHarnessDecision(e.reviewId(), e.commit(), decision)));
+                    () -> {
+                        // A resumed posting round is reviewing again. Its paid harness already answered.
+                        if (posting(e.reviewId(), e.commit())) return;
+                        harnessLaunch.launch(e, decision -> applyHarnessDecision(e.reviewId(), e.commit(), decision));
+                    });
             // Never charged here: ReviewRunCharges charged the run once. Round lock, round and commit checks inside.
             case HarnessReviewGenerated e -> harnessResults.acceptGenerated(e);
             // A harness failure names its round: a plain ReviewFailed of round 1 would fail round 2 on the same head
@@ -537,6 +504,7 @@ public class ResultSaga {
             case IntegrationEvent.AgentReviewGenerated e -> agentResults.answered(e);
             case IntegrationEvent.FindingsMerged e -> agentResults.merged(e); // verified once, then posted
             case ReviewFailed e when e.runToken() != null -> earlierRuns.unlessPostEarlier(e, () -> reviewFailed(e));
+            case ReviewFailed e when e.run() == null -> delivery().locked(e.reviewId(), () -> reviewFailed(e));
             case ReviewFailed e -> reviewFailed(e);
             default -> LOG.debugf("No result reaction for %s", event.getClass().getSimpleName());
         }
@@ -562,6 +530,7 @@ public class ResultSaga {
      * losing it costs more than an unchecked finding.
      */
     boolean verifyThenPost(ReviewGenerated e) { // true: posted, or held for the verify sweep; false: nothing sent
+        if (posting(e.reviewId(), e.commit())) return true;
         if (e.result().degraded() || e.result().findings().stream().noneMatch(ResultSaga::verifiable)) {
             return onReviewGenerated(e);
         }
@@ -631,6 +600,7 @@ public class ResultSaga {
      * in the run's progress.
      */
     private boolean onReviewGenerated(ReviewGenerated generated) { // true when its PostComments was sent
+        if (posting(generated.reviewId(), generated.commit())) return true;
         // Round-aware re-review, slice 3: a verdict on a thread declined since this review started is dropped first.
         ReviewGenerated e = generated.withVerdicts(
                 declines().withoutDeclined(generated.reviewId(), generated.verdicts()));
@@ -669,15 +639,23 @@ public class ResultSaga {
         projection.appendEvent(e.reviewId(), "result", "ReviewVerdictDecided", decision.detail());
         // The worker marks this run's review with its token, so a re-run on the same head posts beside the earlier one.
         String runToken = projection.runTokenOf(e.reviewId()).orElse(null);
-        return emitWithCredential(e.reviewId(), "PostComments", cred -> PostPendingStore.holding(postPending,
+        return delivery().send(
                 new ActionCommand.PostComments(
                 e.reviewId(), ReviewIds.parse(e.reviewId()).repo(), e.prId(), e.commit(),
-                settings.posted(e, filtered.result()), cred, e.verdicts(), priorSummaryRef, filtered.suppressedCount())
+                settings.posted(e, filtered.result()), null, e.verdicts(), priorSummaryRef, filtered.suppressedCount())
                 .withVerdict(decision.assessment(), decision.verdict(), decision.mayApprove())
                 .withRunToken(runToken)
                 .withVerdictLabels(settings.verdictLabels(e, decision))
                 // The approval says what it rests on: the pull request's declined findings (slice 3, spec §7).
-                .withDeclined(projection.priorRunFor(e.reviewId()).map(PriorRun::decided).orElse(List.of()))));
+                .withDeclined(projection.priorRunFor(e.reviewId()).map(PriorRun::decided).orElse(List.of())));
+    }
+
+    private PostDelivery delivery() {
+        return new PostDelivery(this);
+    }
+
+    private boolean posting(String id, String commit) {
+        return postPending != null && postPending.reached(id, commit);
     }
 
     /** Records declined findings (round-aware re-review, slice 3). */
@@ -769,6 +747,11 @@ public class ResultSaga {
      * the failure rather than losing the restart.
      */
     void onReviewFailed(ReviewFailed e, FailureOutlook outlook) {
+        if ("post-comments".equals(e.phase()) || ("post-refused".equals(e.phase()) && postPending != null)) {
+            delivery().failed(e);
+            return;
+        }
+        if (posting(e.reviewId(), e.commit())) return;
         projection.appendEvent(e.reviewId(), "result", "ReviewFailed", "failed at " + e.phase());
         ReviewIds.Parsed parsed = ReviewIds.parse(e.reviewId());
         int attempt = projection.currentAttempt(e.reviewId());
@@ -805,7 +788,6 @@ public class ResultSaga {
         // Terminal: budget exhausted, provider gone, or a permanent failure. Drop any retry that was
         // already scheduled, so a run that ends here is not resurrected by the sweeper.
         projection.clearScheduledRetry(e.reviewId());
-        PostPendingStore.release(postPending, e.reviewId()); // no retry will send it, and it quotes the source
         String note = terminalFailures.settle(e, outlook, new TerminalFailures.Attempts(attempt, budget));
         LOG.errorf("Review %s failed terminally at %s (attempt %d/%d, retryable=%s, error: %s) — %s",
                 e.reviewId(), e.phase(), attempt, budget, e.retryable(), TerminalFailures.loggable(e), note);
@@ -829,7 +811,7 @@ public class ResultSaga {
     }
 
     ReviewRefusals refusals() {
-        return new ReviewRefusals(new ReviewRefusals.Sinks(projection, postPending, timeline, lifecycle));
+        return new ReviewRefusals(new ReviewRefusals.Sinks(projection, timeline, lifecycle));
     }
 
     private ReviewCharges charges() {
@@ -872,7 +854,6 @@ public class ResultSaga {
     /** {@link #refuse}'s terminal shape for a harness refusal, plus the reason the attention feed shows. */
     private void refuseHarness(String reviewId, String commit, HarnessReviewStart.Refused refused) {
         projection.clearScheduledRetry(reviewId);
-        PostPendingStore.release(postPending, reviewId);
         timeline.record("result", "refused:" + HARNESS_PHASE, reviewId, refused.reason());
         projection.updateStatus(reviewId, "refused", ReviewProjection.STAGE_REVIEW);
         projection.setNote(reviewId, refused.note());
@@ -922,7 +903,7 @@ public class ResultSaga {
      * <p>The stored detail is a fixed string, never the provider's response body: a 401 body is a
      * plausible place for a token to be echoed back, and this text is persisted and rendered.
      */
-    private void markCredentialRejected(String reviewId) {
+    void markCredentialRejected(String reviewId) {
         providers.resolveForReview(reviewId).ifPresentOrElse(
                 provider -> providerRegistry.recordCheck(provider.id(), false,
                         "Authentication rejected (HTTP 401)"),
@@ -982,6 +963,7 @@ public class ResultSaga {
             case ContextAssembled e -> e.reviewId();
             case ReviewGenerated e -> e.reviewId();
             case FindingsVerified e -> e.reviewId();
+            case IntegrationEvent.PostProgress e -> e.reviewId();
             case CommentsPosted e -> e.reviewId();
             case FollowUpGenerated e -> e.reviewId();
             case FollowUpPosted e -> e.reviewId();

@@ -1,18 +1,10 @@
 package dev.codespire.scm.github;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.github.tomakehurst.wiremock.WireMockServer;
-import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import dev.codespire.contract.port.CommentSink;
 import dev.codespire.contract.review.ReviewVerdict;
-import dev.codespire.contract.scm.InlineAnchor;
 import dev.codespire.contract.scm.PostedReview;
-import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.scm.ReviewSubmission;
-import dev.codespire.contract.scm.ReviewSubmission.InlineComment;
-import dev.codespire.contract.scm.Side;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -36,65 +28,40 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** A forge-native review on GitHub (ADR-047 §5.2) against a WireMock GitHub. */
-class GitHubReviewSinkTest {
+class GitHubReviewSinkTest extends GitHubReviewFixture {
 
-    private static final RepoRef REPO = new RepoRef("TEST-owner", "TEST-repo");
-    private static final String REVIEWS = "/repos/TEST-owner/TEST-repo/pulls/42/reviews";
-    private static final String HEAD = "b".repeat(40);
-    private static final String OLD_HEAD = "a".repeat(40);
-    private static final String HEADER = "### Code Spire review (`" + HEAD + "`)";
-    private static final String BODY = HEADER + "\n\nTEST summary\n";
+    private static final String CONTENT = "You have exceeded a secondary rate limit for content creation.";
 
-    private WireMockServer server;
-    private GitHubCommentSink sink;
-
-    @BeforeEach
-    void start() {
-        server = new WireMockServer(WireMockConfiguration.options().dynamicPort());
-        server.start();
-        sink = new GitHubCommentSink(new GitHubClient(
-                new GitHubConfig(server.baseUrl(), "TEST-token-do-not-print", "unused"), new ObjectMapper()), "TEST-bot");
+    @Test
+    void onlyContentCreationOnTheWriteCanResize() {
+        ReviewSubmission review = new ReviewSubmission(ReviewVerdict.COMMENT, BODY, List.of(single("A", 1)));
+        for (String message : List.of("Resource not accessible by integration", "secondary rate limit", CONTENT)) {
+            server.stubFor(post(urlEqualTo(REVIEWS)).willReturn(aResponse().withStatus(403)
+                    .withHeader("X-RateLimit-Remaining", message.equals(CONTENT) ? "0" : "100")
+                    .withBody(message)));
+            GitHubApiException failure = assertThrows(GitHubApiException.class, () -> sink.postReview(REPO, 42, HEAD, review));
+            assertEquals(false, failure.isContentCreationLimited());
+        }
+        server.stubFor(post(urlEqualTo(REVIEWS)).willReturn(aResponse().withStatus(403)
+                .withHeader("Retry-After", "-1").withBody(CONTENT + " TEST-private")));
+        GitHubApiException refusal = assertThrows(GitHubApiException.class, () -> sink.postReview(REPO, 42, HEAD, review));
+        assertTrue(refusal.isContentCreationLimited());
+        org.junit.jupiter.api.Assertions.assertNull(refusal.retryAfterSeconds());
+        assertEquals(false, refusal.getMessage().contains("TEST-private"));
+        server.verify(4, postRequestedFor(urlEqualTo(REVIEWS)));
+        stubCreated(501);
+        server.stubFor(get(urlEqualTo(PR_COMMENTS + "?per_page=100&page=1"))
+                .willReturn(aResponse().withStatus(403).withBody(CONTENT)));
+        PostedReview accepted = assertThrows(CommentSink.ReviewThreadsUnread.class,
+                () -> sink.postReview(REPO, 42, HEAD, review)).review();
+        assertEquals("501", accepted.reviewRef());
+        assertTrue(accepted.inlineThreads().isEmpty());
     }
 
-    @AfterEach
-    void stop() {
-        server.stop();
-    }
-
-    private static InlineComment single(String path, int newLine) {
-        return new InlineComment(new InlineAnchor(path, path, null, newLine, Side.NEW), "TEST " + path);
-    }
-
-    private static InlineComment ranged(String path, int start, int end) {
-        return new InlineComment(new InlineAnchor(path, path, null, start, Side.NEW, end), "TEST range");
-    }
-
-    private static InlineComment oldSide(String path, int oldLine) {
-        return new InlineComment(new InlineAnchor(path, path, oldLine, null, Side.OLD), "TEST removed");
-    }
-
-    private static String reviewLink(int id) {
-        return "https://forge.example.test/TEST-owner/TEST-repo/pull/42#pullrequestreview-" + id;
-    }
-
-    private void stubCreated(int id) {
-        server.stubFor(post(urlEqualTo(REVIEWS)).willReturn(okJson(
-                "{\"id\":" + id + ",\"state\":\"APPROVED\",\"html_url\":\"" + reviewLink(id) + "\"}")));
-    }
-
-    private static final String PR_COMMENTS = "/repos/TEST-owner/TEST-repo/pulls/42/comments";
-
-    /** The pull request's comment list, page 1, with every row belonging to review {@code id}. */
-    private void stubComments(int id, String json) {
-        server.stubFor(get(urlEqualTo(PR_COMMENTS + "?per_page=100&page=1")).willReturn(okJson(ownedBy(id, json))));
-    }
-
-    private static String ownedBy(int reviewId, String json) {
-        return json.replace("{\"id\":", "{\"pull_request_review_id\":" + reviewId + ",\"id\":");
-    }
-
-    private void stubReviews(String json) {
-        server.stubFor(get(urlEqualTo(REVIEWS + "?per_page=100&page=1")).willReturn(okJson(json)));
+    @Test
+    void exposesConservativeReviewLimits() {
+        assertEquals(new CommentSink.ReviewLimits(50, 65_000, java.time.Duration.ofMinutes(1)),
+                sink.reviewLimits().orElseThrow());
     }
 
     @Test
@@ -183,7 +150,7 @@ class GitHubReviewSinkTest {
     @Test
     void aReviewIdMissingFromA2xxIsAFailure() {
         server.stubFor(post(urlEqualTo(REVIEWS)).willReturn(okJson("{}")));
-        assertThrows(GitHubApiException.class, () -> sink.postReview(REPO, 42, HEAD,
+        assertThrows(CommentSink.LookupIncomplete.class, () -> sink.postReview(REPO, 42, HEAD,
                 new ReviewSubmission(ReviewVerdict.COMMENT, BODY, List.of())));
     }
 
@@ -252,12 +219,12 @@ class GitHubReviewSinkTest {
     }
 
     @Test
-    void findReviewIsEmptyWhenTheTokenMayNotReadItsLogin() {
+    void unknownBotCannotEstablishAbsence() {
         GitHubCommentSink anonymous = new GitHubCommentSink(new GitHubClient(
                 new GitHubConfig(server.baseUrl(), "TEST-token-do-not-print", "unused"), new ObjectMapper()));
-        server.stubFor(get(urlEqualTo("/user")).willReturn(aResponse().withStatus(403)));
-        assertTrue(anonymous.findReview(REPO, 42, HEAD, new ReviewSubmission(ReviewVerdict.APPROVE, BODY, List.of())).isEmpty(),
-                "an unknown login cannot identify the bot's review; the caller posts");
+        server.stubFor(get(urlEqualTo("/user")).willReturn(aResponse().withStatus(503)));
+        assertThrows(GitHubApiException.class, () -> anonymous.findReview(REPO, 42, HEAD,
+                new ReviewSubmission(ReviewVerdict.APPROVE, BODY, List.of())));
     }
 
     @Test

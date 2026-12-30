@@ -199,7 +199,7 @@ class RefusedReviewLifecycleTest {
         long pr = ReviewFixtures.newPr();
         ReviewFixtures.seedReviewingReview(projection, pr);
 
-        projection.projectTerminalFailure(ReviewFixtures.reviewIdFor(pr));
+        projection.projectTerminalFailure(ReviewFixtures.reviewIdFor(pr), commitFor(pr), 2);
 
         assertEquals("failed", projection.loadDetail(WS, REPO, pr).orElseThrow().status());
     }

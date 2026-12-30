@@ -1,11 +1,14 @@
 package dev.codespire.worker.pipeline;
 
+import dev.codespire.contract.port.CommentSink.ReviewThreadsUnread;
 import dev.codespire.contract.scm.PostedReview;
 import dev.codespire.worker.adapters.LlmTimeoutBudget;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.ConnectException;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -25,6 +28,14 @@ class UncertainPostTest {
     private static final long FIRST_WAIT_MS = 1;
 
     private final AtomicInteger looks = new AtomicInteger();
+
+    @Test
+    void responseTimeoutAndFailedReadBackStillRequireConfirmation() {
+        assertTrue(UncertainPost.mayBeSaved(new UncheckedIOException(new HttpTimeoutException("TEST timeout"))));
+        PostedReview accepted = new PostedReview("TEST-review", null, java.util.Map.of());
+        assertTrue(UncertainPost.mayBeSaved(new ReviewThreadsUnread(accepted,
+                new UncheckedIOException(new ConnectException("TEST refused")))));
+    }
 
     @Test
     void aLookWhoseWaitWouldEndAfterTheLimitIsNotMade() {

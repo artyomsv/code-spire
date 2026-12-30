@@ -59,19 +59,25 @@ public class DomainEventSink {
         // Terminal transitions own the read-model status; ReviewRequested's
         // initial "reviewing" is set by IntegrationSaga, so it's not re-applied here.
         switch (envelope.payload()) {
-            case DomainEvent.ReviewCompleted ignored ->
-                    projection.updateStatus(reviewId, "completed", ReviewProjection.STAGE_DONE);
+            case DomainEvent.ReviewCompleted e ->
+                    projection.projectCompletion(reviewId, e, envelope.sequence());
             // Not updateStatus: a cap refusal is terminal through this same event, and 'refused' is a
             // read-model refinement of it that must not be coarsened back (see projectTerminalFailure).
-            case DomainEvent.ReviewFailedTerminally ignored -> projection.projectTerminalFailure(reviewId);
+            case DomainEvent.ReviewFailedTerminally failure -> {
+                // Posting writes its failure synchronously. A delayed event could now name a different run.
+                if ("post-comments".equals(failure.phase())) projection.postingChanged(reviewId);
+                else projection.projectTerminalFailure(reviewId, failure.commit(), envelope.sequence());
+            }
             // A skip for failed checks (review waits for CI) ends the run through the same event as a close.
             case DomainEvent.ReviewCancelled e -> {
                 if (ChecksWaitStatus.CHECKS_FAILED.equals(e.reason())) skippedStatus.project(reviewId, envelope.sequence());
-                else projection.updateStatus(reviewId, "cancelled");
+                else projection.projectCancellation(reviewId, envelope.sequence());
             }
             // The new head's run starts in the same step; when it waits for checks, that is what the review shows.
-            case DomainEvent.ReviewSuperseded ignored -> {
-                if (!checksWaits.isWaiting(reviewId)) projection.updateStatus(reviewId, "superseded");
+            case DomainEvent.ReviewSuperseded e -> {
+                if (!checksWaits.isWaiting(reviewId)) {
+                    projection.projectSuperseded(reviewId, e.commit(), envelope.sequence());
+                }
             }
             default -> { /* non-terminal: event already appended above */ }
         }
@@ -80,6 +86,7 @@ public class DomainEventSink {
     private String describe(Object payload) {
         return switch (payload) {
             case DomainEvent.ReviewRequested e -> "commit " + e.commit() + " (" + e.trigger() + ")";
+            case DomainEvent.ReviewPostingResumed e -> "Retrying the saved post for round " + e.round();
             case DomainEvent.ReviewSuperseded e -> "superseded " + e.commit();
             case DomainEvent.ReviewCompleted e -> "commit " + e.commit();
             case DomainEvent.ReviewCancelled e -> e.reason();

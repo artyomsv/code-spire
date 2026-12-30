@@ -122,7 +122,8 @@ public class BitbucketCloudDiffSource implements DiffSource, IdentitySource {
                 Author.of(author.path("account_id").asText(""),
                         author.path("nickname").asText(""),
                         author.path("display_name").asText("")),
-                pr.path("links").path("html").path("href").asText(""));
+                pr.path("links").path("html").path("href").asText(""),
+                "OPEN".equals(pr.path("state").asText()));
     }
 
     @Override

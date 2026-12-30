@@ -6,6 +6,22 @@ import java.util.Map;
 /** In-memory mirror of the store's claim semantics, shared by the worker tests. */
 class InMemoryIdempotency extends CommentIdempotencyStore {
 
+    final Map<ReviewPartStore.Key, String> parts = new HashMap<>();
+
+    @Override
+    ReviewPartStore parts() {
+        return new ReviewPartStore(null, null) {
+            @Override <T> T exclusive(Key key, java.util.function.Supplier<T> work) {
+                synchronized (parts) {
+                    return work.get();
+                }
+            }
+
+            @Override String load(Key key) { return parts.get(key); }
+            @Override void save(Key key, String json) { parts.put(key, json); }
+        };
+    }
+
     /** Key {@code review|commit|anchor} to the recorded ref, or null; the agent lane's claims are InMemoryAgentClaims'. */
     final Map<String, String> slots = new HashMap<>();
 

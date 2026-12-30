@@ -330,7 +330,7 @@ public class FindingProjection {
             }
             ps.executeBatch();
         } catch (SQLException e) {
-            LOG.warnf(e, "Could not attach thread refs for %s", reviewId);
+            throw new IllegalStateException("Could not attach thread refs for " + reviewId, e);
         }
     }
 
