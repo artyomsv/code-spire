@@ -20,6 +20,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /** Whether a waiting pull request conflicts with its base, by GraphQL and by REST (artyomsv/code-spire#664). */
 class GitHubReviewConflictTest {
@@ -145,6 +146,20 @@ class GitHubReviewConflictTest {
         RequirementsJson.rule(api, "main", "required-only");
         assertEquals(STALE, read().baseSha());
         api.verify(4, getRequestedFor(urlPathEqualTo(ref)));
+    }
+
+    @Test
+    void aLastingBaseRefRefusalReachesTheChecksReader() {
+        rest("dirty");
+        api.stubFor(get(urlPathEqualTo(BASE + "/git/ref/heads/main")).willReturn(aResponse().withStatus(403)));
+        assertEquals(403, assertThrows(GitHubApiException.class, this::read).status());
+    }
+
+    @Test
+    void aRateLimitedBaseRefLeavesTheRepairUnpinned() {
+        rest("dirty");
+        api.stubFor(get(urlPathEqualTo(BASE + "/git/ref/heads/main")).willReturn(aResponse().withStatus(429)));
+        assertEquals("", read().baseSha());
     }
 
     private static void assertCleanPin(LandState state, String tip) {

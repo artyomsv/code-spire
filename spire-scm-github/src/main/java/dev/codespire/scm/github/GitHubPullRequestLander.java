@@ -44,6 +44,7 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     /** The merge states whose land fix merges the base branch. */
     private static final Set<String> MERGES_BASE = Set.of(DIRTY, "behind");
 
+    private final GitHubReviewBase reviewBase = new GitHubReviewBase((repo, branch) -> refSha(repo, encodeBranch(branch)));
     private final GitHubClient client;
     private final GitHubOnePullRequest pulls;
 
@@ -73,7 +74,7 @@ public final class GitHubPullRequestLander implements PullRequestLander {
         JsonNode pull = pulls.read(repo, pullRequest);
         CheckSummary checks = checks(repo, headOf(pull));
         if (MERGES_BASE.contains(pull.path("mergeable_state").asText(""))) return landState(onCurrentBase(repo, pull), checks);
-        return landState(atBaseTip(repo, pull, checks), checks);
+        return landState(reviewBase.atBaseTip(repo, pull, checks), checks);
     }
 
     /** One request. */
@@ -83,7 +84,7 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     }
 
     /**
-     * A land fix merges the base branch, so it needs its commit of now, as {@link #atBaseTip} says for a review. For an open
+     * A land fix merges the base branch, so it needs its commit of now, as {@link GitHubReviewBase#atBaseTip} says for a review. For an open
      * pull request a branch that is not found fails the read, which land tries again: GitHub's older commit would leave the
      * conflict there. A closed one is not fixed, and its base may be gone for good, so it is read as it is.
      */
@@ -133,32 +134,14 @@ public final class GitHubPullRequestLander implements PullRequestLander {
         GitHubHeadChecks.Read checks = GitHubHeadChecks.read(client, read.repo(), headOf(pull));
         if (!checks.complete()) {
             CheckSummary all = GitHubCheckReduction.reduce(checks.statuses(), checks.runs());
-            return new ReviewChecks(landState(atBaseTip(read.repo(), pull, null), GitHubCheckReduction.incomplete(all)), read.scope(), List.of());
+            return new ReviewChecks(landState(reviewBase.atBaseTip(read.repo(), pull, null), GitHubCheckReduction.incomplete(all)), read.scope(), List.of());
         }
         String branch = pull.path("base").path("ref").asText("");
         GitHubReviewFallback.Counted counted = GitHubReviewFallback.count(client,
                 new GitHubReviewFallback.Ask(read.repo(), branch, read.scope()), checks);
         CheckSummary reduced = GitHubCheckReduction.reduce(counted.statuses(), counted.runs(),
                 run -> annotations(read.repo(), run));
-        return new ReviewChecks(landState(atBaseTip(read.repo(), pull, reduced), reduced), counted.set(), counted.missing());
-    }
-
-    /** A repair needs the live branch even for a clean merge. Never keep the last push's sha on a missing ref. */
-    private JsonNode atBaseTip(RepoRef repo, JsonNode pull, CheckSummary counted) {
-        boolean dirty = DIRTY.equals(text(pull.path("mergeable_state")));
-        if (!"open".equals(text(pull.path("state"))) || !(pull.path("base") instanceof ObjectNode base)
-                || !dirty && (counted == null || counted.failed().stream().noneMatch(FailedCheck::describedStatus))) return pull;
-        String branch = base.path("ref").asText("");
-        String tip = null;
-        if (!branch.isBlank()) {
-            try {
-                tip = refSha(repo, encodeBranch(branch));
-            } catch (GitHubApiException unavailable) {
-                // The check verdict is still valid. Leave the repair unpinned so its next sweep reads again.
-            }
-        }
-        base.put("sha", tip == null ? "" : tip);
-        return pull;
+        return new ReviewChecks(landState(reviewBase.atBaseTip(read.repo(), pull, reduced), reduced), counted.set(), counted.missing());
     }
 
     private static String headOf(JsonNode pull) {
