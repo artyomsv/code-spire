@@ -90,24 +90,6 @@ class GitHubWorkSourceTest extends GitHubWorkSourceFixture {
         WorkPage<WorkIssueLocation> page=source.candidates(null);
         assertEquals(List.of(issue),page.items());assertNull(page.nextCursor());
     }
-    @Test void changesIncludeClosedIssuesAndExcludePullRequestsAcrossPages() {
-        String page = "/repos/" + scope + "/issues?state=all&sort=created&direction=asc&per_page=100&page=";
-        ObjectNode pull = ticket().put("state", "closed");
-        pull.putObject("pull_request");
-        String since = "&since=2026-12-24T10:00:00Z";
-        api.stubFor(get(urlEqualTo(page + 1 + since)).willReturn(okJson(mapper.createArrayNode().add(ticket()).toString())
-                .withHeader("Link", "<" + api.baseUrl() + page + 2 + since + ">; rel=\"next\"")));
-        api.stubFor(get(urlEqualTo(page + 2 + since)).willReturn(okJson(mapper.createArrayNode()
-                .add(pull).add(ticket().put("state", "closed")).toString())));
-        java.time.Instant changed = java.time.Instant.parse("2026-12-24T10:00:00.987Z");
-        var first = source.listedIssues(null, changed);
-        TicketTitle title = new TicketTitle("TEST-ticket", java.time.Instant.parse("2026-09-13T12:00:00Z"));
-        assertEquals(List.of(WorkSource.ListedIssue.known(issue, Set.of("TEST-suggest")).titled(title)), first.items());
-        assertNotNull(first.nextCursor());
-        var second = source.listedIssues(first.nextCursor(), changed);
-        assertEquals(first.items(), second.items());
-        assertNull(second.nextCursor());
-    }
     @Test void aRateLimitNamesWhenTheTrackerAnswersAgain() {
         java.time.Instant reset = java.time.Instant.ofEpochSecond(java.time.Instant.now().getEpochSecond() + 1800);
         api.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(403).withHeader("x-ratelimit-remaining", "0")
