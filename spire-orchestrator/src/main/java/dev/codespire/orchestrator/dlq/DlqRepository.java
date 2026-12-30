@@ -22,21 +22,36 @@ public class DlqRepository {
     @Inject
     DataSource dataSource;
 
-    public void record(UUID id, String key, String type, String topic, String reason, String payload) {
+    @Inject
+    DlqPayloads payloads;
+
+    public record Input(UUID id, String key, String reason, String payload) {
+        @Override public String toString() {
+            return "Dead-letter entry " + id;
+        }
+    }
+
+    public void record(Input input) {
+        DlqPayloads.Sealed sealed = payloads.seal(input.id(), input.payload());
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("""
-                     INSERT INTO dlq_entry (id, kafka_key, message_type, original_topic, reason, payload)
-                     VALUES (?, ?, ?, ?, ?, ?)
+                     INSERT INTO dlq_entry (id, kafka_key, message_type, original_topic, reason, payload,
+                                            payload_encrypted, review_id, thread_ref, comment_id)
+                     VALUES (?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?)
                      """)) {
-            ps.setObject(1, id);
-            ps.setString(2, key);
-            ps.setString(3, type);
-            ps.setString(4, topic);
-            ps.setString(5, reason);
-            ps.setString(6, payload);
+            ps.setObject(1, input.id());
+            ps.setString(2, input.key());
+            ps.setString(3, sealed.type());
+            ps.setString(4, DlqTopics.forType(sealed.type()));
+            ps.setString(5, input.reason());
+            ps.setString(6, sealed.ciphertext());
+            ps.setString(7, sealed.reviewId());
+            ps.setString(8, sealed.threadRef());
+            ps.setString(9, sealed.commentId());
             ps.executeUpdate();
         } catch (SQLException e) {
-            throw new IllegalStateException("Failed to record dead-letter entry " + id, e);
+            // PostgreSQL can include the failing row in its diagnostic.
+            throw new IllegalStateException("Failed to record dead-letter entry " + input.id());
         }
     }
 
@@ -115,13 +130,15 @@ public class DlqRepository {
     }
 
     private DlqEntry toEntry(ResultSet rs) throws SQLException {
+        UUID id = rs.getObject("id", UUID.class);
+        String stored = rs.getString("payload");
         return new DlqEntry(
-                rs.getObject("id", UUID.class).toString(),
+                id.toString(),
                 rs.getString("kafka_key"),
                 rs.getString("message_type"),
                 rs.getString("original_topic"),
                 rs.getString("reason"),
-                rs.getString("payload"),
+                rs.getBoolean("payload_encrypted") ? payloads.open(id, stored) : stored,
                 rs.getString("status"),
                 rs.getTimestamp("created_at").toInstant());
     }

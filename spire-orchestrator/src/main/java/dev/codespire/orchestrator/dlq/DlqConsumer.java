@@ -1,7 +1,5 @@
 package dev.codespire.orchestrator.dlq;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.smallrye.reactive.messaging.annotations.Blocking;
 import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -30,16 +28,13 @@ public class DlqConsumer {
     @Inject
     DlqRepository repository;
 
-    @Inject
-    ObjectMapper mapper;
-
     @Incoming("dlq-in")
     @Blocking
     public CompletionStage<Void> on(Message<String> record) {
         try {
             persist(record);
         } catch (RuntimeException e) {
-            LOG.errorf(e, "Failed to persist a dead-lettered record — dropping it (never re-DLQ)");
+            LOG.error("Failed to persist a dead-lettered record — dropping it (never re-DLQ)");
         }
         return record.ack();
     }
@@ -48,9 +43,7 @@ public class DlqConsumer {
         String payload = record.getPayload();
         IncomingKafkaRecordMetadata<String, String> metadata =
                 record.getMetadata(IncomingKafkaRecordMetadata.class).orElse(null);
-        String type = messageType(payload);
-        repository.record(UUID.randomUUID(), keyOf(metadata), type, DlqTopics.forType(type),
-                reasonOf(metadata), payload);
+        repository.record(new DlqRepository.Input(UUID.randomUUID(), keyOf(metadata), reasonOf(metadata), payload));
     }
 
     private static String keyOf(IncomingKafkaRecordMetadata<String, String> metadata) {
@@ -63,16 +56,5 @@ public class DlqConsumer {
         }
         Header header = metadata.getHeaders().lastHeader(REASON_HEADER);
         return header == null || header.value() == null ? null : new String(header.value(), StandardCharsets.UTF_8);
-    }
-
-    private String messageType(String payload) {
-        if (payload == null) {
-            return "";
-        }
-        try {
-            return mapper.readTree(payload).path("type").asText("");
-        } catch (JsonProcessingException e) {
-            return "";
-        }
     }
 }

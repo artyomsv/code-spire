@@ -7,7 +7,9 @@ import org.junit.jupiter.api.Test;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -40,12 +42,25 @@ class DeadLetterTurnUpgradeTest {
 
                     Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema).load().migrate();
                     assertOnlyPendingReceipt(connection);
+                    assertLegacyFormat(connection);
                 } finally {
                     connection.setSchema(previous);
                 }
             }
         } finally {
             upgrade.cleanDisabled(false).load().clean();
+        }
+    }
+
+    private static void assertLegacyFormat(Connection connection) throws SQLException {
+        try (Statement query = connection.createStatement();
+             ResultSet rows = query.executeQuery("""
+                     SELECT count(*) FROM dlq_entry
+                     WHERE payload_encrypted IS FALSE
+                       AND review_id IS NULL AND thread_ref IS NULL AND comment_id IS NULL
+                     """)) {
+            assertTrue(rows.next());
+            assertEquals(4, rows.getInt(1));
         }
     }
 
