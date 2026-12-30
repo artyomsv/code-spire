@@ -87,6 +87,9 @@ const REVIEW_LIMIT_REASONS = new Set(['review_fix_item_limit_reached', 'review_f
 
 /** The workflow reason as a sentence. While the factory prepares the task from its ticket, that sentence asks a person for nothing. */
 export function itemReason(item: Pick<WorkItemRow, 'reason' | 'preparing'> & Pick<WorkItemDetail, 'limitStop'>): string {
+  if (item.reason === 'draft_retry_pending') return item.preparing
+    ? 'The factory will retry this draft automatically. No action is needed.'
+    : 'This draft has no current retry schedule. Check the failed run.';
   if (item.preparing && item.reason === 'specification_required') return 'The factory is preparing this task from its ticket.';
   const limit = REVIEW_LIMIT_REASONS.has(item.reason) ? item.limitStop?.limit : null;
   if (limit) return `${workReason(item.reason)} ${landNote(limit)}`;

@@ -6,6 +6,7 @@ import { getWorkItem, getWorkItemTracker, type WorkItemDetail as Detail, type Wo
 import { formatEventTime, formatShortTime } from '../../format';
 import SidePanel from '../SidePanel';
 import AutomaticRetry from './AutomaticRetry';
+import DraftRuns from './DraftRuns';
 import RefusalEvidence from './RefusalEvidence';
 import DecisionBox from './DecisionBox';
 import ItemStatusBox from './ItemStatusBox';
@@ -175,6 +176,7 @@ function Workflow(view: DetailView) {
         <button className="text-btn" type="button" onClick={decision.reviewReplacement}>Dismiss</button></p>}
       <CurrentActions view={view} isLocked={decision.answering !== null || isComposing} onComposing={setComposing} />
     </>} />
+    <DraftRuns item={item} />
     <WorkItemSteps item={item} open={step.open} decision={isDeciding ? decision : undefined} />
   </>;
 }
