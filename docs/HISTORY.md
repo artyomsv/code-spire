@@ -6226,35 +6226,6 @@ version against a local fake API, with no paid call (docs/UNVERIFIED.md).
 The catalog reaches an install before the new image does. Until then the Claude Code default for the two new models shows as `medium`,
 and the CLI sends `high`: choose a thinking level for them, or update the image first.
 
-<<<<<<< HEAD
-## Automatic review repairs migration collisions reported by commit status (2026-12-30)
-
-The GitHub review rollup used to discard the explanation that REST returned for a failed commit status.
-Both reads now mark the status explicitly and retain its bounded description. This lets a reader distinguish
-the migration check from a job even when both use the name `fast tests`. The reads now also identify the live base for these
-failures. A clean check batch can merge that exact commit before the fixer starts. V210 distinguishes
-conflict targets from clean merges and preserves existing mixed conflict and check batches.
-When failed checks skip an automatic review, a counted status description can now start the repair
-without a job log or rerun. The fixer receives scrubbed text in a separate data fence. A concurrent
-conflict and failing jobs share the same repair.
-
-Clean and conflicting merges now give the fixer the same migration instructions. A temporary Git
-fixture reproduces a stale V43 suggestion. A deterministic stand-in uses the check against the pinned
-base to move two branch migrations to V44 and V45 and update their references.
-
-The periodic watch can now withdraw an unanswered land gate when a counted status fails after review.
-It verifies the head, base and failure again and starts the same pinned repair in the transaction that
-supersedes the gate. The item page explains what can trigger this repair.
-A missing live base waits for another read without spending an attempt. Repeated observations of
-the same head and generation share one decision. The targets are encrypted and bounded. Raw status
-text stays out of events, logs and hand-off reasons.
-
-For either trigger the publisher updates the existing branch only under its expected-head guard.
-The repaired commit goes through checks and review on the same pull request. A clear review can
-arrive before checks finish, so a worker checks the live head and counted results again before
-opening a fresh land gate. A late failure returns to repair or hand-off. The old gate cannot approve that commit. Live verification is pending
-under “The order of database migrations” in `UNVERIFIED.md`.
-=======
 ## Encrypt new and retained dead letters (V210)
 
 The orchestrator now encrypts the original Kafka value with Tink before inserting it. A UUID binding
@@ -6290,4 +6261,31 @@ Replay waits for Kafka confirmation before marking a pending row replayed. While
 the producer allows 5 seconds for metadata or buffer space and 10 seconds for delivery (5 seconds per
 request). Failures identify the row, topic and exception type. If confirmation is lost
 or the database commit fails, check downstream delivery before retrying to avoid duplicates.
->>>>>>> spire-base-e1fea9303a63fca693e8f12a4761fc9902b705a9
+
+## Automatic review repairs migration collisions reported by commit status (2026-12-30)
+
+The GitHub review rollup used to discard the explanation that REST returned for a failed commit status.
+Both reads now mark the status explicitly and retain its bounded description. This lets a reader distinguish
+the migration check from a job even when both use the name `fast tests`. The reads now also identify the live base for these
+failures. A clean check batch can merge that exact commit before the fixer starts. V210 distinguishes
+conflict targets from clean merges and preserves existing mixed conflict and check batches.
+When failed checks skip an automatic review, a counted status description can now start the repair
+without a job log or rerun. The fixer receives scrubbed text in a separate data fence. A concurrent
+conflict and failing jobs share the same repair.
+
+Clean and conflicting merges now give the fixer the same migration instructions. A temporary Git
+fixture reproduces a stale V43 suggestion. A deterministic stand-in uses the check against the pinned
+base to move two branch migrations to V44 and V45 and update their references.
+
+The periodic watch can now withdraw an unanswered land gate when a counted status fails after review.
+It verifies the head, base and failure again and starts the same pinned repair in the transaction that
+supersedes the gate. The item page explains what can trigger this repair.
+A missing live base waits for another read without spending an attempt. Repeated observations of
+the same head and generation share one decision. The targets are encrypted and bounded. Raw status
+text stays out of events, logs and hand-off reasons.
+
+For either trigger the publisher updates the existing branch only under its expected-head guard.
+The repaired commit goes through checks and review on the same pull request. A clear review can
+arrive before checks finish, so a worker checks the live head and counted results again before
+opening a fresh land gate. A late failure returns to repair or hand-off. The old gate cannot approve that commit. Live verification is pending
+under “The order of database migrations” in `UNVERIFIED.md`.
