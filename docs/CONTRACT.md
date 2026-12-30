@@ -1091,7 +1091,9 @@ The same pull request returns to review without the previous review decision.
 
 A skipped review for failed checks or a posted blocker on the new head goes through the normal repair
 limits. For a clear review, the observer reads the counted checks again on the open pull request.
-A worker reads at most once per attempt and round each minute. Pending checks, a different live
+A worker reads at most once per attempt and round each minute. If the head conflicts with its base,
+pending checks go through conflict repair because the conflict can prevent them from starting.
+Otherwise, pending checks, a different live
 head or a transient read failure keep the item at review (`review_waiting_for_checks`). Final failures
 go through the counted repair or hand-off path. A clear result for the current completed round
 allows a fresh gate when all counted checks pass or there are none. Duplicate delivery reports and delayed reviews of the

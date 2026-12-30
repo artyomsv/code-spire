@@ -115,7 +115,8 @@ public class WorkReview {
         WorkItemEvent item = skip.item();
         ChecksVerdict verdict = checks.read(ChecksWait.admitted(skip.run(), item.repositoryId()));
         if (!verdict.pullRequestOpen()) return;
-        if (verdict.lasting() || verdict.kind() == ChecksVerdict.Kind.RED) {
+        if (verdict.lasting() || verdict.kind() == ChecksVerdict.Kind.RED
+                || (verdict.kind() == ChecksVerdict.Kind.PENDING && verdict.conflicting())) {
             checkRepairs.repair(skip, verdict);
         } else if (verdict.kind() == ChecksVerdict.Kind.PENDING || verdict.kind() == ChecksVerdict.Kind.UNREADABLE) {
             waiting(item, "review_waiting_for_checks");

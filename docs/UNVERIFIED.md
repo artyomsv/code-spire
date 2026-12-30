@@ -53,8 +53,9 @@ both approval orders, concurrent watches, a replacement gate, a manual fix and a
 They also simulate a restart with empty retry memory and inject a database failure before commit to check
 that the gate and repair allowance survive rollback. `WorkStatusPublicationIT` follows the permit through
 delivery and review on the same pull request. It covers duplicate notifications, an old review result,
-a queued read, absent or pending checks, a late failure after a clear review and hand-off after a permanent
-base read refusal. It also covers a blocked review and a distinct gate awaiting approval after a clear review
+a queued read, absent or pending checks, conflict repair when a required check never starts after a clear
+review, a late failure after a clear review and hand-off after a permanent base read refusal.
+It also covers a blocked review and a distinct gate awaiting approval after a clear review
 and green checks. `PinnedStatusPublishTest` uses a local Git origin to exercise the pinned review permit with
 the expected head and a competing fast-forward. These Java cases still need a CI run.
 

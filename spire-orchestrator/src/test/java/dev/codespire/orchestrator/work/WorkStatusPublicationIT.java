@@ -87,6 +87,22 @@ class WorkStatusPublicationIT extends WorkStatusRetryFixture {
         assertNull(store.load(id).gate());
     }
 
+    @Test void aConflictAfterAClearReviewStartsRepairWithoutWaitingForMissingChecks() throws Exception {
+        String id = waiting();
+        publishRepair(id);
+        conflicts(FIXED);
+        forge.stubFor(get(urlPathEqualTo("/repos/" + scope + "/git/ref/heads/main"))
+                .willReturn(okJson("{\"object\":{\"sha\":\"" + MOVED_TIP + "\"}}")));
+        reviewedAt(id, FIXED);
+        freshObserver().advance(id);
+        var item = store.load(id);
+        assertEquals("build", item.phase(), item.reason());
+        assertEquals(2, item.progress().repairs());
+        assertEquals(FIXED, batchColumn(id, 2, "reviewed_head"));
+        assertEquals("conflict", batchColumn(id, 2, "target_kind"));
+        assertEquals(MOVED_TIP, batchColumn(id, 2, "base_tip"));
+    }
+
     @Test void sweepDelegatesTheReadAfterAClearReview() throws Exception {
         String id = waiting();
         publishRepair(id);
