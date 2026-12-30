@@ -6236,12 +6236,12 @@ ends the check. Recovery keeps the original manifest pin and leaves no failure w
 
 Generated specifications and plans now record the same terminal run classification used
 by review restart. A registry 404 ends the request immediately, while the resulting
-`IMAGE_UNAVAILABLE` run cause still qualifies as transient. V205 adds nullable
+`IMAGE_UNAVAILABLE` run cause still qualifies as transient. V210 adds nullable
 `failure_cause` and `failure_transient` to `work_prepare_effect` without backfilling past rows.
 The draft decision, usage and inbox acknowledgement now commit together. Recovery recognizes
 an earlier committed decision even if the inbox still shows it as pending.
 
-V206 lets generated specifications and plans recover from transient failures without
+V211 lets generated specifications and plans recover from transient failures without
 holding a factory slot. Each phase can start two retries per generation, after one minute
 and then five minutes, on the next available draft sweep. A restart keeps the wait and a
 changed item cancels it. Permanent failures, exhausted retries and older parked items
@@ -6250,6 +6250,6 @@ still need manual recovery. Invalid output retains its separate retry.
 The work-item page now shows the current generation’s specification and plan runs in
 attempt order. Each phase has a transient retry count, links to dispatched runs and the
 earliest pending start. Operators can distinguish a validation retry from a transient
-failure and see when to re-admit or stop. V207 sends change notices for dispatch and
+failure and see when to re-admit or stop. V212 sends change notices for dispatch and
 attempt state so an open page follows the same snapshot without polling. Older results
 keep their recorded outcome even when the cause was never stored.

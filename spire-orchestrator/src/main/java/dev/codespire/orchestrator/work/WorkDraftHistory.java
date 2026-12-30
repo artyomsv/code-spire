@@ -19,7 +19,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /** Dispatch identity and lineage come from the effect. The aggregate records the order and
- * distinguishes a written artifact from a failed or invalid result, even before V205. */
+ * distinguishes a written artifact from a failed or invalid result, even before V210. */
 public final class WorkDraftHistory {
     private WorkDraftHistory() {}
 

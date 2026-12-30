@@ -1,4 +1,4 @@
--- V206 covers scheduling and acknowledgement. Dispatch assigns a run ID and changes
+-- V211 covers scheduling and acknowledgement. Dispatch assigns a run ID and changes
 -- state independently of the item revision, so an open detail page also needs these.
 CREATE TRIGGER work_item_changed_draft_history
     AFTER INSERT OR DELETE OR UPDATE OF state, run_id, retry_of, failure_cause, failure_transient
