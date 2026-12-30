@@ -4370,3 +4370,8 @@ WARN. Check the registry logs for credential-free redirect retries and at most t
 per request. Confirm 250 ms then 750 ms fallback waits, two seconds of total sleep and
 immediate failure on an excessive hint. Stall bodies across stages and verify the slot stays
 occupied during the check, with 30 seconds per attempt and 90 seconds overall.
+
+On a live orchestrator, verify that generated specification and plan failures retain the
+first cause and classification across a restart and redelivery. Check for one usage charge,
+including a failure received after suspension, and confirm that a rejected credential leaves
+the item waiting for manual recovery without another dispatch.

@@ -6201,3 +6201,11 @@ The factory slot stays occupied for the lookup, bounded at 90 seconds with at mo
 seconds per attempt including the body. Waits default to 250 ms then 750 ms and total at
 most two seconds across the lookup. A longer `Retry-After` than the remaining allowance
 ends the check. Recovery keeps the original manifest pin and leaves no failure warning.
+
+Generated specifications and plans now record the same terminal run classification used
+by review restart. A registry 404 ends the request immediately, while the resulting
+`IMAGE_UNAVAILABLE` run cause still qualifies as transient. V205 adds nullable
+`failure_cause` and `failure_transient` to `work_prepare_effect` without backfilling past rows.
+The draft decision, usage and inbox acknowledgement now commit together. Recovery recognizes
+an earlier committed decision even if the inbox still shows it as pending. Failed drafts
+continue to wait in their phase for manual recovery.
