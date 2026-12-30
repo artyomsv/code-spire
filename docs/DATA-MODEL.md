@@ -847,6 +847,16 @@ usable strings from `reviewId`, `threadRef.value` and `commentId` independently.
 For pending follow-ups, left join `review_thread` on review and thread and use `COALESCE(t.root_ref, d.thread_ref)`
 for the receipt thread. V112 still runs on plaintext before V205. No new lookup needs to parse the payload.
 
+Replay locks the row with `SELECT ... FOR UPDATE` and checks for pending status before decrypting.
+The lock spans Kafka confirmation and the pending-to-replayed update. Other replays and discards of
+that row wait. After a successful commit, another replay returns HTTP 409. A send failure rolls back
+the transaction so the entry can be retried. Both transitions retain the ciphertext and refresh
+attention after commit. Attention reads only the pending count and latest creation time.
+
+Kafka delivery and the PostgreSQL commit are separate. If Kafka accepts the record but confirmation
+is lost or the transaction rolls back, the row stays pending. Check downstream processing before
+retrying because the same record can be delivered twice.
+
 `review_finding` (the review output — the durable corpus the dashboard and learned memory read, P4 /
 ADR-027, **V36**): `id` BIGSERIAL PK, `review_id` TEXT, `round` INT, `commit_sha` TEXT, `path` TEXT,
 `start_line` INT, `end_line` INT, `severity` TEXT, `category` TEXT (nullable), `origin` TEXT

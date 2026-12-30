@@ -109,23 +109,72 @@ public class DlqRepository {
         }
     }
 
-    public boolean markReplayed(UUID id) {
-        return updateStatus(id, "replayed");
+    sealed interface Replay {
+        record Missing() implements Replay {}
+        record Conflict(String status) implements Replay {}
+        record Replayed(DlqEntry entry) implements Replay {}
+    }
+
+    Replay replay(UUID id, DlqReplayProducer producer) {
+        try (Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                Replay result = replayLocked(connection, id, producer);
+                connection.commit();
+                return result;
+            } catch (SQLException | RuntimeException failure) {
+                connection.rollback();
+                throw failure;
+            }
+        } catch (SQLException failure) {
+            throw new IllegalStateException("Failed to replay dead-letter entry " + id);
+        }
+    }
+
+    private Replay replayLocked(Connection connection, UUID id, DlqReplayProducer producer) throws SQLException {
+        DlqEntry entry;
+        try (PreparedStatement select = connection.prepareStatement(
+                "SELECT * FROM dlq_entry WHERE id = ? FOR UPDATE")) {
+            select.setObject(1, id);
+            try (ResultSet row = select.executeQuery()) {
+                if (!row.next()) {
+                    return new Replay.Missing();
+                }
+                String status = row.getString("status");
+                if (!"pending".equals(status)) {
+                    return new Replay.Conflict(status);
+                }
+                entry = toEntry(row);
+            }
+        }
+
+        // A database failure after Kafka confirms can still cause a duplicate on retry.
+        try {
+            producer.publish(entry.originalTopic(), entry.kafkaKey(), entry.payload());
+        } catch (RuntimeException failure) {
+            throw new IllegalStateException("Failed to publish dead-letter entry " + id);
+        }
+        if (!updateStatus(connection, id, "replayed")) {
+            throw new IllegalStateException("Failed to mark dead-letter entry replayed " + id);
+        }
+        return new Replay.Replayed(new DlqEntry(entry.id(), entry.kafkaKey(), entry.messageType(),
+                entry.originalTopic(), entry.reason(), entry.payload(), "replayed", entry.createdAt()));
     }
 
     public boolean markDiscarded(UUID id) {
-        return updateStatus(id, "discarded");
+        try (Connection connection = dataSource.getConnection()) {
+            return updateStatus(connection, id, "discarded");
+        } catch (SQLException failure) {
+            throw new IllegalStateException("Failed to discard dead-letter entry " + id);
+        }
     }
 
-    private boolean updateStatus(UUID id, String status) {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(
-                     "UPDATE dlq_entry SET status = ?, updated_at = now() WHERE id = ? AND status = 'pending'")) {
+    private static boolean updateStatus(Connection connection, UUID id, String status) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "UPDATE dlq_entry SET status = ?, updated_at = now() WHERE id = ? AND status = 'pending'")) {
             ps.setString(1, status);
             ps.setObject(2, id);
-            return ps.executeUpdate() > 0;
-        } catch (SQLException e) {
-            throw new IllegalStateException("Failed to update dead-letter entry " + id, e);
+            return ps.executeUpdate() == 1;
         }
     }
 

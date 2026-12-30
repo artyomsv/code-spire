@@ -30,9 +30,9 @@ public class DlqReplayProducer {
             producer().send(new ProducerRecord<>(topic, key, payload)).get();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("Interrupted while replaying a dead-letter entry to " + topic, e);
-        } catch (ExecutionException e) {
-            throw new IllegalStateException("Failed to replay a dead-letter entry to " + topic, e.getCause());
+            throw new IllegalStateException("Interrupted while replaying a dead-letter entry");
+        } catch (ExecutionException | RuntimeException e) {
+            throw new IllegalStateException("Failed to replay a dead-letter entry");
         }
     }
 

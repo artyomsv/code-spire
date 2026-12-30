@@ -4363,3 +4363,7 @@ value, topic and key. Count legacy rows without displaying content with
 `SELECT count(*) FROM dlq_entry WHERE payload_encrypted IS FALSE`. Expect zero after startup.
 A live interruption and restart with the same keyset still need verification. Confirm that committed
 ciphertext stays unchanged and the remaining rows migrate before messaging starts.
+
+Live Kafka failure and concurrent replay still need verification. With a safe test message, check that
+a failed send leaves the entry pending and a confirmed retry clears it from attention. Check for
+prior delivery before retrying if the acknowledgement or database commit outcome was uncertain.
