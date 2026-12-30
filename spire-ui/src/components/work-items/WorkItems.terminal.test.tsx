@@ -9,6 +9,8 @@ import { evidence, item, row } from '../../test/decisionPanelFixture';
 import { mockListReads } from '../../test/workItemsList';
 import { FakeSocket } from '../../test/fakeSocket';
 import * as approvalsApi from './approvalsApi';
+import { preview, stopped as atLimit } from '../../test/raiseLimitsFixture';
+import * as limits from './raiseLimitsApi';
 import * as review from './workReviewApi';
 import * as preparation from './workPreparationApi';
 import WorkItemDetail from './WorkItemDetail';
@@ -37,7 +39,7 @@ function session(initial: api.WorkItemDetail, address: string, firstApproval?: P
       superseded = { ...initial.gate, state: 'SUPERSEDED', version: initial.gate.version + 1 };
     }
     const reason = 'ticket_closed_externally';
-    current = { ...initial, workflowStatus: 'completed', reason, gate: null, revision: initial.revision + 1,
+    current = { ...initial, workflowStatus: 'completed', reason, gate: null, limitStop: null, revision: initial.revision + 1,
       events: [...initial.events, { sequence: initial.revision + 1, phase: initial.phase, generation: initial.generation,
         occurredAt: initial.updatedAt, reason, type: 'TICKET_CLOSED_EXTERNALLY' }] };
     FakeSocket.push({ changed: [initial.id] });
@@ -208,6 +210,17 @@ it.each([
     fireEvent.click(button(/^Step 6: Deliver/));
     expect(screen.getByText(/Pull request #901 is closed/)).toBeInTheDocument();
   }
+});
+
+it('closes a stale limits form and removes resume as soon as the item completes', async () => {
+  vi.spyOn(limits, 'readLimitRaise').mockResolvedValue(preview());
+  const { closeTicket } = session(atLimit, '/work-items/' + atLimit.id);
+  fireEvent.click(await screen.findByRole('button', { name: 'Raise limits' }));
+  await screen.findByRole('button', { name: 'Raise limits and continue' });
+  closeTicket();
+  await screen.findByText(explanation);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('button', { name: /resume|raise limits/i })).toBeNull();
 });
 
 it('withdraws an open approval from an administrator on external completion', async () => {

@@ -25,6 +25,10 @@ export interface WorkItemOutcome { reason: string; detail?: string }
 export async function resumeWorkItem(item: WorkItemSummary, readmit: boolean, note?: string, regenerate?: boolean): Promise<WorkItemOutcome> {
   const response = await apiFetch(`/api/work-items/${encodeURIComponent(item.id)}/resume`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ expectedRevision: item.revision, readmit, note, regenerate }) });
+  if (readmit && response.status === 409) {
+    const refusal = await response.clone().json().catch(() => null);
+    if (refusal?.reason === 'readmission_requires_open_ticket') throw new Error(workReason(refusal.reason));
+  }
   if (!response.ok) return throwResponse(response, 'The work item could not continue; refresh its current policy');
   return response.json();
 }
