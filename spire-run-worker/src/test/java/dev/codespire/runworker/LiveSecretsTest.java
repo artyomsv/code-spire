@@ -3,7 +3,9 @@ package dev.codespire.runworker;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import dev.codespire.secrets.SecretScrub;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -67,5 +69,24 @@ class LiveSecretsTest {
         assertEquals("TEST-publication-credential", LiveSecrets.clean("TEST-publication-credential"));
         assertEquals(SecretScrub.REDACTED, LiveSecrets.clean("TEST-build-credential"));
         assertEquals(SecretScrub.REDACTED, LiveSecrets.clean("TEST-store-credential"));
+    }
+
+    @Test
+    void snapshotStripsOnlyOneTerminalSuffixAndKeepsOtherColons() {
+        String id = "TEST-run::a:store:b:publication:c";
+        String other = "TEST-run::d:publication";
+        Set<String> expected = new HashSet<>(LiveSecrets.candidateRunIds());
+        expected.addAll(Set.of(id, other));
+        try (TestLogSecrets secrets = new TestLogSecrets()) {
+            secrets.hold(id);
+            secrets.hold(id + LiveSecrets.STORE);
+            secrets.hold(id + WorkRunWorker.PUBLICATION_SECRETS);
+            secrets.hold(other + LiveSecrets.STORE);
+            secrets.hold(check);
+            secrets.hold("sign-in:" + UUID.randomUUID());
+            Set<String> snapshot = LiveSecrets.candidateRunIds();
+            secrets.hold(OTHER);
+            assertEquals(expected, snapshot);
+        }
     }
 }

@@ -6328,4 +6328,8 @@ A run worker now drops the publication credentials from its log filter when it r
 a retired build (artyomsv/code-spire#677). Retirement, publication and the retention
 sweep share the same cleanup for the build credentials, store link and data key, and
 publication credentials. Handing back a permit still drops only its publication credentials.
-The tests cover local cleanup. A release on another worker remains unverified.
+On each heartbeat, even with no leases, the worker checks its locally registered run IDs
+in one database read. It drops the log filter entries for committed releases only. A
+failed read leaves every entry in place for the next tick and does not affect liveness.
+Tests cover the release marker, retries and heartbeat writes. The two-worker case and
+live operation remain unverified.

@@ -1,6 +1,9 @@
 ---
-headline: Run workers drop publication credentials when they release retired builds
+headline: Run workers drop log filter credentials after any worker releases a build
 refs: artyomsv/code-spire#677
 ---
-- The worker that releases a retired build now removes its publication credentials
-  from the log filter along with the build credentials, store link and data key.
+- The releasing worker immediately drops the build credentials, store link, data key
+  and publication credentials from its log filter. Other workers do so on the first
+  heartbeat that sees the completed release, even while idle.
+- If the release check fails, log protection stays in place until a successful retry.
+  Workers retry on the next heartbeat without changing how they report liveness.

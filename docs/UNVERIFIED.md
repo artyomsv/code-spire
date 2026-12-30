@@ -1240,6 +1240,11 @@ answer of the database is a stand-in.
 `WorkRunWorkerTest` covers immediate local cleanup when a worker removes a retired build.
 `LiveSecretsTest` covers store and publication entries held alone, repeated cleanup and
 continued log protection for another build and a check of the same run.
+`LeaseHeartbeatLivenessTest` covers idle ticks, batched reads and retries after a failed
+read or close. Only heartbeat writes count for liveness. `ReleasedBuildSecretsTest` uses
+PostgreSQL to check visibility before and after commit. Finished but held builds,
+pending removals, missing rows, active runs, checks and sign-ins keep their protection.
+Cleanup removes references from the log filter. JVM memory may still contain the values.
 
 **What is open.**
 - **On one Docker daemon two workers ran live once,** on 2026-12-26 with two names (docs/factory/SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md): each build was checked by the other one. That a removal of one waits for a use by the other was not seen by itself.
@@ -1262,7 +1267,8 @@ continued log protection for another build and a check of the same run.
   creating its unit, the wrong worker remembers the cancel. The unit then runs until its own time limit.
 - **Two Docker hosts on v0.6.1 or older left volumes behind.** A run worker that did not find a finished build of its arm recorded it as removed, and the volumes stayed on the other host. Since
   artyomsv/code-spire#680 the row names the host. Nothing finds the volumes that stayed before that.
-- **A secret stays in memory.** When one worker releases a held build, another one that worked on it keeps the credentials for its log filter until it stops.
+- **A secret stays in memory.** The heartbeat now checks for releases by any worker. Cleanup after a second worker
+  commits a release still needs a two-worker database test and has not been verified live.
 
 **What would settle it.** The kill of a run worker that checks, beside a living one, on a cluster and on a Docker host with several partitions; and a check in one of them
 while the other one sweeps on that Docker host.
