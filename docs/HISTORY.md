@@ -6195,4 +6195,6 @@ Both reads now mark the status explicitly and retain its bounded description. Th
 the migration check from a job even when both use the name `fast tests`. The reads now also identify the live base for these
 failures. A clean check batch can merge that exact commit before the fixer starts. V205 distinguishes
 conflict targets from clean merges and preserves existing mixed conflict and check batches.
-A status description alone does not yet start a repair.
+When failed checks skip an automatic review, a counted status description can now start the repair
+without a job log or rerun. The fixer receives scrubbed text in a separate data fence. A concurrent
+conflict and failing jobs share the same repair.

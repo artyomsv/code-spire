@@ -1059,6 +1059,14 @@ and full commit identify the base to merge. REST looks up the branch ref. The re
 `baseRef.target.oid`. The base recorded at the last push can be stale. A missing branch, unknown merge
 state or unverified tip defers repair until another read. A changed head invalidates the observation.
 
+With Review `auto`, a skipped review on the current open head can start one repair from that
+description alone. No context name, prefix, file location or job handle is required. Pending checks
+still defer a clean repair. A conflict and the failures already known share one batch and one allowance.
+The reader strips controls and masks credentials and sensitive data before keeping up to 1,500 characters
+per status in encrypted targets. Each description has its own untrusted data fence inside the 18,000-character
+check section. A status with no usable text remains blocking beside other evidence but cannot start a batch.
+A job title alone supplies no evidence. Only jobs enter diagnostic discovery and rerun selection.
+
 A pinned check batch starts at the observed head. Workspace preparation merges the recorded commit
 before the fixer starts, even if the destination advances. The prompt identifies both commits.
 Only an actual conflict adds a blocking conflict target and sets `work_review_fix.repairs_conflict`
@@ -1066,13 +1074,13 @@ Only an actual conflict adds a blocking conflict target and sets `work_review_fi
 alone gives them no extra round.
 
 **Check repair evidence.** `WorkReviewChecks.read(item, red, scope)` gets the failed checks of the gate's own verdict
-(`ChecksVerdict.red`) and uses the repository's bound reviewer to read their logs. The gate selects the counted
-failures. In ALL scope the repair may omit a proven redundant summary before numbering targets. Each
+(`ChecksVerdict.red`) and uses the repository's bound reviewer to read job logs. The gate selects the counted
+failures. In ALL scope the repair may omit a proven redundant summary before numbering targets. Each job in
 `FailedCheck` carries `logRef`, the handle of that very check's log, so a check is never looked up by its name: an
 optional check of another app with the same name is not a target, and two workflows that both name a job `test` are two
 checks. Only a cancelled run that a newer run of its workflow replaced is left out. A result that is neither passing
 (`success`, `neutral`, `skipped`) nor running is a failure, so `cancelled` and `action_required` are targets. Targets
-are numbered by name. No failed check, or one without a name or a conclusion, returns `INSUFFICIENT`. The REST read of
+are numbered by name. An empty failure list, an unnamed job or a missing conclusion returns `INSUFFICIENT`. The REST read of
 the check runs (`GitHubHeadChecks`, for the land path too) fails when GitHub sends one run twice or fewer runs than it
 reports, because rows that moved between two pages can hide a job. Revalidate the skipped run and delivery under the
 decision locks after reading evidence. The reader itself neither requests a run nor changes the item.
@@ -1162,9 +1170,9 @@ read fresh evidence. With targets, the same cumulative limits apply as for findi
 handed round names the exhausted policy limit in `note`. Recheck preserves the limit
 hand-off in history. Neither outcome dispatches a run or charges the skipped review.
 
-**Checks run again first** (artyomsv/code-spire#788). When no failed check of a skip names a place, or one could not be read, and
-nothing conflicts, the factory runs them again before it hands the item over (`WorkCheckReruns`). `CheckReruns.possible` says
-whether it can: every failed check is known, each is a job of the forge's own CI that failed or ran out of time, and its run ended the
+**Checks run again first** (artyomsv/code-spire#788). When a skipped review has no usable repair evidence and
+nothing conflicts, the factory tries to run failed jobs again before it hands the item over (`WorkCheckReruns`). `CheckReruns.possible` says
+whether it can: every submitted job is known, each is a job of the forge's own CI that failed or ran out of time, and its run ended the
 same way (never cancelled) with that job in its newest attempt. No job of the run may be cancelled, also one that the review does not
 wait for, because the forge starts what depends on a failed job too. A run with jobs at work is waited for. Each try is a row of
 `work_check_rerun`, written under the item lock; the item then waits at `review_checks_run_again` (one `REVIEW_WAITING` event, and no

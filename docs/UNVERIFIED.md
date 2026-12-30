@@ -43,8 +43,10 @@ WireMock tests cover the factory's GraphQL and REST reads of a failing status al
 They cover scope, descriptions, stale pull request bases and missing live refs. A constructed check batch
 in `WorkReviewCheckHandoffIT` covers the head, destination, pinned tip and check-only report.
 `BaseMergeRepairTest` checks the merge parents and empty conflict list in a temporary Git workspace after
-the destination advances. These tests do not establish a live repair. A status alone still goes to a person because it has no job log or rerunnable job. Whether a conflict repair follows
-the migration instructions also remains unmeasured.
+the destination advances. The skipped-review tests in `WorkReviewStatusRepairIT` and
+`WorkReviewConflictGuardIT` cover a status-only repair, missing-base recovery and a mixed conflict batch.
+`WorkReviewStatusEvidenceTest` covers diagnostic isolation and evidence bounds. These are automated cases.
+A live repair, migration renumbering and a failure arriving at an open land gate remain unverified.
 
 ## A ticket that cannot be read for a while (2026-12-30)
 

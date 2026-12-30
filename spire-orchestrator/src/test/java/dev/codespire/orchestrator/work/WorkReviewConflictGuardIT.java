@@ -94,7 +94,14 @@ class WorkReviewConflictGuardIT extends WorkReviewChecksFixture {
         observer.advance(id);
         nothingStarted(id);
         assertEquals(before, store.load(id).progress().repairs());
+        assertEquals(0, count("SELECT count(*) FROM work_check_rerun WHERE work_item_id=?", id));
         forge.verify(getRequestedFor(urlPathEqualTo(ref)));
+        forge.stubFor(get(urlPathEqualTo(ref)).willReturn(okJson("{\"object\":{\"sha\":\"" + TIP + "\"}}")));
+        observer.advance(id);
+        observer.advance(id);
+        assertEquals(before + 1, store.load(id).progress().repairs());
+        assertEquals(1, fixResource.get(id).rounds().size());
+        assertEquals(TIP, dispatchedFix().mergedBaseTip());
     }
 
     @Test void aConflictThatGoesAwayUnderTheLockStartsNothing() throws Exception {

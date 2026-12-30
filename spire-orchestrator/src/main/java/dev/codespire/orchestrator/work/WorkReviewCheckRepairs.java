@@ -6,6 +6,7 @@ import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.contract.port.CheckReruns.Possible;
 import dev.codespire.contract.port.CheckReruns.State;
 import dev.codespire.contract.port.PullRequestLander.CheckScope;
+import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
@@ -29,7 +30,7 @@ import java.util.UUID;
 /**
  * Review {@code auto} on a head no review looks at: its checks failed and the review was skipped, or the pull request
  * conflicts with its base and the review waits for checks that cannot start (artyomsv/code-spire#664). Reads why, then
- * starts one repair batch for both or hands the item over. Checks that name no place in the code run again first
+ * starts one repair batch for both or hands the item over. Jobs without actionable evidence can run again first
  * ({@link WorkCheckReruns}). Every forge read is made before the locks, so each fact it
  * rests on is read again under them.
  */
@@ -119,35 +120,19 @@ public class WorkReviewCheckRepairs {
         // A review is next, on a head that conflicts too: it comes before a repair. The check resolver starts it as well, but it
         // stops looking after the window of the setting, and an item must not wait for ever.
         boolean passed = !skip.waiting() && verdict.pullRequestOpen() && verdict.kind() == ChecksVerdict.Kind.GREEN;
-        WorkReviewChecks.Evidence evidence = passed ? new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.NOT_RESTARTED) : evidence(skip, verdict);
+        if (skip.waiting() && !verdict.conflicting()) return null;
+        WorkReviewChecks.Evidence evidence = passed ? new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.NOT_RESTARTED)
+                : checks.evidence(item, verdict);
         if (evidence == null) return null;
         WorkReviewFixRows.Base base = verdict.needsBase() && !passed
                 ? new WorkReviewFixRows.Base(verdict.merge().baseBranch(), verdict.merge().baseTip(), verdict.conflicting()) : null;
-        Possible rerun = !verdict.conflicting() && evidence.targets().isEmpty() && !verdict.red().isEmpty()
-                ? reruns.next(item, verdict.red(), tries) : Possible.not(State.IMPOSSIBLE);
+        List<FailedCheck> jobs = WorkReviewChecks.jobs(verdict.red());
+        Possible rerun = !verdict.conflicting() && evidence.targets().isEmpty() && !jobs.isEmpty()
+                ? reruns.next(item, jobs, tries) : Possible.not(State.IMPOSSIBLE);
         if (rerun.state() == State.NOT_YET) return null;
         if (rerun.state() == State.REFUSED)
             evidence = new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.RERUN_REFUSED, List.of(), evidence.logs());
         return new Measured(authority, evidence, models.sameModel(item), verdict.asked(), base, rerun, tries);
-    }
-
-    /**
-     * Null while the checks may still change: one of them runs, or this read failed and the next may answer. A gate the
-     * reviewer may no longer read, or whose check list is longer than one read, never answers, so the operator hears of it.
-     *
-     * <p>A conflict does not wait for checks that have not finished: they may never start, and the merge gives them a new
-     * run. What failed already is repaired with it. A waiting review is repaired for its conflict only, so nothing
-     * happens once that is gone or not known. While the base branch's commit is not known there is nothing to merge, and
-     * a batch would spend the head's only repair, so the next try reads again.
-     */
-    private WorkReviewChecks.Evidence evidence(Skip skip, ChecksVerdict verdict) {
-        if (!verdict.pullRequestOpen() || skip.waiting() && !verdict.conflicting()) return null;
-        if (verdict.needsBase() && (verdict.merge() == null || !verdict.merge().repairable())) return null;
-        boolean conflict = verdict.conflicting() && verdict.kind() != ChecksVerdict.Kind.GREEN;
-        if (verdict.kind() == ChecksVerdict.Kind.RED || conflict && !verdict.red().isEmpty()) {
-            return checks.read(skip.item(), verdict.red(), verdict.counts() == null ? null : verdict.counts().scope());
-        }
-        return conflict || verdict.lasting() ? new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.INSUFFICIENT) : null;
     }
 
     /** The dispatcher refuses a build whose policy moved on ({@code policy_changed_before_dispatch}); so does this. */
