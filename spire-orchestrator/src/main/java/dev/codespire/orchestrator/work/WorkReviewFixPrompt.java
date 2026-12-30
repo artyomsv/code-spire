@@ -21,9 +21,9 @@ public final class WorkReviewFixPrompt {
     /** How the fixer names a finding it leaves, as one item of its step summary's deviations. */
     static final Pattern LEFT = Pattern.compile("^\\s*LEFT\\s+T(\\d+)\\s*:\\s*(.+)$", Pattern.DOTALL);
     private static final Pattern CHECK_LEFT = Pattern.compile("^\\s*LEFT\\s+T(\\d+)(?:\\s*:\\s*|\\s+|$)(.*)$", Pattern.DOTALL);
-    private static final Pattern ANY_LEFT = Pattern.compile("\\bLEFT\\b|(?i:\\bleft[\\W_]*t[\\W_]*\\d)");
+    private static final Pattern ANY_LEFT = Pattern.compile("^\\s*(?:[-*]\\s+)?LEFT\\b|(?i:\\bleft[\\W_]*t[\\W_]*\\d)");
     private static final Pattern SINGLE_CHECK = Pattern.compile("\\s*LEFT\\s+T([1-9]\\d*)\\s*(?::(.*))?");
-    private static final Pattern ANOTHER_TARGET = Pattern.compile("(?i)\\bt[\\W_]*\\d+|\\bleft\\b");
+    private static final Pattern ANOTHER_TARGET = Pattern.compile("(?i)\\bt[\\W_]*\\d+");
     static final String TARGETS_LABEL = "The findings to fix, as the reviewer wrote them";
 
     /**

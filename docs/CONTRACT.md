@@ -1209,6 +1209,8 @@ A checks repair must report all outstanding checks in the step summary's deviati
 one target once, in the form `LEFT T<n>: reason`. A bare `LEFT T<n>` also counts. A missing summary,
 incomplete deviations, an ambiguous or malformed entry, a duplicate or an invalid number results in
 `review_fix_checks_unreported` even alongside readable entries. The round keeps readable entries encrypted.
+A numbered LEFT reference anywhere requires a valid entry. Ordinary prose such as “used a LEFT JOIN”
+and reasons such as “no retries left” do not add targets.
 
 A complete report with no outstanding checks follows ordinary verification. With outstanding checks,
 only a successful checks-only checkpoint with changed files and a different commit can proceed. The
