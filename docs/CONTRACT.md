@@ -1685,6 +1685,12 @@ GitHub only: another forge answers `UNSUPPORTED` and is left alone. A lost "reop
 Review lifecycle messages retain their existing `reviewId` ordering. Repository metadata and
 factory activity use the explicit UUID keys shown above.
 
+The orchestrator stores one dashboard entry per incoming `cs.dlq` topic, partition and offset.
+It keeps the raw payload, Kafka key, message type, replay topic inferred from that type and last
+`dead-letter-reason` header. Redelivery after commit succeeds without changing those fields,
+timestamps or the pending, replayed or discarded status. Identical content at different coordinates
+creates separate entries. Without Kafka metadata each message receives a fresh ID.
+
 ## 10. Bitbucket **Cloud** mapping
 
 Webhook subscriptions on the bot's repo/workspace hook: `pullrequest:created`, `pullrequest:updated`,

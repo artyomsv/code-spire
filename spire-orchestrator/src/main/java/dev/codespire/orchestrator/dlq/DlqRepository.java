@@ -22,21 +22,22 @@ public class DlqRepository {
     @Inject
     DataSource dataSource;
 
-    public void record(UUID id, String key, String type, String topic, String reason, String payload) {
+    public void record(DlqInsert entry) {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("""
                      INSERT INTO dlq_entry (id, kafka_key, message_type, original_topic, reason, payload)
                      VALUES (?, ?, ?, ?, ?, ?)
+                     ON CONFLICT (id) DO NOTHING
                      """)) {
-            ps.setObject(1, id);
-            ps.setString(2, key);
-            ps.setString(3, type);
-            ps.setString(4, topic);
-            ps.setString(5, reason);
-            ps.setString(6, payload);
+            ps.setObject(1, entry.id());
+            ps.setString(2, entry.kafkaKey());
+            ps.setString(3, entry.messageType());
+            ps.setString(4, entry.originalTopic());
+            ps.setString(5, entry.reason());
+            ps.setString(6, entry.payload());
             ps.executeUpdate();
         } catch (SQLException e) {
-            throw new IllegalStateException("Failed to record dead-letter entry " + id, e);
+            throw new IllegalStateException("Failed to record dead-letter entry " + entry.id(), e);
         }
     }
 

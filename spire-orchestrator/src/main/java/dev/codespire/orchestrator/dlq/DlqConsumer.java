@@ -16,7 +16,9 @@ import java.util.UUID;
 import java.util.concurrent.CompletionStage;
 
 /**
- * Persists every dead-lettered record (cs.dlq) for inspection + manual replay/discard (Step 2).
+ * Stores one entry per {@code cs.dlq} topic, partition and offset for inspection and manual replay.
+ * Redelivery after commit leaves the original fields and any replay or discard decision intact.
+ * Without Kafka metadata each message gets a fresh ID.
  * Storage failures here must NEVER re-throw: application.yml wires {@code failure-strategy: ignore}
  * on {@code dlq-in} specifically so a hiccup here cannot loop the record back onto the DLQ it was
  * already dropped from — there is no further queue for it to go to.
@@ -37,20 +39,29 @@ public class DlqConsumer {
     @Blocking
     public CompletionStage<Void> on(Message<String> record) {
         try {
-            persist(record);
+            repository.record(toInsert(record));
         } catch (RuntimeException e) {
             LOG.errorf(e, "Failed to persist a dead-lettered record — dropping it (never re-DLQ)");
         }
         return record.ack();
     }
 
-    private void persist(Message<String> record) {
+    private DlqInsert toInsert(Message<String> record) {
         String payload = record.getPayload();
         IncomingKafkaRecordMetadata<String, String> metadata =
                 record.getMetadata(IncomingKafkaRecordMetadata.class).orElse(null);
         String type = messageType(payload);
-        repository.record(UUID.randomUUID(), keyOf(metadata), type, DlqTopics.forType(type),
+        return new DlqInsert(deliveryId(metadata), keyOf(metadata), type, DlqTopics.forType(type),
                 reasonOf(metadata), payload);
+    }
+
+    private static UUID deliveryId(IncomingKafkaRecordMetadata<?, ?> metadata) {
+        if (metadata == null) {
+            return UUID.randomUUID();
+        }
+        // Persisted identity: keep this encoding stable. Kafka topic names cannot contain ':'.
+        String name = "dlq-entry:" + metadata.getTopic() + ":" + metadata.getPartition() + ":" + metadata.getOffset();
+        return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
     }
 
     private static String keyOf(IncomingKafkaRecordMetadata<String, String> metadata) {

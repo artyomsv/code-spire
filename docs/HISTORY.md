@@ -6187,3 +6187,11 @@ version against a local fake API, with no paid call (docs/UNVERIFIED.md).
 **Upgrading.** No setting and no migration. The run worker and the agent images can go in any order: the older Codex versions accept the switch.
 The catalog reaches an install before the new image does. Until then the Claude Code default for the two new models shows as `medium`,
 and the CLI sends `high`: choose a thinking level for them, or update the image first.
+
+## Dead-letter redelivery (2026-12-30)
+
+A restart between committing a dead letter and acknowledging Kafka could create another pending
+dashboard entry. The orchestrator now derives the V15 primary key from the incoming Kafka topic,
+partition and offset. A duplicate insert leaves the entire row untouched, including a replay or
+discard decision. No migration is needed. Older rows have random IDs and cannot be matched to
+redeliveries across the upgrade.

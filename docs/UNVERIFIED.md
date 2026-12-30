@@ -33,6 +33,14 @@ evidence would settle it**.
 
 ---
 
+## Dead-letter redelivery after a restart (2026-12-30)
+
+The PostgreSQL tests supply Kafka metadata directly. They do not force a broker redelivery during
+a restart. In a controlled deployment, stop the orchestrator after an entry commits but before its
+offset commits. Restart it and confirm Kafka redelivers the record and the dashboard still shows
+one entry with the original fields and timestamps. Repeat with a replayed and a discarded entry
+and confirm neither returns to pending.
+
 ## The order of database migrations (2026-12-28)
 
 The check in `fast tests` runs on every pull request (artyomsv/code-spire#732), and the first run of `migration-order.yml` put the
