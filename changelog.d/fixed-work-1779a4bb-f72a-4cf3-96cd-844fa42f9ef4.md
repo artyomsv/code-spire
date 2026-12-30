@@ -12,3 +12,5 @@ headline: Generated specifications and plans retry transient failures without ho
 - Each generated phase gets two retries per generation, due after one minute and then
   five minutes. The next draft sweep queues the run. Permanent failures and exhausted
   retries wait for manual recovery. Previously parked items stay parked.
+- The work-item page links each specification and plan run, shows its outcome and
+  retries used, and gives the earliest next start or explains when to intervene.

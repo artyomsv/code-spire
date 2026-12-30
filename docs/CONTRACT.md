@@ -528,6 +528,20 @@ A failed eligibility check leaves the item for manual recovery. The dispatcher c
 again before buying a queued run. Restart recovers committed schedules only. Previously parked
 items stay parked.
 
+**Draft runs on the work item.** `GET /api/work-items/{id}` reads optional `draftRetries` with the
+item snapshot. Each current-generation phase has ordered `attempts` with an attempt ID, run ID
+once assigned, origin (original, validation or transient), outcome and nullable normalized cause.
+The recorded milestone distinguishes failed runs from invalid and successful artifacts even when
+an older row has no cause. Only started transient retries count toward `used` and `limit`.
+A valid schedule on the current completed attempt supplies `earliestStart`. A new start,
+cancellation or stale revision leaves it null. Lists omit this history. The separate
+`automaticRetry` field still describes handovers.
+
+The page follows work-item change notices. While preparing, the operator can stop the item
+and need take no action. At `draft_run_failed`, inspect the linked run and correct the cause.
+An administrator can stop the item or choose **Re-admit under current policy**. Select
+**Regenerate specification and plan** to start a new generation from the specification.
+
 A plan artifact (slice 7) is JSON `schemaVersion: 2` (`{schemaVersion, specificationSha256, steps: [{id, title,
 instruction, doneWhen}]}`), checked by `PlanRules`: at most 32 KiB, the approved specification's digest, 1 to
 `WorkProgress.planStepBound` steps (the least of `maxStepsPerPlan`, the cursor's 50 and the build runs the item has

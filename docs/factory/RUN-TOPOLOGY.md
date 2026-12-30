@@ -715,6 +715,13 @@ counts starts across revisions. Only validation uses `retry_of`. A restart can p
 wait or the queued effect. A stop, suspension or superseding decision cancels the wait.
 A permanent cause or exhausted budget leaves `draft_run_failed` for a person.
 
+On the work-item page, expand **Specification runs** or **Plan runs** to match the failed
+run ID with the worker warning. Registry retries all belong to that same run. A transient
+draft retry gets its own link when dispatched. The earliest start disappears when the
+factory queues the attempt or cancels the wait. Validation retries have their own label.
+When no further run is scheduled at `draft_run_failed`, correct the underlying problem and
+re-admit under current policy with **Regenerate specification and plan**, or stop the item.
+
 The runtime starts the model proxy and waits up to 120 s for it to listen before the agent starts (the egress proxy
 waits 20 s). It listened in about 2 s in the live acceptance; once it was running and not seen listening within the
 earlier 30 s, cause unknown, and the run failed `RUNTIME_UNAVAILABLE` with nothing more to say. A sidecar that exits

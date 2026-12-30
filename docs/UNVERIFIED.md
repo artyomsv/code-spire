@@ -4383,3 +4383,13 @@ minute and five minutes plus sweep and queue latency. Verify the third failure l
 `draft_run_failed`, Regenerate works and older parked items stay put. Repeat with recovery,
 revision and validation feedback, then stop or suspend during a wait and confirm the old
 schedule never runs after resume.
+
+The integration and dashboard test cases cover stored outcomes, notices and the page
+with simulated failures. Live verification remains outstanding. Keep the page open through
+a specification retry and a plan retry. Check the earliest local time against the stored
+schedule, the absence of a request for intervention during the wait, and the new run link
+after dispatch without a refresh. Verify that success and cancellation remove the time.
+Compare a rejected credential at zero of two with exhaustion at two of two. Follow each
+run link, match its ID to the worker log, and verify that an administrator can stop or
+re-admit with **Regenerate specification and plan**. Confirm the validation retry does
+not change the transient count and the list agrees with the detail after reconnecting.
