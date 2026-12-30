@@ -26,7 +26,6 @@ public enum FailureOutlook {
     private static final Set<String> NO_REVIEW_POSTED =
             Set.of("fetch-diff", "generate", "harness-prepare", ReviewFailurePhase.POST_REFUSED);
 
-
     /** A worker's failure: a transient fault that left no review, the reviewer's credential not refused. */
     public static FailureOutlook of(ReviewFailed failure) {
         return failure.retryable() && !failure.credentialRejected() && NO_REVIEW_POSTED.contains(failure.phase())

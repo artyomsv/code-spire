@@ -13,6 +13,7 @@ import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.contract.work.WorkProgress;
 import dev.codespire.encryption.EncryptionService;
+import dev.codespire.orchestrator.policy.RunFailurePolicy;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.nio.charset.StandardCharsets;
@@ -32,6 +33,9 @@ import java.util.UUID;
  */
 @ApplicationScoped
 public class WorkDraftTransitions {
+    private static final Set<String> APPLIED_RESULTS = Set.of(
+            "DRAFT_RUN_FAILED", "DRAFT_ARTIFACT_WRITTEN", "DRAFT_INVALID", "DRAFT_ARTIFACT_REFUSED");
+
     @Inject WorkItemTransitions transitions;
     @Inject WorkClock clock;
     @Inject WorkItemStore store;
@@ -84,14 +88,54 @@ public class WorkDraftTransitions {
      */
     WorkItemTransitions.Outcome apply(String id, DraftResult result) {
         return transitions.underLock(id, (c, history, item) -> {
-            String phase = result.kind() == WorkDraftBinding.Kind.SPEC ? "spec" : "plan";
+            // A second consumer may have read the inbox before the first acquired the item lock.
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT result_processed FROM work_prepare_effect WHERE attempt_id=? FOR UPDATE")) {
+                ps.setObject(1, result.attempt());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) throw new IllegalStateException("Missing draft effect");
+                    if (rs.getBoolean(1)) return new WorkItemTransitions.Outcome(200, "result_already_processed", item);
+                }
+            }
             Locked locked = new Locked(c, history, item);
-            if (item.draft() == null || !result.attempt().equals(item.progress().attemptId()) || !"active".equals(item.workflowStatus())
-                    || !phase.equals(item.phase()))
-                return late(locked, result);
-            if (result.result() instanceof RunWorkArtifact artifact) return artifact(locked, result, artifact.text());
-            return decided(locked, WorkDraftLifecycle.runFailed(item, result.usage()), "draft-failed:" + result.attempt());
+            WorkItemTransitions.Outcome outcome = decideResult(locked, result);
+            acknowledge(c, result, outcome);
+            return outcome;
         });
+    }
+
+    private WorkItemTransitions.Outcome decideResult(Locked locked, DraftResult result) throws SQLException, java.io.IOException {
+        WorkItemEvent item = locked.item();
+        // Older inboxes could crash after the decision committed but before marking the result processed.
+        UUID attempt = result.attempt();
+        if (locked.history().stream().map(EventEnvelope::payload).map(WorkItemEvent.class::cast)
+                .anyMatch(event -> attempt.equals(event.progress().attemptId()) && APPLIED_RESULTS.contains(event.milestone())))
+            return new WorkItemTransitions.Outcome(200, item.reason(), item);
+
+        String phase = result.kind() == WorkDraftBinding.Kind.SPEC ? "spec" : "plan";
+        if (item.draft() == null || !attempt.equals(item.progress().attemptId()) || !"active".equals(item.workflowStatus())
+                || !phase.equals(item.phase()))
+            return late(locked, result);
+        if (result.result() instanceof RunWorkArtifact artifact) return artifact(locked, result, artifact.text());
+        return decided(locked, WorkDraftLifecycle.runFailed(item, result.usage()), "draft-failed:" + attempt);
+    }
+
+    /** Commit the inbox outcome with the decision and usage. */
+    private static void acknowledge(Connection c, DraftResult result, WorkItemTransitions.Outcome outcome) throws SQLException {
+        RunFailurePolicy.Outcome failure = result.result() instanceof RunResult.RunFailed failed
+                ? RunFailurePolicy.classify(failed.cause()) : null;
+        try (PreparedStatement ps = c.prepareStatement("""
+                UPDATE work_prepare_effect SET result_processed=true,state=?,reason=?,updated_at=now(),
+                       failure_cause=COALESCE(failure_cause,?),failure_transient=COALESCE(failure_transient,?)
+                 WHERE attempt_id=? AND NOT result_processed
+                """)) {
+            ps.setString(1, outcome.status() == 200 ? "done" : "refused");
+            ps.setString(2, outcome.status() == 200 ? null : outcome.reason());
+            ps.setString(3, failure == null ? null : failure.cause().name());
+            ps.setObject(4, failure == null ? null : failure.transientFailure(), java.sql.Types.BOOLEAN);
+            ps.setObject(5, result.attempt());
+            if (ps.executeUpdate() != 1) throw new IllegalStateException("Could not acknowledge draft result");
+        }
     }
 
     /**
