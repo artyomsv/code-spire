@@ -6070,3 +6070,6 @@ and scan recovery. Open tickets still need two matching reads around the label a
 Incremental scans now discover closed tickets on all three trackers, including known
 tickets that lost their factory labels. GitHub still lists only open issues on full passes.
 Recovery reuses an open ticket read only if no other decision intervened.
+Full passes now check unfinished tickets omitted from discovery. Migration V201 records
+coverage across pages and restarts. The updated scan basis schedules a full pass after
+upgrade. A ticket checked only for closure needs one read, including when it remains open.

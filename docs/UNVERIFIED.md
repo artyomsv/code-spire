@@ -4306,6 +4306,13 @@ Not proven live:
 
 ## External ticket closure (2026-12-29)
 
+Check an enabled source whose open list is empty. Confirm the full pass reads each
+unlisted unfinished ticket once, including after a budget pause and orchestrator restart.
+Compare the tracker request log with scan spending. Count both reads and the audit pages
+for open recovery tickets. Confirm a refused ticket hides its title and keeps its decision.
+After a successful full pass, verify completion for artyomsv/code-spire#627,
+artyomsv/code-spire#645, artyomsv/code-spire#623 and artyomsv/code-spire#620.
+
 On each tracker, let a full pass finish, disable issue notifications and close a waiting
 test ticket while removing its factory label. Confirm the next incremental pass completes
 it with one ticket read and no label audit. Check request counts for unchanged tickets

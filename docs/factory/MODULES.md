@@ -355,9 +355,24 @@ changed since the last complete pass began, less ten minutes. The time moves onl
 that read everything it had to: a crash, a failed read, a label audit that did not answer or a
 ticket set aside after three failures leaves it where it was. Another policy, account or allowlist, a
 person's "scan now" and six hours are each followed by a full pass. A "scan now" during a pass gets its own full pass
-after it. Incremental passes do not search the unfinished backlog for closures.
-`WorkScanBatch.addStopped` still adds tickets that a failed tracker read stopped, even when
-the list omits them. For an open ticket, `WorkScanRecovery` reuses the scan's evidence after
+after it.
+
+**Full passes check unlisted work.** Each page stages listed candidates once per source and stable
+issue ID. Removing a candidate records that ID in `work_scan_seen` in the same transaction. The
+next page skips those IDs, even after a restart. The last page, including an empty one, also stages
+the remaining items stopped by a failed tracker read. A full pass adds every other unfinished item
+except ignored and left-out items. Incremental passes skip that extra work. The last checkpoint
+clears the IDs and ends the pass. Starting a new pass also clears any old IDs.
+
+A closed ticket costs one ticket request. An open listed or recovery ticket costs two ticket
+requests plus the label audit pages. The first read checks closure too. An unlisted ticket checked
+only for closure costs one request even when open and cannot authorize admission. These costs
+exclude the page list and project checks, recovery artifacts and a possible extra list request
+after access loss. The same ticket reads check title access. A title round can move queued closure
+checks forward when a long page spans budget windows. A rate limit preserves the candidate and
+its tries. Three failed listed or closure-only reads leave the pass incomplete.
+
+For an open ticket, `WorkScanRecovery` reuses the scan's evidence after
 the label receipt and candidate removal commit together. Only the candidate's own policy
 events may intervene between the original revision and recovery. A newer stop waits for
 a fresh read. An unlisted recovery ticket gets one try per pass and holds

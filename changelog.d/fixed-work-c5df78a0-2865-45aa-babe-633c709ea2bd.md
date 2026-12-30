@@ -1,6 +1,8 @@
 ---
-headline: Incremental scans and issue notifications complete idle work when a ticket closes
+headline: Scans and issue notifications complete idle work when a ticket closes
 ---
+- Full scans check unfinished tickets even when the tracker lists no issues. They resume
+  after a pause or restart without repeating completed checks.
 - With notifications disabled, incremental scans on GitHub, GitLab and Jira also check
   changed tickets for closure, even if someone removed the last factory label.
 - GitHub and GitLab issue notifications check the current ticket even without a label
