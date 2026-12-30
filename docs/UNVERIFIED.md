@@ -4363,7 +4363,26 @@ Not proven live:
 - **A partial GraphQL answer.** That GitHub gives the pull request beside an error of its checks is assumed from the GraphQL rules, not seen.
 - **A real rate limit during the check.** Tests show it with fakes: the account is asked nothing more, its next pass begins with the review that was refused, and other accounts go on.
 
-<<<<<<< HEAD
+## Dead-letter encryption (V210)
+
+The following checks remain unverified on a live stack. Use a controlled environment and safe synthetic
+messages, including a `ReviewGenerated` with distinctive whitespace and non-ASCII text.
+
+- Follow the [upgrade procedure](HISTORY.md#encrypt-new-and-retained-dead-letters-v210) with legacy rows
+  in all three statuses. Interrupt the sweep after a committed batch and restart with the same keyset.
+  Confirm committed ciphertext stays unchanged and messaging waits for completion. Expect zero from
+  `SELECT count(*) FROM dlq_entry WHERE payload_encrypted IS FALSE`.
+- Simulate a late previous-release insert after startup. Verify the next scheduled sweep encrypts it
+  and the legacy count stays zero after old writers stop.
+- As `spire-admin`, inspect the pending review with `GET /api/dlq` and replay it with
+  `POST /api/dlq/{id}/replay`. Compare the Kafka key and exact UTF-8 bytes on `cs.results` with the input.
+  Verify the retained PostgreSQL row contains ciphertext and no synthetic finding before and after replay.
+- Corrupt a synthetic ciphertext. Confirm the administrator can still inspect healthy rows, see the
+  unreadable marker and discard the damaged UUID. Verify replay never publishes the marker.
+- Race two replays of one pending entry. Expect one confirmed send and one HTTP 409. Separately, force
+  a send failure and verify the entry remains pending. Check downstream delivery before retrying if the
+  acknowledgement or commit was uncertain. Confirm a successful retry removes it from pending attention.
+
 ## Model proxy image diagnostics (2026-12-30)
 
 On a deployed Kubernetes worker, sustain a registry 503 and then a connection loss before headers through all attempts.
@@ -4401,27 +4420,6 @@ Compare a rejected credential at zero of two with exhaustion at two of two. Foll
 run link, match its ID to the worker log, and verify that an administrator can stop or
 re-admit with **Regenerate specification and plan**. Confirm the validation retry does
 not change the transient count and the list agrees with the detail after reconnecting.
-=======
-## Dead-letter encryption (V210)
-
-The following checks remain unverified on a live stack. Use a controlled environment and safe synthetic
-messages, including a `ReviewGenerated` with distinctive whitespace and non-ASCII text.
-
-- Follow the [upgrade procedure](HISTORY.md#encrypt-new-and-retained-dead-letters-v210) with legacy rows
-  in all three statuses. Interrupt the sweep after a committed batch and restart with the same keyset.
-  Confirm committed ciphertext stays unchanged and messaging waits for completion. Expect zero from
-  `SELECT count(*) FROM dlq_entry WHERE payload_encrypted IS FALSE`.
-- Simulate a late previous-release insert after startup. Verify the next scheduled sweep encrypts it
-  and the legacy count stays zero after old writers stop.
-- As `spire-admin`, inspect the pending review with `GET /api/dlq` and replay it with
-  `POST /api/dlq/{id}/replay`. Compare the Kafka key and exact UTF-8 bytes on `cs.results` with the input.
-  Verify the retained PostgreSQL row contains ciphertext and no synthetic finding before and after replay.
-- Corrupt a synthetic ciphertext. Confirm the administrator can still inspect healthy rows, see the
-  unreadable marker and discard the damaged UUID. Verify replay never publishes the marker.
-- Race two replays of one pending entry. Expect one confirmed send and one HTTP 409. Separately, force
-  a send failure and verify the entry remains pending. Check downstream delivery before retrying if the
-  acknowledgement or commit was uncertain. Confirm a successful retry removes it from pending attention.
->>>>>>> spire-base-e1fea9303a63fca693e8f12a4761fc9902b705a9
 
 ## External ticket closure (2026-12-29)
 

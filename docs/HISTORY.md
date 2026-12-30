@@ -6226,41 +6226,6 @@ version against a local fake API, with no paid call (docs/UNVERIFIED.md).
 The catalog reaches an install before the new image does. Until then the Claude Code default for the two new models shows as `medium`,
 and the CLI sends `high`: choose a thinking level for them, or update the image first.
 
-<<<<<<< HEAD
-## Model proxy image diagnostics (2026-12-30)
-
-A failed preflight used to suggest building the proxy image even when the registry was
-unreachable. The run worker now reports the fault category and any HTTP status in the
-`IMAGE_UNAVAILABLE` detail and one WARN with the run ID. Only a direct 404 for the requested
-manifest reports a missing image. The worker omits the image address and exception text.
-
-A brief registry fault could end a run before the unit started. The Kubernetes worker now
-retries the affected request up to twice for a timeout, lost connection, 429 or 5xx.
-The factory slot stays occupied for the lookup, bounded at 90 seconds with at most 30
-seconds per attempt including the body. Waits default to 250 ms then 750 ms and total at
-most two seconds across the lookup. A longer `Retry-After` than the remaining allowance
-ends the check. Recovery keeps the original manifest pin and leaves no failure warning.
-
-Generated specifications and plans now record the same terminal run classification used
-by review restart. A registry 404 ends the request immediately, while the resulting
-`IMAGE_UNAVAILABLE` run cause still qualifies as transient. V210 adds nullable
-`failure_cause` and `failure_transient` to `work_prepare_effect` without backfilling past rows.
-The draft decision, usage and inbox acknowledgement now commit together. Recovery recognizes
-an earlier committed decision even if the inbox still shows it as pending.
-
-V211 lets generated specifications and plans recover from transient failures without
-holding a factory slot. Each phase can start two retries per generation, after one minute
-and then five minutes, on the next available draft sweep. A restart keeps the wait and a
-changed item cancels it. Permanent failures, exhausted retries and older parked items
-still need manual recovery. Invalid output retains its separate retry.
-
-The work-item page now shows the current generation’s specification and plan runs in
-attempt order. Each phase has a transient retry count, links to dispatched runs and the
-earliest pending start. Operators can distinguish a validation retry from a transient
-failure and see when to re-admit or stop. V212 sends change notices for dispatch and
-attempt state so an open page follows the same snapshot without polling. Older results
-keep their recorded outcome even when the cause was never stored.
-=======
 ## Encrypt new and retained dead letters (V210)
 
 The orchestrator now encrypts the original Kafka value with Tink before inserting it. A UUID binding
@@ -6296,4 +6261,37 @@ Replay waits for Kafka confirmation before marking a pending row replayed. While
 the producer allows 5 seconds for metadata or buffer space and 10 seconds for delivery (5 seconds per
 request). Failures identify the row, topic and exception type. If confirmation is lost
 or the database commit fails, check downstream delivery before retrying to avoid duplicates.
->>>>>>> spire-base-e1fea9303a63fca693e8f12a4761fc9902b705a9
+
+## Model proxy image diagnostics (2026-12-30)
+
+A failed preflight used to suggest building the proxy image even when the registry was
+unreachable. The run worker now reports the fault category and any HTTP status in the
+`IMAGE_UNAVAILABLE` detail and one WARN with the run ID. Only a direct 404 for the requested
+manifest reports a missing image. The worker omits the image address and exception text.
+
+A brief registry fault could end a run before the unit started. The Kubernetes worker now
+retries the affected request up to twice for a timeout, lost connection, 429 or 5xx.
+The factory slot stays occupied for the lookup, bounded at 90 seconds with at most 30
+seconds per attempt including the body. Waits default to 250 ms then 750 ms and total at
+most two seconds across the lookup. A longer `Retry-After` than the remaining allowance
+ends the check. Recovery keeps the original manifest pin and leaves no failure warning.
+
+Generated specifications and plans now record the same terminal run classification used
+by review restart. A registry 404 ends the request immediately, while the resulting
+`IMAGE_UNAVAILABLE` run cause still qualifies as transient. V211 adds nullable
+`failure_cause` and `failure_transient` to `work_prepare_effect` without backfilling past rows.
+The draft decision, usage and inbox acknowledgement now commit together. Recovery recognizes
+an earlier committed decision even if the inbox still shows it as pending.
+
+V212 lets generated specifications and plans recover from transient failures without
+holding a factory slot. Each phase can start two retries per generation, after one minute
+and then five minutes, on the next available draft sweep. A restart keeps the wait and a
+changed item cancels it. Permanent failures, exhausted retries and older parked items
+still need manual recovery. Invalid output retains its separate retry.
+
+The work-item page now shows the current generation’s specification and plan runs in
+attempt order. Each phase has a transient retry count, links to dispatched runs and the
+earliest pending start. Operators can distinguish a validation retry from a transient
+failure and see when to re-admit or stop. V213 sends change notices for dispatch and
+attempt state so an open page follows the same snapshot without polling. Older results
+keep their recorded outcome even when the cause was never stored.
