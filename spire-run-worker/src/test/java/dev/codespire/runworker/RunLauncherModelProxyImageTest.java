@@ -3,9 +3,18 @@ package dev.codespire.runworker;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.runtime.ImageReadFailure;
+import dev.codespire.runtime.ImageReadFailure.Category;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import static dev.codespire.runworker.LauncherBuilderFakes.building;
 import static dev.codespire.runworker.RunLauncherModelProxyTest.PROXY_IMAGE;
@@ -14,6 +23,7 @@ import static dev.codespire.runworker.RunLauncherModelProxyTest.directUnit;
 import static dev.codespire.runworker.RunLauncherModelProxyTest.proxiedUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** A proxied unit's model proxy image is looked up before the unit is created (harness reviews step 3). */
@@ -30,21 +40,74 @@ class RunLauncherModelProxyImageTest {
                 dev.codespire.contract.review.HarnessReviewInputs.NONE);
     }
 
-    /**
-     * The lane, not the worker, stops on a missing model proxy image: the run fails before anything is created, as
-     * IMAGE_UNAVAILABLE naming the variable an operator sets, and nothing of a unit is left behind.
-     */
+    private static final String SECRET = "HTTP 418 TEST-reply https://TEST-user:TEST-password@example.invalid"
+            + "/blob?signature=TEST-secret Bearer TEST-token";
+    private static final String READ = "the registry could not be read for the model proxy image";
+    private final Logger log = Logger.getLogger(RunLauncher.class.getName());
+    private final List<LogRecord> warnings = new ArrayList<>();
+    private final Handler listener = new Handler() {
+        @Override
+        public void publish(LogRecord entry) {
+            if (entry.getLevel().intValue() == Level.WARNING.intValue()) warnings.add(entry);
+        }
+
+        @Override
+        public void flush() {
+        }
+
+        @Override
+        public void close() {
+        }
+    };
+
+    @BeforeEach
+    void captureWarnings() {
+        log.addHandler(listener);
+    }
+
+    @AfterEach
+    void detach() {
+        log.removeHandler(listener);
+    }
+
     @Test
-    void aReviewRunWithoutTheModelProxyImageFailsAsImageUnavailable() {
+    void aTerminalRegistryResponseReportsOnlyItsCategoryAndStatus() {
+        assertFailure(new ImageReadFailure(Category.HTTP, 503), READ, "HTTP, HTTP 503");
+    }
+
+    @Test
+    void onlyConfirmedAbsenceSaysTheImageWasNotFound() {
+        assertFailure(new ImageReadFailure(Category.NOT_FOUND, 404),
+                "the model proxy image was not found", "NOT_FOUND, HTTP 404");
+    }
+
+    @Test
+    void transportFailureHasNoStatusEvenWithStatusLikeText() {
+        assertFailure(new ImageReadFailure(Category.TRANSPORT, null), READ, "TRANSPORT");
+    }
+
+    @Test
+    void anUntypedFailureHasNoStatusEvenWithStatusLikeText() {
+        assertFailure(new IllegalStateException(SECRET), READ, "UNKNOWN");
+    }
+
+    private void assertFailure(RuntimeException fault, String problem, String facts) {
+        fault.initCause(new IllegalArgumentException(SECRET));
+        runtime.imageFailure = fault;
         building(launcher, proxiedUnit());
+        RunCommand.ExecuteReviewRun run = review();
 
         RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class,
-                launcher.launchReview(review(), RunObserver.IGNORING));
+                launcher.launchReview(run, RunObserver.IGNORING));
 
         assertEquals(RunFailureCause.IMAGE_UNAVAILABLE.name(), failed.cause());
-        assertTrue(failed.detail().contains("SPIRE_RUN_CREDENTIAL_PROXY_IMAGE"), failed.detail());
-        assertTrue(failed.detail().contains(PROXY_IMAGE), failed.detail());
-        assertEquals(0, runtime.created, "nothing is created for a unit whose model proxy cannot start");
+        assertEquals(problem + " (SPIRE_RUN_CREDENTIAL_PROXY_IMAGE, category=" + facts + ")", failed.detail());
+        assertEquals(0, runtime.created);
+        assertEquals(1, warnings.size());
+        LogRecord warning = warnings.getFirst();
+        assertNull(warning.getThrown());
+        assertEquals("run " + run.runId() + ": IMAGE_UNAVAILABLE: " + failed.detail(),
+                warning.getMessage());
     }
 
     /** With the image held, the same review unit is created as usual. */
@@ -56,6 +119,7 @@ class RunLauncherModelProxyImageTest {
         launcher.launchReview(review(), RunObserver.IGNORING);
 
         assertEquals(List.of(PROXY_IMAGE), runtime.described);
+        assertTrue(warnings.isEmpty());
         assertEquals(1, runtime.created);
     }
 
@@ -67,6 +131,7 @@ class RunLauncherModelProxyImageTest {
         launcher.launch(command(), RunObserver.IGNORING);
 
         assertEquals(List.of(), runtime.described);
+        assertTrue(warnings.isEmpty());
         assertEquals(1, runtime.created);
     }
 }

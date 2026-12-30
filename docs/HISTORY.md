@@ -6187,3 +6187,10 @@ version against a local fake API, with no paid call (docs/UNVERIFIED.md).
 **Upgrading.** No setting and no migration. The run worker and the agent images can go in any order: the older Codex versions accept the switch.
 The catalog reaches an install before the new image does. Until then the Claude Code default for the two new models shows as `medium`,
 and the CLI sends `high`: choose a thinking level for them, or update the image first.
+
+## Model proxy image diagnostics (2026-12-30)
+
+A failed preflight used to suggest building the proxy image even when the registry was
+unreachable. The run worker now reports the fault category and any HTTP status in the
+`IMAGE_UNAVAILABLE` detail and one WARN with the run ID. Only a direct 404 for the requested
+manifest reports a missing image. The worker omits the image address and exception text.

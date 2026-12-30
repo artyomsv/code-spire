@@ -676,8 +676,16 @@ failure. The worker reads that log once the agent is gone (`ModelProxyReport`) a
 failed anyway: a 401 on a model call path (`/v1/responses`, `/backend-api/codex/responses`, `/v1/messages`) fails the run as
 `CREDENTIAL_REJECTED`, which marks the pool member; a refused request fails it as `BLOCKED_EGRESS`, the detail
 saying the model proxy refused a request the harness does not declare (`<refused>`, never the path); a 403 keeps the adapter's own cause (and names no path). Before the unit is created the
-worker looks the image up; a missing one fails a proxied run as `IMAGE_UNAVAILABLE`, naming
-`SPIRE_RUN_CREDENTIAL_PROXY_IMAGE`. Under `ALL` that is every run, builds included. The worker also logs a missing image at startup.
+worker checks the image for proxied units only. Under `ALL` that includes builds.
+A failed check stops the run with `IMAGE_UNAVAILABLE`. Find the run ID in the run-worker log.
+One WARN repeats the failure detail, including `SPIRE_RUN_CREDENTIAL_PROXY_IMAGE`, the category
+and any HTTP status. Both omit addresses, credentials, reply text and exception details.
+The startup check logs separately.
+
+On Kubernetes the initial 401 can lead to a bearer challenge. Only a direct 404 for the requested
+tag or digest means the image was missing. A 404 from the token service, a redirect target,
+a platform manifest or a configuration blob means the registry could not be read. A 200 with
+`DIGEST`, `SIZE` or `INVALID_DATA` means the worker refused the returned content.
 
 The runtime starts the model proxy and waits up to 120 s for it to listen before the agent starts (the egress proxy
 waits 20 s). It listened in about 2 s in the live acceptance; once it was running and not seen listening within the

@@ -119,7 +119,7 @@ public class RunLauncher {
             // would be rejected identically, and retrying a malformed dispatch is a loop.
             return failure(command, "BAD_COMMAND", e.getClass().getSimpleName() + ": " + e.getMessage());
         }
-        RunResult.RunFailed unstartable = modelProxyImageMissing(command, unit);
+        RunResult.RunFailed unstartable = modelProxyImageFailure(command, unit);
         if (unstartable != null) return unstartable;
         return start(launch, unit, prepared);
     }
@@ -150,14 +150,13 @@ public class RunLauncher {
         return observe(new Live(launch, handle, watchers, activeStarted));
     }
 
-    /**
-     * A proxied unit whose model proxy image is missing fails before anything exists, as IMAGE_UNAVAILABLE: its lane
-     * stops, the worker does not ({@link ModelProxyImageCheck} only logs it at startup). Null when it can start.
-     */
-    private RunResult.RunFailed modelProxyImageMissing(RunCommand.ExecuteRun command, RunUnitSpec unit) {
-        return ModelProxyResults.imageMissing(runtime, unit)
-                .map(missing -> failure(command, RunFailureCause.IMAGE_UNAVAILABLE.name(), missing))
-                .orElse(null);
+    /** The terminal preflight decision for this run, separate from the startup check. */
+    private RunResult.RunFailed modelProxyImageFailure(RunCommand.ExecuteRun command, RunUnitSpec unit) {
+        String detail = ModelProxyResults.imageMissing(runtime, unit).orElse(null);
+        if (detail == null) return null;
+        RunResult.RunFailed failed = failure(command, RunFailureCause.IMAGE_UNAVAILABLE.name(), detail);
+        LOG.warn("run " + command.runId() + ": IMAGE_UNAVAILABLE: " + failed.detail());
+        return failed;
     }
 
     /** Active wall time in whole seconds, rounded up, so a run that ran at all never reports zero. */

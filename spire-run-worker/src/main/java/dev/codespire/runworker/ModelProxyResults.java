@@ -1,6 +1,8 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.event.RunFailureCause;
+import dev.codespire.runtime.ImageReadFailure;
+import dev.codespire.runtime.ImageReadFailure.Category;
 import dev.codespire.runtime.ModelProxyReport;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunRuntime;
@@ -55,11 +57,22 @@ final class ModelProxyResults {
             runtime.describeImage(image);
             return Optional.empty();
         } catch (RuntimeException e) {
-            // The exception's class, never its message: a pull's message can quote a registry reply.
-            return Optional.of("the model proxy image " + image + " (" + ModelProxyImageCheck.VARIABLE
-                    + ") cannot be found or pulled (" + e.getClass().getSimpleName() + "); build it, or name one"
-                    + " that can be pulled");
+            return Optional.of(imageFailureDetail(e));
         }
+    }
+
+    private static String imageFailureDetail(RuntimeException failure) {
+        Category category = Category.UNKNOWN;
+        Integer status = null;
+        if (failure instanceof ImageReadFailure fault) {
+            category = fault.category();
+            status = fault.status();
+        }
+        String problem = category == Category.NOT_FOUND
+                ? "the model proxy image was not found"
+                : "the registry could not be read for the model proxy image";
+        return problem + " (" + ModelProxyImageCheck.VARIABLE + ", category=" + category
+                + (status == null ? "" : ", HTTP " + status) + ")";
     }
 
     /**

@@ -1,22 +1,24 @@
 package dev.codespire.runtime.k8s;
 
+import dev.codespire.runtime.ImageReadFailure;
+import dev.codespire.runtime.ImageReadFailure.Category;
 import dev.codespire.runtime.RegistryCredential;
-import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
-import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * One describe's requests to the registry: the token it was given, redirects, and one deadline over all of them.
  *
- * <p>A failure names the image and the status, never the reply body.
+ * <p>Failures carry only a category and any HTTP status.
  */
 final class RegistrySession {
 
@@ -56,7 +58,11 @@ final class RegistrySession {
         this.deadlineNanos = System.nanoTime() + target.deadline().toNanos();
     }
 
-    Reply get(String suffix, String accept) throws IOException, InterruptedException {
+    enum Document {
+        REQUESTED_MANIFEST, DEPENDENCY
+    }
+
+    Reply get(String suffix, String accept, Document document) throws InterruptedException {
         URI uri = URI.create(image.scheme() + "://" + image.apiHost() + "/v2/" + image.repository() + "/" + suffix);
         HttpResponse<byte[]> response = send(uri, accept, bearer);
         if (response.statusCode() == UNAUTHORIZED && bearer == null) {
@@ -64,11 +70,23 @@ final class RegistrySession {
             bearer = fetchToken(challenge);
             response = send(uri, accept, bearer);
         }
+        // Only a direct answer for the original manifest establishes absence.
+        if (response.statusCode() == 404 && document == Document.REQUESTED_MANIFEST) {
+            throw new ImageReadFailure(Category.NOT_FOUND, response.statusCode());
+        }
         response = followRedirects(uri, response, accept);
         if (response.statusCode() != OK) {
-            throw new IllegalStateException("The registry answered " + response.statusCode() + " for " + image.named());
+            throw httpFailure(response.statusCode());
         }
         return new Reply(response.body(), response.headers().firstValue("Docker-Content-Digest").orElse(null));
+    }
+
+    static ImageReadFailure httpFailure(int status) {
+        Category category = switch (status) {
+            case UNAUTHORIZED, 403 -> Category.ACCESS;
+            default -> status / 100 == 3 ? Category.REDIRECT : Category.HTTP;
+        };
+        return new ImageReadFailure(category, status);
     }
 
     /** A blob is commonly served from a CDN: the bearer token is for the registry, not for it. */
@@ -81,65 +99,73 @@ final class RegistrySession {
             if (location.isEmpty()) {
                 break;
             }
-            current = nextHop(current, location);
+            current = nextHop(current, location, response.statusCode());
             response = send(current, accept, null);
         }
         return response;
     }
 
     /** Each hop resolves against the one before it; a hop from HTTPS to plain HTTP is refused. */
-    static URI nextHop(URI current, String location) {
-        URI next = current.resolve(location);
-        boolean wasSecure = HTTPS.equals(lower(current.getScheme()));
-        if (wasSecure && !HTTPS.equals(lower(next.getScheme()))) {
-            throw new IllegalStateException("A registry redirect from " + current.getHost()
-                    + " leaves HTTPS; it was not followed");
+    static URI nextHop(URI current, String location, int status) {
+        URI next;
+        try {
+            next = current.resolve(location);
+        } catch (IllegalArgumentException e) {
+            throw new ImageReadFailure(Category.REDIRECT, status);
+        }
+        boolean secure = HTTPS.equalsIgnoreCase(next.getScheme());
+        boolean staysHttp = "http".equalsIgnoreCase(current.getScheme()) && "http".equalsIgnoreCase(next.getScheme());
+        if (next.getHost() == null || !(secure || staysHttp)) {
+            throw new ImageReadFailure(Category.REDIRECT, status);
         }
         return next;
-    }
-
-    private static String lower(String scheme) {
-        return scheme == null ? "" : scheme.toLowerCase(Locale.ROOT);
     }
 
     private HttpResponse<byte[]> send(URI uri, String accept, String bearerOrNull) throws InterruptedException {
         HttpRequest.Builder request = HttpRequest.newBuilder(uri).GET().header("Accept", accept);
         if (bearerOrNull != null) {
-            request.header("Authorization", "Bearer " + bearerOrNull);
+            try {
+                request.header("Authorization", "Bearer " + bearerOrNull);
+            } catch (IllegalArgumentException e) {
+                throw new ImageReadFailure(Category.INVALID_DATA, OK);
+            }
         }
         return exchange(request, MAX_DOCUMENT_BYTES);
     }
 
-    private String fetchToken(String challenge) throws IOException, InterruptedException {
+    private String fetchToken(String challenge) throws InterruptedException {
         HttpRequest.Builder request = RegistryToken.request(challenge, image, target.credentialOrNull());
-        return RegistryToken.read(exchange(request, MAX_TOKEN_REPLY_BYTES), image);
+        return RegistryToken.read(exchange(request, MAX_TOKEN_REPLY_BYTES));
     }
 
     /** Sends with the time left of the describe's deadline; a body over the limit fails without being read on. */
     private HttpResponse<byte[]> exchange(HttpRequest.Builder request, int limit) throws InterruptedException {
         long remaining = deadlineNanos - System.nanoTime();
         if (remaining <= 0) {
-            throw new IllegalStateException(timedOut());
+            throw new ImageReadFailure(Category.TIMEOUT, null);
         }
+        AtomicReference<Integer> status = new AtomicReference<>();
         CompletableFuture<HttpResponse<byte[]>> pending = target.http().sendAsync(
                 request.timeout(Duration.ofNanos(Math.min(remaining, REQUEST_TIMEOUT.toNanos()))).build(),
-                info -> new BoundedBody(limit));
+                info -> {
+                    status.set(info.statusCode());
+                    return new BoundedBody(limit);
+                });
         try {
             return pending.get(remaining, TimeUnit.NANOSECONDS);
         } catch (TimeoutException e) {
             pending.cancel(true);
-            throw new IllegalStateException(timedOut(), e);
+            throw new ImageReadFailure(Category.TIMEOUT, status.get());
+        } catch (InterruptedException e) {
+            pending.cancel(true);
+            throw e;
         } catch (ExecutionException e) {
-            if (e.getCause() instanceof BoundedBody.TooLarge) {
-                throw new IllegalStateException("A registry answer for " + image.named() + " is larger than "
-                        + limit + " bytes");
-            }
-            throw new IllegalStateException("Cannot read image " + image.named() + " from its registry ("
-                    + e.getCause().getClass().getSimpleName() + ")", e);
+            Category category = switch (e.getCause()) {
+                case BoundedBody.TooLarge ignored -> Category.SIZE;
+                case HttpTimeoutException ignored -> Category.TIMEOUT;
+                default -> Category.TRANSPORT;
+            };
+            throw new ImageReadFailure(category, status.get());
         }
-    }
-
-    private String timedOut() {
-        return "Reading image " + image.named() + " from its registry took longer than " + target.deadline();
     }
 }

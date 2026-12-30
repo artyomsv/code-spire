@@ -329,6 +329,14 @@ anything is sent, and 202 says that it is stored. `RunCancels` sends `CancelRun`
 most. A run at `awaiting_delivery` gets only a cancel that the broker never took. The end of the run ends it. A `CancelRun` twice is the same as once: the run's transcript says it one time, and only a sandbox that could
 not be stopped is named each time. A run id that was cancelled stays cancelled at the worker. A reason of more than 2,000 characters is a 400. A cancel that the broker refuses, or does not answer for, goes behind the others that wait (`next_try_at`), so it holds no other one back.
 
+**Model proxy image lookup.** Before unit creation, a failed lookup returns
+`RunFailed.cause=IMAGE_UNAVAILABLE`. The detail names `SPIRE_RUN_CREDENTIAL_PROXY_IMAGE` and
+a category (`HTTP`, `ACCESS`, `NOT_FOUND`, `TRANSPORT`, `TIMEOUT`, `INVALID_DATA`, `DIGEST`,
+`SIZE`, `REDIRECT`, `INTERRUPTED` or `UNKNOWN`). It includes the HTTP status when available.
+An unclassified runtime exception gives `UNKNOWN` without a status. Only a direct registry
+404 for the requested manifest gives `NOT_FOUND`. The detail is for operators. Consumers
+should use the cause for policy decisions.
+
 **The vendor's request id.** The model proxy writes `spire-request <route> <status> id=<id>` for an answer that carries
 `x-request-id`, `openai-request-id` or `request-id` (the first of them; `[A-Za-z0-9_-]{1,128}`, never a value holding
 the credential). The run worker keeps the last id of each route, and the detail of a run its agent failed ends with the

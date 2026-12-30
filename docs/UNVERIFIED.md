@@ -4356,3 +4356,10 @@ Not proven live:
 - **A cancel that is shown late.** The status of a review follows `cs.events`, a second line. A cancel of a round that was closed can be shown after a reopening started the next round. This is so for each close, a webhook's too, and was so before.
 - **A partial GraphQL answer.** That GitHub gives the pull request beside an error of its checks is assumed from the GraphQL rules, not seen.
 - **A real rate limit during the check.** Tests show it with fakes: the account is asked nothing more, its next pass begins with the review that was refused, and other accounts go on.
+
+## Model proxy image diagnostics (2026-12-30)
+
+On a deployed Kubernetes worker, induce a registry 503 and a connection loss before headers.
+Compare each stored `IMAGE_UNAVAILABLE` detail with the single WARN for that run ID in collected
+logs. Check for HTTP 503 only in the first case and verify that neither output contains test
+credentials, signed addresses, reply text or a stack trace. Check the startup log separately.
