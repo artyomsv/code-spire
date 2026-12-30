@@ -87,6 +87,49 @@ class WorkTicketClosureLandIT extends WorkLandFixture {
         assertEquals(0, count("SELECT count(*) FROM work_tracker_outbox WHERE work_item_id=? AND effect_class='post_land'", id));
     }
 
+    @Test void sameNumberAtAnotherUrlCannotConfirmTheDelivery() throws Exception {
+        String id = atLandGate();
+        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson("""
+                {"number":901,"html_url":"https://forge.example.test/other/901","state":"closed","merged":false}
+                """)));
+        assertFalse(externalClose(id));
+        proposal("closed", false);
+        assertTrue(externalClose(id));
+    }
+
+    @Test void activeReviewAndManualFixEachBlockCompletion() throws Exception {
+        String id = atLandGate();
+        proposal("closed", false);
+        execute("UPDATE review_status SET status='reviewing' WHERE review_id=?", review);
+        assertFalse(externalClose(id));
+        execute("UPDATE review_status SET status='completed' WHERE review_id=?", review);
+        String run = "TEST-" + java.util.UUID.randomUUID();
+        executeWith("""
+                INSERT INTO factory_run(run_id,provider_type,workspace,slug,subject,attempt,status,harness,model,
+                    base_branch,base_commit,branch,kind,review_id,finding_ref,comment_id)
+                VALUES (?,'github','TEST','TEST','TEST',1,'queued','codex','TEST','main','TESTSHA0',
+                    'spire/TEST','FIX',?,'TEST-finding','TEST-comment')
+                """, run, review);
+        try {
+            assertFalse(externalClose(id));
+        } finally {
+            execute("DELETE FROM factory_run WHERE run_id=?", run);
+        }
+        assertTrue(externalClose(id));
+    }
+
+    @Test void idleLandRepairIsSettledWithTheTicket() throws Exception {
+        String id = approved();
+        var item = store.load(id);
+        execute("UPDATE work_land_effect SET state='fixing' WHERE work_item_id=?", id);
+        append(id, WorkItemLifecycle.state(item, "awaiting_input", "land_fix_requested",
+                "LAND_FIX_REQUESTED", null, item.progress().finish(0, 0, 0)));
+        proposal("closed", false);
+        assertTrue(externalClose(id));
+        assertEquals("closed", effect(id, "state"));
+        assertFalse(WorkItemLifecycle.landFixInProgress(WorkItemTransitions.facts(store.history(id))));
+    }
+
     @Test void clearedExecutionCannotHideAnOpenDelivery() throws Exception {
         String id = atLandGate();
         var item = store.load(id);

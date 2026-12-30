@@ -11,24 +11,6 @@ public final class WorkItemLifecycle {
 
     public static final String TICKET_CLOSED = "TICKET_CLOSED_EXTERNALLY";
     public static final String EXTERNAL_CLOSURE = "ticket_closed_externally";
-    private static final java.util.Set<String> CLOSABLE = java.util.Set.of(
-            "awaiting_input", "waiting_approval", "suspended", "stopped", "failed", "capability_unavailable");
-
-    /** The caller has confirmed the ticket and checked for outstanding work under the item lock. */
-    public static java.util.Optional<WorkItemEvent> ticketClosedExternally(List<WorkItemEvent> history) {
-        WorkItemEvent item = fold(history);
-        if (item == null || !CLOSABLE.contains(item.workflowStatus())) return java.util.Optional.empty();
-        for (WorkItemEvent fact : history) {
-            if ("WORK_ITEM_RETIRED".equals(fact.milestone()) || "retired".equals(fact.workflowStatus())
-                    || "WORK_ITEM_LANDED".equals(fact.milestone())
-                    || fact.progress().execution() != null && fact.progress().execution().landing() != null
-                    || fact.generation() == item.generation() && "completed".equals(fact.workflowStatus()))
-                return java.util.Optional.empty();
-        }
-        return java.util.Optional.of(state(item, "completed", EXTERNAL_CLOSURE, TICKET_CLOSED, null,
-                item.progress().reserve(false)));
-    }
-
     public static WorkItemEvent reconcile(String id, UUID source, UUID repository, WorkIssueLocation issue,
                                           long policyRevision, WorkItemEvent.Authority authority, WorkPolicy.Selection policy, WorkItemEvent previous) {
         if (previous != null && EXTERNAL_CLOSURE.equals(previous.reason())) return previous;
@@ -145,7 +127,7 @@ public final class WorkItemLifecycle {
     /** The fixes that spend an attempt; a branch behind its base is merged up for free (§7.5). */
     public static final java.util.Set<String> LAND_FIX_COUNTED=java.util.Set.of("land_checks_failed","land_conflict");
     /** What ends a land fix, beside the next land gate: the merge, a hand-off, a close, a new generation, or a review fix. */
-    private static final java.util.Set<String> LAND_FIX_ENDS=java.util.Set.of(WorkItemStop.MILESTONE,"LAND_STOPPED","WORK_ITEM_LANDED","LAND_HANDED","PULL_REQUEST_CLOSED","READMITTED",WorkReviewFixLifecycle.REVIEW_FIX_REQUESTED);
+    private static final java.util.Set<String> LAND_FIX_ENDS=java.util.Set.of(TICKET_CLOSED,WorkItemStop.MILESTONE,"LAND_STOPPED","WORK_ITEM_LANDED","LAND_HANDED","PULL_REQUEST_CLOSED","READMITTED",WorkReviewFixLifecycle.REVIEW_FIX_REQUESTED);
 
     /**
      * Land was refused for a reason code can fix (spec §7.5): the item rewinds to build on the same pull request. The

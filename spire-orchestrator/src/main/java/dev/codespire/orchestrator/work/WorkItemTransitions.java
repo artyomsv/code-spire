@@ -228,20 +228,7 @@ public class WorkItemTransitions {
         return state(item,"stopped","gate_expired","WORK_ITEM_REFUSED",gate.resolve("EXPIRED",null,null,null),item.progress().reserve(false));
     }
     public WorkGate gateFromHistory(String id,UUID gateId) {
-        return gateFromHistory(store.history(id), gateId);
-    }
-    static WorkGate gateFromHistory(List<EventEnvelope> history, UUID gateId) {
-        // External completion clears the current pointer and supersedes every outstanding decision.
-        boolean closed = false;
-        for (var envelope : history.reversed()) {
-            WorkItemEvent fact = (WorkItemEvent) envelope.payload();
-            if (WorkItemLifecycle.TICKET_CLOSED.equals(fact.milestone())) closed = true;
-            WorkGate gate = fact.gate();
-            if (gate != null && gateId.equals(gate.id()))
-                return closed && "OPEN".equals(gate.state())
-                        ? gate.resolve("SUPERSEDED", null, "system", WorkItemLifecycle.EXTERNAL_CLOSURE, null) : gate;
-        }
-        throw new NotFoundException();
+        return WorkGateHistory.read(store.history(id), gateId);
     }
     public String gateItem(UUID gate) {
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT work_item_id FROM work_item_gate WHERE id=?")) {

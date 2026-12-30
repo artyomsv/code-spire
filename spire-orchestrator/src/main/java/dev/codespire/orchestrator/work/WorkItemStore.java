@@ -232,15 +232,7 @@ public class WorkItemStore {
     }
     private void projectExecution(Connection c,WorkItemEvent item,long revision) throws SQLException {
         if (WorkItemLifecycle.TICKET_CLOSED.equals(item.milestone())) {
-            // Keep attempts and draft projections intact. No withdrawal, run command or tracker write.
-            try (PreparedStatement ps = c.prepareStatement("""
-                    UPDATE work_item_gate SET state='SUPERSEDED', version=version+1, channel='system', answer_key=?
-                    WHERE work_item_id=? AND state='OPEN'
-                    """)) {
-                ps.setString(1, WorkItemLifecycle.EXTERNAL_CLOSURE);
-                ps.setString(2, item.workItemId());
-                ps.executeUpdate();
-            }
+            WorkClosureProjection.apply(c, item);
             projectReservation(c, item);
             return;
         }

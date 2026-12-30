@@ -3,7 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.event.WorkItemIds;
 import dev.codespire.contract.port.PullRequestSink;
 import dev.codespire.contract.work.WorkItemEvent;
-import dev.codespire.contract.work.WorkItemLifecycle;
+import dev.codespire.contract.work.WorkExternalClosure;
 import dev.codespire.orchestrator.factory.MachineAccounts;
 import dev.codespire.orchestrator.provider.ProviderClients;
 import dev.codespire.worksource.WorkIssueRef;
@@ -130,7 +130,7 @@ class WorkTicketClosure {
         var history = store.history(seen.id());
         if (history.size() != seen.revision() || history.isEmpty()) return false;
         var facts = WorkItemTransitions.facts(history);
-        if (WorkItemLifecycle.ticketClosedExternally(facts).isEmpty()) return false;
+        if (WorkExternalClosure.decide(facts).isEmpty()) return false;
         var pulls = confirmedDeliveries(seen.source(), facts);
         if (pulls == null) return false;
         return QuarkusTransaction.joiningExisting().call(() -> commit(seen, pulls, ticket));
@@ -183,9 +183,9 @@ class WorkTicketClosure {
             if (item.generation() != seen.generation() || !item.sourceId().equals(seen.source().id())
                     || !item.repositoryId().equals(seen.source().repositoryId()) || !item.issue().ref().equals(seen.issue()))
                 return false;
-            var decision = WorkItemLifecycle.ticketClosedExternally(facts);
+            var decision = WorkExternalClosure.decide(facts);
             if (decision.isEmpty() || !confirmed.equals(deliveries(facts)) || WorkReadmission.landed(history, item)
-                    || !WorkClosureSafety.idle(c, seen.source(), facts, confirmed)) return false;
+                    || !WorkClosureSafety.idle(c, new WorkClosureSafety.Check(seen.source(), facts, confirmed))) return false;
             store.appendDecision(c, history, decision.orElseThrow(
                     () -> new IllegalStateException("Missing external closure decision for " + seen.id())), "ticket-closed:" + seen.revision());
             // Preserve the display copy under the same account lock without applying a label policy.

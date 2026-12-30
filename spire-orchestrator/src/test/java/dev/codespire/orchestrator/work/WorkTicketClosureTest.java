@@ -234,6 +234,16 @@ class WorkTicketClosureTest extends WorkTicketClosureFixture {
         assertEquals(0, count("SELECT count(*) FROM work_closure_recheck WHERE work_item_id=?", itemId));
     }
 
+    @Test void failedSetupIsNoLongerPreparing() throws Exception {
+        intake.accept(signed("900123"));
+        var preparing = before();
+        assertTrue(preparing.preparing());
+        executeWith("INSERT INTO work_item_preparation_attempt(work_item_id,generation,reason,retry_after)"
+                + " VALUES (?,?,'tracker_unavailable',now())", itemId, preparing.generation());
+        assertFalse(before().preparing());
+        assertTrue(close(before()));
+    }
+
     @Test void queuedAndUncertainBuildsKeepTheGateUntilWithdrawn() throws Exception {
         var prior = plan("waiting_approval", "approval_required");
         UUID attempt = UUID.randomUUID();

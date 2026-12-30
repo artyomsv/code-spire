@@ -100,7 +100,7 @@ public class WorkGateAnswers {
     }
 
     private Outcome apply(Connection c, Locked answer) throws SQLException, IOException {
-        WorkGate gate = WorkItemTransitions.gateFromHistory(answer.history(), answer.command().gateId());
+        WorkGate gate = WorkGateHistory.read(answer.history(), answer.command().gateId());
         Outcome refused = checkCommand(answer, gate);
         if (refused != null) return refused;
         WorkItemEvent current = answer.current();

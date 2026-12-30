@@ -12,16 +12,23 @@ import java.util.Set;
 final class WorkClosureSafety {
     private WorkClosureSafety() {}
 
-    static boolean idle(Connection c, WorkSourceRegistry.Source source, List<WorkItemEvent> facts,
-                        Map<Long, String> confirmed) throws SQLException {
+    record Check(WorkSourceRegistry.Source source, List<WorkItemEvent> facts, Map<Long, String> confirmed) {
+        Check {
+            facts = List.copyOf(facts);
+            confirmed = Map.copyOf(confirmed);
+        }
+    }
+
+    static boolean idle(Connection c, Check check) throws SQLException {
+        var facts = check.facts();
+        var confirmed = check.confirmed();
         var item = facts.getLast();
-        if (WorkPreparationEligibility.automatic(item) || WorkDraftSweep.waiting(item)
-                || WorkRestartClosure.pending(c, item.workItemId()) != null
+        if (WorkRestartClosure.pending(c, item.workItemId()) != null
                 || WorkReadmission.publicationUnconfirmed(c, item) || WorkReadmission.mergeUnconfirmed(c, item))
             return false;
         if (Set.of("review", "land").contains(item.phase()) && confirmed.isEmpty()) return false;
         for (long number : confirmed.keySet()) {
-            String review = ReviewIds.reviewId(source.repository(), number);
+            String review = ReviewIds.reviewId(check.source().repository(), number);
             WorkReviewFixRows.lock(c, review);
             if (WorkReviewFixRows.manualFixLive(c, review) || reviewing(c, item, number)) return false;
         }
@@ -31,8 +38,8 @@ final class WorkClosureSafety {
         WorkDelivery.lockItemRow(c, item.workItemId());
         var deliveredRuns = facts.stream().map(fact -> fact.progress().execution())
                 .filter(execution -> execution != null && execution.pullRequest() != null)
-                .map(execution -> execution.runId()).distinct().toArray(String[]::new);
-        return effectsEnded(c, item, confirmed, deliveredRuns);
+                .map(execution -> execution.runId()).distinct().toList();
+        return effectsEnded(c, new Effects(item, confirmed, deliveredRuns));
     }
 
     private static boolean reviewing(Connection c, WorkItemEvent item, long number) throws SQLException {
@@ -48,7 +55,9 @@ final class WorkClosureSafety {
 
     private static boolean runsEnded(Connection c, WorkItemEvent item, Map<Long, String> confirmed) throws SQLException {
         try (var ps = c.prepareStatement("""
-                SELECT r.run_id,r.status,r.failure_cause,r.pr_number,r.pr_url
+                SELECT r.run_id,r.status,r.failure_cause,r.pr_number,r.pr_url,
+                       EXISTS (SELECT FROM work_run_effect b WHERE b.run_id=r.run_id AND b.work_item_id=r.work_item_id
+                         AND b.state='sent' AND b.ready_processed AND b.preparation_binding IS NOT NULL) AS parked
                 FROM factory_run r LEFT JOIN work_phase_attempt a ON a.id=r.work_phase_attempt_id
                 WHERE r.work_item_id=? AND COALESCE(a.generation,r.work_item_generation,?)=?
                 ORDER BY r.run_id FOR SHARE OF r
@@ -63,7 +72,8 @@ final class WorkClosureSafety {
                             "delivered_unfinished", "awaiting_delivery").contains(status)
                             || "DISPATCH_UNCERTAIN".equals(rows.getString("failure_cause"))) return false;
                     // Earlier plan checkpoints can remain parked indefinitely after the worker was held.
-                    if ("awaiting_delivery".equals(status) && !WorkRunHoldOutbox.isHeld(c, rows.getString("run_id")))
+                    if ("awaiting_delivery".equals(status) && !rows.getBoolean("parked")
+                            && !WorkRunHoldOutbox.isHeld(c, rows.getString("run_id")))
                         return false;
                     long number = rows.getLong("pr_number");
                     if (!rows.wasNull() && !rows.getString("pr_url").equals(confirmed.get(number))) return false;
@@ -75,8 +85,7 @@ final class WorkClosureSafety {
 
     // Only settled effects are safe. A stopped review retains its started observer, and Stop can
     // leave a started worker attempt whose effect has since ended. An unexplained attempt blocks.
-    private static boolean effectsEnded(Connection c, WorkItemEvent item, Map<Long, String> confirmed, String[] deliveredRuns) throws SQLException {
-        try (var ps = c.prepareStatement("""
+    private static final String SETTLED = """
                 WITH target AS (SELECT CAST(? AS text) AS id, CAST(? AS bigint) AS generation),
                 builds AS (
                     SELECT b.attempt_id,b.run_id,b.state,b.result_processed,b.ready_processed
@@ -95,8 +104,7 @@ final class WorkClosureSafety {
                     JOIN target t ON l.work_item_id=t.id AND l.generation=t.generation FOR SHARE OF l)
                 SELECT 1 FROM target t WHERE
                   NOT EXISTS (SELECT FROM builds b WHERE NOT (b.state='refused' OR b.state='sent'
-                    AND (b.result_processed OR b.ready_processed
-                         AND EXISTS (SELECT FROM work_run_hold_outbox h WHERE h.run_id=b.run_id))))
+                    AND (b.result_processed OR b.ready_processed)))
                   AND NOT EXISTS (SELECT FROM drafts WHERE state NOT IN ('done','refused'))
                   AND NOT EXISTS (SELECT FROM checks WHERE state NOT IN ('applied','refused'))
                   AND NOT EXISTS (SELECT FROM deliveries WHERE state NOT IN ('delivered','refused')
@@ -113,10 +121,17 @@ final class WorkClosureSafety {
                       OR a.phase='verify' AND EXISTS (SELECT FROM checks WHERE attempt_id=a.id)
                       OR a.phase='deliver' AND EXISTS (SELECT FROM deliveries WHERE attempt_id=a.id)
                       OR a.phase='land' AND EXISTS (SELECT FROM lands WHERE effect_id=a.id)))
-                """)) {
+                """;
+
+    private record Effects(WorkItemEvent item, Map<Long, String> confirmed, List<String> deliveredRuns) {}
+
+    private static boolean effectsEnded(Connection c, Effects effects) throws SQLException {
+        var item = effects.item();
+        var confirmed = effects.confirmed();
+        try (var ps = c.prepareStatement(SETTLED)) {
             ps.setString(1, item.workItemId());
             ps.setLong(2, item.generation());
-            ps.setArray(3, c.createArrayOf("text", deliveredRuns));
+            ps.setArray(3, c.createArrayOf("text", effects.deliveredRuns().toArray()));
             var numbers = c.createArrayOf("int8", confirmed.keySet().toArray(Long[]::new));
             ps.setArray(4, numbers);
             ps.setArray(5, numbers);

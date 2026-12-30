@@ -53,7 +53,7 @@ final class WorkReadmission {
                 || !item.issue().ref().equals(evidence.issue().ref()) || evidence.state() != WorkTicket.State.OPEN
                 || evidence.ticketDigest() == null) return refused("readmission_requires_open_ticket", item);
         if (request.confirmed() == null || !request.confirmed().equals(WorkTicketClosure.deliveries(facts))
-                || !WorkClosureSafety.idle(c, observed.source(), facts, request.confirmed()))
+                || !WorkClosureSafety.idle(c, new WorkClosureSafety.Check(observed.source(), facts, request.confirmed())))
             return refused("readmission_unavailable", item);
         var policy = fresh.policy();
         if (policy.selected() == null) return refused(policy.reason(), item);

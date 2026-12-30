@@ -10,14 +10,25 @@ class WorkItemLifecycleTest {
     @Test void externalClosurePreservesAnUnstartedDraftAcrossPolicyChanges() {
         var waiting = decide(profile(Map.of(WorkPolicy.Phase.INTAKE,"auto",WorkPolicy.Phase.SPEC,"auto")))
                 .drafted(WorkDraft.admitted());
-        var done = WorkItemLifecycle.ticketClosedExternally(List.of(waiting)).orElseThrow();
+        var done = WorkExternalClosure.decide(List.of(waiting)).orElseThrow();
         assertEquals(waiting.draft(), done.draft());
         assertEquals(waiting.phase(), done.phase());
         assertNull(done.progress().attemptId());
         var removed = decide(profile(Map.of(WorkPolicy.Phase.INTAKE,"off")));
         assertSame(done, WorkItemLifecycle.reconcile("TEST-item", source, repository, issue, 2, authority(), removed.policy(), done));
-        assertTrue(WorkItemLifecycle.ticketClosedExternally(List.of(done, waiting)).isEmpty());
-        assertTrue(WorkItemLifecycle.ticketClosedExternally(List.of()).isEmpty());
+        assertTrue(WorkExternalClosure.decide(List.of(done, waiting)).isEmpty());
+        assertTrue(WorkExternalClosure.decide(List.of()).isEmpty());
+    }
+
+    @Test void externalClosureEndsBothKindsOfRepair() {
+        var review = new WorkReviewFixDecisionTest().atReview("auto");
+        var repair = WorkReviewFixLifecycle.requested(review);
+        var done = WorkExternalClosure.decide(List.of(repair)).orElseThrow();
+        assertTrue(WorkReviewFixLifecycle.holdsPullRequest(List.of(repair)));
+        assertFalse(WorkReviewFixLifecycle.holdsPullRequest(List.of(repair, done)));
+        var land = repair.withMilestone("LAND_FIX_REQUESTED");
+        assertTrue(WorkItemLifecycle.landFixInProgress(List.of(land)));
+        assertFalse(WorkItemLifecycle.landFixInProgress(List.of(land, done)));
     }
 
     @Test void externalClosureKeepsTheStoppedReviewAndCannotReplaceALanding() {
@@ -25,14 +36,14 @@ class WorkItemLifecycleTest {
         var stopped = WorkItemLifecycle.state(review, "stopped", "gate_expired", "WORK_ITEM_REFUSED",
                 null, review.progress().usageOnly());
         var closed = WorkItemLifecycle.pullRequestClosed(review);
-        var done = WorkItemLifecycle.ticketClosedExternally(List.of(review, closed)).orElseThrow();
+        var done = WorkExternalClosure.decide(List.of(review, closed)).orElseThrow();
         assertEquals(closed.progress(), done.progress());
         assertEquals("review", done.phase());
-        assertTrue(WorkItemLifecycle.ticketClosedExternally(List.of(review, stopped)).isPresent());
+        assertTrue(WorkExternalClosure.decide(List.of(review, stopped)).isPresent());
         var landing = new WorkLanding(review.progress().execution().pullRequest(), "c".repeat(40),
                 "merge", WorkLanding.FACTORY, java.time.Instant.EPOCH);
         var landed = WorkItemLifecycle.landed(review, landing);
-        assertTrue(WorkItemLifecycle.ticketClosedExternally(List.of(review, landed, stopped)).isEmpty());
+        assertTrue(WorkExternalClosure.decide(List.of(review, landed, stopped)).isEmpty());
     }
 
     @Test void recordedControlSurvivesPersistedEventRoundTrip()throws Exception {
