@@ -1,6 +1,8 @@
 ---
-headline: Issue notifications complete idle work when the tracker confirms closure
+headline: Incremental scans and issue notifications complete idle work when a ticket closes
 ---
+- With notifications disabled, incremental scans on GitHub, GitLab and Jira also check
+  changed tickets for closure, even if someone removed the last factory label.
 - GitHub and GitLab issue notifications check the current ticket even without a label
   change. A delayed close after reopening leaves the item open.
 - GitHub and GitLab report whether an issue is open or closed. Jira uses the status category,

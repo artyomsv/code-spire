@@ -4306,6 +4306,13 @@ Not proven live:
 
 ## External ticket closure (2026-12-29)
 
+On each tracker, let a full pass finish, disable issue notifications and close a waiting
+test ticket while removing its factory label. Confirm the next incremental pass completes
+it with one ticket read and no label audit. Check request counts for unchanged tickets
+separately from the three title checks and failed-read recovery. Repeat with a ticket
+reopened before the current read and verify that its decision stays open. Restore
+notifications and overlap a close delivery with a scan to check for a single completion.
+
 The adapter fixtures cover ticket state. Live reads still need checking against open and closed
 issues on GitHub and GitLab and against Jira projects with custom or localized status names.
 Check that the account can read the Jira category key and that an absent category stays unknown.

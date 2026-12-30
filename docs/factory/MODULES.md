@@ -342,14 +342,25 @@ label that is refused, for its person or its missing applier, does: the item is 
 reads why. The scanner and signed deliveries still use two matching issue reads around the
 paginated label audit for admission. List data alone cannot authorize work.
 
+Incremental discovery includes closed tickets. GitHub uses `state=all` on every page with
+`since` and keeps `state=open` for full discovery. It filters pull requests in both cases.
+GitLab pairs `state=all` with `updated_after`. Jira filters by project and update time across
+all status categories. Even when the last mapped label disappeared, a listed item gets the
+same current ticket read as a signed notification. A closed ticket costs one ticket read
+and skips the label audit, admission and recovery. The scanner checks closure before
+checkpointing so proposal reads hold no checkpoint locks. A replay sees the new revision.
+
 **A pass asks for changes** (`WorkScanPass`). `WorkSource.listedIssues(cursor, since)` lists the tickets that
 changed since the last complete pass began, less ten minutes. The time moves only at the end of a pass
 that read everything it had to: a crash, a failed read, a label audit that did not answer or a
 ticket set aside after three failures leaves it where it was. Another policy, account or allowlist, a
 person's "scan now" and six hours are each followed by a full pass. A "scan now" during a pass gets its own full pass
-after it. An item that a failed tracker read stopped is read again on each pass until a read answers, because its ticket did
-not change and no list names it, a full list included when the ticket is closed (`WorkScanBatch.addStopped`). The good read then
-moves the item on through the same transition as a recheck (`WorkScanRecovery`). Such a ticket gets one try per pass and holds
+after it. Incremental passes do not search the unfinished backlog for closures.
+`WorkScanBatch.addStopped` still adds tickets that a failed tracker read stopped, even when
+the list omits them. For an open ticket, `WorkScanRecovery` reuses the scan's evidence after
+the label receipt and candidate removal commit together. Only the candidate's own policy
+events may intervene between the original revision and recovery. A newer stop waits for
+a fresh read. An unlisted recovery ticket gets one try per pass and holds
 neither the time nor the health: it may be gone for good. A pass that ended normally then checks the titles of 3 tickets that it did not
 return (`WorkTitleRecheck`), inside the same request budget. A round
 that had no room, or whose pass is still open or failed, goes before a scan when a new window begins or the last round is five minutes ago. Outside the scan, a label audit that did not answer is a tracker that did
