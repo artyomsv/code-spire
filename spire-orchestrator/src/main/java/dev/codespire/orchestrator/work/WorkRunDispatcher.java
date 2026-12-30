@@ -31,6 +31,7 @@ public class WorkRunDispatcher {
     @Inject WorkRetryStores retryStores;
     @Inject WorkStarts starts;
     @Inject StaleManualFixes manualFixes;
+    @Inject WorkUnreadTicket unread;
 
     /** What a claim works from: the item as it was read before, the authority observed then, and the partitions asked for last. */
     private record Claim(String itemId,FactoryTurn turn,WorkItemEvent read,WorkItemTransitions.Observation observed,KnownPartitions known,Evidence evidence) {}
@@ -51,7 +52,7 @@ public class WorkRunDispatcher {
             ps.setObject(1,attempt);try(ResultSet rs=ps.executeQuery()){if(!rs.next())return false;itemId=rs.getString(1);}
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
         // Before the tracker and the forge are asked: the row stays pending and a later pass tries it again.
-        if(retryStores.holdsBack(itemId,attempt) || manualFixes.holdsBack(itemId))return false;
+        if(unread.isPaused(attempt) || retryStores.holdsBack(itemId,attempt) || manualFixes.holdsBack(itemId))return false;
         List<WorkItemEvent> facts = WorkItemTransitions.facts(store.history(itemId));
         WorkItemEvent read = facts.getLast();
         // Read forge evidence outside the claim transaction, including a resend after a definite miss.
@@ -59,6 +60,7 @@ public class WorkRunDispatcher {
                 && attempt.equals(event.progress().attemptId())).findFirst().filter(WorkRunDispatcher::retry);
         boolean fix = resumed.isPresent() && WorkStepLifecycle.entryMode(facts).fixesPullRequest();
         var observed = transitions.observe(read);
+        if (isCurrent(read, attempt) && unread.mustWait(attempt, observed)) return false;
         ResumeTargets.Targets pull = fix ? targets.read(read, read.preparation().baseBranch(), observed.source()) : null;
         String base = resumed.isPresent() && !fix ? preparedHead(read) : null;
         boolean available = resumed.map(event -> stores.checkpointAvailable(event.control().resumeCheckpointRun())).orElse(true);
@@ -84,6 +86,11 @@ public class WorkRunDispatcher {
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
         return true;
     }
+    /** A build that the item no longer waits for is refused by its claim, whatever the tracker says. */
+    private static boolean isCurrent(WorkItemEvent item, UUID attempt) {
+        return attempt.equals(item.progress().attemptId()) && "active".equals(item.workflowStatus());
+    }
+
     private static boolean retry(WorkItemEvent admitted) {
         return admitted.control() != null && Objects.equals(admitted.control().resumeBuildGeneration(), admitted.generation());
     }

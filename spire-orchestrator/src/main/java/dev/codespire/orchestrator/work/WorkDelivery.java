@@ -42,6 +42,7 @@ public class WorkDelivery {
     @Inject WorkStepSummaries summaries;
     @Inject WorkDeliveryHistory deliveries;
     @Inject WorkDeliveryReadiness readiness;
+    @Inject WorkUnreadTicket unread;
     @Inject WorkDeliveryPermits permits;
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;
     record Effect(UUID attempt,String item,long generation,String run,String state,Instant expires,byte[] request) {}
@@ -167,6 +168,7 @@ public class WorkDelivery {
                 // observation invalidates it; an already executing push may still win that race.
                 Effect waiting=effect;
                 var authority=transitions.observe(store.load(effect.item()));
+                if(WorkUnreadTicket.isUnread(authority))return; // No answer takes no permit back. It ends by itself.
                 Claim retry = QuarkusTransaction.requiringNew().call(()->claim(waiting,authority));
                 if (retry != null && retry.permit() != null) {
                     // A broker ack does not prove acceptance. Redelivery contends for the same durable claim.
@@ -193,7 +195,9 @@ public class WorkDelivery {
                 && deliveries.completedDelivery(effect)) {
             state(effect,"delivered",null);return;
         }
+        if(unread.isPaused(id))return;
         var observed=transitions.observe(item);Effect before=effect;
+        if(WorkReviewFixFailure.current(item,effect) && unread.mustWait(id,observed))return;
         Claim claim=QuarkusTransaction.requiringNew().call(()->claim(before,observed));
         if(claim==null)return;
         if(claim.permit()!=null) {
@@ -271,12 +275,8 @@ public class WorkDelivery {
                 || !Objects.equals(spent.mergedBaseTip(), fresh.mergedBaseTip()))
             throw new SQLException("Repair lease or base changed");
     }
-
     private Claim claim(Effect expected,WorkItemTransitions.Observation observed) {
-        return claim(expected, observed, null);
-    }
-
-    private Claim claim(Effect expected,WorkItemTransitions.Observation observed,UUID parked) {
+        UUID parked = null;
         try(Connection c=dataSource.getConnection()) {
             if(!transitions.current(c,observed))return null;
             WorkItemTransitions.lockItem(c,expected.item());

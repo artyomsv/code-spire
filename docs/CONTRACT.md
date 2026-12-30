@@ -17,6 +17,9 @@ A read that the tracker refused for its rate limit is `tracker_rate_limited` and
 reset (`WorkSourceException.retryAt`, `Fetch.Unavailable.retryAt`): preparation, the draft start and the
 draft dispatch wait for it, at most six times in a row and 65 minutes each, before it counts as a failure. A draft
 dispatch then stops the item with `tracker_rate_limit_persisted`; the other two back off, and never try again before the reset.
+A build that waits to be sent and a delivery wait too when the ticket or its bound texts cannot be read (`WorkUnreadTicket`,
+artyomsv/code-spire#825): the row stays as it is, is read again after a minute or at the reset, and after 2 hours without a good read
+the item stops with the reason of the read. A permit that is out is not taken back for it. An answer that says no refuses at once.
 An item that waits as `tracker_unavailable`, `tracker_rate_limited` or `tracker_changed_during_read` goes on after the next
 good read of its ticket by the scan, as a recheck would move it. A label history longer than 20 pages or 2000 events is
 `label_audit_too_long`, which another read does not change, so the scan does not repeat it.
