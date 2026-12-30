@@ -37,9 +37,12 @@ evidence would settle it**.
 
 The check in `fast tests` runs on every pull request (artyomsv/code-spire#732), and the first run of `migration-order.yml` put the
 red status on artyomsv/code-spire#735 (2026-12-28). That a red status beside a green check of one required name stops a merge is
-GitHub's documented rule, not seen here. To settle it: read the merge box of such a pull request. That an agent follows the new rule
-in the prompt of a conflict repair is not measured. The status has no log, so a work item whose pull request has it and no conflict
-goes to a person: a repair is not told the text of a status, and the check cannot run again.
+GitHub's documented rule. The merge box for such a pull request still needs live verification.
+
+WireMock tests cover the factory's GraphQL and REST reads of a failing status alongside a successful run of the same name.
+They check which failures count and whether the status keeps its description. The live reads and the resulting repair remain
+unverified. A status alone still goes to a person because it has no job log or rerunnable job. Whether a conflict repair follows
+the migration instructions also remains unmeasured.
 
 ## A ticket that cannot be read for a while (2026-12-30)
 

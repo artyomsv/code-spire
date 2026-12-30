@@ -66,7 +66,7 @@ final class GitHubRollupChecks {
                             id databaseId name status conclusion detailsUrl isRequired(pullRequestNumber: $number)
                             checkSuite { databaseId app { databaseId slug } }
                           }
-                          ... on StatusContext { id context state isRequired(pullRequestNumber: $number) }
+                          ... on StatusContext { id context state description isRequired(pullRequestNumber: $number) }
                         }
                       }
                     }
@@ -76,8 +76,7 @@ final class GitHubRollupChecks {
             }""";
 
     /** The pull request whose requirements are asked, and the commit whose checks are read. */
-    record Target(RepoRef repo, long pullRequest, String head) {
-    }
+    record Target(RepoRef repo, long pullRequest, String head) {}
 
     private final GitHubClient client;
     private final Target target;
@@ -269,6 +268,7 @@ final class GitHubRollupChecks {
     private static ObjectNode status(JsonNode node) {
         String state = text(node, "state");
         return JsonNodeFactory.instance.objectNode().put("context", text(node, "context"))
+                .put("description", node.path("description").asText(""))
                 .put("state", EXPECTED.equals(state) ? "pending" : lower(node, "state"));
     }
 

@@ -6187,3 +6187,9 @@ version against a local fake API, with no paid call (docs/UNVERIFIED.md).
 **Upgrading.** No setting and no migration. The run worker and the agent images can go in any order: the older Codex versions accept the switch.
 The catalog reaches an install before the new image does. Until then the Claude Code default for the two new models shows as `medium`,
 and the CLI sends `high`: choose a thinking level for them, or update the image first.
+
+## Failed commit statuses keep their descriptions (2026-12-30)
+
+The GitHub review rollup used to discard the explanation that REST returned for a failed commit status.
+Both reads now mark the status explicitly and retain its bounded description. This lets a reader distinguish
+the migration check from a job even when both use the name `fast tests`. Repair decisions are unchanged.

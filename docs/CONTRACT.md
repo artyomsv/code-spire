@@ -1048,6 +1048,12 @@ uses the bound build settings and verify policy, pushes to the original branch w
 failed head as the lease and returns to review with a new attempt and reviewer request.
 Each new head remains subject to the cumulative item limits: its repairs, and the time, cost and calls of the whole item.
 
+**Commit statuses.** GitHub's review rollup and REST reads count a commit status separately from a check run
+of the same name. A counted failing status keeps the verdict red even when that run succeeds. In the failed
+list, `FailedCheck.commitStatus` identifies the status and `title` holds its untrusted description, capped at
+2,000 characters. A missing or null description gives an empty title. Statuses have no job log or annotation
+handle. Runs, synthetic failures and older records without the flag default to false.
+
 **Check repair evidence.** `WorkReviewChecks.read(item, red, scope)` gets the failed checks of the gate's own verdict
 (`ChecksVerdict.red`) and uses the repository's bound reviewer to read their logs. The gate selects the counted
 failures. In ALL scope the repair may omit a proven redundant summary before numbering targets. Each
