@@ -45,8 +45,12 @@ class WorkTicketClosureTest extends WorkTicketClosureFixture {
         assertEquals(1, count("SELECT count(*) FROM work_phase_attempt WHERE work_item_id=? AND state='completed'", itemId));
         assertEquals(0, count("SELECT count(*) FROM work_item_gate WHERE work_item_id=? AND state='OPEN'", itemId));
         var gate = selections.gateFromHistory(itemId, prior.gate().id());
-        if ("waiting_approval".equals(status)) assertEquals("SUPERSEDED", gate.state());
-        else assertEquals(prior.gate(), gate);
+        if ("waiting_approval".equals(status)) {
+            assertEquals("SUPERSEDED", gate.state());
+            assertEquals(1, count("SELECT count(*) FROM work_item_gate WHERE id=? AND version=?"
+                    + " AND state='SUPERSEDED' AND channel='system' AND answer_key='ticket_closed_externally'",
+                    gate.id(), gate.version()));
+        } else assertEquals(prior.gate(), gate);
         for (String table : Set.of("work_run_effect", "work_verify_effect", "work_delivery_effect", "work_land_effect",
                 "work_prepare_effect", "work_tracker_outbox", "factory_run"))
             assertEquals(0, count("SELECT count(*) FROM " + table + " WHERE work_item_id=?", itemId), table);
