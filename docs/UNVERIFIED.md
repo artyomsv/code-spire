@@ -65,6 +65,10 @@ when its post was already on its way: then the pull request shows both, and the 
 
 ## Failed checks that run again (2026-12-28)
 
+Check a workflow awaiting approval, a green review gate with factory workflow reads denied and a
+refused rerun with a located test. Recheck after a refusal and keep one log unavailable for more
+than five minutes after the claim to confirm the remaining evidence decides the outcome.
+
 Built, not live-proven (artyomsv/code-spire#788). V210 limits each work item to one round per pull request head.
 The integration tests cover competing sweeps, the wait, refusals, a lost answer and Recheck. On a live upgrade,
 check that an old try still counts, that restarting and selecting Recheck add no run on the same SHA, and that a new

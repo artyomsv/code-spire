@@ -60,9 +60,9 @@ class WorkCheckRerunHistoryIT extends WorkCheckRerunFixture {
         }
         reruns.record(item.progress().attemptId(), 1, Answer.PARTLY_REFUSED);
         assertTrue(reruns.of(item).fresh());
-        assertTrue(reruns.of(item).refused());
-        assertFalse(reruns.of(next).refused());
-        assertFalse(reruns.of(at(item, 902, HEAD)).refused());
+        assertTrue(reruns.of(item).refused(item.progress().attemptId()));
+        assertFalse(reruns.of(next).refused(item.progress().attemptId()));
+        assertFalse(reruns.of(at(item, 902, HEAD)).refused(item.progress().attemptId()));
         assertEquals("asked", reruns.of(next).claims().getFirst().state());
         observer.advance(id);
         handedAfterPause(id);

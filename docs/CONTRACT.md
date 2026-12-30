@@ -1190,7 +1190,9 @@ One with a newer attempt or another end is left alone.
 After the pause the factory reads the live review gate. V211 records the workflow run IDs with the claim so even a
 green gate waits for those runs to finish. For older claims the factory can check only the gate and the workflows
 identified by its current failures. A failed job from an older workflow attempt, a pending gate or a transient
-read failure defers the decision. A red gate supplies fresh job handles and the effective scope for diagnostics.
+gate read failure defers the decision. A workflow waiting for approval does not defer it.
+Transient diagnostic errors defer the decision only during the first five minutes after the claim.
+After that, the available evidence determines whether a repair can start. A red gate supplies fresh job handles and the effective scope for diagnostics.
 Before acting, the factory compares the gate and workflow status again, then checks the item, claim and skipped
 round under the locks. Only failures still in scope enter the existing repair decision.
 
@@ -1198,7 +1200,10 @@ Green checks start the skipped review as they always do. For a work item the fac
 "Automatic restart": it claims the skip under the locks and starts the review after the commit. When no review starts (that setting is
 off for skipped reviews, Observe mode, no reviewer account), green checks hand the item over with `review_fix_checks_not_restarted`,
 on a head that conflicts too. With the setting off nothing runs again. The setting is read again under the locks, and a change of it
-decides nothing. A refusal, of one run too, hands over with `review_fix_checks_rerun_refused`: on GitHub the token needs **Actions: Read and write**. Recheck starts a new review attempt and keeps the same rerun limit for that head.
+decides nothing. A refused rerun still permits a repair when diagnostics locate a code failure.
+Otherwise the current attempt reports `review_fix_checks_rerun_refused`. On GitHub the token needs **Actions: Read and write**.
+Recheck keeps the same rerun limit for that head and evaluates diagnostics afresh. A refused workflow read by the
+factory does not override a green review gate.
 
 A checks repair must report all outstanding checks in the step summary's deviations. Each entry names
 one target once, in the form `LEFT T<n>: reason`. A bare `LEFT T<n>` also counts. A missing summary,

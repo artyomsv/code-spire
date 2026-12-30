@@ -58,7 +58,7 @@ class WorkCheckRerunIT extends WorkCheckRerunFixture {
     @Test void aTransientLogFailureAfterTheRerunWaitsForFreshEvidence() throws Exception {
         String id = failedDownload();
         observer.advance(id);
-        theForgeHadTimeToAnswer(id);
+        execute("UPDATE work_check_rerun SET asked_at=now()-interval '3 minutes' WHERE work_item_id=?", id);
         String log = "/repos/" + scope + "/actions/jobs/11/logs";
         forge.stubFor(get(urlEqualTo(log)).willReturn(aResponse().withStatus(502)));
         observer.advance(id);
@@ -67,6 +67,32 @@ class WorkCheckRerunIT extends WorkCheckRerunFixture {
         forge.stubFor(get(urlEqualTo(log)).willReturn(ok("PriceTest > roundsUp FAILED")));
         observer.advance(id);
         assertTrue(dispatchedFix().execution().prompt().contains("PriceTest FAILED"));
+        sent(1);
+    }
+
+    @Test void aPersistentLogFailureStopsDeferringAfterTheClaimWindow() throws Exception {
+        String id = failedDownload();
+        observer.advance(id);
+        theForgeHadTimeToAnswer(id);
+        forge.stubFor(get(urlEqualTo("/repos/" + scope + "/actions/jobs/11/logs")).willReturn(aResponse().withStatus(502)));
+        freshObserver().advance(id);
+        handedAtReview(id, "review_fix_checks_insufficient", HEAD);
+        sent(1);
+    }
+
+    @Test void anUnavailableLogCannotHideAnotherJobsTestFailureIndefinitely() throws Exception {
+        String id = rerunningPair();
+        String actions = "/repos/" + scope + "/actions/";
+        forge.stubFor(get(urlEqualTo(actions + "runs/1")).willReturn(okJson("""
+                {"id":1,"run_attempt":2,"status":"completed","conclusion":"failure"}""")));
+        for (int job : List.of(11, 12)) {
+            forge.stubFor(get(urlEqualTo(actions + "jobs/" + job)).willReturn(okJson("""
+                    {"id":%d,"run_id":1,"run_attempt":2,"head_sha":"%s","status":"completed","conclusion":"failure"}
+                    """.formatted(job, HEAD))));
+        }
+        forge.stubFor(get(urlEqualTo(actions + "jobs/11/logs")).willReturn(aResponse().withStatus(502)));
+        freshObserver().advance(id);
+        assertTrue(dispatchedFix().execution().prompt().contains("OldTest FAILED"));
         sent(1);
     }
 
@@ -80,9 +106,13 @@ class WorkCheckRerunIT extends WorkCheckRerunFixture {
         sent(1);
         assertTrue(fixResource.get(id).stoppable());
         assertTrue(WorkReviewRecheckHistory.candidate(store.load(id)), "a Recheck treats it as checks without a batch");
+        assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+        freshObserver().advance(id);
+        handedAtReview(id, "review_fix_checks_unlocated", HEAD);
+        sent(1);
     }
 
-    @Test void aPartialRefusalWaitsForStartedJobsThenExplainsTheRefusal() throws Exception {
+    @Test void aPartialRefusalWaitsForStartedJobsThenRepairsALocatedFailure() throws Exception {
         String id = failedDownload("completed", "PriceTest > roundsUp FAILED");
         WorkItemEvent item = store.load(id);
         try (Connection c = dataSource.getConnection()) {
@@ -93,9 +123,8 @@ class WorkCheckRerunIT extends WorkCheckRerunFixture {
         assertEquals(item, store.load(id));
         theForgeHadTimeToAnswer(id);
         observer.advance(id);
-        handedAtReview(id, "review_fix_checks_rerun_refused", HEAD);
+        assertTrue(dispatchedFix().execution().prompt().contains("PriceTest FAILED"));
         sent(0);
-        assertEquals(0, store.load(id).progress().repairs());
     }
 
     @Test void anAccountThatMayNotReadTheJobsIsNamedToo() throws Exception {

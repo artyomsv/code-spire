@@ -141,7 +141,7 @@ public class WorkReviewCheckRepairs {
                 return Possible.not(State.NOT_YET);
             Settlement state = reruns.settlement(skip.item(), verdict.red(), tries);
             if (state == Settlement.PENDING) return Possible.not(State.NOT_YET);
-            if (state == Settlement.REFUSED) return Possible.not(State.REFUSED);
+            if (state == Settlement.REFUSED && verdict.kind() != ChecksVerdict.Kind.GREEN) return Possible.not(State.REFUSED);
         }
         // The gate already selected the failed jobs. Repair targets may omit a summary or add related jobs.
         return verdict.kind() == ChecksVerdict.Kind.RED && !verdict.red().isEmpty()
@@ -163,11 +163,12 @@ public class WorkReviewCheckRepairs {
 
         // A green skip gets a review first, even on a conflicting head or outside the restart window.
         boolean passed = !skip.waiting() && verdict.pullRequestOpen() && verdict.kind() == ChecksVerdict.Kind.GREEN;
-        WorkReviewChecks.Evidence evidence;
-        if (rerun.state() == State.REFUSED) evidence = new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.RERUN_REFUSED);
-        else if (passed) evidence = new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.NOT_RESTARTED);
-        else evidence = evidence(skip, verdict);
-        if (evidence == null || evidence.retryable() && !tries.claims().isEmpty() && !verdict.conflicting()) return null;
+        WorkReviewChecks.Evidence evidence = passed
+                ? new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.NOT_RESTARTED) : evidence(skip, verdict);
+        if (evidence == null || evidence.retryable() && !verdict.conflicting()
+                && tries.claims().stream().anyMatch(WorkCheckReruns.Claim::retryDiagnostics)) return null;
+        if (rerun.state() == State.REFUSED && evidence.outcome() != WorkReviewChecks.Outcome.READY)
+            evidence = new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.RERUN_REFUSED, evidence.targets(), evidence.logs());
         WorkReviewFixRows.Base base = verdict.conflicting() && !passed
                 ? new WorkReviewFixRows.Base(verdict.merge().baseBranch(), verdict.merge().baseTip()) : null;
         return new Measured(authority, evidence, models.sameModel(item), verdict, base, rerun, tries);

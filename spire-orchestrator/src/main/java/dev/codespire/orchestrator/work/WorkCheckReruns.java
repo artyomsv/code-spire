@@ -41,18 +41,19 @@ public class WorkCheckReruns {
     @Inject WorkLandTargets targets;
     @Inject WorkItemStore store;
 
-    record Claim(UUID attempt, int number, String state, boolean fresh, List<String> runIds) {}
+    record Claim(UUID attempt, int number, String state, boolean fresh, boolean retryDiagnostics, List<String> runIds) {}
 
     /** The number is for correlation within an attempt. Only matching claims consume this head's allowance. */
     record Tries(List<Claim> claims, int nextNumber, boolean restarts) {
         boolean fresh() { return claims.stream().anyMatch(Claim::fresh); }
 
-        boolean refused() {
-            return claims.stream().anyMatch(row -> "refused".equals(row.state()) || "partly_refused".equals(row.state()));
+        boolean refused(UUID attempt) {
+            return claims.stream().filter(row -> row.attempt().equals(attempt))
+                    .anyMatch(row -> "refused".equals(row.state()) || "partly_refused".equals(row.state()));
         }
 
         Tries claimedBy(UUID attempt, List<Run> runs) {
-            return new Tries(List.of(new Claim(attempt, nextNumber, "asked", true, ids(runs))), nextNumber + 1, restarts);
+            return new Tries(List.of(new Claim(attempt, nextNumber, "asked", true, true, ids(runs))), nextNumber + 1, restarts);
         }
     }
 
@@ -64,7 +65,7 @@ public class WorkCheckReruns {
 
     private static final String CLAIMS = """
             SELECT attempt_id, try, state, run_ids, state<>'refused' AND asked_at > now() - make_interval(secs => ?) AS fresh,
-                   repository_id IS NULL AS legacy,
+                   asked_at > now() - interval '5 minutes' AS retry_diagnostics, repository_id IS NULL AS legacy,
                    head_commit=? AND (repository_id IS NULL OR (repository_id=? AND pr_number=?)) AS matches_head
               FROM work_check_rerun WHERE work_item_id=? AND (head_commit=? OR attempt_id=?)
              ORDER BY attempt_id, try FOR SHARE
@@ -95,7 +96,7 @@ public class WorkCheckReruns {
                     if (!WorkCheckRerunHistory.counts(history, attempt, item)) continue;
                 }
                 claims.add(new Claim(attempt, number, rows.getString("state"), rows.getBoolean("fresh"),
-                        List.of((String[]) rows.getArray("run_ids").getArray())));
+                        rows.getBoolean("retry_diagnostics"), List.of((String[]) rows.getArray("run_ids").getArray())));
             }
         }
         return new Tries(List.copyOf(claims), next, AutomaticRestartSettings.restartsSkipped(c));
@@ -106,7 +107,7 @@ public class WorkCheckReruns {
      * skipped reviews off nothing runs again: green checks would start no review.
      */
     Possible next(WorkItemEvent item, List<FailedCheck> red, Tries tries) {
-        if (tries.refused()) return Possible.not(State.REFUSED);
+        if (tries.refused(item.progress().attemptId())) return Possible.not(State.REFUSED);
         if (!tries.claims().isEmpty() || !tries.restarts()) return Possible.not(State.IMPOSSIBLE);
         WorkLandTarget target = targets.of(item);
         return target == null ? Possible.not(State.IMPOSSIBLE)
@@ -120,7 +121,8 @@ public class WorkCheckReruns {
     Settlement settlement(WorkItemEvent item, List<FailedCheck> failed, Tries tries) {
         List<String> ids = tries.claims().stream().filter(row -> !"refused".equals(row.state()))
                 .flatMap(row -> row.runIds().stream()).distinct().toList();
-        if (ids.isEmpty() && (failed.isEmpty() || tries.refused())) return Settlement.SETTLED;
+        boolean noneStarted = tries.claims().stream().allMatch(row -> "refused".equals(row.state()));
+        if (ids.isEmpty() && (failed.isEmpty() || noneStarted)) return Settlement.SETTLED;
         WorkLandTarget target = targets.of(item);
         return target == null ? Settlement.REFUSED
                 : target.lander().checkReruns().settlement(target.repo(), new Observation(item.progress().execution().head(), ids, failed));

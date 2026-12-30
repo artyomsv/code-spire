@@ -72,6 +72,17 @@ class WorkCheckRerunGreenIT extends WorkCheckRerunFixture {
         assertTrue(fixResource.get(id).rounds().isEmpty());
     }
 
+    @Test void aRefusedFactoryReadDoesNotOverrideAGreenReviewGate() throws Exception {
+        String id = passedAfterTheWindow();
+        List<String> commands = startedReviews();
+        reviewerAccount(Optional.of("TEST-packed"));
+        forge.stubFor(get(urlEqualTo("/repos/" + scope + "/actions/runs/1")).willReturn(aResponse().withStatus(403)));
+        freshObserver().advance(id);
+        assertEquals(List.of(HEAD), commands);
+        noBuild(id);
+        sent(1);
+    }
+
     @Test void aGreenGateWaitsForTheClaimedWorkflowEvenAfterRestart() throws Exception {
         String id = passedAfterTheWindow();
         List<String> commands = startedReviews();

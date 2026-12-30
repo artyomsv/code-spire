@@ -53,7 +53,8 @@ final class GitHubCheckReruns implements CheckReruns {
             for (String id : observation.runIds()) {
                 if (!ID.matcher(id).matches()) return Settlement.REFUSED;
                 JsonNode run = client.getIdentityJson(actions(repo) + "runs/" + id);
-                if (!endedOn(run, head)) return Settlement.PENDING;
+                Settlement state = status(run, head);
+                if (state != Settlement.SETTLED) return state;
                 runs.put(id, run);
             }
             // A new attempt can finish before the check list replaces the old job.
@@ -64,7 +65,9 @@ final class GitHubCheckReruns implements CheckReruns {
                 String id = job.path("run_id").asText("");
                 if (!ID.matcher(id).matches() || !head.equals(job.path("head_sha").asText())) return Settlement.PENDING;
                 JsonNode run = runs.computeIfAbsent(id, key -> client.getIdentityJson(actions(repo) + "runs/" + key));
-                if (!endedOn(run, head) || attemptOf(job) != attemptOf(run)) return Settlement.PENDING;
+                Settlement state = status(run, head);
+                if (state != Settlement.SETTLED) return state;
+                if (attemptOf(job) != attemptOf(run)) return Settlement.PENDING;
             }
             return Settlement.SETTLED;
         } catch (GitHubApiException failure) {
@@ -74,9 +77,12 @@ final class GitHubCheckReruns implements CheckReruns {
         }
     }
 
-    private static boolean endedOn(JsonNode run, String head) {
-        return ENDED.equals(run.path("status").asText()) && attemptOf(run) > 0
-                && head.equals(run.path("head_sha").asText(head));
+    private static Settlement status(JsonNode run, String head) {
+        String status = run.path("status").asText();
+        if (GOES_ON.contains(status)) return Settlement.PENDING;
+        if (!ENDED.equals(status)) return Settlement.REFUSED;
+        return attemptOf(run) > 0 && head.equals(run.path("head_sha").asText(head))
+                ? Settlement.SETTLED : Settlement.PENDING;
     }
 
     private static boolean mayRunAgain(FailedCheck check) {

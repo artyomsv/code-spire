@@ -89,6 +89,14 @@ class GitHubCheckRerunsTest {
     }
 
     @Test
+    void approvalDoesNotSettleByWaitingForAnotherSweep() {
+        run("1", "waiting");
+        job("11", "1", HEAD);
+        assertEquals(Settlement.REFUSED, reruns.settlement(repo, new Observation(HEAD, List.of("1"), List.of())));
+        assertEquals(Settlement.REFUSED, reruns.settlement(repo, new Observation(HEAD, List.of(), List.of(failed("11", "failure")))));
+    }
+
+    @Test
     void settlementChecksClaimedRunsAndRejectsOldJobsWithoutRequestingAnotherRerun() {
         run("1", "in_progress");
         assertEquals(Settlement.PENDING, reruns.settlement(repo, new Observation(HEAD, List.of("1"), List.of())));

@@ -8,6 +8,8 @@ headline: Automatic review reruns failed checks at most once per pull request he
   test or source error is already located. Jobs in the same workflow run share one request.
 - After a rerun, automatic review waits for the workflows to finish. Passing checks resume
   the review without spending a repair. Only remaining failures are considered for repair.
+  A refused rerun still allows repair of a located failure. Unavailable logs stop delaying
+  that decision five minutes after the rerun request.
 - Repairs distinguish code failures from confirmed dependency download failures, runner
   disconnects and job time limits. An infrastructure failure alone spends no repair.
 - When only confirmed infrastructure failures remain, review waits for a person without
