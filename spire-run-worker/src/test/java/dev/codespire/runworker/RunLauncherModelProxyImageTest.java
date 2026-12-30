@@ -1,16 +1,26 @@
 package dev.codespire.runworker;
 
+import com.sun.net.httpserver.HttpServer;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.runtime.ContainerSpec;
+import dev.codespire.runtime.ImageDescription;
 import dev.codespire.runtime.ImageReadFailure;
 import dev.codespire.runtime.ImageReadFailure.Category;
+import dev.codespire.runtime.k8s.RegistryImageReader;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -108,6 +118,48 @@ class RunLauncherModelProxyImageTest {
         assertNull(warning.getThrown());
         assertEquals("run " + run.runId() + ": IMAGE_UNAVAILABLE: " + failed.detail(),
                 warning.getMessage());
+    }
+
+    @Test
+    void aRegistryThatRecoversStartsTheUnitWithoutAWarning() throws IOException {
+        HttpServer registry = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicInteger requests = new AtomicInteger();
+        registry.createContext("/", exchange -> {
+            int call = requests.incrementAndGet();
+            String body = switch (call) {
+                case 1 -> SECRET;
+                case 2 -> """
+                        {"config":{"digest":"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"}}
+                        """;
+                default -> "{}";
+            };
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Retry-After", "0");
+            exchange.sendResponseHeaders(call == 1 ? 503 : 200, bytes.length);
+            try (var out = exchange.getResponseBody()) {
+                out.write(bytes);
+            }
+        });
+        registry.start();
+        try (HttpClient http = HttpClient.newHttpClient()) {
+            var recovering = new RunLauncherModelProxyTest.ProxiedRuntime() {
+                @Override
+                public ImageDescription describeImage(String image) {
+                    return new RegistryImageReader(http, null).describe(image);
+                }
+            };
+            RunLauncher worker = RunLauncherModelProxyTest.launcher(recovering);
+            String image = "127.0.0.1:" + registry.getAddress().getPort() + "/proxy:v1";
+            building(worker, directUnit().withModelProxy(new ContainerSpec(image, List.of(), Map.of(), List.of())));
+
+            worker.launchReview(review(), RunObserver.IGNORING);
+
+            assertEquals(3, requests.get());
+            assertEquals(1, recovering.created);
+            assertTrue(warnings.isEmpty());
+        } finally {
+            registry.stop(0);
+        }
     }
 
     /** With the image held, the same review unit is created as usual. */

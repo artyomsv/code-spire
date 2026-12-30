@@ -4,16 +4,9 @@ import dev.codespire.runtime.ImageReadFailure;
 import dev.codespire.runtime.ImageReadFailure.Category;
 import dev.codespire.runtime.RegistryCredential;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.net.http.HttpTimeoutException;
 import java.time.Duration;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * One describe's requests to the registry: the token it was given, redirects, and one deadline over all of them.
@@ -21,8 +14,6 @@ import java.util.concurrent.atomic.AtomicReference;
  * <p>Failures carry only a category and any HTTP status.
  */
 final class RegistrySession {
-
-    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
 
     private static final int MAX_REDIRECTS = 3;
 
@@ -41,21 +32,22 @@ final class RegistrySession {
     }
 
     /** Where a session sends its requests, what it may present, and how long the whole describe may take. */
-    record Target(HttpClient http, RegistryCredential credentialOrNull, Duration deadline) {
+    record Target(RegistryExchange.Sender sender, RegistryCredential credentialOrNull, Duration deadline,
+            RegistryExchange.Time time) {
     }
 
     private final Target target;
 
     private final ImageReference image;
 
-    private final long deadlineNanos;
+    private final RegistryExchange exchange;
 
     private String bearer;
 
     RegistrySession(Target target, ImageReference image) {
         this.target = target;
         this.image = image;
-        this.deadlineNanos = System.nanoTime() + target.deadline().toNanos();
+        this.exchange = new RegistryExchange(target.sender(), target.time(), target.deadline());
     }
 
     enum Document {
@@ -130,42 +122,11 @@ final class RegistrySession {
                 throw new ImageReadFailure(Category.INVALID_DATA, OK);
             }
         }
-        return exchange(request, MAX_DOCUMENT_BYTES);
+        return exchange.send(request, MAX_DOCUMENT_BYTES);
     }
 
     private String fetchToken(String challenge) throws InterruptedException {
         HttpRequest.Builder request = RegistryToken.request(challenge, image, target.credentialOrNull());
-        return RegistryToken.read(exchange(request, MAX_TOKEN_REPLY_BYTES));
-    }
-
-    /** Sends with the time left of the describe's deadline; a body over the limit fails without being read on. */
-    private HttpResponse<byte[]> exchange(HttpRequest.Builder request, int limit) throws InterruptedException {
-        long remaining = deadlineNanos - System.nanoTime();
-        if (remaining <= 0) {
-            throw new ImageReadFailure(Category.TIMEOUT, null);
-        }
-        AtomicReference<Integer> status = new AtomicReference<>();
-        CompletableFuture<HttpResponse<byte[]>> pending = target.http().sendAsync(
-                request.timeout(Duration.ofNanos(Math.min(remaining, REQUEST_TIMEOUT.toNanos()))).build(),
-                info -> {
-                    status.set(info.statusCode());
-                    return new BoundedBody(limit);
-                });
-        try {
-            return pending.get(remaining, TimeUnit.NANOSECONDS);
-        } catch (TimeoutException e) {
-            pending.cancel(true);
-            throw new ImageReadFailure(Category.TIMEOUT, status.get());
-        } catch (InterruptedException e) {
-            pending.cancel(true);
-            throw e;
-        } catch (ExecutionException e) {
-            Category category = switch (e.getCause()) {
-                case BoundedBody.TooLarge ignored -> Category.SIZE;
-                case HttpTimeoutException ignored -> Category.TIMEOUT;
-                default -> Category.TRANSPORT;
-            };
-            throw new ImageReadFailure(category, status.get());
-        }
+        return RegistryToken.read(exchange.send(request, MAX_TOKEN_REPLY_BYTES));
     }
 }

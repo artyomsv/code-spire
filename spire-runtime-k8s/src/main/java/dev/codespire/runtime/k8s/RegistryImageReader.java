@@ -30,7 +30,7 @@ import java.util.Objects;
  */
 public final class RegistryImageReader {
 
-    /** One describe makes up to six requests; this bounds all of them together, bodies included. */
+    /** One deadline covers every request, redirect, body and retry wait in a describe. */
     static final Duration DESCRIBE_DEADLINE = Duration.ofSeconds(90);
 
     private static final String ACCEPT_MANIFESTS = "application/vnd.oci.image.index.v1+json, "
@@ -55,8 +55,12 @@ public final class RegistryImageReader {
     }
 
     RegistryImageReader(HttpClient http, RegistryCredential credentialOrNull, Duration deadline) {
-        this.target = new RegistrySession.Target(Objects.requireNonNull(http, "http"), credentialOrNull,
-                Objects.requireNonNull(deadline, "deadline"));
+        this(new RegistrySession.Target(Objects.requireNonNull(http, "http")::sendAsync, credentialOrNull,
+                Objects.requireNonNull(deadline, "deadline"), RegistryExchange.Time.SYSTEM));
+    }
+
+    RegistryImageReader(RegistrySession.Target target) {
+        this.target = target;
     }
 
     public ImageDescription describe(String image) {
