@@ -2802,7 +2802,7 @@ thread in under a minute, charged once per turn under `…|<thread>:<comment>|FO
 - **Retained harness replies.** Kafka carries thread text and answers inline. V210 and the startup sweep
   protect new and retained PostgreSQL payloads for `PrepareHarnessReply`, `HarnessReplyPrepared` and
   `PostHarnessReply` with Tink. Replay and discard retain the ciphertext. Live verification is pending
-  [below](#dead-letter-encryption-v205).
+  [below](#dead-letter-encryption-v210).
 
 **What evidence would settle it.** The step 7 live proof settled the main path (above). The rest needs: a push while a
 reply run works, a reply on a refused seat and on an API key, an over-cap answer, a reply on the summary thread, a
@@ -2844,7 +2844,7 @@ with no duplicate. Egress was `chatgpt.com` only.
   `ExecuteReviewRun` (on `cs.review-runs`) carry the context text (issue bodies, Confluence pages) that the blob store
   keeps encrypted, and `FinishHarnessReview` (on `cs.commands`) carries the agent's answer. On the bus that is
   ADR-014's posture. The orchestrator encrypts new PostgreSQL dead letters with Tink and sweeps older
-  copies at startup, including replayed and discarded messages. The [live upgrade check](#dead-letter-encryption-v205)
+  copies at startup, including replayed and discarded messages. The [live upgrade check](#dead-letter-encryption-v210)
   remains outstanding.
 - **Redelivery funds twice.** A redelivered `HarnessReviewPrepared`, or a redelivered `ContextAssembled` (which now
   sends a second `PrepareHarnessReview`, answered from the stored numbering), funds the run again before admission
@@ -4362,7 +4362,7 @@ Not proven live:
 The following checks remain unverified on a live stack. Use a controlled environment and safe synthetic
 messages, including a `ReviewGenerated` with distinctive whitespace and non-ASCII text.
 
-- Follow the [upgrade procedure](HISTORY.md#encrypt-new-and-retained-dead-letters-v205) with legacy rows
+- Follow the [upgrade procedure](HISTORY.md#encrypt-new-and-retained-dead-letters-v210) with legacy rows
   in all three statuses. Interrupt the sweep after a committed batch and restart with the same keyset.
   Confirm committed ciphertext stays unchanged and messaging waits for completion. Expect zero from
   `SELECT count(*) FROM dlq_entry WHERE payload_encrypted IS FALSE`.

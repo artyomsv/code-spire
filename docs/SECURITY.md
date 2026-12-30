@@ -309,7 +309,7 @@ A second Docker host (deploy/README.md, "A second Docker host") moves the bounda
   count and newest timestamp work without decryption. Replay and discard update status and `updated_at`
   while retaining the ciphertext.
 - **Upgrade boundary.** Stop all old orchestrators before V210. Follow the
-  [upgrade procedure](HISTORY.md#encrypt-new-and-retained-dead-letters-v205) to verify that the startup
+  [upgrade procedure](HISTORY.md#encrypt-new-and-retained-dead-letters-v210) to verify that the startup
   and periodic sweeps have replaced every legacy plaintext value. This protects the PostgreSQL payload column only.
   Kafka records still depend on broker protections and retention. Historical backups may still contain
   plaintext and must remain protected under their own retention policy.
