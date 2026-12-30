@@ -19,6 +19,7 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.UUID;
 import javax.sql.DataSource;
 
 /** Capture before the remote read. Closure never goes through label admission. */
@@ -33,7 +34,7 @@ class WorkTicketClosure {
     @Inject WorkItemTransitions transitions;
 
     record Binding(WorkSourceRegistry.Source source, long policyRevision, WorkIssueRef issue,
-                   String id, long revision, long generation) {}
+                   String id, long revision, long generation, boolean preparing, UUID recheck) {}
 
     Binding beforeRead(WorkSourceRegistry.Source source, long policyRevision, WorkIssueRef issue) {
         if (!source.enabled() || issue.type() != source.type() || !source.origin().equals(issue.origin())
@@ -46,14 +47,19 @@ class WorkTicketClosure {
 
     private static Binding binding(Connection c, WorkSourceRegistry.Source source, long policyRevision,
                                    WorkIssueRef issue, String id) throws SQLException {
-        try (var ps = c.prepareStatement("SELECT revision,generation FROM work_item WHERE id=? AND source_id=?"
-                + " AND repository_id=? AND issue_id=? AND NOT left_out AND " + WorkItemListQuery.LIST_STATUS + " <> 'preparing'")) {
+        try (var ps = c.prepareStatement("""
+                SELECT revision,generation,(%s)='preparing',
+                       (SELECT token FROM work_closure_recheck r WHERE r.source_id=work_item.source_id
+                         AND r.work_item_id=work_item.id AND r.generation=work_item.generation)
+                  FROM work_item WHERE id=? AND source_id=? AND repository_id=? AND issue_id=? AND NOT left_out
+                """.formatted(WorkItemListQuery.LIST_STATUS))) {
             ps.setString(1, id);
             ps.setObject(2, source.id());
             ps.setObject(3, source.repositoryId());
             ps.setString(4, issue.issueId());
             try (var rows = ps.executeQuery()) {
-                return rows.next() ? new Binding(source, policyRevision, issue, id, rows.getLong(1), rows.getLong(2)) : null;
+                return rows.next() ? new Binding(source, policyRevision, issue, id, rows.getLong(1), rows.getLong(2),
+                        rows.getBoolean(3), rows.getObject(4, UUID.class)) : null;
             }
         }
     }
@@ -62,13 +68,51 @@ class WorkTicketClosure {
         if (seen == null || !seen.source().enabled() || !(read instanceof WorkSource.Fetch.Found found)
                 || found.ticket() == null || found.ticket().state() != WorkTicket.State.CLOSED
                 || found.ticket().location() == null || !seen.issue().equals(found.ticket().location().ref())) return false;
+        if (!seen.preparing() && complete(seen, found.ticket())) return true;
+        remember(seen);
+        return false;
+    }
+
+    // A revision change during the read warrants another look within this generation.
+    // Lock the row to serialize with terminal cleanup, after all remote calls.
+    private void remember(Binding seen) {
+        try (Connection c = dataSource.getConnection(); var ps = c.prepareStatement("""
+                INSERT INTO work_closure_recheck(source_id,work_item_id,generation,token)
+                SELECT source_id,id,generation,? FROM work_item
+                 WHERE source_id=? AND id=? AND generation=? AND NOT left_out
+                   AND workflow_status NOT IN ('completed','retired','not_eligible','ignored')
+                 FOR UPDATE
+                ON CONFLICT (source_id,work_item_id,generation) DO UPDATE SET token=excluded.token
+                """)) {
+            ps.setObject(1, UUID.randomUUID());
+            ps.setObject(2, seen.source().id());
+            ps.setString(3, seen.id());
+            ps.setLong(4, seen.generation());
+            ps.executeUpdate();
+        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+    }
+
+    void reopened(Binding seen) {
+        if (seen == null || seen.recheck() == null) return;
+        try (Connection c = dataSource.getConnection(); var ps = c.prepareStatement("""
+                DELETE FROM work_closure_recheck WHERE source_id=? AND work_item_id=? AND generation=? AND token=?
+                """)) {
+            ps.setObject(1, seen.source().id());
+            ps.setString(2, seen.id());
+            ps.setLong(3, seen.generation());
+            ps.setObject(4, seen.recheck());
+            ps.executeUpdate();
+        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+    }
+
+    private boolean complete(Binding seen, WorkTicket ticket) {
         var history = store.history(seen.id());
         if (history.size() != seen.revision() || history.isEmpty()) return false;
         var facts = WorkItemTransitions.facts(history);
         if (WorkItemLifecycle.ticketClosedExternally(facts).isEmpty()) return false;
         var pulls = confirmedDeliveries(seen.source(), facts);
         if (pulls == null) return false;
-        return QuarkusTransaction.joiningExisting().call(() -> commit(seen, pulls, found.ticket()));
+        return QuarkusTransaction.joiningExisting().call(() -> commit(seen, pulls, ticket));
     }
 
     /** Null when any delivery is open, merged or unconfirmed. Read before taking database locks. */

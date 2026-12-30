@@ -173,6 +173,9 @@ public class WorkSourceScanner {
             return guarded(source, candidate, () -> commit(check, null, null));
         int cost = clientCost(source);
         WorkTicketClosure.Binding binding = closure.beforeRead(source, check.policyRevision(), candidate.issue().ref());
+        // A paused incremental candidate can outlive its request, even across re-admission.
+        if (candidate.recheck() != null && (binding == null || !candidate.recheck().equals(binding.recheck())))
+            return guarded(source, candidate, () -> commit(check, null, null));
         WorkObservation read = candidate.closureOnly() ? WorkEvidence.closureOnly(() -> client(source), candidate.issue())
                 : WorkEvidence.intake(() -> client(source), candidate.issue(), null);
         if (Thread.currentThread().isInterrupted()) return false;
@@ -185,6 +188,7 @@ public class WorkSourceScanner {
                 boolean completed = closure.reconcile(binding, closed.fetch());
                 return commit(check, null, completed ? null : closed.fetch().ticket());
             }
+            closure.reopened(binding);
             return commit(check, null, ((WorkObservation.Current) read).fetch().ticket());
         });
     }
@@ -199,8 +203,9 @@ public class WorkSourceScanner {
             clients.drop(source.id());
             return unavailable(source.id(), "Evidence collection failed: " + observation.failure());
         }
+        if (observation.state() == WorkTicket.State.OPEN) closure.reopened(binding);
         if (!guarded(source, candidate, () -> commit(check, observation, null))) return false;
-        if (binding == null || observation.state() != WorkTicket.State.OPEN) return true;
+        if (binding == null || binding.preparing() || observation.state() != WorkTicket.State.OPEN) return true;
         WorkScanRecovery.Tried tried = recovery.afterCheckpoint(binding, observation, candidate.deliveryId());
         waits.spent(source.id(), tried.requests());
         return tried.retryAt() == null || rateLimited(source, tried.retryAt());

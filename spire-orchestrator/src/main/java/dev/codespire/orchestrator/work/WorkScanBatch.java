@@ -30,8 +30,8 @@ class WorkScanBatch {
 
     enum Purpose { LISTED, RECOVERY, CLOSURE }
 
-    /** Only unlisted full-pass tickets outside recovery can skip the label audit. */
-    record Candidate(UUID batch, int position, WorkIssueLocation issue, Purpose purpose) {
+    /** Only unlisted tickets outside recovery can skip the label audit. */
+    record Candidate(UUID batch, int position, WorkIssueLocation issue, Purpose purpose, UUID recheck) {
         boolean stopped() { return purpose == Purpose.RECOVERY; }
         boolean closureOnly() { return purpose == Purpose.CLOSURE; }
         String deliveryId() { return "scan-" + batch + "-" + position; }
@@ -43,13 +43,14 @@ class WorkScanBatch {
     }
 
     Candidate next(Connection c, WorkSourceRegistry.Source source) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT batch_id,position,issue_id,issue_key,tracker_url,stopped,closure_only"
+        try (PreparedStatement ps = c.prepareStatement("SELECT batch_id,position,issue_id,issue_key,tracker_url,stopped,closure_only,recheck_token"
                 + " FROM work_scan_candidate WHERE source_id=? ORDER BY title_due DESC,position LIMIT 1")) {
             ps.setObject(1, source.id());
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? new Candidate(rs.getObject(1, UUID.class), rs.getInt(2),
                         location(source, rs.getString(3), rs.getString(4), rs.getString(5)),
-                        rs.getBoolean(6) ? Purpose.RECOVERY : rs.getBoolean(7) ? Purpose.CLOSURE : Purpose.LISTED) : null;
+                        rs.getBoolean(6) ? Purpose.RECOVERY : rs.getBoolean(7) ? Purpose.CLOSURE : Purpose.LISTED,
+                        rs.getObject(8, UUID.class)) : null;
             }
         }
     }
@@ -97,28 +98,38 @@ class WorkScanBatch {
     /** Stage the backlog in one statement after the last list, even when every page was empty. */
     private static int remaining(Connection c, Batch batch, int start) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
-                WITH items AS (
-                    SELECT DISTINCT ON (w.issue_id) w.id,w.source_id,w.issue_id,w.issue_key,w.tracker_url,w.updated_at,
-                           (w.workflow_status='awaiting_input' AND coalesce(w.reason=ANY(?),false)) AS recovery
-                      FROM work_item w
-                     WHERE w.source_id=? AND NOT w.left_out
-                       AND w.workflow_status NOT IN ('completed','retired','not_eligible')
-                       AND (? OR (w.workflow_status='awaiting_input' AND w.reason=ANY(?)))
-                       AND NOT EXISTS (SELECT 1 FROM work_scan_seen s WHERE s.source_id=w.source_id AND s.issue_id=w.issue_id)
+                WITH candidates AS (
+                    SELECT id,source_id,issue_id,issue_key,tracker_url,updated_at,NULL::uuid AS token,
+                           (workflow_status='awaiting_input' AND coalesce(reason=ANY(?),false)) AS recovery
+                      FROM work_item
+                     WHERE source_id=? AND NOT left_out
+                       AND workflow_status NOT IN ('completed','retired','not_eligible')
+                       AND (? OR (workflow_status='awaiting_input' AND reason=ANY(?)))
+                    UNION ALL
+                    SELECT w.id,w.source_id,w.issue_id,w.issue_key,w.tracker_url,w.updated_at,r.token,false
+                      FROM work_closure_recheck r JOIN work_item w
+                        ON w.id=r.work_item_id AND w.source_id=r.source_id AND w.generation=r.generation
+                     WHERE r.source_id=? AND ? AND NOT w.left_out
+                       AND w.workflow_status NOT IN ('completed','retired','not_eligible','ignored')
+                ), items AS (
+                    SELECT DISTINCT ON (w.issue_id) w.* FROM candidates w
+                     WHERE NOT EXISTS (SELECT 1 FROM work_scan_seen s WHERE s.source_id=w.source_id AND s.issue_id=w.issue_id)
                        AND NOT EXISTS (SELECT 1 FROM work_scan_candidate p WHERE p.source_id=w.source_id AND p.issue_id=w.issue_id)
                      ORDER BY w.issue_id,recovery DESC,w.id
                 )
-                INSERT INTO work_scan_candidate(source_id,batch_id,position,issue_id,issue_key,tracker_url,stopped,closure_only)
+                INSERT INTO work_scan_candidate(source_id,batch_id,position,issue_id,issue_key,tracker_url,stopped,closure_only,recheck_token)
                 SELECT source_id,?,? + row_number() OVER (ORDER BY recovery DESC,updated_at,id) - 1,
-                       issue_id,issue_key,tracker_url,recovery,NOT recovery FROM items
+                       issue_id,issue_key,tracker_url,recovery,NOT recovery,token FROM items
                 """)) {
             java.sql.Array reasons = c.createArrayOf("text", WorkEvidence.TRANSIENT.toArray(String[]::new));
             ps.setArray(1, reasons);
             ps.setObject(2, batch.page().source());
             ps.setBoolean(3, batch.page().pass().since() == null);
             ps.setArray(4, reasons);
-            ps.setObject(5, batch.id());
-            ps.setInt(6, start);
+            ps.setObject(5, batch.page().source());
+            ps.setBoolean(6, batch.page().pass().since() != null);
+            ps.setObject(7, batch.id());
+            ps.setInt(8, start);
             return ps.executeUpdate();
         }
     }

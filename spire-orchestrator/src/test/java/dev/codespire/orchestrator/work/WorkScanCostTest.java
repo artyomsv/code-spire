@@ -46,8 +46,30 @@ class WorkScanCostTest extends WorkScanFixture {
         }
         assertEquals(1, reads(path(63)));
         assertEquals(1, reads(path(64)));
-        assertEquals("ticket_closed_externally", store.load(id(63)).reason());
+        // The preparation sweep still owns 63. Its unlisted close must survive this full pass.
+        assertEquals(1, count("SELECT count(*) FROM work_closure_recheck WHERE work_item_id=?", id(63)));
         assertEquals(0, count("SELECT count(*) FROM work_scan_seen WHERE source_id=?", source));
+    }
+
+    @Test
+    void aBlockedTicketAddsOneBudgetedReadToAnEmptyIncrementalPass() throws Exception {
+        var target = labelled(61);
+        lists(target, labelled(62), labelled(63), labelled(64), labelled(65), labelled(66));
+        assertTrue(scanner.scan(source));
+        answers(61, target.put("state", "closed"));
+        listsChanged(target);
+        assertTrue(scanner.scan(source));
+        assertEquals(1, count("SELECT count(*) FROM work_closure_recheck WHERE source_id=?", source));
+
+        listsChanged();
+        execute("UPDATE work_source SET scan_spent=0 WHERE id=?", source);
+        int requests = sent(this::wholePass);
+        assertEquals(2 + 1 + 1 + WorkTitleRecheck.TICKETS_PER_PASS, requests);
+        assertEquals(requests, count("SELECT scan_spent FROM work_source WHERE id=?", source));
+        assertEquals(1, reads(path(61)));
+        assertEquals(WorkTitleRecheck.TICKETS_PER_PASS,
+                java.util.stream.IntStream.rangeClosed(62, 66).map(number -> reads(path(number))).sum());
+        assertTrue(forge.findAll(getRequestedFor(urlPathMatching(".*/timeline"))).isEmpty());
     }
 
     @Test

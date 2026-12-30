@@ -180,6 +180,7 @@ class WorkItemChangeCoverageTest {
         // The uncached resume preview is a snapshot. The command and queue claim reread parked evidence.
         exempt.put("work_land_observation", "uncached resume preview rechecks pending merge observations on submit");
         exempt.put("work_phase_attempt", "attempt changes accompany a work_item event");
+        exempt.put("work_closure_recheck", ACTION_ONLY);
         List.of("work_verify_effect", "work_prepare_effect", "run_worker", "run_worker_hold").forEach(table -> exempt.put(table, QUEUE));
         exempt.put("operator_seen", "accepted staleness: only the display name beside a past decision");
         exempt.put("llm_catalog_state", "not a work-item read: the model catalog is held in memory and swapped on"

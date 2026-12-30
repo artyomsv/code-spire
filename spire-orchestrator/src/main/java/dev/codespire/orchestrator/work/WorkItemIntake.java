@@ -50,6 +50,7 @@ public class WorkItemIntake {
             return binding == null ? null : binding.id();
         }
         WorkEvidence evidence = (WorkEvidence) observation;
+        if (evidence.state() == WorkTicket.State.OPEN) closure.reopened(binding);
         // A hint names who applied a label, so its item can say why the label was refused. Nothing else can stand in for the audit.
         return store.reconcile(source, policy.revision(), hint == null ? evidence.orReadAgain() : evidence, deliveryId);
     }

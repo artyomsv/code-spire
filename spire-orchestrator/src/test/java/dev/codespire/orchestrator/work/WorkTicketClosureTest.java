@@ -171,6 +171,26 @@ class WorkTicketClosureTest extends WorkTicketClosureFixture {
         assertEquals(preparing, store.history(itemId));
     }
 
+    @Test void lateOpenCannotDiscardANewerRequestAndRetirementClearsIt() throws Exception {
+        intake.accept(signed("900123"));
+        assertFalse(close(before()));
+        var stale = before();
+        assertNotNull(stale.recheck());
+        assertFalse(close(stale));
+        closure.reopened(stale);
+        assertNotNull(before().recheck());
+        intake.accept(signed("900123", "reopened"));
+        assertNull(before().recheck());
+
+        assertFalse(close(before()));
+        assertNotNull(before().recheck());
+        var item = store.load(itemId);
+        append(WorkItemLifecycle.state(item, "retired", "issue_deleted", "WORK_ITEM_RETIRED",
+                null, item.progress()));
+        assertFalse(close(stale));
+        assertEquals(0, count("SELECT count(*) FROM work_closure_recheck WHERE work_item_id=?", itemId));
+    }
+
     @Test void queuedAndUncertainBuildsKeepTheGateUntilWithdrawn() throws Exception {
         var prior = plan("waiting_approval", "approval_required");
         UUID attempt = UUID.randomUUID();

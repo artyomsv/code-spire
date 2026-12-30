@@ -22,6 +22,35 @@ class WorkTicketClosureLandIT extends WorkLandFixture {
                 """.formatted(state, merged))));
     }
 
+    @Test void stoppedReviewFinishesWhenThePullClosesWithoutAnotherTicketChange() throws Exception {
+        String id = delivered(61);
+        assertEquals(200, landTransitions.closedByHuman(id, "TEST-close", 901).status());
+        var stopped = store.load(id);
+        String issues = "/repos/" + scope + "/issues";
+        var closed = ticket().put("id", 50061).put("number", 61)
+                .put("html_url", stopped.issue().link().toString()).put("state", "closed");
+        forge.stubFor(get(urlEqualTo(issues + "/61")).willReturn(okJson(closed.toString())));
+        forge.stubFor(get(urlPathEqualTo(issues)).withQueryParam("state", equalTo("open")).willReturn(okJson("[]")));
+        proposal("open", false);
+        assertTrue(scanner.scan(source));
+        assertEquals(stopped, store.load(id));
+        assertEquals(1, count("SELECT count(*) FROM work_closure_recheck WHERE work_item_id=?", id));
+
+        forge.stubFor(get(urlPathEqualTo(issues)).withQueryParam("state", equalTo("all"))
+                .withQueryParam("since", matching(".+")).willReturn(okJson("[]")));
+        forge.resetRequests();
+        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(aResponse().withStatus(503)));
+        assertTrue(scanner.scan(source));
+        assertEquals(stopped, store.load(id));
+        proposal("closed", false);
+        assertTrue(scanner.scan(source));
+        assertEquals(2, forge.findAll(getRequestedFor(urlEqualTo(issues + "/61"))).size());
+        assertEquals(WorkItemLifecycle.EXTERNAL_CLOSURE, store.load(id).reason());
+        assertEquals(0, count("SELECT count(*) FROM work_closure_recheck WHERE work_item_id=?", id));
+        assertEquals(0, landings(id));
+        assertEquals(0, merges());
+    }
+
     @Test void stoppedReviewRequiresFreshUnmergedEvidenceEvenAfterACloseEvent() throws Exception {
         String id = delivered(61);
         assertFalse(externalClose(id));
@@ -145,6 +174,7 @@ class WorkTicketClosureLandIT extends WorkLandFixture {
         scanClosure(closed);
         land.drain();
         landed(id);
+        assertEquals(0, count("SELECT count(*) FROM work_closure_recheck WHERE work_item_id=?", id));
         assertEquals(result, store.load(id));
         assertEquals(1, merges());
         assertEquals(1, landings(id));
