@@ -69,6 +69,7 @@ class DlqIngestionTest {
                 new IntegrationEvent.ReviewGenerated(REVIEW_ID, 7, COMMIT, result)) + "  \r\n";
         assertTrue(value.contains("雪 café"));
         Stored pending = ingest(value, marker);
+        assertEquals(pending, ingest(value, marker), "Redelivery must retain the original ciphertext");
 
         record Send(String topic, String key, byte[] bytes) {}
         List<Send> sends = new CopyOnWriteArrayList<>();

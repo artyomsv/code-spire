@@ -6226,6 +6226,34 @@ version against a local fake API, with no paid call (docs/UNVERIFIED.md).
 The catalog reaches an install before the new image does. Until then the Claude Code default for the two new models shows as `medium`,
 and the CLI sends `high`: choose a thinking level for them, or update the image first.
 
+## Dead-letter storage during an outage and on redelivery (2026-12-30)
+
+An outage could prevent both processing a review result and saving its dead letter. The
+orchestrator used to acknowledge the failed insert, leaving nothing to replay. It now retries
+the same insert after a five-second wait for as long as storage fails without a confirmed
+content rejection. An interrupted wait leaves the delivery unacknowledged. Once PostgreSQL
+recovers, the operator can inspect and replay the pending result under Settings → Dead-letter.
+
+A restart between committing a dead letter and acknowledging Kafka could create another pending
+dashboard entry. The orchestrator now derives the V15 primary key from the incoming Kafka topic,
+partition, offset and record timestamp so a recreated topic can reuse offsets at a later time.
+A duplicate insert leaves the entire row untouched, including a replay or
+discard decision. Deduplication needs no additional migration beyond V210. Older rows have
+random IDs and cannot be matched to redeliveries across the upgrade.
+
+PostgreSQL can include the rejected row in an error message. The dead-letter consumer now logs
+the Kafka coordinates, exception class and SQLSTATE without the error message or stack trace.
+It checks wrapped JDBC causes and chained errors
+for data exceptions and null payload violations. It acknowledges a rejected record once and
+continues with the next record. Connection failures and acquisition timeouts have a separate
+storage failure diagnostic.
+
+A dead letter waiting for PostgreSQL can exceed SmallRye's 60-second health threshold.
+The orchestrator disables that age check only on `dlq-in`. Throttled offset tracking,
+Kafka connectivity checks and datasource readiness remain active. Automated tests simulate
+connection loss, pool timeout, interruption and a lost commit response. The multi-minute
+outage and probe check remains outstanding in `docs/UNVERIFIED.md`.
+
 ## Encrypt new and retained dead letters (V210)
 
 The orchestrator now encrypts the original Kafka value with Tink before inserting it. A UUID binding

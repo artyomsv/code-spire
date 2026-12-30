@@ -38,6 +38,7 @@ public class DlqRepository {
                      INSERT INTO dlq_entry (id, kafka_key, message_type, original_topic, reason, payload,
                                             payload_encrypted, review_id, thread_ref, comment_id)
                      VALUES (?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?)
+                     ON CONFLICT (id) DO NOTHING
                      """)) {
             ps.setObject(1, input.id());
             ps.setString(2, input.key());
@@ -51,7 +52,7 @@ public class DlqRepository {
             ps.executeUpdate();
         } catch (SQLException e) {
             // PostgreSQL can include the failing row in its diagnostic.
-            throw new DlqStorageFailure("Failed to record dead-letter entry", input.id(), e);
+            throw new DlqStorageFailure(input.id(), e, input.payload());
         }
     }
 

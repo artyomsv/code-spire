@@ -1752,6 +1752,39 @@ GitHub only: another forge answers `UNSUPPORTED` and is left alone. A lost "reop
 Review lifecycle messages retain their existing `reviewId` ordering. Repository metadata and
 factory activity use the explicit UUID keys shown above.
 
+The orchestrator stores one dashboard entry per incoming `cs.dlq` topic, partition, offset and
+Kafka record timestamp. A later timestamp distinguishes a reused offset after topic recreation.
+It encrypts the original payload and keeps the Kafka key, message type, inferred replay topic and last
+`dead-letter-reason` header. Redelivery after commit succeeds without changing those fields,
+timestamps or the pending, replayed or discarded status. Identical content at different coordinates
+creates separate entries. Without Kafka metadata each message receives a fresh ID.
+
+On a connection failure, a pool acquisition timeout or any other storage failure without a
+confirmed content rejection, the ordered consumer logs one warning per delivery. It releases
+the database connection and waits five seconds between attempts with no retry limit. Later
+deliveries wait behind that record. The consumer neither settles nor republishes it while
+waiting. If the wait is interrupted, Kafka can redeliver the record after restart.
+
+After storage succeeds, including a duplicate insert after an uncertain commit, the consumer
+acknowledges once. To recover a result, restore database access, then inspect the pending entry
+under **Settings → Dead-letter** and replay it manually. Recovery does not restart the review
+automatically.
+
+If the orchestrator logs `Dropping dead letter because PostgreSQL rejected its content`, there
+is no dashboard entry to replay. PostgreSQL reported a data exception (SQLSTATE class 22) or
+a NOT NULL violation (23502) with a null payload. The consumer acknowledges that record once
+and moves on without retrying or republishing it. A connection error or acquisition timeout
+alone cannot trigger this diagnostic. Both diagnostics identify the Kafka topic, partition
+and offset, exception class and SQLSTATE when available. They omit keys, headers, payloads and
+database error messages.
+
+Waiting for PostgreSQL can leave a dead letter unacknowledged past SmallRye's default 60 seconds.
+Only `dlq-in` sets `throttled.unprocessed-record-max-age.ms` to zero. Age alone cannot fail
+readiness or liveness. Kafka connectivity checks and datasource readiness still report failures.
+With Kafka auto-commit disabled, the throttled strategy commits only through consecutive
+acknowledged offsets in each partition. The connector uses `failure-strategy: ignore` to prevent
+a failed delivery from looping back to `cs.dlq`.
+
 ## 10. Bitbucket **Cloud** mapping
 
 Webhook subscriptions on the bot's repo/workspace hook: `pullrequest:created`, `pullrequest:updated`,
