@@ -4306,6 +4306,18 @@ Not proven live:
 
 ## External ticket closure (2026-12-29)
 
+**Pending operator check after deployment.** The automated fixtures use synthetic tickets.
+After a successful full pass, check artyomsv/code-spire#627, artyomsv/code-spire#645,
+artyomsv/code-spire#623 and artyomsv/code-spire#620 without editing tickets, answering
+decisions or manually changing any item. Each must appear in **Finished** with **Completed**
+and “The ticket was closed outside the factory.” on the list and detail. Verify the last
+phase and history, no pending decision, no approval alert, and neither **Resume** nor
+**Raise limits**.
+
+Keep a filtered list and a detail page open during the pass. Verify that **Needs you**,
+**Stopped**, **Finished**, the bell count and **Past decisions** update without a reload.
+Check that viewers cannot re-admit and that an administrator sees the re-admission action.
+
 Close a ticket during preparation and another while a stopped item has an open pull
 request. Restart the orchestrator, let preparation finish and close the pull request
 without merging. With no new tracker changes, check that incremental scans read each

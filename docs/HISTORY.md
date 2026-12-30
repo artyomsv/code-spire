@@ -6077,3 +6077,9 @@ Migration V202 keeps blocked closures in the incremental scan until a fresh read
 reopening or the item finishes, leaves scope or changes generation. Listed and recovery
 checks share the read. A stopped review can now finish after its pull request closes
 without another ticket notification.
+
+Work items now explains external completion under **Finished** and keeps the interrupted
+phase visible. A notice during the first read of **Past decisions** triggers a fresh
+read before the panel displays the result. Synthetic scan and dashboard fixtures cover
+invalid plans, plan takeover, expired plan decisions and stopped reviews with a pull
+request closed without merging. The deployment checks remain in [UNVERIFIED.md](UNVERIFIED.md).

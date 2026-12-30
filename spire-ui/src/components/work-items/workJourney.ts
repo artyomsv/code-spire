@@ -100,6 +100,7 @@ export function itemReason(item: Pick<WorkItemRow, 'reason' | 'preparing'> & Pic
 export function rowReason(item: Pick<WorkItemRow, 'workflowStatus' | 'queue' | 'reason' | 'preparationHealth' | 'preparing'>): string {
   const place = queuePlace(item);
   if (place) return queueHint(place);
+  if (externallyClosed(item)) return itemReason(item);
   return itemReason({ ...item, reason: item.preparationHealth?.reason ?? item.reason });
 }
 
@@ -116,11 +117,21 @@ function later(mode: string | undefined): Cell {
   return mode === 'approve' ? 'later-ask' : 'later-auto';
 }
 
+export function externallyClosed(item: { workflowStatus: string; reason?: string }): boolean {
+  return item.workflowStatus === 'completed' && item.reason === 'ticket_closed_externally';
+}
+
+export type JourneyItem = Pick<WorkItemRow, 'phase' | 'workflowStatus' | 'effectiveModes' | 'queue' | 'preparing'>
+  & Partial<Pick<WorkItemRow, 'reason'>>;
+
 /** One cell per phase: done before the current one, the current one with its standing, then who decides the rest. */
-export function journeyCells(item: Pick<WorkItemRow, 'phase' | 'workflowStatus' | 'effectiveModes' | 'queue' | 'preparing'>): Cell[] {
+export function journeyCells(item: JourneyItem): Cell[] {
   const current = phaseIndex(item.phase);
   const state = itemStanding(item);
+  // An external close interrupts this phase and leaves later phases unstarted.
+  const ended = externallyClosed(item);
   return JOURNEY.map((phase, index): Cell => {
+    if (ended && index >= current) return index === current ? 'now-stopped' : 'later-unknown';
     if (index < current || state === 'done' && item.workflowStatus === 'completed') return 'done';
     if (index === current) return `now-${state}`;
     return later(item.effectiveModes?.[phase.toUpperCase()]);

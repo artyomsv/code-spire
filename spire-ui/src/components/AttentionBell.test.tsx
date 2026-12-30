@@ -103,6 +103,16 @@ describe('AttentionBell', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it('drops open and expired workflow alerts on the next attention frame after closure', async () => {
+    await renderWithFeeds([
+      { ...warning, code: 'WORK_APPROVAL_OPEN', subject: 'TEST-41', action: '/approvals' },
+      { ...warning, code: 'WORK_APPROVAL_EXPIRED', subject: 'TEST-42', action: '/work-items/TEST-item' },
+    ], []);
+    await waitFor(() => expect(screen.getByTestId('attention-count')).toHaveTextContent('2'));
+    FakeSocket.push(ORCHESTRATOR, []);
+    await waitFor(() => expect(screen.queryByTestId('attention-count')).toBeNull());
+  });
+
   /**
    * A socket that has not answered yet is not a socket that has failed. Treating the two alike made
    * every page load flash "2" in blocking red — one synthesized row per feed — until the sockets

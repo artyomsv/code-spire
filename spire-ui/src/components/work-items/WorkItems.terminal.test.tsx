@@ -9,6 +9,7 @@ import { evidence, item, row } from '../../test/decisionPanelFixture';
 import { mockListReads } from '../../test/workItemsList';
 import { FakeSocket } from '../../test/fakeSocket';
 import * as approvalsApi from './approvalsApi';
+import * as review from './workReviewApi';
 import * as preparation from './workPreparationApi';
 import WorkItemDetail from './WorkItemDetail';
 import WorkItems from './WorkItems';
@@ -30,6 +31,17 @@ beforeEach(() => {
 
 function session(initial: api.WorkItemDetail, address: string, firstApproval?: Promise<approvalsApi.Approval[]>) {
   let current = initial;
+  let superseded: approvalsApi.Gate | null = null;
+  function closeTicket() {
+    if (initial.gate?.state === 'OPEN') {
+      superseded = { ...initial.gate, state: 'SUPERSEDED', version: initial.gate.version + 1 };
+    }
+    const reason = 'ticket_closed_externally';
+    current = { ...initial, workflowStatus: 'completed', reason, gate: null, revision: initial.revision + 1,
+      events: [...initial.events, { sequence: initial.revision + 1, phase: initial.phase, generation: initial.generation,
+        occurredAt: initial.updatedAt, reason, type: 'TICKET_CLOSED_EXTERNALLY' }] };
+    FakeSocket.push({ changed: [initial.id] });
+  }
   function commit() {
     const reason = initial.gate ? 'gate_rejected' : 'work_item_stopped_by_operator';
     const gate: approvalsApi.Gate | null = initial.gate ? { ...initial.gate, state: 'REJECTED',
@@ -45,6 +57,7 @@ function session(initial: api.WorkItemDetail, address: string, firstApproval?: P
     return { offset, limit, items, total: items.length, counts: { [current.workflowStatus]: 1 } };
   });
   const approvals = vi.spyOn(approvalsApi, 'approvals').mockImplementation(async history =>
+    history && superseded ? [{ ...row, gate: superseded }] :
     current.gate && (current.gate.state !== 'OPEN') === history ? [{ ...row, issueKey: current.issueKey, gate: current.gate }] : []);
   if (firstApproval) approvals.mockReturnValueOnce(firstApproval);
   vi.spyOn(api, 'stopLand').mockImplementation(async () => { commit(); return { reason: current.reason }; });
@@ -56,7 +69,7 @@ function session(initial: api.WorkItemDetail, address: string, firstApproval?: P
       <Route path="/work-items/:id" element={<WorkItemDetail />} />
     </Routes>
   </MemoryRouter></QueryClientProvider>);
-  return { client, commit, read };
+  return { client, commit, read, closeTicket };
 }
 
 const needs = '/work-items?filter=needs-you';
@@ -152,4 +165,79 @@ it('discards an initial approval read that predates the rejection notice', async
   await act(async () => finish([row]));
   await waitFor(() => expect(client.getQueryData(workKeys.openApproval(item.id))).toEqual([]));
   noActions();
+});
+
+const explanation = 'The ticket was closed outside the factory.';
+
+it.each([
+  ['plan', 'awaiting_input', 'plan_invalid'],
+  ['plan', 'suspended', 'human_takeover'],
+  ['plan', 'stopped', 'gate_expired'],
+  ['review', 'stopped', 'pr_closed_by_human'],
+])('moves %s %s (%s) to Finished on a scan notice', async (phase, workflowStatus, reason) => {
+  const stopped = workflowStatus === 'stopped';
+  const reviewing = phase === 'review';
+  vi.spyOn(review, 'workItemReview').mockResolvedValue({ review: null });
+  const prior: api.WorkItemDetail = { ...item, phase, workflowStatus, reason, gate: null,
+    pullRequest: reviewing ? { number: 901, url: 'https://TEST.example/pull/901', draft: false } : null,
+    events: [{ sequence: item.revision, generation: item.generation, occurredAt: item.updatedAt, phase, reason,
+      type: reviewing ? 'PULL_REQUEST_CLOSED' : 'WORK_ITEM_REFUSED' }] };
+  const { closeTicket } = session(prior, stopped ? '/work-items?filter=stopped' : needs);
+  await screen.findByRole('link', { name: prior.issueKey });
+  expect(button(stopped ? /^Stopped/ : /^Needs you/)).toHaveTextContent('1');
+  closeTicket();
+  await screen.findByText('No work items match this filter.');
+  expect(button(/^Needs you/)).toHaveTextContent('0');
+  expect(button(/^Stopped/)).toHaveTextContent('0');
+  expect(button(/^Finished/)).toHaveTextContent('1');
+  expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull();
+  fireEvent.click(button(/^Finished/));
+  await screen.findByText(explanation);
+  expect(screen.getByText('Completed')).toBeInTheDocument();
+  expect(screen.queryByLabelText('All phases done')).toBeNull();
+  expect(screen.queryByRole('link', { name: /resume|raise limits/i })).toBeNull();
+  fireEvent.click(screen.getByRole('link', { name: prior.issueKey }));
+  await screen.findByRole('button', { name: 'Re-admit under current policy' });
+  expect(screen.getByText('Completed')).toBeInTheDocument();
+  expect(screen.getByText(explanation)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /resume|raise limits/i })).toBeNull();
+  expect(button(reviewing ? /^Step 7: Review/ : /^Step 3: Plan/)).toHaveAttribute('aria-current', 'true');
+  fireEvent.click(button(/^Step 8: Land, not started/));
+  expect(screen.getByText('The ticket closed before this step started.')).toBeInTheDocument();
+  if (reviewing) {
+    fireEvent.click(button(/^Step 6: Deliver/));
+    expect(screen.getByText(/Pull request #901 is closed/)).toBeInTheDocument();
+  }
+});
+
+it('withdraws an open approval from an administrator on external completion', async () => {
+  const { client, closeTicket } = session(waiting, '/work-items/' + waiting.id + '?decide=1');
+  await screen.findByRole('button', { name: 'Reject' });
+  closeTicket();
+  await waitFor(() => expect(client.getQueryData(workKeys.openApproval(waiting.id))).toEqual([]));
+  await waitFor(() => noActions());
+  expect(client.getQueryData(workKeys.item(waiting.id))).toMatchObject({ workflowStatus: 'completed', gate: null });
+});
+
+it('withdraws the live decision and refreshes the open detail for a viewer', async () => {
+  vi.mocked(auth.fetchMe).mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-viewer', roles: ['spire-viewer'] });
+  const { client, closeTicket } = session(waiting, '/work-items/' + waiting.id);
+  await screen.findByText('Your decision is needed');
+  closeTicket();
+  await screen.findByText(explanation);
+  expect(client.getQueryData(workKeys.item(waiting.id))).toMatchObject({ workflowStatus: 'completed', gate: null });
+  expect(screen.queryByRole('button', { name: /Re-admit|resume|raise limits|Review the plan decision/i })).toBeNull();
+});
+
+it('replaces a pending decision with its history even during the first history read', async () => {
+  const { client, closeTicket } = session(waiting, needs);
+  await screen.findByText('1 item needs you');
+  let finish!: (rows: approvalsApi.Approval[]) => void;
+  vi.mocked(approvalsApi.approvals).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  fireEvent.click(button('Past decisions'));
+  await screen.findByText('Loading past decisions…');
+  closeTicket();
+  await act(async () => finish([]));
+  await screen.findByText('superseded');
+  expect(client.getQueryData(workKeys.approvals(true))).toMatchObject([{ gate: { state: 'SUPERSEDED' } }]);
 });

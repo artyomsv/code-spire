@@ -19,3 +19,5 @@ headline: Scans and issue notifications complete idle work when a ticket closes
   closed without merging. A factory merge keeps its usual ticket actions.
 - Reopening a ticket leaves its completed work item in history. An administrator can
   start a new generation under current policy once the tracker confirms the ticket is open.
+- Work items shows **Completed** under **Finished** and explains “The ticket was closed outside the factory.”
+  The last phase stays visible. The list counts and approval alerts update without a reload.

@@ -12,6 +12,13 @@
 
 ## When a ticket closes outside the factory
 
+In **Work items → Finished**, the list and detail show **Completed** and “The ticket was closed outside the factory.”
+The last phase shows where work ended. Completion here says nothing about delivery or a merge.
+Open **Full history** to see earlier outcomes. An unanswered decision moves to **Past decisions**
+as **superseded**. An expired decision stays expired. The item leaves **Needs you** or **Stopped**,
+and its approval alert clears from the bell. These updates arrive without a page reload.
+Neither **Resume** nor **Raise limits** is available.
+
 GitHub and GitLab issue webhooks prompt a fresh ticket read even when no label changed.
 An eligible waiting, suspended or stopped item can finish as soon as the tracker confirms
 closure. Active work, open pull requests and uncertain delivery or merge results block
@@ -35,6 +42,12 @@ Reopening the ticket or changing its labels leaves the completed generation in h
 To start work again, an administrator must reopen the ticket in the tracker, check that
 its labels still authorize work under the current policy and verify that any previous
 pull requests are closed without a merge.
+
+Open the completed item under **Finished** and choose **Re-admit under current policy**.
+The factory checks the ticket again. If the tracker cannot confirm it is open, the
+completed item stays in place.
+
+To use the API instead, follow these steps.
 
 1. Read `GET /api/work-items/{id}` and check that the reason is `ticket_closed_externally`.
    Copy the current `revision`.

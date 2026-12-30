@@ -53,7 +53,7 @@ function useDetail() {
   // Each read is keyed on the item, so an older item's answer lands under its own key and never on this page.
   const itemQuery = useQuery({ queryKey: workKeys.item(id), queryFn: workRead(() => getWorkItem(id)) });
   const trackerQuery = useQuery({ queryKey: workKeys.tracker(id), queryFn: () => getWorkItemTracker(id) });
-  const blocked = itemQuery.data?.id === id && (retiredSource(itemQuery.data) || stoppedByOperator(itemQuery.data));
+  const blocked = itemQuery.data?.id === id && (itemQuery.data.workflowStatus === 'completed' || retiredSource(itemQuery.data) || stoppedByOperator(itemQuery.data));
   const panel = asked === 'prepare' && blocked ? null : asked;
   const actions = useItemActions(id, panel);
   // Preparation edits need a stable snapshot. The decision panel checks both live reads and asks
@@ -99,7 +99,7 @@ function ItemHeading({ item, tracker, panel, feed, start, reread }: DetailView) 
       </div>
     </div>
     {item.preparationHealth && item.preparing && <p className="factory-note" role="status">{workReason(item.preparationHealth.reason)}</p>}
-    {item.preparationHealth && !item.preparing && <p className="prov-error" role="status">
+    {item.workflowStatus !== 'completed' && item.preparationHealth && !item.preparing && <p className="prov-error" role="status">
       The factory could not prepare this task: {workReason(item.preparationHealth.reason)}
       {item.preparationHealth.attempts > 1 ? ` (tried ${item.preparationHealth.attempts} times)` : ''}
     </p>}
@@ -136,7 +136,7 @@ function CurrentActions({ item, open, start, action, setNotice }: DetailView) {
     {takenOver(item) && <TakeoverNotice item={item} />}
     <WorkItemActions key={`${item.id}:${item.revision}`} item={item} started={start} changed={changed} />
     {/* Not keyed by the revision: a live update must not close the panel under a note that is being written. */}
-    <RaiseLimits key={item.id} item={item} started={start} changed={changed} />
+    {item.workflowStatus !== 'completed' && <RaiseLimits key={item.id} item={item} started={start} changed={changed} />}
   </>;
 }
 
@@ -145,7 +145,7 @@ function Workflow(view: DetailView) {
   const step = useOpenStep(item);
   return <>
     {/* Generated specifications have no ticket digest to compare. */}
-    {!retiredSource(item) && !stoppedByOperator(item) && !item.generated && item.preparation?.specification.origin === 'STORED' && tracker.value
+    {item.workflowStatus !== 'completed' && !retiredSource(item) && !stoppedByOperator(item) && !item.generated && item.preparation?.specification.origin === 'STORED' && tracker.value
       && (tracker.value.composedSha256
         ? tracker.value.composedSha256 !== item.preparation.specification.sha256
         : Boolean(tracker.value.composedRefusal))

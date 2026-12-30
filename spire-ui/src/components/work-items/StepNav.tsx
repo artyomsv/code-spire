@@ -30,7 +30,7 @@ export default function StepNav({ item, open, choose }: Props) {
       const isSkipped = phase === 'verify' && cell === 'done' && isUnchecked(item);
       const state = isSkipped ? 'skipped' : stepState(cell);
       const mode = laterMode(cell);
-      const words = [`Step ${index + 1}: ${STEP_NAMES[phase]}`, isSkipped ? 'done without checks' : stateWords(cell), mode, cell.startsWith('now-') && 'active'];
+      const words = [`Step ${index + 1}: ${STEP_NAMES[phase]}`, isSkipped ? 'done without checks' : stateWords(cell), mode, cell.startsWith('now-') && item.workflowStatus !== 'completed' && 'active'];
       return <button key={phase} type="button" className={`step-tab ${state}`} aria-current={phase === open ? 'true' : undefined}
         aria-label={words.filter(Boolean).join(', ')} onClick={() => choose(phase)}>
         <span className="step-mark" aria-hidden="true">{mark(state, index + 1)}</span>
