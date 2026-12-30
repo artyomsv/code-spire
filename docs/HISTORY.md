@@ -6326,7 +6326,7 @@ keep their recorded outcome even when the cause was never stored.
 
 ## One automatic rerun round per pull request head (2026-12-30)
 
-V214 keeps an item's automatic rerun limit across review attempts, including Recheck. V200 rows survive the upgrade.
+V215 keeps an item's automatic rerun limit across review attempts, including Recheck. V200 rows survive the upgrade.
 Only a recorded attempt that identifies a different pull request excludes an old try on the same item and SHA.
 The winning sweep commits the claim with the wait, checks the live gate and locked state again, then sends.
 A crash in that gap can cost the item its round. Replaying the request could run the same jobs twice.
@@ -6339,7 +6339,7 @@ and effective scopes again before dispatch. Conflicts still go straight to the e
 
 ## Decide automatic review from settled reruns (2026-12-30)
 
-V215 saves the workflow IDs in each new rerun claim. A sweep can now wait for those workflows after a restart,
+V216 saves the workflow IDs in each new rerun claim. A sweep can now wait for those workflows after a restart,
 even if the required checks have passed. It rejects failures from older job attempts and checks the gate again
 after reading diagnostics. A recovered job drops out of the repair. Green still uses the skipped review's claim
 and restart path, including the hand-off when the review cannot start.
@@ -6354,7 +6354,7 @@ A reported outstanding check still blocks publication.
 ## Hand infrastructure failures to a person (2026-12-30)
 
 Automatic review now distinguishes confirmed infrastructure failures from checks whose cause is
-unknown. V216 stores safe check identities and causes encrypted with the hand-off attempt, even
+unknown. V217 stores safe check identities and causes encrypted with the hand-off attempt, even
 when a recovered test leaves no work to repair. The previous push keeps its failed CI outcome.
 Recheck preserves the rerun limit and the hold on an unpublished build.
 

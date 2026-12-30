@@ -1254,7 +1254,7 @@ After a start, partial refusal or missing answer, the factory waits two minutes 
 still show the old result. A full refusal is handled at the next look. A run is read once more just before its request.
 One with a newer attempt or another end is left alone.
 
-After the pause the factory reads the live review gate. V215 records the workflow run IDs with the claim so even a
+After the pause the factory reads the live review gate. V216 records the workflow run IDs with the claim so even a
 green gate waits for those runs to finish. For older claims the factory can check only the gate and the workflows
 identified by its current failures. A failed job from an older workflow attempt, a pending gate or a transient
 gate read failure defers the decision. A workflow waiting for approval does not defer it.
