@@ -89,6 +89,7 @@ record WorkScanPass(boolean first, Instant startedAt, Instant since, String basi
         clearSeen(c, source);
         try (PreparedStatement ps = c.prepareStatement("""
                 UPDATE work_source s SET
+                    scan_last_pass_started_at=s.scan_pass_started_at,
                     scan_watermark=CASE WHEN p.complete THEN s.scan_pass_started_at ELSE s.scan_watermark END,
                     scan_watermark_basis=CASE WHEN p.complete THEN s.scan_pass_basis ELSE s.scan_watermark_basis END,
                     scan_full_at=CASE WHEN p.complete AND s.scan_pass_since IS NULL THEN s.scan_pass_started_at ELSE s.scan_full_at END,

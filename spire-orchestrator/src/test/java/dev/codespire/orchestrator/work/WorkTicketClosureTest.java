@@ -204,6 +204,16 @@ class WorkTicketClosureTest extends WorkTicketClosureFixture {
         assertEquals(preparing, store.history(itemId));
     }
 
+    @Test void reopeningWithoutAPendingRetryInvalidatesAnOlderClose() throws Exception {
+        var prior = plan("waiting_approval", "approval_required");
+        var stale = before();
+        assertNull(stale.recheck());
+        closure.reopened(before());
+        assertFalse(close(stale));
+        assertEquals(prior, store.load(itemId));
+        assertEquals("OPEN", selections.gateFromHistory(itemId, prior.gate().id()).state());
+    }
+
     @Test void lateOpenCannotDiscardANewerRequestAndRetirementClearsIt() throws Exception {
         intake.accept(signed("900123"));
         assertFalse(close(before()));

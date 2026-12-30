@@ -148,7 +148,12 @@ class WorkIncrementalClosureTest extends WorkTicketClosureFixture {
         forge.addMockServiceRequestListener((request, response) -> {
             if (!path.equals(request.getUrl())) return;
             try { bothReading.await(10, TimeUnit.SECONDS); }
-            catch (Exception failure) { throw new IllegalStateException(failure); }
+            catch (InterruptedException failure) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(failure);
+            } catch (BrokenBarrierException | TimeoutException failure) {
+                throw new IllegalStateException(failure);
+            }
         });
         try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
             Future<Boolean> scan = pool.submit(() -> scanner.scan(source));

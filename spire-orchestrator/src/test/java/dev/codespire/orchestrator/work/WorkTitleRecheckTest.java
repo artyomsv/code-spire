@@ -50,6 +50,21 @@ class WorkTitleRecheckTest extends WorkTitleRecheckFixture {
         assertNull(title());
     }
 
+    @jakarta.inject.Inject WorkTitleRecheck accessChecks;
+
+    @Test
+    void incompletePassStillRechecksAccessAfterTheLastWatermark() throws Exception {
+        discoverIdle();
+        answer(path, aResponse().withStatus(404));
+        execute("UPDATE work_source SET scan_watermark=now()-interval '1 day',scan_incomplete=true,"
+                + "scan_pass_started_at=now(),scan_pass_basis='test' WHERE id=?", source);
+        try (Connection c = dataSource.getConnection()) {
+            WorkScanPass.finish(c, source, "test");
+        }
+        accessChecks.afterScan(source);
+        assertNull(title());
+    }
+
     @Test
     void aTicketThatAnswersKeepsItsPresentTitle() throws Exception {
         ObjectNode idle = discoverIdle();

@@ -62,7 +62,7 @@ class WorkTitleRecheck {
             SELECT w.id,w.issue_id,w.issue_key,w.tracker_url FROM work_item w JOIN work_source s ON s.id=w.source_id
              WHERE w.source_id=? AND (w.title IS NOT NULL OR NOT w.left_out)
                AND (w.title_checked_at IS NULL OR w.title_checked_at <= least(?::timestamptz,
-                    CASE WHEN ? THEN s.scan_watermark ELSE s.scan_pass_started_at END))
+                    CASE WHEN ? THEN s.scan_last_pass_started_at ELSE s.scan_pass_started_at END))
                AND NOT EXISTS (SELECT 1 FROM work_scan_seen seen WHERE seen.source_id=w.source_id AND seen.issue_id=w.issue_id)
                AND (s.scan_pass_started_at IS NULL OR s.scan_pass_since IS NOT NULL
                     OR s.health='scan_unavailable' OR (s.scan_batch IS NOT NULL AND s.scan_next_cursor IS NULL)

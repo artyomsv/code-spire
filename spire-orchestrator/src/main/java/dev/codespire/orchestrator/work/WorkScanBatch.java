@@ -95,9 +95,7 @@ class WorkScanBatch {
 
     private record Batch(Page page, UUID id) {}
 
-    /** Stage the backlog in one statement after the last list, even when every page was empty. */
-    private static int remaining(Connection c, Batch batch, int start) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("""
+    private static final String BACKLOG = """
                 WITH candidates AS (
                     SELECT id,source_id,issue_id,issue_key,tracker_url,updated_at,NULL::uuid AS token,
                            (workflow_status='awaiting_input' AND coalesce(reason=ANY(?),false)) AS recovery
@@ -120,7 +118,11 @@ class WorkScanBatch {
                 INSERT INTO work_scan_candidate(source_id,batch_id,position,issue_id,issue_key,tracker_url,stopped,closure_only,recheck_token)
                 SELECT source_id,?,? + row_number() OVER (ORDER BY recovery DESC,updated_at,id) - 1,
                        issue_id,issue_key,tracker_url,recovery,NOT recovery,token FROM items
-                """)) {
+                """;
+
+    /** Stage the backlog in one statement after the last list, even when every page was empty. */
+    private static int remaining(Connection c, Batch batch, int start) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(BACKLOG)) {
             java.sql.Array reasons = c.createArrayOf("text", WorkEvidence.TRANSIENT.toArray(String[]::new));
             ps.setArray(1, reasons);
             ps.setObject(2, batch.page().source());

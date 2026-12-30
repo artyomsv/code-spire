@@ -34,23 +34,27 @@ class WorkTicketClosure {
     @Inject WorkItemTransitions transitions;
 
     record Binding(WorkSourceRegistry.Source source, long policyRevision, WorkIssueRef issue,
-                   String id, long revision, long generation, boolean preparing, UUID recheck) {}
+                   String id, long revision, long generation, boolean preparing, UUID recheck, UUID lastOpen) {}
 
     Binding beforeRead(WorkSourceRegistry.Source source, long policyRevision, WorkIssueRef issue) {
         if (!source.enabled() || issue.type() != source.type() || !source.origin().equals(issue.origin())
                 || !source.projectId().equals(issue.projectId())) return null;
         String id = WorkItemIds.of(source.scm(), source.forgeOrigin(), source.repository(), issue);
         try (Connection c = dataSource.getConnection()) {
-            return binding(c, source, policyRevision, issue, id);
+            return binding(c, new Target(source, policyRevision, issue), id);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 
-    private static Binding binding(Connection c, WorkSourceRegistry.Source source, long policyRevision,
-                                   WorkIssueRef issue, String id) throws SQLException {
+    private record Target(WorkSourceRegistry.Source source, long policyRevision, WorkIssueRef issue) {}
+
+    private static Binding binding(Connection c, Target target, String id) throws SQLException {
+        var source = target.source();
+        var issue = target.issue();
         try (var ps = c.prepareStatement("""
                 SELECT revision,generation,(%s)='preparing',
                        (SELECT token FROM work_closure_recheck r WHERE r.source_id=work_item.source_id
-                         AND r.work_item_id=work_item.id AND r.generation=work_item.generation)
+                         AND r.work_item_id=work_item.id AND r.generation=work_item.generation),
+                       (SELECT token FROM work_ticket_open_observation WHERE work_item_id=work_item.id)
                   FROM work_item WHERE id=? AND source_id=? AND repository_id=? AND issue_id=? AND NOT left_out
                 """.formatted(WorkItemListQuery.LIST_STATUS))) {
             ps.setString(1, id);
@@ -58,8 +62,8 @@ class WorkTicketClosure {
             ps.setObject(3, source.repositoryId());
             ps.setString(4, issue.issueId());
             try (var rows = ps.executeQuery()) {
-                return rows.next() ? new Binding(source, policyRevision, issue, id, rows.getLong(1), rows.getLong(2),
-                        rows.getBoolean(3), rows.getObject(4, UUID.class)) : null;
+                return rows.next() ? new Binding(source, target.policyRevision(), issue, id, rows.getLong(1), rows.getLong(2),
+                        rows.getBoolean(3), rows.getObject(4, UUID.class), rows.getObject(5, UUID.class)) : null;
             }
         }
     }
@@ -93,7 +97,24 @@ class WorkTicketClosure {
     }
 
     void reopened(Binding seen) {
-        if (seen == null || seen.recheck() == null) return;
+        if (seen == null) return;
+        QuarkusTransaction.joiningExisting().run(() -> {
+            try (Connection c = dataSource.getConnection(); var ps = c.prepareStatement("""
+                    INSERT INTO work_ticket_open_observation(work_item_id,token)
+                    SELECT id,? FROM work_item WHERE id=? AND generation=? AND source_id=?
+                    ON CONFLICT (work_item_id) DO UPDATE SET token=excluded.token
+                    """)) {
+                WorkItemTransitions.lockItem(c, seen.id());
+                ps.setObject(1, UUID.randomUUID());
+                ps.setString(2, seen.id());
+                ps.setLong(3, seen.generation());
+                ps.setObject(4, seen.source().id());
+                if (ps.executeUpdate() != 0 && seen.recheck() != null) forget(seen);
+            } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+        });
+    }
+
+    private void forget(Binding seen) {
         try (Connection c = dataSource.getConnection(); var ps = c.prepareStatement("""
                 DELETE FROM work_closure_recheck WHERE source_id=? AND work_item_id=? AND generation=? AND token=?
                 """)) {
@@ -154,7 +175,7 @@ class WorkTicketClosure {
         try (Connection c = dataSource.getConnection()) {
             if (!transitions.current(c, seen.source(), seen.policyRevision())) return false;
             WorkItemTransitions.lockItem(c, seen.id());
-            if (!seen.equals(binding(c, seen.source(), seen.policyRevision(), seen.issue(), seen.id()))) return false;
+            if (!seen.equals(binding(c, new Target(seen.source(), seen.policyRevision(), seen.issue()), seen.id()))) return false;
             var history = store.history(c, seen.id());
             if (history.isEmpty() || history.size() != seen.revision()) return false;
             var facts = WorkItemTransitions.facts(history);
@@ -165,7 +186,8 @@ class WorkTicketClosure {
             var decision = WorkItemLifecycle.ticketClosedExternally(facts);
             if (decision.isEmpty() || !confirmed.equals(deliveries(facts)) || WorkReadmission.landed(history, item)
                     || !WorkClosureSafety.idle(c, seen.source(), facts, confirmed)) return false;
-            store.appendDecision(c, history, decision.get(), "ticket-closed:" + seen.revision());
+            store.appendDecision(c, history, decision.orElseThrow(
+                    () -> new IllegalStateException("Missing external closure decision for " + seen.id())), "ticket-closed:" + seen.revision());
             // Preserve the display copy under the same account lock without applying a label policy.
             titles.refresh(c, seen.id(), ticket.observedTitle().labelled(ticket.currentLabels()));
             sources.health(seen.source().id(), "healthy");
