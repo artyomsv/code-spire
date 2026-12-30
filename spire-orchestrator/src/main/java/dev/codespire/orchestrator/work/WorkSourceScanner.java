@@ -185,7 +185,7 @@ public class WorkSourceScanner {
         // Check proposals outside the checkpoint transaction. A replay sees the completed revision.
         return guarded(source, candidate, () -> {
             if (read instanceof WorkObservation.Closed closed) {
-                boolean completed = closure.reconcile(binding, closed.fetch());
+                boolean completed = closure.reconcile(binding, closed.fetch(), WorkTicketClosure.Origin.SCAN);
                 return commit(check, null, completed ? null : closed.fetch().ticket());
             }
             closure.reopened(binding);
@@ -215,6 +215,7 @@ public class WorkSourceScanner {
     private boolean guarded(WorkSourceRegistry.Source source, WorkScanBatch.Candidate candidate,
                             java.util.function.BooleanSupplier operation) {
         try { return operation.getAsBoolean(); }
+        catch (WorkScanWaits.Paused paused) { return false; }
         catch (RuntimeException failure) {
             try { batch.setAside(source, candidate); }
             catch (RuntimeException second) { failure.addSuppressed(second); }

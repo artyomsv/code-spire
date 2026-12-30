@@ -2,13 +2,9 @@ package dev.codespire.orchestrator.work;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.codespire.http.usage.ForgeApiSources;
-import dev.codespire.orchestrator.provider.ProviderInput;
-import dev.codespire.worksource.WorkPage;
-import dev.codespire.worksource.WorkSource;
 import dev.codespire.worksource.WorkSourceType;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -19,6 +15,30 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 class WorkScanClosureCostTest extends WorkScanFixture {
     private static final int SHARE = WorkScanWaits.scanShare(WorkSourceType.GITHUB);
+
+    @Inject WorkScanWaits waits;
+
+    @Test
+    void proposalReadsRespectTheFactoryIdentityAndTheRemainingScanShare() throws Exception {
+        var registered = sources.get(source).orElseThrow();
+        var factory = new dev.codespire.orchestrator.provider.ScmProvider(UUID.randomUUID(), "TEST", "github",
+                forge.baseUrl(), "bearer", null, "TEST", "TEST-factory", true, List.of(), "TEST", null,
+                dev.codespire.orchestrator.provider.ProviderRole.FACTORY);
+        String key = ForgeApiSources.scm(factory.baseUrl(), factory.botAccountId());
+        try {
+            executeWith("INSERT INTO forge_api_limit(source,resource,limit_value,remaining,used,reset_at,observed_at)"
+                    + " VALUES (?,'core',5000,499,4501,now()+interval '20 minutes',now())", key);
+            assertFalse(waits.waits(registered));
+            assertThrows(WorkScanWaits.Paused.class, () -> waits.proposal(registered, factory));
+            assertTrue(waits.waits(registered));
+        } finally {
+            execute("DELETE FROM forge_api_limit WHERE source=?", key);
+        }
+        executeWith("UPDATE work_source SET scan_resume_at=NULL,scan_spent=?,scan_spent_since=now() WHERE id=?", SHARE - 1, source);
+        waits.proposal(registered, factory);
+        assertThrows(WorkScanWaits.Paused.class, () -> waits.proposal(registered, factory));
+        assertEquals(SHARE, count("SELECT scan_spent FROM work_source WHERE id=?", source));
+    }
 
     @Test
     void fullPassSharesListedRecoveryAndClosureReadsAcrossPages() throws Exception {

@@ -22,6 +22,31 @@ class WorkTicketClosureLandIT extends WorkLandFixture {
                 """.formatted(state, merged))));
     }
 
+    @Test void proposalLimitPausesWithoutLosingTheCandidate() throws Exception {
+        String id = atLandGate();
+        var waiting = store.load(id);
+        var location = waiting.issue();
+        String issues = "/repos/" + scope + "/issues";
+        var closed = ticket().put("id", Long.parseLong(location.ref().issueId()))
+                .put("number", Integer.parseInt(location.issueKey())).put("html_url", location.link().toString())
+                .put("state", "closed");
+        forge.stubFor(get(urlEqualTo(issues + "/" + location.issueKey())).willReturn(okJson(closed.toString())));
+        forge.stubFor(get(urlPathEqualTo(issues)).willReturn(okJson("[]")));
+        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(aResponse().withStatus(429).withHeader("Retry-After", "120")));
+        forge.resetRequests();
+        assertFalse(scanner.scan(source));
+        assertEquals(forge.getAllServeEvents().size(), count("SELECT scan_spent FROM work_source WHERE id=?", source));
+        assertEquals(1, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND failures=0", source));
+        assertEquals(WorkRateWait.REASON, sources.get(source).orElseThrow().health());
+        assertFalse(scanner.scan(source));
+        assertEquals(waiting, store.load(id));
+        execute("UPDATE work_source SET scan_resume_at=NULL WHERE id=?", source);
+        proposal("closed", false);
+        assertTrue(scanner.scan(source));
+        assertEquals(WorkItemLifecycle.EXTERNAL_CLOSURE, store.load(id).reason());
+        assertEquals(2, forge.findAll(getRequestedFor(urlPathEqualTo(pulls()))).size());
+    }
+
     @Test void stoppedReviewFinishesWhenThePullClosesWithoutAnotherTicketChange() throws Exception {
         String id = delivered(61);
         assertEquals(200, landTransitions.closedByHuman(id, "TEST-close", 901).status());

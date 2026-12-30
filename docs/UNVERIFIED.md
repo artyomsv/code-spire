@@ -4327,7 +4327,12 @@ and ends targeted reads. Check that a merge keeps the normal land result and eff
 
 Check an enabled source whose open list is empty. Confirm the full pass reads each
 unlisted unfinished ticket once, including after a budget pause and orchestrator restart.
-Compare the tracker request log with scan spending. Count both reads and the audit pages
+Compare tracker and proposal requests with scan spending. Check that a factory account
+near its limit pauses proposal reads and that the candidate survives a rate limit.
+During repeated incomplete passes, confirm that a newly confidential title disappears.
+Before a scan observes closure, verify that an administrator cannot re-admit a stopped
+item while its ticket is closed. At a verify gate, check that closing the ticket releases
+the parked build and preserves the failed check in history. Count both reads and the audit pages
 for open recovery tickets. Confirm a refused ticket hides its title and keeps its decision.
 After a successful full pass, verify completion for artyomsv/code-spire#627,
 artyomsv/code-spire#645, artyomsv/code-spire#623 and artyomsv/code-spire#620.

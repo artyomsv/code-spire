@@ -30,6 +30,9 @@ class WorkTicketClosure {
     @Inject WorkItemTitles titles;
     @Inject WorkSourceRegistry sources;
     @Inject MachineAccounts accounts;
+    @Inject WorkScanWaits waits;
+
+    enum Origin { DIRECT, SCAN }
     @Inject ProviderClients clients;
     @Inject WorkItemTransitions transitions;
 
@@ -69,10 +72,14 @@ class WorkTicketClosure {
     }
 
     public boolean reconcile(Binding seen, WorkSource.Fetch read) {
+        return reconcile(seen, read, Origin.DIRECT);
+    }
+
+    boolean reconcile(Binding seen, WorkSource.Fetch read, Origin origin) {
         if (seen == null || !seen.source().enabled() || !(read instanceof WorkSource.Fetch.Found found)
                 || found.ticket() == null || found.ticket().state() != WorkTicket.State.CLOSED
                 || found.ticket().location() == null || !seen.issue().equals(found.ticket().location().ref())) return false;
-        if (!seen.preparing() && complete(seen, found.ticket())) return true;
+        if (!seen.preparing() && complete(seen, found.ticket(), origin)) return true;
         remember(seen);
         return false;
     }
@@ -126,20 +133,24 @@ class WorkTicketClosure {
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 
-    private boolean complete(Binding seen, WorkTicket ticket) {
+    private boolean complete(Binding seen, WorkTicket ticket, Origin origin) {
         var history = store.history(seen.id());
         if (history.size() != seen.revision() || history.isEmpty()) return false;
         var facts = WorkItemTransitions.facts(history);
         if (WorkExternalClosure.decide(facts).isEmpty()) return false;
-        var pulls = confirmedDeliveries(seen.source(), facts);
+        var pulls = confirmedDeliveries(seen.source(), facts, origin);
         if (pulls == null) return false;
         return QuarkusTransaction.joiningExisting().call(() -> commit(seen, pulls, ticket));
     }
 
     /** Null when any delivery is open, merged or unconfirmed. Read before taking database locks. */
     Map<Long, String> confirmedDeliveries(WorkSourceRegistry.Source source, List<WorkItemEvent> facts) {
+        return confirmedDeliveries(source, facts, Origin.DIRECT);
+    }
+
+    private Map<Long, String> confirmedDeliveries(WorkSourceRegistry.Source source, List<WorkItemEvent> facts, Origin origin) {
         var pulls = deliveries(facts);
-        return pulls != null && (pulls.isEmpty() || closedUnmerged(source, pulls)) ? pulls : null;
+        return pulls != null && (pulls.isEmpty() || closedUnmerged(source, pulls, origin)) ? pulls : null;
     }
 
     // A new build can clear the execution. A stopped proposal can acquire its number after Stop.
@@ -156,17 +167,25 @@ class WorkTicketClosure {
     }
 
     @Transactional(Transactional.TxType.NOT_SUPPORTED)
-    boolean closedUnmerged(WorkSourceRegistry.Source source, Map<Long, String> pulls) {
+    boolean closedUnmerged(WorkSourceRegistry.Source source, Map<Long, String> pulls, Origin origin) {
         try {
             var account = accounts.resolve(source.repositoryId()).orElseThrow();
             var sink = clients.pullRequestSink(account);
             for (var pull : pulls.entrySet()) {
+                if (origin == Origin.SCAN) waits.proposal(source, account);
                 var result = sink.readProposal(source.repository(), pull.getKey()).orElseThrow();
                 if (result.state() != PullRequestSink.ProposalState.CLOSED || result.commit() != null
                         || result.ref().number() != pull.getKey() || !pull.getValue().equals(result.ref().url())) return false;
             }
             return true;
+        } catch (WorkScanWaits.Paused paused) {
+            throw paused;
         } catch (RuntimeException unavailable) {
+            var retry = WorkRateWait.retryAtOf(unavailable);
+            if (origin == Origin.SCAN && retry != null) {
+                waits.rateLimited(source, retry);
+                throw new WorkScanWaits.Paused();
+            }
             return false;
         }
     }
