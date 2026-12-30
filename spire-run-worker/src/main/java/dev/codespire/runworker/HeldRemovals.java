@@ -68,7 +68,7 @@ final class HeldRemovals {
         }
         if (worker.store.released(id)) {
             worker.leases.release(id);
-            LiveSecrets.forget(id);
+            LiveSecrets.forgetBuild(id);
         }
     }
 
@@ -105,7 +105,6 @@ final class HeldRemovals {
         if (worker.store.released(id)) {
             worker.leases.release(id);
         }
-        LiveSecrets.forget(id); // Whoever records it: nothing here uses them any more.
-        LiveSecrets.forget(id + WorkRunWorker.PUBLICATION_SECRETS);
+        LiveSecrets.forgetBuild(id); // Whoever records it: nothing here uses them any more.
     }
 }

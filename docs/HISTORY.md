@@ -6323,3 +6323,9 @@ earliest pending start. Operators can distinguish a validation retry from a tran
 failure and see when to re-admit or stop. V213 sends change notices for dispatch and
 attempt state so an open page follows the same snapshot without polling. Older results
 keep their recorded outcome even when the cause was never stored.
+
+A run worker now drops the publication credentials from its log filter when it releases
+a retired build (artyomsv/code-spire#677). Retirement, publication and the retention
+sweep share the same cleanup for the build credentials, store link and data key, and
+publication credentials. Handing back a permit still drops only its publication credentials.
+The tests cover local cleanup. A release on another worker remains unverified.

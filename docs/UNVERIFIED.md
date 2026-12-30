@@ -1237,6 +1237,10 @@ of its own when the topic has a partition for it (artyomsv/code-spire#679). Two 
 `TwoWorkersBuildTest` and `TwoWorkersWatchdogTest`. On a real cluster `TwoWorkersOnKindIT` sweeps beside a check that has just made its Secret. There the
 answer of the database is a stand-in.
 
+`WorkRunWorkerTest` covers immediate local cleanup when a worker removes a retired build.
+`LiveSecretsTest` covers store and publication entries held alone, repeated cleanup and
+continued log protection for another build and a check of the same run.
+
 **What is open.**
 - **On one Docker daemon two workers ran live once,** on 2026-12-26 with two names (docs/factory/SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md): each build was checked by the other one. That a removal of one waits for a use by the other was not seen by itself.
   On Kubernetes two ran live too, and one checked and delivered what the other one had built. No worker was killed on Kubernetes while it had a check.

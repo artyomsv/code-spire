@@ -50,6 +50,11 @@ final class LiveSecrets {
         HELD.remove(key + STORE); // They end with the run they belong to.
     }
 
+    static void forgetBuild(String runId) {
+        forget(runId); // Also removes the store entry, even when the run entry is absent.
+        forget(runId + WorkRunWorker.PUBLICATION_SECRETS);
+    }
+
     static boolean isEmpty() {
         return HELD.isEmpty();
     }
