@@ -6188,7 +6188,7 @@ version against a local fake API, with no paid call (docs/UNVERIFIED.md).
 The catalog reaches an install before the new image does. Until then the Claude Code default for the two new models shows as `medium`,
 and the CLI sends `high`: choose a thinking level for them, or update the image first.
 
-## Failed commit statuses keep their descriptions (2026-12-30)
+## Automatic review repairs migration collisions reported by commit status (2026-12-30)
 
 The GitHub review rollup used to discard the explanation that REST returned for a failed commit status.
 Both reads now mark the status explicitly and retain its bounded description. This lets a reader distinguish
@@ -6206,3 +6206,12 @@ base to move two branch migrations to V44 and V45 and update their references.
 The periodic watch can now withdraw an unanswered land gate when a counted status fails after review.
 It verifies the head, base and failure again and starts the same pinned repair in the transaction that
 supersedes the gate. The item page explains what can trigger this repair.
+A missing live base waits for another read without spending an attempt. Repeated observations of
+the same head and generation share one decision. The targets are encrypted and bounded. Raw status
+text stays out of events, logs and hand-off reasons.
+
+For either trigger the publisher updates the existing branch only under its expected-head guard.
+The repaired commit goes through checks and review on the same pull request. A clear review can
+arrive before checks finish, so the observer checks the live head and counted results again before
+opening a fresh land gate. The old gate cannot approve that commit. Live verification is pending
+under “The order of database migrations” in `UNVERIFIED.md`.

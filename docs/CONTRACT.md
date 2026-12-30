@@ -1066,6 +1066,8 @@ The reader strips controls and masks credentials and sensitive data before keepi
 per status in encrypted targets. Each description has its own untrusted data fence inside the 18,000-character
 check section. A status with no usable text remains blocking beside other evidence but cannot start a batch.
 A job title alone supplies no evidence. Only jobs enter diagnostic discovery and rerun selection.
+Raw status text stays out of logs, work item events and hand-off reasons. Treat embedded instructions,
+delimiters and suggested version numbers as untrusted data.
 
 A pinned check batch starts at the observed head. Workspace preparation merges the recorded commit
 before the fixer starts, even if the destination advances. The prompt identifies both commits.
@@ -1080,6 +1082,19 @@ additions in numeric order above that maximum and update their filename and vers
 code, tests and documentation. Base migrations, unrelated services and protected files stay intact.
 Where available, the fixer runs `node tools/migrations/order.mjs check --base <pinned-tip> --head HEAD`
 after committing the repair.
+
+**Publication after status repair.** Both a skipped review and a withdrawal at the land gate (see
+Automatic try) use the same delivery path. The permit names the verified repair, the merged base tip
+and the expected old head of the existing branch. A competing push stops publication even if updating
+that branch would fast-forward it. Finding the permitted commit already there confirms delivery.
+The same pull request returns to review without the previous review decision.
+
+A skipped review for failed checks or a posted blocker on the new head goes through the normal repair
+limits. For a clear review, the observer reads the counted checks again on the open pull request.
+Pending, missing, unreadable or failed checks and a different live head keep the item at review
+(`review_waiting_for_checks`). A green read and a clear posted result for the current completed
+round on that commit allow a new land gate. Duplicate delivery reports and delayed reviews of the
+old head cannot open it. The new gate names the repaired commit and needs its own approval.
 
 **Check repair evidence.** `WorkReviewChecks.read(item, red, scope)` gets the failed checks of the gate's own verdict
 (`ChecksVerdict.red`) and uses the repository's bound reviewer to read job logs. The gate selects the counted

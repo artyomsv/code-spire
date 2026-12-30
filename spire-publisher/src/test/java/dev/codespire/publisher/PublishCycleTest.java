@@ -4,6 +4,8 @@ import dev.codespire.workspace.PublishRepo;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -344,6 +346,33 @@ class PublishCycleTest {
         git(ws, "git", "config", "user.name", "TEST");
         git(ws, "git", "merge", "--no-ff", "--no-edit", "origin/main");
         return new MergedBase(approved, baseTip, ws);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void pinnedStatusRepairRequiresTheObservedBranchHead(boolean competingPush, @TempDir Path dir) throws Exception {
+        Path bare = origin(dir);
+        MergedBase merge = mergedBase(dir, bare);
+        String intermediate = rev(merge.ws(), "HEAD");
+        Files.writeString(merge.ws().resolve("FEATURE.md"), "TEST updated migration reference\n");
+        git(merge.ws(), "git", "commit", "-am", "TEST repair references");
+        String tip = rev(merge.ws(), "HEAD");
+        Path bundle = merge.bundle(dir);
+        try (PublishRepo repo = PublishRepo.cloneBranch(bare.toUri().toString(), ITEM_BRANCH,
+                dir.resolve("publish"), null)) {
+            var permit = PublicationPolicy.permitted(tip, NOW, NOW.plusSeconds(60), Clock.fixed(NOW, ZoneOffset.UTC))
+                    .onExistingBranch(merge.approved(), merge.baseTip()).forReviewFix();
+            var cycle = new PublishCycle(repo, merge.approved(), ITEM_BRANCH, List.of(), 10_000_000L, null,
+                    outcome, permit, "main");
+            // Even a fast-forward would violate the permit if the remote advanced after the clone.
+            if (competingPush) git(merge.ws(), "git", "push", "origin", intermediate + ":refs/heads/" + ITEM_BRANCH);
+            assertEquals(!competingPush, cycle.handle(bundle), written());
+            if (!competingPush) assertTrue(cycle.finish(), written());
+        }
+        assertEquals(competingPush, written().contains("REMOTE_HEAD_MOVED"), written());
+        assertEquals(!competingPush, written().contains("\"event\":\"pushed\""), written());
+        assertEquals(competingPush ? intermediate : tip, rev(bare, "refs/heads/" + ITEM_BRANCH));
+        assertEquals(merge.baseTip(), rev(bare, "refs/heads/main"));
     }
 
     private PublishCycle heldLandFix(PublishRepo repo, String approved, String mergedBaseTip) {

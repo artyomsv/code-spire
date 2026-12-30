@@ -47,6 +47,7 @@ it('refreshes the deadline and wait reason from the live feed', async () => {
 
 for (const [reason, words] of [
   ['review_in_progress', /reviewing this build now/],
+  ['review_waiting_for_checks', /checks to pass on the repaired commit/],
   ['review_post_failed', /available for recovery/],
   ['review_post_unavailable', /round is ineligible or the saved review is missing or unreadable/],
   ['review_head_not_observed', /do not both cover this build/],

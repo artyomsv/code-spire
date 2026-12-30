@@ -51,8 +51,11 @@ the destination advances. The skipped-review tests in `WorkReviewStatusRepairIT`
 including a missing base tip and a simultaneous conflict. The tests pause decisions before locking to cover
 both approval orders, concurrent watches, a replacement gate, a manual fix and a moved head or generation.
 They also simulate a restart with empty retry memory and inject a database failure before commit to check
-that the gate and repair allowance survive rollback. Live evidence of
-the withdrawal, one pinned repair and a fresh approval request on the repaired head is still outstanding.
+that the gate and repair allowance survive rollback. The publication cases follow the permit through
+delivery and review on the same pull request. They cover duplicate notifications, an old review result,
+pending and failed checks, a blocked review and a distinct gate awaiting approval after a clear review
+and green checks. `PublishCycleTest` uses a local Git origin to exercise the pinned review permit with
+the expected head and a competing fast-forward. These Java cases still need a CI run.
 
 `MergedBasePromptTest` covers the instructions for clean and conflicting merges. In a temporary Git
 repository, `tools/migrations/test/repair.test.mjs` reproduces a V43 suggestion before the base reaches
@@ -61,8 +64,14 @@ and moves branch V42 and V43 to V44 and V45, retaining the nested folder. The te
 code, test and documentation references, unchanged base migrations and a second service, then verifies
 the repaired commit passes against the same base.
 
-The fixture does not run a live fixer. A live repair still needs to show that the fixer follows these
-instructions and updates all references when a failure arrives at an open land gate.
+**Remaining live checks.** In an authorized repository, record both factory pull requests adding
+differently named migrations with the same version. Leave the second land gate unanswered and merge
+the first. Capture the failing status on the old head and the withdrawal without approval. Verify
+one automatic repair, the exact merged base and the updated migration names, versions and references.
+Confirm that the first migration is unchanged and the order check passes. Record the new head on
+the same pull request, its checks, fresh review and new unanswered land gate. Confirm that the old
+gate cannot authorize land. Record the result and any gaps here. The skipped-review trigger also
+needs live confirmation with a status that has no job log.
 
 ## A ticket that cannot be read for a while (2026-12-30)
 

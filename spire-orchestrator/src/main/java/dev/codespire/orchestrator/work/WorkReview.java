@@ -1,10 +1,14 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.contract.work.*;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.readmodel.ReviewFixFindings;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.repository.BlockingRule;
+import dev.codespire.orchestrator.review.checks.ChecksReader;
+import dev.codespire.orchestrator.review.checks.ChecksVerdict;
+import dev.codespire.orchestrator.review.checks.ChecksWait;
 import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.scheduler.Scheduled;
@@ -39,6 +43,7 @@ public class WorkReview {
     /** A review skipped for failed checks, or waiting on a conflict: repaired beside this sweep, never in it. */
     @Inject WorkReviewCheckRepairs checkRepairs;
     @Inject WorkReviewCheckQueue checkQueue;
+    @Inject ChecksReader checks;
     private static final org.jboss.logging.Logger LOG=org.jboss.logging.Logger.getLogger(WorkReview.class);
     /** Pull requests this process has marked ready, so a pending review does not read the forge on every pass. */
     private final Set<String> markedReady=java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -92,12 +97,36 @@ public class WorkReview {
     private void posted(WorkItemEvent item,WorkReviewStatusReader.Observation observed) {
         Posted posted=result(item,observed).orElse(null);
         if(posted==null){waiting(item,"review_result_pending");return;}
-        if(fixRows.anyFixing(item.workItemId(),item.generation()) && !roundEnded(item,observed,posted))return;
+        boolean repairedStatus = posted.clear() && statusPush(item);
+        if (repairedStatus) {
+            var run = new ChecksWait.Run(observed.review(), item.progress().execution().head(), observed.round());
+            var verdict = checks.read(ChecksWait.admitted(run, item.repositoryId()));
+            if (!verdict.pullRequestOpen() || verdict.kind() != ChecksVerdict.Kind.GREEN) {
+                waiting(item, "review_waiting_for_checks");
+                return;
+            }
+        }
+        if ((repairedStatus || fixRows.anyFixing(item.workItemId(),item.generation()))
+                && !roundEnded(item,observed,posted,repairedStatus)) return;
         if(!posted.clear()){blocked(item,observed,posted.rule());return;}
         // Review spend already belongs to the existing reviewer ledger. Merely observing it is not another call.
         transitions.complete(item.workItemId(),new WorkItemTransitions.PhaseResult(item.progress().attemptId(),true,0,0,0,true,
                 item.progress().execution().reviewed(observed.review())));
     }
+    /** A restart can fall between recording the push's review and completing the phase. Include done rows. */
+    private boolean statusPush(WorkItemEvent item) {
+        if (item.progress().repairs() == 0) return false;
+        var facts = WorkItemTransitions.facts(store.history(item.workItemId()));
+        if (!WorkReviewFixLifecycle.inProgress(facts)) return false;
+        var request = WorkReviewFixLifecycle.request(facts);
+        try (Connection c = dataSource.getConnection()) {
+            var batch = fixRows.stored(c, request.progress().attemptId(), false);
+            if (batch == null) throw new IllegalStateException("Missing review fix " + request.progress().attemptId());
+            return batch.base() != null && batch.targets().stream()
+                    .anyMatch(target -> WorkReviewFixPrompt.isStatus(target) && WorkReviewFixPrompt.hasEvidence(target));
+        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+    }
+
     /** The whole result that the observed run posted on the item's head; empty when it is not one. */
     Optional<Posted> result(WorkItemEvent item,WorkReviewStatusReader.Observation observed) {
         WorkExecution execution=item.progress().execution();
@@ -115,11 +144,14 @@ public class WorkReview {
         boolean clear() {return open.blocking().isEmpty();}
     }
     /** @return false when the review or the item changed since it was observed; the next pass looks again */
-    private boolean roundEnded(WorkItemEvent item,WorkReviewStatusReader.Observation observed,Posted posted) {
+    private boolean roundEnded(WorkItemEvent item,WorkReviewStatusReader.Observation observed,Posted posted,boolean repairedStatus) {
         var result=rounds.holding(observed.review(),()->transitions.underLock(item.workItemId(),(c,history,current)->{
             if(!sameAttempt(item,current) || !observed.equals(statuses.locked(c,current)))return null;
             // A re-run can already be admitted while its header is still being projected.
-            if(lifecycle.currentState(observed.review()).round()>observed.round())return null;
+            ReviewState state = lifecycle.currentState(observed.review());
+            if (state.round() > observed.round()) return null;
+            if (repairedStatus && (state.round() != observed.round() || state.status() != ReviewState.Status.COMPLETED
+                    || !item.progress().execution().head().equals(state.currentCommit()))) return null;
             if(!fixFindings.read(c,observed.review(),posted.rule()).equals(posted.open()))return null;
             reviewFixes.reviewed(c,WorkItemTransitions.facts(history),new WorkReviewFixes.PostedReview(observed.review(),posted.open()));
             return new WorkItemTransitions.Outcome(200,"review_observed",current);

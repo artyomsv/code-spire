@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.port.PullRequestLander.LandState;
 import dev.codespire.contract.work.WorkAutomaticRetry;
 import dev.codespire.contract.work.WorkGate;
@@ -80,6 +81,115 @@ class WorkAutomaticRetryStatusIT extends WorkAutomaticRetryFixture {
         assertEquals(HEAD, fix.execution().baseCommit());
         assertEquals(TIP, fix.mergedBaseTip());
         assertTrue(fix.execution().prompt().contains("TEST-ci said so"));
+    }
+
+    private UUID publishRepair(String id) throws Exception {
+        var original = store.load(id);
+        failing(Merge.CLEAN);
+        watch.check();
+        var fix = dispatchedFix();
+        assertEquals(original.control().branch(), fix.execution().branch());
+        assertTrue(fix.execution().pushesToAnExistingBranch());
+        assertEquals(HEAD, fix.execution().baseCommit());
+        UUID attempt = built(id, fix, FIXED);
+        var permit = pushed(id, fix, attempt).permit();
+        assertTrue(permit.reviewFix());
+        assertEquals(HEAD, permit.expectedRemoteHead());
+        assertEquals(TIP, permit.mergedBaseTip());
+        assertEquals(FIXED, permit.head());
+        var pushed = store.load(id).progress().execution();
+        assertEquals(original.progress().execution().pullRequest(), pushed.pullRequest());
+        assertEquals(FIXED, pushed.head());
+        assertNull(pushed.reviewId());
+        assertEquals(1, pullRequestsOpened());
+        return attempt;
+    }
+
+    private void replayPublication(String id, UUID attempt) {
+        var item = store.load(id);
+        saga.on(new RunResult.RunFinished(item.progress().execution().runId(), "refs/heads/" + item.control().branch(),
+                List.of("TEST-file"), List.of(), Map.of("INPUT", 7L), false, List.of()));
+        delivery.advance(attempt);
+        assertEquals(item, store.load(id));
+        assertEquals(2, publications.size());
+    }
+
+    @Test void onlyGreenChecksAndANewClearReviewOpenAnotherGate() throws Exception {
+        String id = waiting();
+        var old = store.load(id).gate();
+        var completed = events.load(review).getLast();
+        UUID attempt = publishRepair(id);
+        replayPublication(id, attempt);
+        gateReads(FIXED);
+        checks(FIXED, "success");
+        domain.on(completed);
+        observer.advance(id);
+        assertEquals("review", store.load(id).phase());
+        assertNull(store.load(id).gate());
+        assertEquals("fixing", batchColumn(id, 1, "state"));
+        assertWithdrawn(id, old);
+
+        waitingForChecks(id);
+        checks(FIXED, "pending");
+        domain.on(completed);
+        observer.advance(id);
+        assertEquals("review", store.load(id).phase());
+        assertNull(store.load(id).gate());
+
+        // A review can finish before CI, or a late status can turn red after the reviewer started.
+        reviewedAt(id, FIXED);
+        for (String state : List.of("pending", "failure")) {
+            checks(FIXED, state);
+            freshObserver().advance(id);
+            assertEquals("review_waiting_for_checks", store.load(id).reason());
+            assertNull(store.load(id).gate());
+            assertEquals("fixing", batchColumn(id, 1, "state"));
+            assertNull(batchColumn(id, 1, "fixed_head"));
+        }
+        gateReads(MOVED);
+        checks(MOVED, "success");
+        observer.advance(id);
+        assertNull(store.load(id).gate());
+        gateReads(FIXED);
+        checks(FIXED, "success");
+        reviewedAt(id, FIXED);
+        freshObserver().advance(id);
+        var item = store.load(id);
+        assertEquals("land", item.phase(), item.reason());
+        assertEquals("waiting_approval", item.workflowStatus());
+        assertEquals("OPEN", item.gate().state());
+        assertEquals(FIXED, item.gate().artifact());
+        assertNotEquals(old.id(), item.gate().id());
+        assertEquals("done", batchColumn(id, 1, "state"));
+        assertEquals(FIXED, batchColumn(id, 1, "fixed_head"));
+        assertEquals(1, item.progress().repairs());
+        replayPublication(id, attempt);
+        observer.advance(id);
+        assertWithdrawn(id, old);
+        assertEquals(item, store.load(id));
+    }
+
+    enum ReviewOutcome { FAILED_CHECKS, BLOCKED }
+
+    @ParameterizedTest @EnumSource(ReviewOutcome.class)
+    void aFailedRepairedHeadReturnsToTheNormalRepairLoop(ReviewOutcome outcome) throws Exception {
+        String id = waiting();
+        var old = store.load(id).gate();
+        publishRepair(id);
+        if (outcome == ReviewOutcome.FAILED_CHECKS) {
+            failedChecks(id);
+        } else {
+            gateReads(FIXED);
+            checks(FIXED, "success");
+            reviewedAt(id, FIXED, blocker("TEST new blocker"));
+        }
+        observer.advance(id);
+        assertEquals("build", store.load(id).phase());
+        assertEquals(FIXED, batchColumn(id, 1, "fixed_head"));
+        assertEquals(outcome == ReviewOutcome.BLOCKED ? "done" : "ci_failed", batchColumn(id, 1, "state"));
+        assertEquals(outcome == ReviewOutcome.BLOCKED ? "findings" : "checks", batchColumn(id, 2, "target_kind"));
+        assertEquals(FIXED, batchColumn(id, 2, "reviewed_head"));
+        assertWithdrawn(id, old);
     }
 
     private void assertBatch(String id, Merge merge) throws Exception {

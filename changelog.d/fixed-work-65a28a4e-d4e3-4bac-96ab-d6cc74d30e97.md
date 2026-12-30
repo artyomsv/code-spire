@@ -1,11 +1,11 @@
 ---
-headline: Automatic review can repair a failing commit status without a job log
+headline: Automatic review can repair migration collisions before land approval
 ---
-- When failed checks skip review, a status description alone can start one repair on the current head.
-- A failing commit status keeps its description even when a successful job shares its name.
-- Check repairs can merge the current base commit even when Git reports no conflict.
-  If the base cannot be confirmed, the repair waits without using an attempt.
-- Migration repair instructions use the merged base to choose versions even when a status suggests
-  an older number. They also call for updating references in code, tests and documentation.
-- If a counted status fails after review, the factory can withdraw the pending land approval
-  and start the repair without asking anyone to approve the failing commit.
+- A failing commit status with a description can start a repair when checks skip review,
+  even without a job log or when a job with the same name passes.
+- If the status fails after review, the factory can withdraw the unanswered land gate
+  and start one repair without asking anyone to approve the failing commit.
+- The fixer uses the merged base to renumber branch migrations and update references.
+  If the base cannot be confirmed, the factory waits without spending an attempt.
+- The repair updates the same pull request and preserves competing pushes. The repaired
+  commit needs green checks, a fresh passing review and a new land approval.

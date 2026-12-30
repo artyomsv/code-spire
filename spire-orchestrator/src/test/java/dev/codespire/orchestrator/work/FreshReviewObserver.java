@@ -29,6 +29,7 @@ final class FreshReviewObserver {
         fresh.statuses = original.statuses;
         fresh.checkRepairs = original.checkRepairs;
         fresh.checkQueue = original.checkQueue;
+        fresh.checks = original.checks;
         return fresh;
     }
 
