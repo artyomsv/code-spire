@@ -1,6 +1,53 @@
 {
   "releases": [
     {
+      "version": "0.9.3",
+      "date": "2026-12-30",
+      "entries": [
+        {
+          "type": "added",
+          "headline": "Claude Opus 5.6, Claude Sonnet 5.6 and Gemini Helium are in the model catalog",
+          "refs": []
+        },
+        {
+          "type": "changed",
+          "headline": "Newer Codex and Claude Code in the agent images",
+          "refs": []
+        },
+        {
+          "type": "changed",
+          "headline": "Every \"you must act\" message now has the same look",
+          "refs": []
+        },
+        {
+          "type": "changed",
+          "headline": "Approve a plan on the work item page, or in a dialog on the list",
+          "refs": []
+        },
+        {
+          "type": "fixed",
+          "headline": "A new review never uses a late answer of the old one",
+          "refs": [
+            "artyomsv/code-spire#783"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "A short outage of the tracker no longer stops a work item",
+          "refs": [
+            "artyomsv/code-spire#825"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "A review that could not be posted is posted again, without paying for a new one",
+          "refs": [
+            "artyomsv/code-spire#721"
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.9.2",
       "date": "2026-12-29",
       "entries": [
