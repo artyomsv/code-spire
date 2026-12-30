@@ -1,7 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.work.WorkItemEvent;
-import dev.codespire.contract.work.WorkItemLifecycle;
+import dev.codespire.contract.work.WorkExternalClosure;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -15,7 +15,7 @@ final class WorkClosureProjection {
                 UPDATE work_item_gate SET state='SUPERSEDED', version=version+1, channel='system', answer_key=?
                 WHERE work_item_id=? AND state='OPEN'
                 """)) {
-            ps.setString(1, WorkItemLifecycle.EXTERNAL_CLOSURE);
+            ps.setString(1, WorkExternalClosure.EXTERNAL_CLOSURE);
             ps.setString(2, item.workItemId());
             ps.executeUpdate();
         }

@@ -169,7 +169,7 @@ class WorkPhaseProgression {
                 || !item.issue().ref().equals(evidence.issue().ref()))
             return new Outcome(409, "readmission_requires_open_ticket", item);
         var next = command.regenerate() ? WorkDraftLifecycle.regenerated(step.next()) : step.next().readmit();
-        if (WorkItemLifecycle.EXTERNAL_CLOSURE.equals(item.reason())) {
+        if (WorkExternalClosure.completed(item)) {
             var reopening = new WorkReadmission.Reopening(command.request(), observed, next);
             Outcome refused = WorkReadmission.reopenRefusal(c, history, reopening);
             if (refused != null) return refused;

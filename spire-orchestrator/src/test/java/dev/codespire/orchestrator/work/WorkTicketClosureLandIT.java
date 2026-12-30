@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.codespire.contract.work.WorkAutomaticRetry;
 import dev.codespire.contract.work.WorkItemLifecycle;
+import dev.codespire.contract.work.WorkExternalClosure;
 import dev.codespire.orchestrator.factory.LandSettings;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
@@ -43,7 +44,7 @@ class WorkTicketClosureLandIT extends WorkLandFixture {
         execute("UPDATE work_source SET scan_resume_at=NULL WHERE id=?", source);
         proposal("closed", false);
         assertTrue(scanner.scan(source));
-        assertEquals(WorkItemLifecycle.EXTERNAL_CLOSURE, store.load(id).reason());
+        assertEquals(WorkExternalClosure.EXTERNAL_CLOSURE, store.load(id).reason());
         assertEquals(2, forge.findAll(getRequestedFor(urlPathEqualTo(pulls()))).size());
     }
 
@@ -70,7 +71,7 @@ class WorkTicketClosureLandIT extends WorkLandFixture {
         proposal("closed", false);
         assertTrue(scanner.scan(source));
         assertEquals(2, forge.findAll(getRequestedFor(urlEqualTo(issues + "/61"))).size());
-        assertEquals(WorkItemLifecycle.EXTERNAL_CLOSURE, store.load(id).reason());
+        assertEquals(WorkExternalClosure.EXTERNAL_CLOSURE, store.load(id).reason());
         assertEquals(0, count("SELECT count(*) FROM work_closure_recheck WHERE work_item_id=?", id));
         WorkClosureAssertions.finished(repository, id, "review");
         assertEquals(0, landings(id));
@@ -99,7 +100,7 @@ class WorkTicketClosureLandIT extends WorkLandFixture {
         assertTrue(externalClose(id));
         assertFalse(externalClose(id));
         assertEquals(stopped.progress(), store.load(id).progress());
-        assertEquals(WorkItemLifecycle.EXTERNAL_CLOSURE, store.load(id).reason());
+        assertEquals(WorkExternalClosure.EXTERNAL_CLOSURE, store.load(id).reason());
         assertTrue(WorkAutomaticRetry.allowed(store.load(id), new WorkAutomaticRetry.Ended(null, false, false)).isEmpty());
         var completed = store.history(id);
         proposal("open", false);

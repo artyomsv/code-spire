@@ -199,7 +199,7 @@ public class WorkItemStore {
             ps.setLong(10, item.policyRevision()); ps.setString(11, item.phase()); ps.setString(12, item.workflowStatus());
             ps.setString(13, item.reason()); ps.setLong(14, envelope.sequence() + 1); ps.setTimestamp(15, Timestamp.from(envelope.occurredAt()));
             ps.setBoolean(16, "POLICY_CLAMPED".equals(item.milestone()));
-            ps.setBoolean(17, !WorkItemLifecycle.TICKET_CLOSED.equals(item.milestone())
+            ps.setBoolean(17, !WorkExternalClosure.TICKET_CLOSED.equals(item.milestone())
                     && "policy_clamped".equals(item.policy().reason()));
             ps.executeUpdate();
         }
@@ -231,7 +231,7 @@ public class WorkItemStore {
         return refs;
     }
     private void projectExecution(Connection c,WorkItemEvent item,long revision) throws SQLException {
-        if (WorkItemLifecycle.TICKET_CLOSED.equals(item.milestone())) {
+        if (WorkExternalClosure.TICKET_CLOSED.equals(item.milestone())) {
             WorkClosureProjection.apply(c, item);
             projectReservation(c, item);
             return;

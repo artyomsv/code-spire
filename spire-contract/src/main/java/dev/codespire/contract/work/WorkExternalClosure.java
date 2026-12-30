@@ -8,6 +8,12 @@ import static dev.codespire.contract.work.WorkItemLifecycle.*;
 /** A confirmed external close preserves earlier work without claiming a delivery. */
 public final class WorkExternalClosure {
     private WorkExternalClosure() {}
+    public static final String TICKET_CLOSED = "TICKET_CLOSED_EXTERNALLY";
+    public static final String EXTERNAL_CLOSURE = "ticket_closed_externally";
+
+    public static boolean completed(WorkItemEvent item) {
+        return item != null && EXTERNAL_CLOSURE.equals(item.reason());
+    }
 
     private static final Set<String> CLOSABLE = Set.of(
             "awaiting_input", "waiting_approval", "suspended", "stopped", "failed", "capability_unavailable");

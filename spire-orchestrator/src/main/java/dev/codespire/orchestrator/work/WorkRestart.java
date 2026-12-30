@@ -59,7 +59,7 @@ class WorkRestart {
         UUID lastClose = readmit ? closure.lastClose(id) : null;
         Observation observed = mode == Mode.REGENERATE ? observe(item.sourceId(), item.issue()) : observe(item);
         Map<Long, String> confirmed = null;
-        if (readmit && WorkItemLifecycle.EXTERNAL_CLOSURE.equals(item.reason())
+        if (readmit && WorkExternalClosure.completed(item)
                 && expectedRevision == source.history().size() && observed.evidence().failure() == null
                 && observed.evidence().state() == WorkTicket.State.OPEN)
             confirmed = closure.confirmedDeliveries(observed.source(), facts(source.history()));

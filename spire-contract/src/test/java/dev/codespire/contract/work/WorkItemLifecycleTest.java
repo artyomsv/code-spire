@@ -11,6 +11,8 @@ class WorkItemLifecycleTest {
         var waiting = decide(profile(Map.of(WorkPolicy.Phase.INTAKE,"auto",WorkPolicy.Phase.SPEC,"auto")))
                 .drafted(WorkDraft.admitted());
         var done = WorkExternalClosure.decide(List.of(waiting)).orElseThrow();
+        assertFalse(WorkExternalClosure.completed(waiting));
+        assertTrue(WorkExternalClosure.completed(done));
         assertEquals(waiting.draft(), done.draft());
         assertEquals(waiting.phase(), done.phase());
         assertNull(done.progress().attemptId());

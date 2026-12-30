@@ -32,7 +32,7 @@ public final class WorkReviewFixLifecycle {
             "review_fix_conflict_limit_reached", "review_fix_forge_refused", "review_fix_publication_failed",
             "review_fix_protected_paths", "review_fix_merge_missing");
     /** What ends a review fix, beside the completed review of a later head and the next land gate. */
-    public static final Set<String> REVIEW_FIX_ENDS = Set.of(WorkItemLifecycle.TICKET_CLOSED, WorkItemStop.MILESTONE, REVIEW_FIX_HANDED, REVIEW_FIX_STOPPED, "LAND_FIX_REQUESTED",
+    public static final Set<String> REVIEW_FIX_ENDS = Set.of(WorkExternalClosure.TICKET_CLOSED, WorkItemStop.MILESTONE, REVIEW_FIX_HANDED, REVIEW_FIX_STOPPED, "LAND_FIX_REQUESTED",
             "WORK_ITEM_LANDED", "LAND_HANDED", "PULL_REQUEST_CLOSED", "READMITTED");
     /** The phases a fix's pushed head has reached once delivery completed: its execution stands on the published head. */
     private static final Set<String> PUBLISHED_PHASES = Set.of("review", "land");
