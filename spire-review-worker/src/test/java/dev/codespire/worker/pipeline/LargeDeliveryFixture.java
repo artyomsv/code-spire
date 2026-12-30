@@ -128,6 +128,9 @@ abstract class LargeDeliveryFixture {
             @Override public String payload(String id, String head, String key) {
                 return store.payload(id, head, key);
             }
+            @Override public java.util.Map<String, String> postedFor(String id, String head) {
+                return store.postedFor(id, head);
+            }
             @Override ReviewPartStore parts() {
                 return new ReviewPartStore(database, encryptionService) {
                     @Override void save(Key key, String json) {
