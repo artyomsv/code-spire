@@ -9,6 +9,27 @@ import static org.junit.jupiter.api.Assertions.*;
 /** A failed read stopped an item: its ticket is read again until a read answers (artyomsv/code-spire#638). */
 @QuarkusTest
 class WorkScanStoppedItemsTest extends WorkScanFixture {
+    @Test
+    void aRecoveryTicketListedLaterKeepsTheListedRetryLimit() throws Exception {
+        var ticket = labelled(61);
+        lists(ticket);
+        assertTrue(scanner.scan(source));
+        stop(id(61));
+        expectFullPass();
+        listsWithNext(1);
+        forge.stubFor(get(urlEqualTo(list(2))).willReturn(okJson(array(ticket, ticket).toString())));
+        forge.stubFor(get(urlEqualTo(path(61))).willReturn(aResponse().withStatus(503)));
+        forge.resetRequests();
+
+        assertTrue(scanner.scan(source));
+        assertEquals(0, reads(path(61)));
+        for (int attempt = 0; attempt < 3; attempt++) assertFalse(scanner.scan(source));
+        assertEquals(3, reads(path(61)));
+        assertNull(time("scan_full_at"));
+        assertEquals(WorkRateWait.REASON, store.load(id(61)).reason());
+        assertEquals(0, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?", source));
+    }
+
     /** A failed read of the tracker stopped the item. Its ticket did not change, so no list of changes names it. */
     @Test
     void anItemStoppedByAFailedReadIsReadAgainOnAPassForChanges() throws Exception {

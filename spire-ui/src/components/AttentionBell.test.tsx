@@ -1,9 +1,7 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import AttentionBell from './AttentionBell';
+import { act, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import type { AttentionItem } from '../api';
-import { queryWrapper } from '../test/queryWrapper';
+import { FakeSocket, GATEWAY, ORCHESTRATOR, renderBell, renderWithFeeds, setupFeeds, warning } from '../test/attentionFeeds';
 
 const blocking: AttentionItem = {
   code: 'LLM_DEFAULT_MISSING',
@@ -11,15 +9,6 @@ const blocking: AttentionItem = {
   subject: null,
   message: 'No enabled LLM provider is marked as the default, so no review can run.',
   action: '/settings/ai-providers',
-  dismiss: null,
-};
-
-const warning: AttentionItem = {
-  code: 'DLQ_PENDING',
-  severity: 'WARNING',
-  subject: null,
-  message: '2 message(s) failed processing and are waiting in the dead-letter queue.',
-  action: '/settings/dlq',
   dismiss: null,
 };
 
@@ -32,76 +21,13 @@ const failed: AttentionItem = {
   dismiss: '/api/reviews/TEST-WS/TEST-REPO/1/attention-ack',
 };
 
-/**
- * A stand-in for the browser's WebSocket, keyed by the path it was opened on, so a test can push a
- * frame down one feed and leave the other alone — the merge behaviour depends on the two being
- * independent.
- */
-class FakeSocket {
-  static open = new Map<string, FakeSocket>();
-
-  onopen: (() => void) | null = null;
-  onmessage: ((ev: { data: string }) => void) | null = null;
-  /** A browser always passes the close event; the shared socket hook reads its code. */
-  onclose: ((ev: { code: number; reason: string }) => void) | null = null;
-  onerror: (() => void) | null = null;
-  closed = false;
-
-  constructor(public url: string) {
-    FakeSocket.open.set(FakeSocket.pathOf(url), this);
-  }
-
-  close() {
-    this.closed = true;
-    this.onclose?.({ code: 1005, reason: '' });
-  }
-
-  static pathOf(url: string): string {
-    return new URL(url).pathname;
-  }
-
-  /** Deliver a condition list, as the server does on connect and on every change. */
-  static push(path: string, rows: AttentionItem[]) {
-    FakeSocket.open.get(path)?.onmessage?.({ data: JSON.stringify(rows) });
-  }
-
-  static drop(path: string) {
-    FakeSocket.open.get(path)?.onclose?.({ code: 1006, reason: '' });
-  }
-}
-
 /** What a test reads from a `setInterval` or `clearInterval` spy: the arguments and the returned timer id. */
 interface TimerSpy {
   mock: { calls: unknown[][]; results: { value: unknown }[] };
 }
 
-const ORCHESTRATOR = '/api/ws/attention';
-const GATEWAY = '/gw/ws/webhook-attention';
-
-const renderBell = () =>
-  render(
-    <MemoryRouter>
-      <AttentionBell />
-    </MemoryRouter>,
-    { wrapper: queryWrapper() },
-  );
-
-/** Both feeds connected and reporting, which is the precondition for most assertions below. */
-async function renderWithFeeds(orchestrator: AttentionItem[], gateway: AttentionItem[]) {
-  const rendered = renderBell();
-  await waitFor(() => expect(FakeSocket.open.size).toBe(2));
-  FakeSocket.push(ORCHESTRATOR, orchestrator);
-  FakeSocket.push(GATEWAY, gateway);
-  return rendered;
-}
-
 describe('AttentionBell', () => {
-  beforeEach(() => {
-    FakeSocket.open.clear();
-    vi.stubGlobal('WebSocket', FakeSocket);
-    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true } as Response)));
-  });
-  afterEach(() => vi.unstubAllGlobals());
+  setupFeeds();
 
   /**
    * A socket that has not answered yet is not a socket that has failed. Treating the two alike made

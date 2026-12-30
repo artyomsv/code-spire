@@ -17,6 +17,31 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user = "TEST-plan-admin", roles = "spire-admin")
 class WorkPlanStopIT extends WorkPlanRunFixture {
+    @jakarta.inject.Inject WorkItemControl operator;
+
+    @Test void takeoverWaitsForThePlanRunAndPreservesLateUsage() throws Exception {
+        String id = planRunning("plan-approve", 123);
+        assertFalse(externalClose(id));
+        var command = dispatched();
+        operator.suspend(id, "tracker", "TEST-takeover", "900123", null);
+        assertState(store.load(id), "plan", "suspended", "human_takeover");
+        assertFalse(externalClose(id));
+        saga.on(artifact(command, plan(2)));
+        var usage = store.load(id).progress();
+        assertTrue(externalClose(id));
+        assertEquals(usage, store.load(id).progress());
+    }
+
+    @Test void exhaustedDraftRetriesAreHistory() throws Exception {
+        String id = planRunning("plan-approve", 123);
+        String foreign = plan("e".repeat(64), List.of("TEST-step-1"));
+        saga.on(artifact(dispatched(), foreign));
+        saga.on(artifact(dispatched(), foreign));
+        assertState(store.load(id), "plan", "awaiting_input", "plan_invalid");
+        assertTrue(externalClose(id));
+        assertState(store.load(id), "plan", "completed", "ticket_closed_externally");
+    }
+
     private static final String NOTE = "TEST-delivered manually after label removal";
 
     private ValidatableResponse stop(String id, int revision) {

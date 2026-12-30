@@ -10,18 +10,20 @@ import java.util.function.Supplier;
 /**
  * Complete audit and two matching current-label reads, bounded as one remote observation.
  *
+ * @param state confirmed only when both ticket reads match apart from their read times
  * @param title the ticket's title at the second read, or null when the observation failed; ticket text, so never log it
  */
-public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, String failure, TicketTitle title, Reading reading, String ticketDigest) {
+public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, String failure, TicketTitle title,
+                           Reading reading, String ticketDigest, WorkTicket.State state) implements WorkObservation {
     /** Failures that a later read may not repeat: an outage, a rate limit, or labels that moved while they were read. */
     static final Set<String> TRANSIENT = Set.of("tracker_unavailable", "tracker_changed_during_read", WorkRateWait.REASON);
     /** The ticket's history is longer than one observation reads. Reading it again gives the same answer. */
     static final String AUDIT_TOO_LONG = "label_audit_too_long";
     /** Bind ticket facts only. Each observation has its own read time and request count. */
-    record ResumeFacts(WorkIssueLocation issue, List<CurrentLabel> labels, String failure, String ticketDigest) {}
+    record ResumeFacts(WorkIssueLocation issue, List<CurrentLabel> labels, String failure, String ticketDigest, WorkTicket.State state) {}
 
     ResumeFacts resumeFacts() {
-        return new ResumeFacts(issue, labels, failure, ticketDigest);
+        return new ResumeFacts(issue, labels, failure, ticketDigest, state);
     }
 
     private static final int MAX_AUDIT_PAGES = 20;
@@ -53,7 +55,7 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
     public WorkEvidence { labels = List.copyOf(labels); }
 
     public WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, String failure) {
-        this(issue, labels, failure, null, Reading.NONE, null);
+        this(issue, labels, failure, null, Reading.NONE, null, WorkTicket.State.UNKNOWN);
     }
 
     /** When a tracker that refused this observation for its rate limit answers again; null for any other result. */
@@ -77,7 +79,7 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
     }
 
     private static WorkEvidence failed(WorkIssueLocation issue, String failure, Reading reading) {
-        return new WorkEvidence(issue, List.of(), failure, null, reading, null);
+        return new WorkEvidence(issue, List.of(), failure, null, reading, null, WorkTicket.State.UNKNOWN);
     }
 
     private static Instant retryAt(WorkSource.Fetch fetch) {
@@ -90,8 +92,24 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
     }
 
     public static WorkEvidence collect(Supplier<WorkSource> factory, WorkIssueLocation issue, LabelEvent hint) {
-        Request request = new Request(issue, hint, new AtomicInteger());
-        FutureTask<WorkEvidence> task = new FutureTask<>(() -> read(factory.get(), request));
+        return (WorkEvidence) collect(factory, new Query(issue, hint, Mode.AUDIT));
+    }
+
+    static WorkObservation intake(Supplier<WorkSource> factory, WorkIssueLocation issue, LabelEvent hint) {
+        return collect(factory, new Query(issue, hint, Mode.INTAKE));
+    }
+
+    static WorkObservation closureOnly(Supplier<WorkSource> factory, WorkIssueLocation issue) {
+        return collect(factory, new Query(issue, null, Mode.CLOSURE));
+    }
+
+    private enum Mode { AUDIT, INTAKE, CLOSURE }
+
+    private record Query(WorkIssueLocation issue, LabelEvent hint, Mode mode) {}
+
+    private static WorkObservation collect(Supplier<WorkSource> factory, Query query) {
+        Request request = new Request(query.issue(), query.hint(), new AtomicInteger());
+        FutureTask<WorkObservation> task = new FutureTask<>(() -> read(factory.get(), request, query.mode()));
         Thread.ofVirtual().start(task);
         try { return task.get(20, TimeUnit.SECONDS); }
         catch (Exception failure) {
@@ -102,7 +120,7 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
     }
 
     static WorkEvidence read(WorkSource source, WorkIssueLocation requested, LabelEvent hint) {
-        return read(source, new Request(requested, hint, new AtomicInteger()));
+        return (WorkEvidence) read(source, new Request(requested, hint, new AtomicInteger()), Mode.AUDIT);
     }
 
     /** What is asked, and how many requests that sent so far. A read that is cut off still knows what it cost. */
@@ -131,12 +149,18 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
     /** @param retryAt when a rate limit refused the audit; its events then count for nothing */
     private record Audited(List<LabelEvent> events, Audit end, Instant retryAt) {}
 
-    private static WorkEvidence read(WorkSource source, Request request) {
+    private static WorkObservation read(WorkSource source, Request request, Mode mode) {
         WorkSource.Fetch first = request.fetch(source, request.issue());
         if (!(first instanceof WorkSource.Fetch.Found before)) return request.unavailable(retryAt(first));
         WorkIssueLocation location = before.ticket().location();
         if (!request.issue().ref().equals(location.ref()))
             return failed(request.issue(), "issue_identity_changed", request.reading(null, Audit.ANSWERED));
+        if (mode != Mode.AUDIT) {
+            if (before.ticket().state() == WorkTicket.State.CLOSED)
+                return new WorkObservation.Closed(before, request.reading(null, Audit.NONE));
+            if (before.ticket().state() != WorkTicket.State.OPEN) return request.unavailable(null);
+            if (mode == Mode.CLOSURE) return new WorkObservation.Current(before, request.reading(null, Audit.NONE));
+        }
         Audited audited = audit(source, request, location);
         // A limit is not an audit that cannot be had: labels must not lose their applier for it.
         if (audited.retryAt() != null) return request.unavailable(audited.retryAt());
@@ -149,9 +173,11 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
         boolean complete = audited.end() == Audit.ANSWERED;
         // A verified hint can explain an unknown label, but cannot complete a missing audit page.
         if (!complete && request.hint() != null) audited.events().addFirst(request.hint());
+        boolean consistent = before.ticket().startedAt(null).equals(after.ticket().startedAt(null));
+        if (mode != Mode.AUDIT && !consistent) return failed(request.issue(), "tracker_changed_during_read", reading);
         return new WorkEvidence(after.ticket().location(), LabelReconciler.reconcile(
                 request.issue().ref(), after.ticket().currentLabels(), audited.events(), complete), null, after.ticket().observedTitle(), reading,
-                before.ticket().startedAt(null).equals(after.ticket().startedAt(null)) ? digest(after.ticket()) : null);
+                consistent ? digest(after.ticket()) : null, consistent ? after.ticket().state() : WorkTicket.State.UNKNOWN);
     }
 
     private static Audited audit(WorkSource source, Request request, WorkIssueLocation location) {

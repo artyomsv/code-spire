@@ -6143,6 +6143,38 @@ no `Cache-Control`, so the browser could decide by itself how long to keep the p
 old release. `location /` now sends `no-cache`: the browser keeps its copy and asks first, and an unchanged file answers 304.
 `render.sh` checks the line, and `deploy/e2e.sh` checks the answer. A copy that was kept before the upgrade can need one last reload.
 
+## External ticket closure (2026-12-29)
+
+Work-source adapters now report a confirmed ticket state alongside the tracker's status text.
+Jira uses the status category, so a status named Done can still describe work in progress.
+The workflow can now record external closure and supersede outstanding decisions in one
+transaction. A stale ticket read cannot overwrite a newer decision. Active work and uncertain
+delivery or merge outcomes block completion. Fresh forge reads cover pull requests in earlier
+executions and late proposals after Stop. Land retains its result and ticket actions.
+An administrator can re-admit a reopened ticket under current policy. Both ordinary
+readmission and draft regeneration check the ticket and previous deliveries again.
+Passive observations leave the completed generation intact.
+Authenticated issue notifications and staged scan candidates now check the current ticket
+against the item revision captured before the read. Closed tickets bypass label admission
+and scan recovery. Open tickets still need two matching reads around the label audit.
+Incremental scans now discover closed tickets on all three trackers, including known
+tickets that lost their factory labels. GitHub still lists only open issues on full passes.
+Recovery reuses an open ticket read only if no other decision intervened.
+Full passes now check unfinished tickets omitted from discovery. Migration V205 records
+coverage across pages and restarts. The updated scan basis schedules a full pass after
+upgrade. A ticket checked only for closure needs one read, including when it remains open.
+Migration V206 keeps blocked closures in the incremental scan until a fresh read confirms
+reopening or the item finishes, leaves scope or changes generation. Listed and recovery
+checks share the read. A stopped review can now finish after its pull request closes
+without another ticket notification. For long histories, each retry now checks the full
+set in bulk. A count saved before a pause could miss a pull request that reopened meanwhile.
+
+Work items now explains external completion under **Finished** and keeps the interrupted
+phase visible. A notice during the first read of **Past decisions** triggers a fresh
+read before the panel displays the result. Synthetic scan and dashboard fixtures cover
+invalid plans, plan takeover, expired plan decisions and stopped reviews with a pull
+request closed without merging. The deployment checks remain in [UNVERIFIED.md](UNVERIFIED.md).
+
 ## A decision is answered where its text is (2026-12-30)
 
 Three places opened one side panel for an open decision, also on the item page, where the plan was already on screen. The panel drew the

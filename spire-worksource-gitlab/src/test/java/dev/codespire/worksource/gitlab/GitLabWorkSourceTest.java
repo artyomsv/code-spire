@@ -66,7 +66,7 @@ class GitLabWorkSourceTest {
     @Test void aListOfChangesNamesTheTimeAndStatesTheLabelsAndTheTitle() {
         ObjectNode unclear=ticket().put("id",50002).put("iid",43); unclear.remove("labels");
         api.stubFor(get(urlEqualTo("/api/v4/projects/10001/issues?state=all&scope=all&order_by=created_at&sort=asc&per_page=100&page=1&updated_after=2026-12-24T10:00:00Z"))
-                .willReturn(okJson(mapper.createArrayNode().add(ticket()).add(unclear).toString()).withHeader("X-Next-Page","")));
+                .willReturn(okJson(mapper.createArrayNode().add(ticket().put("state","closed")).add(unclear).toString()).withHeader("X-Next-Page","")));
         var listed=source.listedIssues(null,java.time.Instant.parse("2026-12-24T10:00:00.987Z")).items();
         TicketTitle title=new TicketTitle("TEST-ticket",java.time.Instant.parse("2026-09-13T12:00:00Z"));
         assertEquals(WorkSource.ListedIssue.known(issue,Set.of("TEST-auto")).titled(title),listed.getFirst());

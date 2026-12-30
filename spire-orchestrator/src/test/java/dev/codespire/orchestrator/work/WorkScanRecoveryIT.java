@@ -3,12 +3,14 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.orchestrator.factory.RunResultSaga;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -41,11 +43,59 @@ class WorkScanRecoveryIT extends WorkPreparedFixture {
     }
 
     @Test
+    void closedTicketCannotRestartVerification() throws Exception {
+        String id = stoppedAtVerify();
+        // An unsettled build blocks completion. The same read must never fall through to recovery.
+        executeWith("UPDATE work_run_effect SET state='uncertain' WHERE work_item_id=?", id);
+        var prior = store.load(id);
+        var location = prior.issue();
+        var closed = ticket().put("id", Long.parseLong(location.ref().issueId())).put("number", NUMBER)
+                .put("html_url", location.link().toString()).put("state", "closed");
+        forge.stubFor(get(urlEqualTo(endpoint())).willReturn(okJson(closed.toString())));
+        forge.resetRequests();
+        assertTrue(scanner.scan(source));
+        assertEquals(prior, store.load(id));
+        assertEquals(0, count("SELECT count(*) FROM work_verify_effect WHERE work_item_id=?", id));
+        assertEquals(1, forge.findAll(getRequestedFor(urlEqualTo(endpoint()))).size());
+        assertTrue(forge.findAll(getRequestedFor(urlPathEqualTo(endpoint() + "/timeline"))).isEmpty());
+        assertEquals(0, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?", source));
+    }
+
+    @Test
+    void anOpenReadCannotResumeANewerStop() throws Exception {
+        String id = stoppedAtVerify();
+        AtomicBoolean intervened = new AtomicBoolean();
+        forge.addMockServiceRequestListener((request, response) -> {
+            if (!request.getUrl().equals(endpoint()) || !intervened.compareAndSet(false, true)) return;
+            selections.underLock(id, (c, history, item) -> {
+                WorkItemEvent newer = WorkItemLifecycle.state(item, "awaiting_input",
+                        "tracker_changed_during_read", "AUTHORITY_UNAVAILABLE", item.gate(), item.progress());
+                store.appendDecision(c, history, newer, "TEST-concurrent-stop");
+                return new WorkItemTransitions.Outcome(200, newer.reason(), newer);
+            });
+        });
+
+        assertTrue(scanner.scan(source));
+        assertEquals("tracker_changed_during_read", store.load(id).reason());
+        assertEquals(0, count("SELECT count(*) FROM work_verify_effect WHERE work_item_id=?", id));
+
+        forge.resetRequests();
+        assertTrue(scanner.scan(source));
+        assertEquals("active", store.load(id).workflowStatus());
+        assertEquals(2, forge.findAll(getRequestedFor(urlEqualTo(endpoint()))).size());
+        assertEquals(1, forge.findAll(getRequestedFor(urlPathEqualTo(endpoint() + "/timeline"))).size());
+    }
+
+    @Test
     void aGoodReadGoesOnWithTheItem() throws Exception {
         String id = stoppedAtVerify();
+        expectFullPass();
+        forge.resetRequests();
 
         assertTrue(scanner.scan(source));
 
+        forge.verify(2, getRequestedFor(urlEqualTo(endpoint())));
+        forge.verify(1, getRequestedFor(urlPathEqualTo(endpoint() + "/timeline")));
         WorkItemEvent item = store.load(id);
         assertEquals("verify", item.phase());
         assertEquals("active", item.workflowStatus());

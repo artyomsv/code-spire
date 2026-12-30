@@ -34,6 +34,43 @@ class WorkEvidenceTest {
         assertNotNull(WorkEvidence.read(new Source(), issue, null).ticketDigest());
     }
 
+    @Test void intakeRejectsConflictingReadsAndNeverAuditsAClosedTicket() {
+        Source source = new Source();
+        source.fetch = n -> new WorkSource.Fetch.Found(new WorkTicket(issue, "TEST-title", "TEST-body", "TEST-status",
+                Set.of("TEST-label"), null, null, n == 1 ? WorkTicket.State.OPEN : WorkTicket.State.CLOSED));
+        var changed = assertInstanceOf(WorkEvidence.class, WorkEvidence.intake(() -> source, issue, null));
+        assertEquals("tracker_changed_during_read", changed.failure());
+        assertEquals(3, changed.reading().requests());
+        var closed = assertInstanceOf(WorkObservation.Closed.class, WorkEvidence.intake(() -> source, issue, event(1)));
+        assertEquals(1, closed.reading().requests());
+        assertEquals(1, source.pages);
+        assertEquals(3, source.reads);
+    }
+
+    @Test void aTimeoutCannotSupplyEvidence() {
+        Source source = new Source();
+        source.fetch = n -> { throw new java.util.concurrent.CompletionException(new java.net.http.HttpTimeoutException("TEST")); };
+        var failure = assertInstanceOf(WorkEvidence.class, WorkEvidence.intake(() -> source, issue, null));
+        assertEquals("tracker_unavailable", failure.failure());
+        assertEquals(1, failure.reading().requests());
+    }
+
+    @Test void onlyMatchingReadsCanConfirmOpenAcrossTheAudit() {
+        Source source = new Source();
+        source.fetch = n -> new WorkSource.Fetch.Found(new WorkTicket(issue, "TEST-title", "TEST-body", "TEST-status",
+                Set.of("TEST-label"), null, null, n == 1 ? WorkTicket.State.CLOSED : WorkTicket.State.OPEN));
+        WorkEvidence changed = WorkEvidence.read(source, issue, null);
+        assertEquals(WorkTicket.State.UNKNOWN, changed.state());
+        assertNull(changed.ticketDigest());
+        WorkEvidence stable = WorkEvidence.read(source, issue, null).orUnanswered();
+        assertEquals(WorkTicket.State.OPEN, stable.state());
+        assertEquals(stable.state(), stable.resumeFacts().state());
+        source.audit = n -> { throw new WorkSourceException("TEST-audit"); };
+        WorkEvidence failed = WorkEvidence.read(source, issue, null).orUnanswered();
+        assertEquals("tracker_unavailable", failed.failure());
+        assertEquals(WorkTicket.State.UNKNOWN, failed.state());
+    }
+
     @Test void repeatedReadsBindTheSameTicketDespiteDifferentReadTimes() {
         Source source = new Source();
         source.fetch = n -> new WorkSource.Fetch.Found(ticket(issue, Set.of("TEST-label")).startedAt(Instant.ofEpochSecond(n)));

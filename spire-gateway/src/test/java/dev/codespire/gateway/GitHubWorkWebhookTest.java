@@ -37,13 +37,16 @@ class GitHubWorkWebhookTest {
             try(PreparedStatement ps=c.prepareStatement("DELETE FROM repository_snapshot_outbox WHERE registration_id=?")){ps.setObject(1,UUID.fromString(hook.repo().id()));ps.executeUpdate();}
         }
     }
-    @Test void signedIssueReachesTheDedicatedTopicWithItsStableKey() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"labeled","closed","reopened"})
+    void signedIssueReachesTheDedicatedTopicWithItsStableKey(String action) throws Exception {
         var from=TopicWatermark.of(companion,"cs.work-integration");
-        var root=mapper.createObjectNode().put("action","labeled");
+        var root=mapper.createObjectNode().put("action",action);
         root.putObject("repository").put("id",10001).put("full_name",hook.repo().target());
         root.putObject("issue").put("id",50001).put("number",42).put("html_url","https://github.com/"+hook.repo().target()+"/issues/42")
                 .put("title","TEST-private-title").put("body","TEST-private-body").put("updated_at","2026-09-13T12:00:00Z");
-        root.putObject("label").put("name","TEST-autonomous");root.putObject("sender").put("id",900123);
+        if ("labeled".equals(action)) root.putObject("label").put("name","TEST-autonomous");
+        root.putObject("sender").put("id",900123);
         byte[] body=mapper.writeValueAsBytes(root);Mac mac=Mac.getInstance("HmacSHA256");mac.init(new SecretKeySpec(hook.secret().getBytes(StandardCharsets.UTF_8),"HmacSHA256"));
         given().header("X-GitHub-Event","issues").header("X-Hub-Signature-256","sha256="+HexFormat.of().formatHex(mac.doFinal(body)))
                 .body(body).post("/webhooks/github/"+hook.repo().webhookKey()).then().statusCode(202);
@@ -52,6 +55,13 @@ class GitHubWorkWebhookTest {
         assertEquals(source,delivery.sourceId());assertEquals(repository,delivery.repositoryId());
         assertEquals(WorkItemIds.of(ScmType.GITHUB,hook.repo().forgeOrigin(),delivery.repo(),delivery.signal().issue().ref()),record.key());
         assertFalse(record.value().contains("TEST-private-title"));assertFalse(record.value().contains("TEST-private-body"));
+        assertNull(delivery.signal().activity());
+        assertEquals(HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(mapper.writeValueAsBytes(root))), delivery.deliveryId());
+        if (!"labeled".equals(action)) {
+            assertNull(delivery.signal().hint());
+            return;
+        }
         assertEquals("900123",delivery.signal().hint().trackerActorId());
     }
 }
