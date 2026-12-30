@@ -172,7 +172,7 @@ class WorkAutomaticRetryStart {
         if (!"active".equals(marked.workflowStatus())) reviewStarted(c, marked);
         LandState pullRequest = attempt.seen().look().pullRequest();
         Outcome repair = reviewFixes.startConflict(c, store.history(marked.workItemId()), new WorkReviewFixes.ConflictStart(
-                attempt.seen().reviewId(), new WorkReviewFixRows.Base(pullRequest.baseBranch(), pullRequest.baseSha()), attempt.sameModel()));
+                attempt.seen().reviewId(), new WorkReviewFixRows.Base(pullRequest.baseBranch(), pullRequest.baseSha(), true), attempt.sameModel()));
         if (repair.status() != 200) throw new NotStarted(repair.reason());
         return repair.item();
     }

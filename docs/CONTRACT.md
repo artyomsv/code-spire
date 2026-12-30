@@ -982,7 +982,7 @@ not finished included, are repaired in the same batch, kind
 review, and land repairs the conflict. The hand-off reasons name the conflict: `review_fix_conflict_left` (any target
 of the batch left, or not reported: nothing was pushed, so the conflict stands), `review_fix_conflict_run_failed`, `review_fix_conflict_already_tried`, `review_fix_conflict_limit_reached`,
 and `review_fix_merge_missing` (marks are left, or the base's commit is not in the build). `review_fix_protected_paths`
-is for every kind of batch: the gate refused it, and the batch's note names the files. A batch that merges the base and
+is for every kind of batch: the gate refused it, and the batch's note names the files. A conflict batch that
 was handed over for a failed run, a missing merge or protected files does not use its head up: a Recheck makes a new
 one, and the earlier one stays in the list, superseded (`WorkReviewFixHeads.release`, V162). One whose fixer left a target does, for the base commit that it merged. A push
 that conflicts again ends its batch as `conflicted`. With another Review mode the item waits with
@@ -997,14 +997,14 @@ forge last wins (`conflict_read_at`).
 **One round for each base commit (artyomsv/code-spire#754).** A round answers a conflict only when it merged this very base commit. This holds for a
 person's Recheck, for "Raise limits" and for the automatic try (below):
 
-- **With a conflict,** a head is used only by a round that is not superseded and merged this base commit (`base_tip`), or by one that is not settled: it is
+- **With a conflict,** a head is used only by a conflict round that is not superseded and merged this base commit (`base_tip`), or by one that is not settled: it is
   `fixing`, has a `fixed_head` or a `pushed_ref`, or a run or a delivery of the item is not finished. A `/fix` that may still push is asked for first. So a conflict that appears after a repair of
   checks or findings on the same head can be repaired.
 - **Without a conflict** every round of the head counts, as before.
 - **The older round becomes `superseded`** in the transaction that inserts the new one, never before it. When a limit stops the start, the older one stays as it is and no round is inserted beside it.
-- **The head keeps its memory.** A superseded round of findings or checks still counts when a conflict replaced it: a later round of the same head has a
-  `base_tip`. Otherwise a conflict that goes away would give the same checks or findings a second repair. A round that never ran, because of a limit, does not count.
-- **The reason tells the truth.** `review_fix_conflict_already_tried` is written only when a round of this head merged this base commit.
+- **The head keeps its memory.** A superseded round of findings or checks still counts when a conflict replaced it: a later round of the same head has
+  `repairs_conflict` set. Otherwise a conflict that goes away would give the same checks or findings a second repair. A round that never ran, because of a limit, does not count.
+- **The reason tells the truth.** `review_fix_conflict_already_tried` is written only when a conflict round of this head merged this base commit.
   When another round uses the head, it is `review_fix_already_made`.
 
 Each round's `targetKind` is `findings` (including pre-V156 rounds), `checks` or `conflict`. `superseded` is true when the round was set aside, so
@@ -1053,6 +1053,17 @@ of the same name. A counted failing status keeps the verdict red even when that 
 list, `FailedCheck.commitStatus` identifies the status and `title` holds its untrusted description, capped at
 2,000 characters. A missing or null description gives an empty title. Statuses have no job log or annotation
 handle. Runs, synthetic failures and older records without the flag default to false.
+
+For a counted failing status with a nonblank description, the open pull request's current destination
+and full commit identify the base to merge. REST looks up the branch ref. The review rollup uses
+`baseRef.target.oid`. The base recorded at the last push can be stale. A missing branch, unknown merge
+state or unverified tip defers repair until another read. A changed head invalidates the observation.
+
+A pinned check batch starts at the observed head. Workspace preparation merges the recorded commit
+before the fixer starts, even if the destination advances. The prompt identifies both commits.
+Only an actual conflict adds a blocking conflict target and sets `work_review_fix.repairs_conflict`
+(V205). Clean batches retain the ordinary check limits, retry rules and hand-off reasons. A new base
+alone gives them no extra round.
 
 **Check repair evidence.** `WorkReviewChecks.read(item, red, scope)` gets the failed checks of the gate's own verdict
 (`ChecksVerdict.red`) and uses the repository's bound reviewer to read their logs. The gate selects the counted

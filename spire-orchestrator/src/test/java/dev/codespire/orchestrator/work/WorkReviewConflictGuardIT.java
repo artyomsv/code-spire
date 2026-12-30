@@ -82,6 +82,21 @@ class WorkReviewConflictGuardIT extends WorkReviewChecksFixture {
         assertEquals("conflict", batchColumn(id, 1, "target_kind"));
     }
 
+    @Test void aCleanStatusWithoutALiveBaseWaitsWithoutSpendingARepair() throws Exception {
+        String id = delivered(61);
+        skipped(id, ChecksWaitStatus.CHECKS_FAILED);
+        checks(HEAD, "failure");
+        gateReads(HEAD);
+        String ref = "/repos/" + scope + "/git/ref/heads/main";
+        forge.stubFor(get(urlPathEqualTo(ref)).willReturn(aResponse().withStatus(404)));
+        long before = store.load(id).progress().repairs();
+        observer.advance(id);
+        observer.advance(id);
+        nothingStarted(id);
+        assertEquals(before, store.load(id).progress().repairs());
+        forge.verify(getRequestedFor(urlPathEqualTo(ref)));
+    }
+
     @Test void aConflictThatGoesAwayUnderTheLockStartsNothing() throws Exception {
         String id = conflicting();
         WorkReviewStatusReader original = ClientProxy.unwrap(checkRepairs).statuses;
@@ -147,7 +162,7 @@ class WorkReviewConflictGuardIT extends WorkReviewChecksFixture {
                 CompletableFuture<Boolean> waiting = CompletableFuture.supplyAsync(() -> hold.unlessRepairing(review, HEAD, () -> true));
                 assertThrows(TimeoutException.class, () -> waiting.get(500, TimeUnit.MILLISECONDS));
                 reviewFixes.insert(c, new WorkReviewFixRows.Row(UUID.randomUUID(), item, review, HEAD, "fixing", null, null,
-                        List.of(WorkReviewFixPrompt.conflict(1, "main")), false, "conflict", new WorkReviewFixRows.Base("main", TIP)));
+                        List.of(WorkReviewFixPrompt.conflict(1, "main")), false, "conflict", new WorkReviewFixRows.Base("main", TIP, true)));
                 return waiting;
             }
         });

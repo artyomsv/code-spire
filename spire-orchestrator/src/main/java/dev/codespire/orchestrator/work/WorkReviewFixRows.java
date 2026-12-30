@@ -40,15 +40,17 @@ public class WorkReviewFixRows {
                         String note, List<WorkReviewFixPrompt.Target> targets, List<WorkReviewFixPrompt.Left> left, Integer stillOpen,
                         boolean sameModel, Instant createdAt, String targetKind, boolean superseded) {}
 
-    /** What a batch merges to repair a conflict: the pull request's base branch and its commit when the conflict was read. */
-    record Base(String branch, String tip) {}
+    /** The observed destination and commit to merge. A clean pin carries no conflict target. */
+    record Base(String branch, String tip, boolean conflict) {}
 
-    /** One row to insert: the batch, the item it belongs to and what it is asked to fix. @param base null without a conflict */
+    /** One row to insert: the batch, the item it belongs to and what it is asked to fix. @param base null without a merge */
     record Row(UUID fixId, WorkItemEvent item, String reviewId, String head, String state, String reason, String note,
                List<WorkReviewFixPrompt.Target> targets, boolean sameModel, String targetKind, Base base) {}
 
-    /** A batch's reviewed head and targets. @param base null when the batch repairs no conflict */
+    /** A batch's reviewed head and targets. @param base null without a merge */
     record Stored(String reviewedHead, List<WorkReviewFixPrompt.Target> targets, String targetKind, Base base) {
+        boolean conflicts() { return base != null && base.conflict(); }
+
         /** Every target must be repaired and reported on; a review's findings may be left. */
         boolean strict() { return !"findings".equals(targetKind); }
 
@@ -195,8 +197,8 @@ public class WorkReviewFixRows {
 
     void insert(Connection c, Row row) throws SQLException, IOException {
         try (PreparedStatement ps = c.prepareStatement("""
-                INSERT INTO work_review_fix(fix_id,work_item_id,generation,pr_number,review_id,reviewed_head,state,reason,note,target_count,targets,same_model,target_kind,base_branch,base_tip)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                INSERT INTO work_review_fix(fix_id,work_item_id,generation,pr_number,review_id,reviewed_head,state,reason,note,target_count,targets,same_model,target_kind,base_branch,base_tip,repairs_conflict)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """)) {
             ps.setObject(1, row.fixId());
             ps.setString(2, row.item().workItemId());
@@ -213,18 +215,19 @@ public class WorkReviewFixRows {
             ps.setString(13, row.targetKind());
             ps.setString(14, row.base() == null ? null : row.base().branch());
             ps.setString(15, row.base() == null ? null : row.base().tip());
+            ps.setBoolean(16, row.base() != null && row.base().conflict());
             ps.executeUpdate();
         }
     }
 
     /** The batch's reviewed head and targets; {@code fixingOnly} reads it only while it is fixing. Null when absent. */
     Stored stored(Connection c, UUID fixId, boolean fixingOnly) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT reviewed_head,targets,target_kind,base_branch,base_tip FROM work_review_fix WHERE fix_id=?"
+        try (PreparedStatement ps = c.prepareStatement("SELECT reviewed_head,targets,target_kind,base_branch,base_tip,repairs_conflict FROM work_review_fix WHERE fix_id=?"
                 + (fixingOnly ? " AND state='fixing'" : ""))) {
             ps.setObject(1, fixId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) return null;
-                Base base = rs.getString(5) == null ? null : new Base(rs.getString(4), rs.getString(5));
+                Base base = rs.getString(5) == null ? null : new Base(rs.getString(4), rs.getString(5), rs.getBoolean(6));
                 return new Stored(rs.getString(1), decodeTargets(fixId, rs.getBytes(2)), rs.getString(3), base);
             }
         }

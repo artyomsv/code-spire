@@ -207,7 +207,7 @@ class WorkReviewNewConflictIT extends WorkReviewRecheckFixture {
         observer.advance(id);
         handedAtReview(id, "review_fix_already_made", HEAD);
         nothingReplaced(id);
-        executeWith("UPDATE work_review_fix SET base_branch='main',base_tip=? WHERE work_item_id=?", TIP, id);
+        executeWith("UPDATE work_review_fix SET base_branch='main',base_tip=?,repairs_conflict=true WHERE work_item_id=?", TIP, id);
         recheck(id);
         observer.advance(id);
         handedAtReview(id, "review_fix_conflict_already_tried", HEAD);

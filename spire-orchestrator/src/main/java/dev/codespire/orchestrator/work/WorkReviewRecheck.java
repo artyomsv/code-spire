@@ -209,7 +209,7 @@ class WorkReviewRecheck {
                        AND h.work_item_id=e.work_item_id AND h.generation=e.generation AND h.preparation_binding=e.preparation_binding
                  WHERE f.fix_id=? AND f.work_item_id=? AND f.generation=? AND f.review_id=? AND f.pr_number=? AND f.reviewed_head=?
                    AND f.state='handed' AND NOT f.superseded AND f.reason='review_fix_checks_left' AND f.left_targets IS NOT NULL
-                   AND f.fixed_head IS NULL AND f.target_kind='checks' AND f.base_tip IS NULL
+                   AND f.fixed_head IS NULL AND f.target_kind='checks' AND NOT f.repairs_conflict
                    AND NOT EXISTS (SELECT FROM factory_run other WHERE other.run_id<>r.run_id AND other.started_at>=f.created_at
                        AND (other.work_item_id=f.work_item_id OR other.review_id=f.review_id AND other.kind='FIX')
                        AND (other.pushed_ref IS NOT NULL OR other.status IN ('queued','running','dispatch_uncertain','awaiting_delivery'))

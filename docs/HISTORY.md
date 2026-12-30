@@ -6192,4 +6192,7 @@ and the CLI sends `high`: choose a thinking level for them, or update the image 
 
 The GitHub review rollup used to discard the explanation that REST returned for a failed commit status.
 Both reads now mark the status explicitly and retain its bounded description. This lets a reader distinguish
-the migration check from a job even when both use the name `fast tests`. Repair decisions are unchanged.
+the migration check from a job even when both use the name `fast tests`. The reads now also identify the live base for these
+failures. A clean check batch can merge that exact commit before the fixer starts. V205 distinguishes
+conflict targets from clean merges and preserves existing mixed conflict and check batches.
+A status description alone does not yet start a repair.

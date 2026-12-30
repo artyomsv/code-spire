@@ -120,10 +120,10 @@ public class WorkReviewCheckRepairs {
         // stops looking after the window of the setting, and an item must not wait for ever.
         boolean passed = !skip.waiting() && verdict.pullRequestOpen() && verdict.kind() == ChecksVerdict.Kind.GREEN;
         WorkReviewChecks.Evidence evidence = passed ? new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.NOT_RESTARTED) : evidence(skip, verdict);
-        WorkReviewFixRows.Base base = verdict.conflicting() && !passed
-                ? new WorkReviewFixRows.Base(verdict.merge().baseBranch(), verdict.merge().baseTip()) : null;
         if (evidence == null) return null;
-        Possible rerun = base == null && evidence.targets().isEmpty() && !verdict.red().isEmpty()
+        WorkReviewFixRows.Base base = verdict.needsBase() && !passed
+                ? new WorkReviewFixRows.Base(verdict.merge().baseBranch(), verdict.merge().baseTip(), verdict.conflicting()) : null;
+        Possible rerun = !verdict.conflicting() && evidence.targets().isEmpty() && !verdict.red().isEmpty()
                 ? reruns.next(item, verdict.red(), tries) : Possible.not(State.IMPOSSIBLE);
         if (rerun.state() == State.NOT_YET) return null;
         if (rerun.state() == State.REFUSED)
@@ -142,7 +142,7 @@ public class WorkReviewCheckRepairs {
      */
     private WorkReviewChecks.Evidence evidence(Skip skip, ChecksVerdict verdict) {
         if (!verdict.pullRequestOpen() || skip.waiting() && !verdict.conflicting()) return null;
-        if (verdict.conflicting() && !verdict.merge().repairable()) return null;
+        if (verdict.needsBase() && (verdict.merge() == null || !verdict.merge().repairable())) return null;
         boolean conflict = verdict.conflicting() && verdict.kind() != ChecksVerdict.Kind.GREEN;
         if (verdict.kind() == ChecksVerdict.Kind.RED || conflict && !verdict.red().isEmpty()) {
             return checks.read(skip.item(), verdict.red(), verdict.counts() == null ? null : verdict.counts().scope());

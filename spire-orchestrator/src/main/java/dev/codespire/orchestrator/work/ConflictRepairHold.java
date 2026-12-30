@@ -12,7 +12,7 @@ import java.sql.SQLException;
 import java.util.function.BooleanSupplier;
 
 /**
- * Keeps a review of a head from starting while the factory repairs that head's conflict: the repair pushes a new head,
+ * Keeps a review of a head from starting while the factory merges the base into that head: the repair pushes a new head,
  * so the review would be paid for nothing (artyomsv/code-spire#664). Only the batch that builds on this very head holds
  * it. A batch that pushed this head still waits for its review, so it must not hold it.
  */
