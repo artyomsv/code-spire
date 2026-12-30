@@ -50,7 +50,7 @@ public class WorkReviewFixResource {
             if (cause == null) cause = CheckCause.UNKNOWN;
             if (name == null || name.length() > 160 || !name.matches("[A-Za-z0-9][A-Za-z0-9 ._()+/,-]*")
                     || !name.equals(CheckDiagnostics.clean(SecretScrub.none(), name))
-                    || name.matches("(?i).*(bearer |password|token|secret|gh[pousr]_|github_pat_|[a-z0-9_]{32}).*"))
+                    || name.matches("(?i).*(bearer |password|token|secret|gh[pousr]_|_pat_|[a-z0-9_]{32}).*"))
                 name = "Check " + number;
             String explanation = switch (cause) {
                 case UNKNOWN -> "The cause is unknown.";

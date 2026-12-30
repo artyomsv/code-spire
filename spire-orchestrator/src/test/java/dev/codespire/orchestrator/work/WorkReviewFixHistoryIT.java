@@ -71,7 +71,7 @@ class WorkReviewFixHistoryIT extends WorkReviewFixFixture {
     @Test
     void hostileNamesNeverReachTheView() {
         for (String name : List.of("TEST-private\njob", "<script>TEST-private", "Bearer TEST-private",
-                "ghp_TEST-private", "x".repeat(161), "TEST-private\u202e")) {
+                "ghp_TEST-private", "github_pat_TEST-private", "other_PAT_TEST-private", "x".repeat(161), "TEST-private\u202e")) {
             var check = WorkReviewFixResource.Outstanding.of(3, name, CheckCause.RUNNER_LOST);
             assertEquals("Check 3", check.name());
             assertEquals(CheckCause.RUNNER_LOST.explanation(), check.explanation());
