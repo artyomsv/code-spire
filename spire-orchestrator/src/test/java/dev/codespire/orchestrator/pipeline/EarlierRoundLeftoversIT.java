@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.pipeline;
 
 import dev.codespire.contract.command.ActionCommand;
+import dev.codespire.contract.command.ActionCommand.PostComments;
 import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.contract.event.IntegrationEvent.CommentsPosted;
 import dev.codespire.contract.event.IntegrationEvent.ContextAssembled;
@@ -9,6 +10,8 @@ import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
 import dev.codespire.contract.event.ReviewFailurePhase;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.lifecycle.ReviewState;
+import dev.codespire.contract.review.ModelUsage;
+import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.readmodel.CurrentRunHeader;
 import dev.codespire.orchestrator.readmodel.DueRetries;
@@ -55,6 +58,9 @@ class EarlierRoundLeftoversIT {
     ResultSaga saga;
 
     @Inject
+    PostPendingStore posts;
+
+    @Inject
     ReviewProjection projection;
 
     @Inject
@@ -92,12 +98,14 @@ class EarlierRoundLeftoversIT {
     @Test
     void completesTheLaterRoundOnlyWithItsOwnPost() {
         String older = token();
+        holdPost();
         saga.on(posted(older));
         assertEquals(ReviewState.Status.REVIEWING, lifecycle.currentState(reviewId).status(), "the header still has the older token");
 
         projection.markRerunStarted(reviewId, LATER);
         saga.on(posted(older));
         assertEquals(ReviewState.Status.REVIEWING, lifecycle.currentState(reviewId).status());
+        holdPost();
         saga.on(posted(token()));
         assertEquals(ReviewState.Status.COMPLETED, lifecycle.currentState(reviewId).status());
     }
@@ -207,6 +215,14 @@ class EarlierRoundLeftoversIT {
                 assertTrue(waits.ready(wait.run()));
             }
         }
+    }
+
+    private void holdPost() {
+        PostComments pending = new PostComments(reviewId, ReviewFixtures.REPO_REF, pr, commit,
+                new ReviewResult(List.of(), "TEST-summary", ModelUsage.of("TEST-model", 1, 1)), null)
+                .withRunToken(token());
+        assertTrue(posts.hold(pending));
+        posts.dispatched(PostRun.of(pending));
     }
 
     private CommentsPosted posted(String token) {

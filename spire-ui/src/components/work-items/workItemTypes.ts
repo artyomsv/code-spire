@@ -39,6 +39,7 @@ export interface WorkItemSummary {
   phase: string;
   workflowStatus: string;
   reason: string;
+  postNextAttemptAt?: string | null;
   profile: { id: string; name: string; version: number } | null;
   revision: number;
   updatedAt: string;

@@ -6,7 +6,7 @@ import dev.codespire.contract.event.IntegrationEvent.ReviewGenerated;
 import dev.codespire.contract.port.EventStore;
 import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.ReviewResult;
-import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.orchestrator.readmodel.ReviewDetail;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import io.quarkus.test.junit.QuarkusTest;
@@ -127,9 +127,6 @@ class RerunChargeIdentityIT {
         long pr = 9203L;
         String reviewId = "review::TEST-RERUN-WS/TEST-RERUN-REPO#" + pr;
         String commit = "TESTSHA9203";
-        projection.registerHeader(reviewId, new RepoRef("TEST-RERUN-WS", "TEST-RERUN-REPO"), pr,
-                "t", "a", "aid", "src", "dst", commit, "http://example.invalid/pr", "github",
-                "reviewing", 0);
         requestReview(reviewId, commit, "OPENED");
 
         saga.on(reviewGenerated(reviewId, commit));
@@ -151,15 +148,11 @@ class RerunChargeIdentityIT {
         long pr = 9205L;
         String reviewId = "review::TEST-RERUN-WS/TEST-RERUN-REPO#" + pr;
         String commit = "TESTSHA9205";
-        projection.registerHeader(reviewId, new RepoRef("TEST-RERUN-WS", "TEST-RERUN-REPO"), pr,
-                "t", "a", "aid", "src", "dst", commit, "http://example.invalid/pr", "github",
-                "reviewing", 0);
         requestReview(reviewId, commit, "OPENED");
         saga.on(reviewGenerated(reviewId, commit).withRun(1));
         bumpRetryCounter(reviewId);
 
         requestReview(reviewId, commit, "rerun");
-        projection.markRerunStarted(reviewId, 2);
         assertEquals(1, projection.currentAttempt(reviewId), "the Re-run starts with every try");
         saga.on(reviewGenerated(reviewId, commit).withRun(2));
         assertEquals(2, callRefs(reviewId).size(), "the first run's charges and the Re-run's");
@@ -194,11 +187,20 @@ class RerunChargeIdentityIT {
         eventStore.append(reviewId, next,
                 List.of(EventEnvelope.domain(reviewId, next, reviewId, null,
                         new DomainEvent.ReviewRequested(commit, trigger))));
+        // Posting requires the token of the admitted round, even when the provider is unavailable.
+        ReviewIds.Parsed address = ReviewIds.parse(reviewId);
+        if ("rerun".equals(trigger)) {
+            projection.markRerunStarted(reviewId, 2);
+        } else {
+            projection.registerRunHeader(new ReviewProjection.RunHeader(reviewId, 1, address.repo(), address.prId(),
+                    "t", "a", "aid", "src", "dst", commit, "http://example.invalid/pr", "github"));
+        }
+        org.junit.jupiter.api.Assertions.assertTrue(projection.runTokenOf(reviewId).isPresent());
     }
 
     private static ReviewGenerated reviewGenerated(String reviewId, String commit) {
         ReviewResult result = new ReviewResult(List.of(), "summary",
                 ModelUsage.of(MODEL, 1_000_000, 500_000));
-        return new ReviewGenerated(reviewId, 9201L, commit, result);
+        return new ReviewGenerated(reviewId, ReviewIds.parse(reviewId).prId(), commit, result);
     }
 }

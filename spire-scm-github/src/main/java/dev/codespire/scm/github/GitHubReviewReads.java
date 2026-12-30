@@ -21,7 +21,6 @@ import java.util.Map;
 final class GitHubReviewReads {
 
     private static final int PAGE = 100;
-    private static final int MAX_PAGES = 20;
 
     private final GitHubClient client;
     private final String pullPath;
@@ -52,11 +51,16 @@ final class GitHubReviewReads {
         if (comments.isEmpty()) {
             return byKey;
         }
-        for (JsonNode row : rows("/comments")) {
-            if (reviewId.equals(row.path("pull_request_review_id").asText(""))) {
-                comments.stream().filter(comment -> matches(row, comment.anchor()))
-                        .forEach(comment -> byKey.putIfAbsent(comment.anchor().anchorKey(), row.path("id").asText()));
+        for (int page = 1; ; page++) {
+            JsonNode rows = page("/comments", page);
+            for (JsonNode row : rows) {
+                if (row.hasNonNull("in_reply_to_id")) continue;
+                if (reviewId.equals(row.path("pull_request_review_id").asText(""))) {
+                    comments.stream().filter(comment -> matches(row, comment.anchor()))
+                            .forEach(comment -> byKey.putIfAbsent(comment.anchor().anchorKey(), GitHubReviewApi.requiredId(row)));
+                }
             }
+            if (rows.size() < PAGE || byKey.size() == comments.size()) break;
         }
         return byKey;
     }
@@ -66,7 +70,7 @@ final class GitHubReviewReads {
      * START line ({@link InlineAnchor#anchorKey()}). So: same path, same side, and {@code start_line}
      * when present else {@code line} equals the anchor's line.
      */
-    private static boolean matches(JsonNode row, InlineAnchor anchor) {
+    static boolean matches(JsonNode row, InlineAnchor anchor) {
         boolean old = anchor.side() == Side.OLD;
         Integer line = old ? anchor.oldLine() : anchor.newLine();
         // GitHub nulls line/start_line once the head moves past the comment and keeps the original
@@ -75,21 +79,30 @@ final class GitHubReviewReads {
                 : row.hasNonNull("original_start_line") ? row.path("original_start_line").asInt()
                 : row.hasNonNull("line") ? row.path("line").asInt()
                 : row.path("original_line").asInt(-1);
+        if (start < 1) throw new dev.codespire.contract.port.CommentSink.LookupIncomplete();
         return line != null && line == start
                 && anchor.path().equals(row.path("path").asText(""))
                 && (old ? "LEFT" : "RIGHT").equals(row.path("side").asText(""));
     }
 
+    List<JsonNode> comments() {
+        return rows("/comments");
+    }
+
     private List<JsonNode> rows(String list) {
         List<JsonNode> rows = new ArrayList<>();
-        for (int page = 1; page <= MAX_PAGES; page++) {
-            JsonNode pageRows = read(pullPath + list + "?per_page=" + PAGE + "&page=" + page);
+        for (int page = 1; ; page++) {
+            JsonNode pageRows = page(list, page);
             pageRows.forEach(rows::add);
             if (pageRows.size() < PAGE) {
                 break;
             }
         }
         return rows;
+    }
+
+    private JsonNode page(String list, int number) {
+        return read(pullPath + list + "?per_page=" + PAGE + "&page=" + number);
     }
 
     private JsonNode read(String path) {

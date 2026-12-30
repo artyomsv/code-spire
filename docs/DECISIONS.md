@@ -1225,8 +1225,8 @@ design is [the GitHub reviews specification](superpowers/specs/2026-10-15-github
   the land gate's guard is the recorded machine actor, and a blank one would let the bot's Approve through.
 - **The fallback ladder.** GitHub refuses a verdict on one's own PR: post again as Comment, once. GitHub
   rejects a review for one bad anchor: post the body, then the findings one by one, then update the body.
-- **Idempotency.** The worker claims `REVIEW` and every anchor before any call, looks for a review an
-  earlier attempt left on the forge, and marks the claim the moment the post returns.
+- **Idempotency.** The worker saves each part by review, head and run token before posting. It looks for
+  the exact run and part on the forge before writing. Untagged commands also use the old anchor claims.
   *Amended 2026-12-24 (artyomsv/code-spire#727):* when the post is not confirmed (no answer, a server error, or an
   accepted post whose answer could not be used), the worker looks for the review by its run marker in the same
   command, up to 3 times, before it reports a failure. No look starts later than 60 seconds after the failure; the
@@ -1234,9 +1234,9 @@ design is [the GitHub reviews specification](superpowers/specs/2026-10-15-github
   fails is not "no review": the failure then says that the review may be on the pull request, and the next try looks
   before it posts. A review that the forge confirmed, but whose comments cannot be read, is kept
   (`CommentSink.ReviewThreadsUnread`); one whose comments are not all listed yet is looked at again in the same way. A
-  review that the mark names is kept when the forge cannot be read or does not list it. A failed update of the body fails
-  the try only when a finding has no known thread and the worker does not know that the review was sent with its comments. The worker keeps in the slot `REVIEW_FORM` whether the review was sent with its
-  comments or as a body only, so comments that the forge shows late are not posted a second time. The post of a review
+  confirmed part remains pending until all expected threads are known. The worker records the body-only
+  fallback in the part before sending it. Only that fallback owes separate comments and a body update.
+  A delayed comment never causes a second copy in the body. The post of a review
   may take 60 seconds (`CommentSink.REVIEW_POST_TIMEOUT`), and all pages of one look together 60
   (`REVIEW_READ_TIMEOUT`), redirects and bodies included; every single GitHub request keeps its limit of 10. `LlmTimeoutBudget` counts the posts, the
   paged reads and the looks.
@@ -4126,7 +4126,7 @@ sat in `REVIEWING` with nothing to advance it. Recovery meant a manual re-push. 
 fix as "SmallRye Fault Tolerance retry budgets" (per a `DiffWorker` TODO).
 
 **Decision.** Implement the budget in the **orchestrator's `ResultSaga`, event-driven and persisted**,
-rather than as per-call `@Retry` inside the workers. On a retryable `ReviewFailed` with budget left, the
+rather than as per-call `@Retry` inside the workers. Before posting, on a retryable `ReviewFailed` with budget left, the
 saga bumps a persisted `attempt` counter on the read-model row and **re-emits `FetchDiff`** — restarting
 the whole pipeline with a freshly-brokered credential (ADR-015), exactly what a manual re-push does, but
 automatic and capped by `spire.review.max-attempts` (default 3). When the budget is spent, the provider
@@ -4136,11 +4136,12 @@ yields `ReviewFailedTerminally` and leaves `REVIEWING`.
 **Why saga-level over per-call `@Retry`:**
 - **Removes the stall at the actual cause.** The stall is a missing state transition in the orchestrator,
   not a missing wrap around one HTTP call — fixing it where the aggregate lives is the direct fix.
-- **Restart-from-`FetchDiff` needs no payload threading.** The failed phase's inputs (`contextRef` for
-  generate, the `ReviewResult` for post-comments) are NOT carried on `ReviewFailed`; retrying the exact
-  phase would require bloating the failure event or a contract change. Restarting from the diff is
-  reconstructable from `reviewId + commit` alone, and the LLM/comment idempotency stores (finding H4)
-  make the re-run free of double-charges or duplicate comments.
+- **Posting has its own retry path (V142, V201).** Once a run reaches posting, its encrypted command
+  supplies the inputs. A posting failure carries the run token and uses the same bounded budget. A
+  missing or unreadable command ends the attempt with an explanation. Only a new run can generate
+  another review. Pause dispatch and drain old commands and results. Upgrade all orchestrators to
+  handle `PostProgress` before starting the new review workers. Resume dispatch only when all workers
+  send tagged failures. An untagged failure cannot safely be attributed to a run and is ignored.
 - **Persisted & crash-safe.** The counter lives in the read model, so the budget survives a worker
   restart; an in-memory `@Retry` loop would reset on every redeploy and couldn't span the pipeline.
 - **One retry layer, not two.** Per-call FT nested under a pipeline restart would multiply attempts and

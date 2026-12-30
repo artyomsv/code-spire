@@ -176,11 +176,11 @@ class OrchestratorChoreographyTest {
         produce("cs.results", new IntegrationEvent.ContextAssembled(REVIEW_ID, 77, COMMIT_B, null, Set.of("RULES"), Set.of()));
         produce("cs.results", new IntegrationEvent.ReviewGenerated(REVIEW_ID, 77, COMMIT_B,
                 new ReviewResult(List.of(), "summary B", ModelUsage.of("m", 0, 0))));
-        // B: ContextAssembled -> GenerateReview (#6), ReviewGenerated -> PostComments (#7)
         List<String> all = expectCommands(7, "PostComments");
         assertTrue(all.stream().anyMatch(c -> c.contains("\"type\":\"PostComments\"") && c.contains(COMMIT_B)));
-
-        produce("cs.results", new IntegrationEvent.CommentsPosted(REVIEW_ID, 77, COMMIT_B, "c-1", List.of()));
+        String token = mapper.readTree(all.get(6)).required("runToken").asText();
+        produce("cs.results", new IntegrationEvent.CommentsPosted(REVIEW_ID, 77, COMMIT_B, "c-1", List.of())
+                .withRunToken(token));
         awaitTimelineContains("\"ReviewCompleted\"");
         String timeline = get("/api/timeline").asString();
         assertTrue(timeline.contains("dropped:ReviewGenerated"), "stale drop must be visible on the timeline");

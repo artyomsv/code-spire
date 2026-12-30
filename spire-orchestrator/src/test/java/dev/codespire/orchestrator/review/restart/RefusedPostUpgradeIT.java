@@ -4,7 +4,6 @@ import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.readmodel.ReviewFixtures;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
-import dev.codespire.orchestrator.review.restart.ReviewRestart.State;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.BeforeEach;
@@ -15,7 +14,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -66,18 +64,10 @@ class RefusedPostUpgradeIT {
     }
 
     @Test
-    void aReviewTheForgeRefusedIsScheduledOnce() throws SQLException {
+    void aConfirmedRefusalCannotRestartGeneration() {
         failed(NOTE, REFUSED);
-
         upgrade.onStart(null);
-        ReviewRestart restart = restart();
-        assertEquals(commit, restart.head());
-        assertEquals(1, restart.number());
-        assertEquals(State.SCHEDULED, restart.state());
-
-        assertTrue(store.end(restart, ReviewRestart.EndReason.CANCELLED));
-        upgrade.onStart(null);
-        assertEquals(State.ENDED, restart().state(), "the next start leaves a cancelled one alone");
+        assertTrue(store.find(reviewId).isEmpty());
     }
 
     /** Such a review may be on the forge, so a new round could post a second one. */
@@ -122,10 +112,6 @@ class RefusedPostUpgradeIT {
         assertTrue(upgrade.refused().stream().noneMatch(refused -> refused.reviewId().equals(reviewId)), reviewId);
         upgrade.onStart(null);
         assertTrue(store.find(reviewId).isEmpty(), "no restart of " + reviewId);
-    }
-
-    private ReviewRestart restart() {
-        return store.find(reviewId).orElseThrow(() -> new AssertionError("no restart of " + reviewId));
     }
 
     private void execute(String sql) throws SQLException {

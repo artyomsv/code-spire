@@ -14,23 +14,14 @@ import { queryWrapper } from '../../test/queryWrapper';
 import { FakeSocket } from '../../test/fakeSocket';
 import { SIGNED_IN, deferred, dropFeed, item } from '../../test/workItemsList';
 
+import { detail, showDetail, trackerAnswers, showTitledDetail } from './workItemDetailFixture';
+
 afterEach(cleanup);
 beforeEach(() => {
   vi.spyOn(api, 'getWorkItemTracker').mockRejectedValue(new Error('TEST-no tracker in list tests'));
   FakeSocket.sockets = [];
   vi.stubGlobal('WebSocket', FakeSocket);
 });
-
-function detail(): Detail {
-  return { ...item(), effectiveModes: { PLAN: 'approve' }, admittedModes: { PLAN: 'approve' }, policyReason: 'policy_clamped',
-    ceiling: item().profile, appliedLabels: [{ label: 'TEST-autonomous', actorId: '900123', origin: 'AUDIT_TRAIL', eventId: 'TEST-event', profileId: 'TEST-profile', profileVersion: 1 }],
-    ignoredLabels: [], events: [{ sequence: 0, type: 'Admitted', reason: 'Allowed current label.', occurredAt: item().updatedAt }] };
-}
-function showDetail(search = '') {
-  render(<MemoryRouter initialEntries={['/work-items/TEST-item-0' + search]}><Link to="/work-items/TEST-item-1">TEST-next item</Link><Routes>
-    <Route path="/work-items/:id" element={<WorkItemDetail />} />
-  </Routes></MemoryRouter>, { wrapper: queryWrapper() });
-}
 
 it('rechecks the displayed item revision before resuming', async () => {
   vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] });
@@ -541,14 +532,6 @@ it('offers composing again while a plan decision is open', async () => {
 
 // Live-data step 5: the screens follow the work-item change feed instead of a timer.
 const itemWith = (reason: string): Detail => ({ ...detail(), events: [{ sequence: 1, type: 'Admitted', reason, occurredAt: item().updatedAt }] });
-function trackerAnswers() {
-  vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-title', body: 'TEST-body', trackerStatus: 'open' });
-}
-async function showTitledDetail() {
-  showDetail();
-  await screen.findByRole('heading', { level: 2, name: 'TEST-title' });
-}
-
 it('reads the item again when the feed names it', async () => {
   vi.spyOn(api, 'getWorkItem').mockResolvedValue(detail());
   trackerAnswers();

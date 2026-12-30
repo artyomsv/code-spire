@@ -30,7 +30,7 @@ final class ClaimRoundFakes {
                 return new ReviewState(state.reviewId(), state.repo(), state.prId(), state.status(), state.currentCommit(),
                         state.reviewedCommits(), state.summaryCommentId(), state.threads(), state.raisedFindingComments(),
                         state.round(), state.cancelReason(), state.runTrigger(),
-                        Map.of(state.currentCommit(), CLAIM_ROUND));
+                        state.failurePhase(), Map.of(state.currentCommit(), CLAIM_ROUND));
             }
         };
     }

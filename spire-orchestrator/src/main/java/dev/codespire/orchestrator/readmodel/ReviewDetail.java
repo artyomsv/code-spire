@@ -88,6 +88,8 @@ public record ReviewDetail(
         List<DeferredFindingView> deferred,
         /** The review waits for checks that cannot start — see {@link ReviewSummary}. */
         boolean waitsOnConflict,
+        dev.codespire.orchestrator.pipeline.PostingRetry.Binding postingRetry,
+        String postingUnavailable,
         /** The round of the run whose header the row holds (V121), null on a row from before it. The page compares it
          *  with a run's own round, so an earlier round's failure is never shown as this round's. */
         Integer runRound) {

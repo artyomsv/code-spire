@@ -6,7 +6,6 @@ import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.contract.scm.PostedReview;
 import dev.codespire.contract.scm.ReviewSubmission;
 import dev.codespire.contract.scm.ReviewSubmission.InlineComment;
-import dev.codespire.contract.scm.ScmApiException;
 import dev.codespire.worker.adapters.LlmTimeoutBudget;
 import org.jboss.logging.Logger;
 
@@ -29,66 +28,73 @@ final class ReviewPostLadder {
     private static final int MAX_POST_ATTEMPTS = LlmTimeoutBudget.REVIEW_POSTS_PER_COMMAND;
 
     private final CommentSink sink;
-    private final ReviewForm form;
     private final UncertainPost uncertain;
     private final PostComments command;
     private final Submissions submissions;
+    private final ReviewPart part;
+    private final boolean hasDeliveryPlan;
     private ReviewVerdict posting;
     private List<InlineComment> comments = List.of();
     private boolean refused;
     private boolean bodyOnly;
 
-    ReviewPostLadder(NativeReviewPost.Ports ports, PostComments command, Submissions submissions) {
+    record Rung(Submissions submissions, ReviewPart part) {}
+
+    ReviewPostLadder(NativeReviewPost.Ports ports, PostComments command, Rung rung) {
+        ReviewPart part = rung.part();
         this.sink = ports.sink();
-        this.form = new ReviewForm(ports.idempotency(), command);
         this.uncertain = ports.uncertain();
         this.command = command;
-        this.submissions = submissions;
-        this.posting = command.verdict();
+        this.submissions = rung.submissions();
+        this.part = part;
+        // Only the primary receipt owns the plan, including when this ladder posts a continuation.
+        this.hasDeliveryPlan = ports.part().receipt.pages != null;
+        posting = part.receipt.posting;
+        refused = posting != command.verdict();
+        bodyOnly = part.receipt.bodyOnly;
     }
 
-    /**
-     * Posts, and looks for the review at once when the forge may have saved it without confirming it: a later try would
-     * find it, but there may be no try left (artyomsv/code-spire#727). It looks for what it sent last, so a body-only
-     * review is found without reading comments it never had. A confirmed review whose comments are not all listed yet is
-     * looked at again in the same way.
-     *
-     * @param full the form of a review with these comments
-     * @return null when the forge has no native review
-     */
-    NativeReviewPost.Posted post(List<InlineComment> fullComments, ReviewForm.Form full) {
-        if (!fullComments.isEmpty()) {
-            form.posting(full);
-        }
+    /** @return null when the forge has no native review */
+    PostedReview post(List<InlineComment> fullComments) {
+        comments = bodyOnly ? List.of() : fullComments;
         try {
-            return climb(fullComments);
+            return climb();
         } catch (RuntimeException failure) {
-            if (!UncertainPost.mayBeSaved(WorkerFailures.unwrap(failure))) {
-                throw isRateLimited(failure) ? new ReviewPostRefused(failure) : failure;
+            Throwable cause = WorkerFailures.unwrap(failure);
+            if (!UncertainPost.mayBeSaved(cause)) {
+                if (hasDeliveryPlan && UncertainPost.failedToConnect(cause)) {
+                    part.receipt.writeRevision = null;
+                    part.save();
+                }
+                if (!hasDeliveryPlan && cause instanceof dev.codespire.contract.scm.ScmApiException api
+                        && api.isRateLimited()) throw new ReviewPostRefused(failure);
+                throw failure;
             }
-            PostedReview found = uncertain.settle(failure, new UncertainPost.Search(command.reviewId(), comments, () ->
+            // A failed lookup can advance the dispatch revision while acceptance is still unknown.
+            if (hasDeliveryPlan) {
+                part.receipt.awaitingConfirmation = true;
+                part.save();
+            }
+            return uncertain.settle(failure, new UncertainPost.Search(command.reviewId(), comments, () ->
                     sink.findReview(command.repo(), command.prId(), command.commit(), submissions.submission(posting, comments))));
-            return new NativeReviewPost.Posted(found, bodyOnly);
         }
     }
 
-    private static boolean isRateLimited(RuntimeException failure) {
-        return WorkerFailures.unwrap(failure) instanceof ScmApiException refusal && refusal.isRateLimited();
-    }
-
-    private NativeReviewPost.Posted climb(List<InlineComment> fullComments) {
-        comments = fullComments;
+    private PostedReview climb() {
         for (int attempt = 1; attempt <= MAX_POST_ATTEMPTS; attempt++) {
             try {
                 Optional<PostedReview> posted = sink.postReview(command.repo(), command.prId(), command.commit(),
                         submissions.submission(posting, comments));
                 posted.ifPresent(review -> UncertainPost.requireThreads(review, comments));
-                return posted.map(review -> new NativeReviewPost.Posted(review, bodyOnly)).orElse(null);
+                return posted.orElse(null);
             } catch (CommentSink.ReviewVerdictRefused e) {
                 stepDownToComment(e);
             } catch (CommentSink.ReviewAnchorRejected e) {
                 stepDownToBodyOnly(e);
             }
+            part.receipt.posting = posting;
+            part.receipt.bodyOnly = bodyOnly;
+            part.save();
         }
         throw new IllegalStateException("review post attempts exhausted for " + command.reviewId());
     }
@@ -109,7 +115,6 @@ final class ReviewPostLadder {
         }
         LOG.infof("review %s: the forge rejected an anchor — posting the body, then the findings one by one",
                 command.reviewId());
-        form.posting(ReviewForm.Form.BODY_ONLY);
         bodyOnly = true;
         comments = List.of();
     }

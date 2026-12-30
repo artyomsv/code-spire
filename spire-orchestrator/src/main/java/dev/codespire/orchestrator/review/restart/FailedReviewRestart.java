@@ -230,7 +230,8 @@ public class FailedReviewRestart {
 
     /** The aggregate ended at this failure and nothing came after it: the decider's own condition, read early. */
     private static boolean endsAt(ReviewState state, ReviewRestart restart) {
-        return state.status() == ReviewState.Status.FAILED && Objects.equals(restart.head(), state.currentCommit())
+        return state.status() == ReviewState.Status.FAILED && !"post-comments".equals(state.failurePhase())
+                && Objects.equals(restart.head(), state.currentCommit())
                 && state.round() == restart.round();
     }
 

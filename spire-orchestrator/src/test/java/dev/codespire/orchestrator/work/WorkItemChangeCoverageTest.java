@@ -53,7 +53,8 @@ class WorkItemChangeCoverageTest {
     /** The title on work_item (V172) is shown and its labels (V180) are searched, so a change of either sends a notice; the times beside them are bookkeeping, until one of them shows or hides the title. */
     private static final Set<String> ITEM = Set.of("work_item", "work_item_gate", "work_run_effect", "work_land_effect",
             "work_item_preparation_attempt", "work_tracker_outbox", "work_step_summary", "work_item_artifact", "work_review_fix",
-            "work_check_log_notice", "work_restart_close", "work_delivery_effect", "work_pull_request_state", "factory_run", "review_status", "llm_charge");
+            "review_status", "review_checks_wait", "review_post_pending",
+            "work_check_log_notice", "work_restart_close", "factory_run", "llm_charge", "work_delivery_effect", "work_pull_request_state");
     private static final Set<String> SHARED = Set.of("repository_land_settings", "repository_agent_internet", "repository", "work_source", "work_source_actor",
             "scm_provider", "repository_account");
     private static final String ACTION_ONLY = "reached only by an action or a background job; no work-item GET reads it";
@@ -200,8 +201,6 @@ class WorkItemChangeCoverageTest {
         exempt.put("work_run_hold_outbox", "accepted staleness: the Raise limits preview reads it once when its panel opens, no notice"
                 + " repeats that read, and the raise checks the row again under the item lock; resume also checks the hold again. "
                 + RETRY_GUARD);
-        exempt.put("review_checks_wait", RETRY_GUARD + "; else only actions read it: explicit Recheck checks the skipped review"
-                + " under lock before starting another review attempt");
         exempt.put("build_store", "accepted staleness: the Raise limits preview reads once whether the store of a checkpoint was"
                 + " deleted, and the raise checks it again under the item lock; resume checks the checkpoint again before dispatch");
         for (String table : List.of("forge_api_usage", "forge_api_limit", "forge_api_refusal")) {

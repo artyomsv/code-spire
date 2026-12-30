@@ -14,6 +14,7 @@ import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.contract.review.Severity;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.encryption.EncryptionService;
+import dev.codespire.orchestrator.pipeline.PostingRetry;
 import dev.codespire.orchestrator.attention.AttentionBroadcaster;
 import dev.codespire.orchestrator.llm.ChargeCall;
 import dev.codespire.orchestrator.llm.ChargeSubject;
@@ -127,9 +128,8 @@ public class ReviewProjection {
     // ---- writes (called by the sagas) --------------------------------------
 
     /**
-     * Upsert the header of a review and reset its status/stage for a (re)run, {@code answering} included (the reviewId
-     * is stable per PR, so a stuck "responding…" flag must not bleed into the new run). Not tied to a round: the
-     * observe-only header; an accepted run writes {@link #registerRunHeader}.
+     * An observed header tracks the PR head until a run owns the row. After that, observation only
+     * refreshes PR metadata. An accepted run writes {@link #registerRunHeader}.
      */
     public void registerHeader(String reviewId, RepoRef repo, long prId, String title, String author,
                                String authorId, String sourceBranch, String destBranch, String sha,
@@ -170,16 +170,27 @@ public class ReviewProjection {
     private void upsertHeader(String reviewId, RepoRef repo, long prId, String title, String author,
                               String authorId, String sourceBranch, String destBranch, String sha,
                               String htmlUrl, String providerType, String status, int stage, int claimRound) {
-        // A new run clears what the forge held for the previous head (ADR-047) and gets a fresh run_token (runTokenOf);
-        // a refresh keeps the row's token as it keeps its outcome.
-        boolean claimRun = claimRound != REFRESH;
-        String outcomeColumns = claimRun
-                ? "status = EXCLUDED.status, stage = EXCLUDED.stage, attempt = 1, "
-                        + "error_detail = NULL, answering = FALSE, retry_at = NULL, "
-                        + "posted_verdict = NULL, posted_review_ref = NULL, posted_review_url = NULL, "
-                        + "run_token = EXCLUDED.run_token,"
-                        + (claimRound > NO_ROUND ? " run_round = EXCLUDED.run_round," : "")
-                : "";
+        // A new run clears what the forge held for the previous head (ADR-047) and gets a fresh run_token (runTokenOf).
+        // A refresh can describe an older commit. Keep the commit and token together for posting retries.
+        String outcomeColumns;
+        if (claimRound == REFRESH) {
+            outcomeColumns = "commit_sha = COALESCE(review_status.commit_sha, EXCLUDED.commit_sha),";
+        } else if (claimRound == NO_ROUND && "observed".equals(status)) {
+            // Check ownership on the locked row. Rotating a run's token would retire its saved post (V201).
+            // claimRepository inserts a received placeholder before the first observation.
+            String unowned = "review_status.status = 'observed' OR (review_status.status = 'received' "
+                    + "AND review_status.run_token IS NULL AND review_status.run_round IS NULL)";
+            outcomeColumns = """
+                    commit_sha = CASE WHEN %1$s THEN EXCLUDED.commit_sha ELSE review_status.commit_sha END,
+                    status = CASE WHEN %1$s THEN EXCLUDED.status ELSE review_status.status END,
+                    """.formatted(unowned);
+        } else {
+            outcomeColumns = "commit_sha = EXCLUDED.commit_sha, status = EXCLUDED.status, stage = EXCLUDED.stage, attempt = 1, "
+                    + "error_detail = NULL, answering = FALSE, retry_at = NULL, "
+                    + "posted_verdict = NULL, posted_review_ref = NULL, posted_review_url = NULL, "
+                    + "run_token = EXCLUDED.run_token,"
+                    + (claimRound > NO_ROUND ? " run_round = EXCLUDED.run_round," : "");
+        }
         String sql = """
                 INSERT INTO review_status (review_id, workspace, slug, pr_id, title, author, author_id,
                         source_branch, dest_branch, commit_sha, html_url, provider_type, status, stage,
@@ -188,7 +199,7 @@ public class ReviewProjection {
                 ON CONFLICT (review_id) DO UPDATE SET
                         title = EXCLUDED.title, author = EXCLUDED.author, author_id = EXCLUDED.author_id,
                         source_branch = EXCLUDED.source_branch, dest_branch = EXCLUDED.dest_branch,
-                        commit_sha = EXCLUDED.commit_sha, html_url = EXCLUDED.html_url,
+                        html_url = EXCLUDED.html_url,
                         provider_type = EXCLUDED.provider_type,
                         %s updated_at = now() %s
                 """.formatted(NEW_RUN_TOKEN, outcomeColumns, claimRound > NO_ROUND ? ONCE_PER_ROUND : "");
@@ -221,54 +232,20 @@ public class ReviewProjection {
         broadcast(reviewId);
     }
 
-    /**
-     * The aggregate's terminal failure, projected without coarsening a status the saga already made
-     * more specific.
-     *
-     * <p>A spend cap's refusal reaches its end state through the same {@code RecordFailure} every
-     * other terminal failure uses: the aggregate has ONE terminal-failure event, and a second one
-     * would change the wire contract for a distinction only the read model draws. So {@code refused}
-     * is a refinement of {@code ReviewFailedTerminally}, and projecting that event unconditionally
-     * relabelled the refusal {@code failed} one Kafka round trip after {@code ResultSaga.refuse}
-     * wrote it — invisibly, since the note stayed right while the badge, the reviews list and the
-     * REVIEW_FAILED attention row all read the status.
-     */
-    public void projectTerminalFailure(String reviewId) {
-        update("""
-                UPDATE review_status SET status = 'failed', updated_at = now()
-                 WHERE review_id = ? AND lower(status) <> 'refused'
-                """, ps -> ps.setString(1, reviewId));
-        broadcast(reviewId);
+    private ReviewRunUpdates runs() {
+        return new ReviewRunUpdates(this);
     }
 
-    /**
-     * The saga's terminal failure, under the same guard — status, stage, note and the provider/worker
-     * error in ONE statement.
-     *
-     * <p>{@code ResultSaga.onReviewFailed} is the OTHER writer of a terminal status, and it wrote
-     * straight through {@code updateStatus} with no precondition. {@code ReviewFailed} is also the one
-     * result the saga does not wrap in its stale-run guard, so the aggregate already being terminal did
-     * not stop it either: a replayed failure (cs.results is at-least-once, and DLQ replay is deliberate)
-     * relabelled a refusal, overwrote the note that explains it, and populated {@code error_detail} —
-     * the field ADR-025 leaves unset for a policy decision precisely so the detail page does not show an
-     * infrastructure fault.
-     *
-     * <p>One statement rather than three, so the guard cannot hold for the badge while the note and the
-     * error are overwritten regardless, and so the broadcast carries a row that agrees with itself.
-     */
+    public void projectCancellation(String reviewId, long sequence) {
+        runs().projectCancellation(reviewId, sequence);
+    }
+
+    public void projectTerminalFailure(String reviewId, String commit, long sequence) {
+        runs().projectTerminalFailure(reviewId, commit, sequence);
+    }
+
     public void projectTerminalFailure(String reviewId, int stage, String note, String error) {
-        String storedError = encryptedError(error, reviewId);
-        update("""
-                UPDATE review_status
-                   SET status = 'failed', stage = ?, note = ?, error_detail = ?, updated_at = now()
-                 WHERE review_id = ? AND lower(status) <> 'refused'
-                """, ps -> {
-            ps.setInt(1, stage);
-            ps.setString(2, note);
-            ps.setString(3, storedError);
-            ps.setString(4, reviewId);
-        });
-        broadcast(reviewId);
+        runs().projectTerminalFailure(reviewId, stage, note, error);
     }
 
     public void updateStatus(String reviewId, String status, int stage) {
@@ -278,6 +255,15 @@ public class ReviewProjection {
             ps.setString(3, reviewId);
         });
         broadcast(reviewId);
+    }
+
+    public void projectSuperseded(String reviewId, String commit, long sequence) {
+        runs().projectSuperseded(reviewId, commit, sequence);
+    }
+
+    public void projectCompletion(String reviewId, dev.codespire.contract.event.DomainEvent.ReviewCompleted event,
+                                  long sequence) {
+        runs().projectCompletion(reviewId, event, sequence);
     }
 
     public void updateStage(String reviewId, int stage) {
@@ -392,7 +378,7 @@ public class ReviewProjection {
     }
 
     /** Encrypt-at-rest with the review as AAD, truncated to the column; blank and null store as NULL. */
-    private String encryptedError(String error, String reviewId) {
+    String encryptedError(String error, String reviewId) {
         if (error == null || error.isBlank()) {
             return null;
         }
@@ -400,61 +386,47 @@ public class ReviewProjection {
         return encryption.encryptString(stripped.substring(0, Math.min(stripped.length(), 4000)), reviewId);
     }
 
-    /** The current attempt (pipeline run) count for a review; 1 when unknown (C8 retry budget). */
     public int currentAttempt(String reviewId) {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("SELECT attempt FROM review_status WHERE review_id = ?")) {
-            ps.setString(1, reviewId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getInt("attempt") : 1;
-            }
-        } catch (SQLException e) {
-            LOG.warnf(e, "currentAttempt read failed for %s", reviewId);
-            return 1;
+        return runs().currentAttempt(reviewId);
+    }
+
+    public void retryPipeline(String reviewId, int attempt, String note) {
+        runs().retryPipeline(reviewId, attempt, note);
+    }
+
+    public void scheduleRetry(String reviewId, int attempt, String note, Instant dueAt) {
+        runs().scheduleRetry(reviewId, attempt, note, dueAt);
+    }
+
+    public record RetryClaim(String reviewId, String commit, String token, String postState, Timestamp lease,
+                             int revision, int round) {
+        public RetryClaim(String reviewId, String commit, String token, String postState, Timestamp lease, int revision) {
+            this(reviewId, commit, token, postState, lease, revision, 0);
+        }
+
+        public RetryClaim(String reviewId, String commit, String token, String postState, Timestamp lease) {
+            this(reviewId, commit, token, postState, lease, 0);
         }
     }
 
-    /** Bump the attempt counter and put the review back into REVIEWING at the diff step for a retry. */
-    public void retryPipeline(String reviewId, int attempt, String note) {
-        update("""
-                UPDATE review_status SET attempt = ?, status = 'reviewing', stage = ?, note = ?, updated_at = now()
-                WHERE review_id = ?
-                """, ps -> {
-            ps.setInt(1, attempt);
-            ps.setInt(2, STAGE_DIFF);
-            ps.setString(3, note);
-            ps.setString(4, reviewId);
-        });
-        broadcast(reviewId);
+    public void pace(dev.codespire.contract.event.IntegrationEvent.PostProgress progress) {
+        runs().pace(progress);
     }
 
-    /**
-     * Schedule the next attempt instead of dispatching it now: bumps the attempt counter, keeps the row
-     * in {@code reviewing} (the run IS still in flight, just waiting) and records when it comes due.
-     */
-    public void scheduleRetry(String reviewId, int attempt, String note, Instant dueAt) {
-        // Guarded like projectTerminalFailure, and for the worse half of the same defect: a replayed
-        // RETRYABLE failure would drag a refused review back to 'reviewing' with a fresh due time, and
-        // the sweeper would then re-run the pipeline and spend again on a review policy already refused.
-        // refuse() clears retry_at for exactly that reason; this is the second defence, on the write.
-        update("""
-                UPDATE review_status
-                   SET attempt = ?, status = 'reviewing', stage = ?, note = ?, retry_at = ?, updated_at = now()
-                 WHERE review_id = ? AND lower(status) <> 'refused'
-                """, ps -> {
-            ps.setInt(1, attempt);
-            ps.setInt(2, STAGE_DIFF);
-            ps.setString(3, note);
-            ps.setTimestamp(4, Timestamp.from(dueAt));
-            ps.setString(5, reviewId);
-        });
-        broadcast(reviewId);
+    public List<String> claimDueRetries(Instant now) {
+        return claimRuns(now).stream().map(RetryClaim::reviewId).toList();
     }
 
-    /** Cancel a scheduled retry — the run reached a terminal state before it came due. */
+    public List<RetryClaim> claimRuns(Instant now) {
+        return runs().claimRuns(now);
+    }
+
     public void clearScheduledRetry(String reviewId) {
-        update("UPDATE review_status SET retry_at = NULL WHERE review_id = ? AND retry_at IS NOT NULL",
-                ps -> ps.setString(1, reviewId));
+        runs().clearScheduledRetry(reviewId);
+    }
+
+    public void rescheduleRetry(RetryClaim run, Instant dueAt) {
+        runs().rescheduleRetry(run, dueAt);
     }
 
     /** Record the generated review's findings against the row. Usage/cost live on the ledger
@@ -1282,7 +1254,7 @@ public class ReviewProjection {
     /**
      * The archiving transaction itself.
      *
-     * <p>Clears {@code retry_at} because {@link DueRetries#claim} sweeps every five seconds and would
+     * <p>Clears {@code retry_at} because {@link #claimRuns} sweeps every five seconds and would
      * otherwise resurrect the review minutes later, and {@code answering} so an archived review does
      * not display a responding pill forever.
      *
@@ -2102,6 +2074,11 @@ public class ReviewProjection {
 
     // ---- broadcast ---------------------------------------------------------
 
+    /** Posting owns its status synchronously. A late domain event only refreshes observers. */
+    public void postingChanged(String reviewId) {
+        broadcast(reviewId);
+    }
+
     public void broadcast(String reviewId) {
         // Every review write funnels through here, so it is the one place the attention panel needs
         // to learn that a review's status changed — a failure appearing, or a stall resolving. The
@@ -2138,7 +2115,7 @@ public class ReviewProjection {
                              String note, String errorDetail, int attempt, Instant createdAt,
                              Instant updatedAt, String prState, Instant archivedAt,
                              boolean degraded, String postedVerdict, String postedReviewRef, String postedReviewUrl,
-                             Integer runRound) {
+                             String postState, String token, Integer runRound, int revision) {
         private ReviewSummary toSummary(LedgerSummary ledger, OpenFindingCounts openCounts, UntypedSummary read) {
             return new ReviewSummary(id, workspace, slug, slug, pr, title, author, authorId, branch, base, sha,
                     htmlUrl, providerType, status, stage, openCounts.open(), openCounts.openBlockers(),
@@ -2307,7 +2284,8 @@ public class ReviewProjection {
                 rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("updated_at").toInstant(),
                 rs.getString("pr_state"), instantOrNull(rs.getTimestamp("archived_at")),
                 rs.getBoolean("degraded"), rs.getString("posted_verdict"), rs.getString("posted_review_ref"),
-                rs.getString("posted_review_url"), rs.getObject("run_round", Integer.class));
+                rs.getString("posted_review_url"), rs.getString("post_state"), rs.getString("run_token"),
+                rs.getObject("run_round", Integer.class), rs.getInt("post_revision"));
     }
 
     /** NULL means live, so it must stay null — {@code getTimestamp} yields null and only the
@@ -2335,10 +2313,20 @@ public class ReviewProjection {
                                BlockingRule rule, boolean waitsOnConflict) {
     }
 
+    @Inject dev.codespire.orchestrator.pipeline.PostPendingStore posts;
+
     private ReviewDetail toDetail(ReviewRow r, DetailParts parts) {
         // Same reconciled-open figures the list row shows (openCounts) — the header badge must
         // agree with the list instead of quoting this run's raw (possibly stale) outcome.
         OpenFindingCounts openCounts = openCounts(r);
+        PostingRetry.Binding retry = null;
+        String unavailable = null;
+        if ("failed".equals(r.status) && "failed".equals(r.postState) && r.archivedAt == null
+                && "OPEN".equals(r.prState) && r.runRound != null && r.runRound > 0 && r.token != null) {
+            retry = new PostingRetry.Binding(r.id, r.sha, r.token, r.revision);
+            unavailable = posts.unavailableReason(retry);
+            if (unavailable != null) retry = null;
+        }
         return new ReviewDetail(r.id, r.workspace, r.slug, r.slug, r.pr, r.title, r.author, r.authorId,
                 r.branch, r.base, r.sha, r.htmlUrl, r.providerType, r.status, r.answering, r.stage, r.findings,
                 blockerCount(r), openCounts.open(), openCounts.openBlockers(), r.updatedAt, r.attempt,
@@ -2347,7 +2335,7 @@ public class ReviewProjection {
                 parts.events(), r.prState, r.archivedAt, r.degraded, verdictSlug(r.postedVerdict), reviewUrl(r),
                 openCounts.blocking(parts.rule()), parts.rule().level().name(),
                 restarts.viewOf(r.id, restartSettings.orDefault().maximum()).orElse(null), deferredFindings.viewsOf(r.id),
-                parts.waitsOnConflict(), r.runRound());
+                parts.waitsOnConflict(), retry, unavailable, r.runRound());
     }
 
     /** Decrypt the stored error detail (AAD = reviewId); tolerate a legacy plaintext value. */
@@ -2521,11 +2509,11 @@ public class ReviewProjection {
     // ---- jdbc helper -------------------------------------------------------
 
     @FunctionalInterface
-    private interface Binder {
+    interface Binder {
         void bind(PreparedStatement ps) throws SQLException;
     }
 
-    private void update(String sql, Binder binder) {
+    void update(String sql, Binder binder) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
             binder.bind(ps);
             ps.executeUpdate();

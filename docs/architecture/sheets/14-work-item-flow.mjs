@@ -64,6 +64,7 @@ export default {
       'Take over: an operator can stop the factory on an item at any time. Publication is revoked before the compute stops.',
     ] },
     { h: 'How the steps are driven', p: [
+      'V203 sends `work_item_changed` for active reviews when review status, checks or the saved post change. The dashboard reloads detail for the current head to show the wait reason and deadline. The list uses the last workflow event.',
       'Most arrows that leave the orchestrator on this sheet start from a timer, not from a message. A timer reads the work-item tables every 5 seconds and moves each row to its next state. Effects on the tracker (comments, labels) go through an outbox table, so they survive a restart.',
     ] },
     { h: 'What can go another way', items: [

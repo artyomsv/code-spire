@@ -5438,11 +5438,11 @@ If you come from an older version, follow the sections above too.
 
 If you come from an older version, follow the sections above too.
 
-- **There is no migration and no new setting.** Update the orchestrator first, then the review worker. The gateway and the run worker have no change that needs an order.
-- **It is better to let running reviews end before the update.** A message of v0.9.1 does not name its round, so it is taken as the current one.
+- **Review posting adds orchestrator migrations V201 through V204 and review worker migration V7.** No new setting is needed. Drain old review traffic and update all orchestrators before enabling the new review workers. The gateway and the run worker have no change that needs an order.
+- **Let running reviews end before the update.** A message of v0.9.1 does not name its round, so it is taken as the current one.
 - **Scripts that read `GET /api/work-items` or the search:** `events`, `people` and `operators` of a row are empty now, and `land`, `pullRequest`, `refusalDecision` and `pushes` are null. Read them from the item itself.
 - **Reload an open dashboard once.** A browser that kept the page before this update can need it too.
-- **To go back to v0.9.1,** let running reviews end, then update the review worker first and the orchestrator after it. No setting and no query is needed. This comes from reading the code and was not tried.
+- **To go back to v0.9.1,** let running reviews end, then update the review worker first and the orchestrator after it. The older services do not know the new posting migrations. Rollback with these migrations has not been verified.
 
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 
@@ -5595,6 +5595,41 @@ workflow warning for unknown usage remains visible even when a subscription pric
 Run history on the detail page links each run ID and shows its kind and individual price using the
 Runs display rules. It includes earlier attempts while the Build step keeps its current dispatches.
 A work-item notice refreshes the run rows and totals together from the same detail response.
+
+- **Review posting recovery (V201, 2026-12-24).** The saga saves the credential-free command before
+  dispatch, and tracks posting independently of the ciphertext. A terminal posting failure retains
+  the encrypted result. The scheduler claims the original run, checks the decrypted destination and
+  stops with an explanation if recovery is impossible. A same-head replacement retires its predecessor.
+  Historical failures stay stopped. Live verification remains pending.
+
+- **Native review recovery (review worker V7, 2026-12-24).** The worker checkpoints the intended
+  review before submission and reconciles uncertain writes against the forge. Missing threads used to
+  trigger a second copy of a finding. They now delay completion. The orchestrator commits thread
+  references, the review snapshot, the aggregate append and hold retirement in one transaction.
+  A delayed completion cannot finish the next run. Live verification remains pending.
+
+- **Paced GitHub reviews (V202, 2026-12-24).** Each request carries at most 50 anchor groups,
+  highest severity first. The worker saves the remaining parts and a one-minute deadline.
+  The scheduler resumes with current credentials after a restart. The round stays open until
+  every part settles, then records the primary verdict and all inline threads together.
+  Verification on a live pull request with more than 80 findings remains pending.
+
+- **Smaller retries after content refusals (2026-12-24).** Repeating the same review after a
+  content creation limit could exhaust every attempt. The worker now records a smaller plan
+  before reporting the refusal. The scheduler honors provider delays beyond the backoff cap
+  and retains the deadline when automatic retries stop. The cause and exact threshold of the
+  refusals on artyomsv/code-spire#720 remain unverified.
+
+- **Review posting on work items (V203, 2026-12-24).** The Review step distinguishes a pause
+  between parts, a content creation limit and a retry after another error. A changed deadline
+  refreshes the page even when the workflow revision stays the same. Failed posts report whether
+  the saved review is readable and hide the internal minimum retry time.
+
+- **Manual posting recovery (2026-12-24).** Administrators can retry a failed post from the
+  review page. The failure revision fences concurrent clicks. The original round retains
+  accepted parts, reduced submissions and provider waits, including after harness reviews.
+  A missing or unreadable saved post explains why recovery is unavailable. Re-run still
+  starts a new paid review. Live large-review and recovery evidence remains pending.
 
 ### 2026-12-24 — Java failures in long CI logs
 
@@ -6051,16 +6086,22 @@ taken as before, so the protection starts when both are new and the messages of 
 This is the path that was left in the review worker (artyomsv/code-spire#783). The orchestrator removed the claims of a commit once, and a command
 of the older round could claim again after that. Now a round that starts afresh on a commit has claims of its own: `GenerateReview`,
 `MergeFindings` and `PostComments` name the round (`claimRound`, folded by the aggregate from the triggers), and the worker keeps the claims under
-the commit and that round (`ClaimSpace`). A push back to a commit still finds the answer that was paid for. The removal stays, for a worker of
+the commit and that round (`ClaimSpace`). A native review with a run token keeps its receipts by that token (V7). A push back to a commit still finds the answer that was paid for. The removal stays, for a worker of
 an older version. A post of an older round that is sent again after a newer one posted writes nothing (`PostingRound`). The token and the claim
 round are read before a result is applied. A token that cannot be read stops the post; before, it went out with no token and counted as the
 current round's. Such a result is in the dead-letter queue: restore the database connection and replay it there.
 
-**Upgrading.** No setting and no migration. Roll the review worker first, then the orchestrator: only a new orchestrator gives a round its own
-claims (`ReviewRequested.ownClaims`), and a new worker understands them. A round that was requested before the upgrade keeps the shared claims,
-so its paid answer is found. When both roll at the same time, a round that the old worker starts for the new orchestrator can pay once more
-or repeat a comment. Roll both back together: an old orchestrator names no round, and a new worker then takes its Re-run of a commit that a
-later round posted on for an older one, and posts nothing.
+**Upgrading.** No setting and no migration. Use the order of the next section: drain, all orchestrators, then the review worker. A round that was
+requested before the upgrade keeps the shared claims (`ReviewRequested.ownClaims`), so its paid answer is found. An old worker ignores the round:
+without the drain, a round that it starts for a new orchestrator can pay once more. Roll both back together: an old orchestrator names no round,
+and a new worker then takes its Re-run of a commit that a later round posted on for an older one, and posts nothing.
+
+## Recovery after an interrupted review post (2026-12-29)
+
+The scheduler keeps a lease until the worker result arrives. Terminal failure and the round transition
+commit together. V204 preserves the original outcome note across retries. Workers reconcile interrupted
+writes against the saved plan, respect read and write throttles, and recognize earlier posting receipts.
+Drain old traffic and upgrade all orchestrators before enabling multipart workers.
 
 ## The browser asks for the dashboard page again (2026-12-29)
 

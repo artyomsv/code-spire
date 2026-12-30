@@ -1,16 +1,13 @@
 package dev.codespire.scm.github;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import dev.codespire.contract.port.CommentSink;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.port.ThreadSource;
 import dev.codespire.contract.scm.Author;
 import dev.codespire.contract.scm.CommentKind;
 import dev.codespire.contract.scm.CommentRef;
 import dev.codespire.contract.scm.InlineAnchor;
-import dev.codespire.contract.scm.PostedReview;
 import dev.codespire.contract.scm.RepoRef;
-import dev.codespire.contract.scm.ReviewSubmission;
 import dev.codespire.contract.scm.Side;
 import dev.codespire.contract.scm.ThreadMessage;
 import dev.codespire.contract.scm.ThreadRef;
@@ -32,8 +29,7 @@ import java.util.Optional;
  * LEFT = OLD). {@link ThreadRef} carries the review-comment id — replies POST to
  * {@code .../comments/{id}/replies}.
  */
-public class GitHubCommentSink implements CommentSink, ThreadSource {
-
+public class GitHubCommentSink extends GitHubNativeReviews implements ThreadSource {
     /** A GitHub login: letters, digits and single inner hyphens, as GitHubIngress reads a mention. */
     private static final java.util.regex.Pattern LOGIN =
             java.util.regex.Pattern.compile("[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?");
@@ -47,8 +43,6 @@ public class GitHubCommentSink implements CommentSink, ThreadSource {
     public static final String REVIEW_REF_PREFIX = "review:";
 
     private final GitHubClient client;
-    private final GitHubBotLogin login;
-    private final GitHubReviewApi reviews;
     private final GitHubLabelApi labels;
     private final GitHubThreadResolver threads;
 
@@ -66,31 +60,10 @@ public class GitHubCommentSink implements CommentSink, ThreadSource {
      *                 fetch. Null falls back to that lookup.
      */
     public GitHubCommentSink(GitHubClient client, String botLogin) {
+        super(client, botLogin);
         this.client = client;
-        this.login = new GitHubBotLogin(client, botLogin);
-        this.reviews = new GitHubReviewApi(client);
         this.labels = new GitHubLabelApi(client);
         this.threads = new GitHubThreadResolver(client);
-    }
-
-    @Override
-    public Optional<PostedReview> findReview(RepoRef repo, long prId, String headCommit, ReviewSubmission review) {
-        return reviews.find(repo, prId, headCommit, review, login.toFindReviews());
-    }
-
-    @Override
-    public Optional<PostedReview> postReview(RepoRef repo, long prId, String headCommit, ReviewSubmission review) {
-        return Optional.of(reviews.post(repo, prId, headCommit, review));
-    }
-
-    @Override
-    public void updateReviewBody(RepoRef repo, long prId, String reviewRef, String bodyMd) {
-        reviews.updateBody(repo, prId, reviewRef, bodyMd);
-    }
-
-    @Override
-    public Optional<String> dismissOwnChangesRequested(RepoRef repo, long prId, String message) {
-        return reviews.dismissChangesRequested(repo, prId, login.orEmpty(), message);
     }
 
     @Override

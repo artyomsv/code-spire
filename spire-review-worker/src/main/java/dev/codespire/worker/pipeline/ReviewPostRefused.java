@@ -16,13 +16,22 @@ final class ReviewPostRefused extends RuntimeException {
 
     ReviewPostRefused(RuntimeException refusal) {
         super(refusal.getMessage(), refusal);
-        this.retryAfterSeconds = HttpRateLimit.until(refusal).map(ReviewPostRefused::secondsTo)
-                .orElseGet(() -> WorkerFailures.unwrap(refusal) instanceof ScmApiException api ? api.retryAfterSeconds() : null);
+        this.retryAfterSeconds = delay(refusal);
+    }
+
+    static Integer delay(Throwable failure) {
+        Integer transport = HttpRateLimit.until(failure).map(ReviewPostRefused::secondsTo).orElse(null);
+        for (Throwable t = failure; t != null && t.getCause() != t; t = t.getCause()) {
+            if (t instanceof ScmApiException api && api.isRateLimited() && api.retryAfterSeconds() != null) {
+                return transport == null ? api.retryAfterSeconds() : Math.max(transport, api.retryAfterSeconds());
+            }
+        }
+        return transport;
     }
 
     /** Rounded up; a time that has passed is no wait. */
     private static Integer secondsTo(Instant until) {
-        return (int) Math.clamp(Duration.between(Instant.now(), until).toSeconds() + 1, 0L, Integer.MAX_VALUE);
+        return (int) Math.clamp(Duration.between(Instant.now(), until).plusNanos(999_999_999).toSeconds(), 0L, Integer.MAX_VALUE);
     }
 
     /** How long the forge asked to wait: a number of seconds, a date, or the reset of a spent window. Null when unknown. */

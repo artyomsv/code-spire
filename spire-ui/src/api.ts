@@ -2,6 +2,11 @@ import type { WorkItemSummary } from './components/work-items/workItemTypes';
 import type { ChipFilter, ReviewChecksState, ReviewPageParams, ReviewRepository } from './reviewListTypes';
 import type { PayerModels, SeatCost } from './reviewPayers';
 import { apiFetch } from './auth';
+import { errorMessage, throwResponse } from './apiError';
+import { reviewPath, type PostingRetry } from './postingApi';
+
+export { throwResponse } from './apiError';
+export { retryPosting, type PostingRetry } from './postingApi';
 import { workReason } from './components/work-items/workReasons';
 import type { WorkItemDetail } from './components/work-items/workItemDetailTypes';
 import type { SeverityCounts } from './severityCounts';
@@ -297,6 +302,8 @@ export interface ReviewDetail
   // openBlockers at BLOCKER, which is also the level of a review with no known repository.
   openBlocking: number;
   blockApprovalAt: BlockApprovalAt;
+  postingRetry?: PostingRetry | null;
+  postingUnavailable?: string | null;
   attempt: number; // pipeline run count (1 = first run; bumped by each bounded auto-retry)
   stages: StageState[]; // length 6, aligns to the 6 pipeline steps
   timings: string[]; // length 6, e.g. "0.8s" or ""
@@ -369,9 +376,6 @@ export async function fetchReviewDetail(
   if (!res.ok) throw new Error(`Failed to load review (${res.status})`);
   return res.json();
 }
-
-const reviewPath = (workspace: string, slug: string, pr: string | number) =>
-  `/api/reviews/${encodeURIComponent(workspace)}/${encodeURIComponent(slug)}/${encodeURIComponent(String(pr))}`;
 
 /**
  * Archive a review: it leaves the live list and its pull request is retired, but nothing is
@@ -524,31 +528,6 @@ export interface ProviderInput {
   authors?: string[];
   conversationLevel?: string; // omit/'' = inherit the global default
   role?: ProviderRole; // sent on create; on edit the stored role, never another — a change is a 409
-}
-
-/**
- * Build a concise error message from a failed response. An app error body (plain
- * text / JSON — e.g. "Repository must be owner/repo") is surfaced as-is; an HTML body
- * (a Quarkus dev-error page, a 502 from a down service, a proxy page) is NOT a
- * user-facing message, so it collapses to the fallback + status instead of dumping a
- * wall of markup into the UI.
- */
-async function errorMessage(res: Response, fallback: string): Promise<string> {
-  const withStatus = `${fallback} (${res.status})`;
-  try {
-    const contentType = res.headers.get('content-type') ?? '';
-    const text = (await res.text()).trim();
-    if (!text) return withStatus;
-    if (contentType.includes('text/html') || text.startsWith('<')) return withStatus;
-    return text.length > 300 ? `${text.slice(0, 300)}…` : text;
-  } catch {
-    return withStatus;
-  }
-}
-
-/** Read the response body and throw a concise error (HTML pages collapse to status). */
-export async function throwResponse(res: Response, fallback: string): Promise<never> {
-  throw new Error(await errorMessage(res, fallback));
 }
 
 /** The configured provider accounts. */

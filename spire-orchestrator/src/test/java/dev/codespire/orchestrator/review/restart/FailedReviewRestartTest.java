@@ -43,6 +43,15 @@ class FailedReviewRestartTest extends RestartFakes {
     }
 
     @Test
+    void oldPostRestartEndsBeforeClearingAnyClaims() {
+        state = state.withFailurePhase("post-comments");
+        resume();
+        assertEquals(EndReason.MOVED_ON, store.reason);
+        assertTrue(cleared.isEmpty());
+        assertTrue(fetches.isEmpty());
+    }
+
+    @Test
     void theFailedHeadIsReviewedAgainInANewRound() {
         untrusted = true;
         resume();

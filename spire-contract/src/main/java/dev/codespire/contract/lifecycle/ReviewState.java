@@ -31,6 +31,7 @@ public record ReviewState(String reviewId,
                           int round,
                           String cancelReason,
                           String runTrigger,
+                          String failurePhase,
                           Map<String, Integer> claimRounds) {
 
     public enum Status { IDLE, REVIEWING, COMPLETED, FAILED, CANCELLED }
@@ -38,12 +39,12 @@ public record ReviewState(String reviewId,
     public record ThreadState(String status, String lastCommentId) {
     }
 
-    /** Callers from before the claim rounds were folded: no round started afresh. */
+    /** Callers from before the failed phase and the claim rounds were folded: no round started afresh. */
     public ReviewState(String reviewId, RepoRef repo, long prId, Status status, String currentCommit,
                        Set<String> reviewedCommits, String summaryCommentId, Map<String, ThreadState> threads,
                        Set<String> raisedFindingComments, int round, String cancelReason, String runTrigger) {
         this(reviewId, repo, prId, status, currentCommit, reviewedCommits, summaryCommentId, threads,
-                raisedFindingComments, round, cancelReason, runTrigger, Map.of());
+                raisedFindingComments, round, cancelReason, runTrigger, null, Map.of());
     }
 
     /** Callers from before the run's trigger was folded. */
@@ -77,19 +78,25 @@ public record ReviewState(String reviewId,
     /** The same state one run later: a {@code ReviewRequested} was folded. */
     public ReviewState nextRound() {
         return new ReviewState(reviewId, repo, prId, status, currentCommit, reviewedCommits, summaryCommentId, threads,
-                raisedFindingComments, round + 1, cancelReason, runTrigger, claimRounds);
+                raisedFindingComments, round + 1, cancelReason, runTrigger, failurePhase, claimRounds);
     }
 
     /** The same state with the trigger of the run that just started. */
     public ReviewState withRunTrigger(String trigger) {
         return new ReviewState(reviewId, repo, prId, status, currentCommit, reviewedCommits, summaryCommentId, threads,
-                raisedFindingComments, round, cancelReason, trigger, claimRounds);
+                raisedFindingComments, round, cancelReason, trigger, failurePhase, claimRounds);
     }
 
     /** The same state with the reason of the cancel that ended the current run, or null for none. */
     public ReviewState withCancelReason(String reason) {
         return new ReviewState(reviewId, repo, prId, status, currentCommit, reviewedCommits, summaryCommentId, threads,
-                raisedFindingComments, round, reason, runTrigger, claimRounds);
+                raisedFindingComments, round, reason, runTrigger, failurePhase, claimRounds);
+    }
+
+    /** The same state with the phase in which the current run failed. */
+    public ReviewState withFailurePhase(String phase) {
+        return new ReviewState(reviewId, repo, prId, status, currentCommit, reviewedCommits, summaryCommentId, threads,
+                raisedFindingComments, round, cancelReason, runTrigger, phase, claimRounds);
     }
 
     /** The same state in which the current round started afresh on {@code commit}. */
@@ -108,7 +115,7 @@ public record ReviewState(String reviewId,
 
     private ReviewState withClaimRounds(Map<String, Integer> replacement) {
         return new ReviewState(reviewId, repo, prId, status, currentCommit, reviewedCommits, summaryCommentId, threads,
-                raisedFindingComments, round, cancelReason, runTrigger, Map.copyOf(replacement));
+                raisedFindingComments, round, cancelReason, runTrigger, failurePhase, Map.copyOf(replacement));
     }
 
     /**

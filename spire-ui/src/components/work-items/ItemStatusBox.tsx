@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Check, CircleSlash, Clock3, UserRound, X } from 'lucide-react';
 import type { WorkItemDetail } from '../../api';
+import AttentionBox, { type Appearance } from '../AttentionBox';
 import WorkItemCost from './WorkItemCost';
 import { standingTitle } from './standingWords';
 import { itemReason, journeyCells } from './workJourney';
@@ -8,7 +9,14 @@ import { queueHint, queuePlace, queueText } from './workQueue';
 import { stepState } from './stepWords';
 import { useItemReview } from './useItemReview';
 
-const ICONS = new Map([['editing', Clock3], ['missing', UserRound], ['failed', X], ['stopped', CircleSlash], ['done', Check]]);
+const APPEARANCES = new Map<string, Appearance>([
+  ['editing', { tone: 'progress', icon: Clock3 }],
+  ['missing', { tone: 'attention', icon: UserRound }],
+  ['failed', { tone: 'failed', icon: X }],
+  ['stopped', { tone: 'neutral', icon: CircleSlash }],
+  ['done', { tone: 'done', icon: Check }],
+]);
+const UNKNOWN: Appearance = { tone: 'neutral', icon: Clock3 };
 
 /** What the review waits for. A read that is older than the last push says nothing about the commit that waits now. */
 function ChecksWait({ item }: { item: WorkItemDetail }) {
@@ -24,7 +32,12 @@ function ChecksWait({ item }: { item: WorkItemDetail }) {
 function CurrentReason({ item, isWaitingForChecks }: { item: WorkItemDetail; isWaitingForChecks: boolean }) {
   const place = queuePlace(item);
   if (place) return <><p>{queueText(place)}</p><p>{queueHint(place)}</p></>;
-  if (!isWaitingForChecks) return <p>{itemReason(item)}</p>;
+  if (!isWaitingForChecks) return <p className="work-reason">
+    {itemReason(item)}
+    {item.postNextAttemptAt && <> Next posting attempt at <time dateTime={item.postNextAttemptAt}>
+      {new Date(item.postNextAttemptAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'long' })}
+    </time>.</>}
+  </p>;
   return <ChecksWait item={item} />;
 }
 
@@ -51,19 +64,14 @@ export default function ItemStatusBox({ item, actions }: Props) {
   // Read whichever step is open: this box must not change its words when a person opens another step.
   const { own } = useItemReview(item, { isEnabled: isReviewing });
   const reviewStatus = isReviewing ? own?.status : undefined;
-  const Icon = ICONS.get(state) ?? Clock3;
-  return <section className={`status-box ${state}`} aria-label="Where it stands">
-    <div className="status-line">
-      <Icon className="status-icon" size={16} aria-hidden="true" />
-      <div className="status-words">
-        <strong>{standingTitle(item, reviewStatus)}</strong>
-        <CurrentReason item={item} isWaitingForChecks={reviewStatus === 'waiting_for_checks'} />
-      </div>
-      <div className="status-numbers">
-        <p className="status-number"><b><WorkItemCost item={item} isShort /></b> <span>total cost</span></p>
-        <Repairs item={item} />
-      </div>
-    </div>
+  // One box for every state: another element for "needs you" would remount the actions and lose what a person typed.
+  return <AttentionBox label="Where it stands" appearance={APPEARANCES.get(state) ?? UNKNOWN}
+    title={standingTitle(item, reviewStatus)}
+    summary={<CurrentReason item={item} isWaitingForChecks={reviewStatus === 'waiting_for_checks'} />}
+    aside={<>
+      <p className="status-number"><b><WorkItemCost item={item} isShort /></b> <span>total cost</span></p>
+      <Repairs item={item} />
+    </>}>
     <div className="status-actions">{actions}</div>
-  </section>;
+  </AttentionBox>;
 }

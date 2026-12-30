@@ -77,19 +77,22 @@ final class UncertainPostFixture {
         return assertInstanceOf(CommentsPosted.class, emitted.getLast());
     }
 
-    /** What each finished slot of the review holds. */
-    Map<String, String> marks() {
-        return idempotency.postedFor(REVIEW_ID, COMMIT);
+    ReviewPart part() {
+        return new ReviewPart(new ObjectMapper(), idempotency.parts(),
+                new ReviewPartStore.Key(REVIEW_ID, COMMIT, "run-2", 1));
     }
 
-    /** The finding's slot is claimed but not finished, as after a crash. */
+    /** Restore the point after acceptance but before the thread or result was saved. */
     void forgetTheThread() {
-        idempotency.markPosted(REVIEW_ID, COMMIT, KEY_A2, null);
-    }
-
-    /** The review was posted by a worker from before the slot. */
-    void forgetTheForm() {
-        idempotency.markPosted(REVIEW_ID, COMMIT, ReviewForm.KEY, null);
+        ReviewPart part = part();
+        ReviewPart.Receipt receipt = part.receipt;
+        dev.codespire.contract.scm.PostedReview accepted = receipt.accepted;
+        receipt.accepted = new dev.codespire.contract.scm.PostedReview(accepted.reviewRef(), accepted.verdict(), Map.of());
+        receipt.threads.clear();
+        receipt.inline.clear();
+        receipt.result = null;
+        receipt.finished = false;
+        part.save();
     }
 
     /** The review was posted by a worker that sent every comment with it, however many. */

@@ -59,11 +59,9 @@ final class GitHubReviewApi {
         } catch (GitHubApiException e) {
             throw classify(e, review);
         }
-        String id = created.path("id").asText("");
-        if (id.isBlank()) {
-            throw new GitHubApiException(200, "POST", path, "2xx response carried no review id");
-        }
-        PostedReview bare = new PostedReview(id, review.verdict(), Map.of(), created.path("html_url").asText(null));
+        ReviewVerdict verdict = created.hasNonNull("state")
+                ? verdictOf(created.path("state").asText()) : review.verdict();
+        PostedReview bare = new PostedReview(requiredId(created), verdict, Map.of(), created.path("html_url").asText(null));
         return withThreads(reads(repo, prId), bare, review.comments());
     }
 
@@ -103,27 +101,69 @@ final class GitHubReviewApi {
         return e;
     }
 
-    /** The bot's latest review of {@code headCommit} whose body starts with the submission's first line. */
+    /** The bot's latest review of {@code headCommit} with the exact submission header. */
     Optional<PostedReview> find(RepoRef repo, long prId, String headCommit, ReviewSubmission review, String botLogin) {
         if (botLogin == null || botLogin.isBlank()) {
-            return Optional.empty();
+            throw new CommentSink.LookupIncomplete();
         }
-        String prefix = review.firstLine();
+        String header = review.firstLine();
         GitHubReviewReads reads = reads(repo, prId);
         JsonNode found = null;
         for (JsonNode row : reads.reviews()) {
+            if (!row.isObject() || !row.has("body")) throw new CommentSink.LookupIncomplete();
+            if (!matchesHeader(firstLine(row), header)) continue;
+            if (!row.hasNonNull("commit_id") || !row.path("user").hasNonNull("login")) {
+                throw new CommentSink.LookupIncomplete();
+            }
             if (botLogin.equals(row.path("user").path("login").asText(""))
-                    && headCommit.equals(row.path("commit_id").asText(""))
-                    && row.path("body").asText("").startsWith(prefix)) {
+                    && headCommit.equals(row.path("commit_id").asText(""))) {
                 found = row;
             }
         }
         if (found == null) {
             return Optional.empty();
         }
-        PostedReview bare = new PostedReview(found.path("id").asText(), verdictOf(found.path("state").asText("")),
+        if (!found.hasNonNull("state")) throw new CommentSink.LookupIncomplete();
+        PostedReview bare = new PostedReview(requiredId(found), verdictOf(found.path("state").asText("")),
                 Map.of(), found.path("html_url").asText(null));
         return Optional.of(withThreads(reads, bare, review.comments()));
+    }
+
+    private static boolean matchesHeader(String actual, String expected) {
+        String primary = " <!-- code-spire-part:1 -->";
+        return actual.equals(expected) || (expected.endsWith(primary)
+                && actual.equals(expected.substring(0, expected.length() - primary.length())));
+    }
+
+    private static String firstLine(JsonNode row) {
+        return row.path("body").asText("").lines().findFirst().orElse("");
+    }
+
+    static String requiredId(JsonNode row) {
+        String id = row.path("id").asText("");
+        if (id.isBlank()) throw new CommentSink.LookupIncomplete();
+        return id;
+    }
+
+    record InlineLookup(String head, InlineAnchor anchor, String marker, String bot) {}
+
+    Optional<String> findInline(RepoRef repo, long prId, InlineLookup lookup) {
+        String bot = lookup.bot();
+        if (bot == null || bot.isBlank()) throw new CommentSink.LookupIncomplete();
+        for (JsonNode row : reads(repo, prId).comments()) {
+            if (!row.hasNonNull("body")) throw new CommentSink.LookupIncomplete();
+            if (!lookup.marker().equals(firstLine(row))) continue;
+            if (!row.path("user").hasNonNull("login") || !row.hasNonNull("path")
+                    || !row.hasNonNull("side") || !(row.hasNonNull("original_commit_id") || row.hasNonNull("commit_id"))) {
+                throw new CommentSink.LookupIncomplete();
+            }
+            if (!row.hasNonNull("in_reply_to_id") && bot.equals(row.path("user").path("login").asText(""))
+                    && lookup.head().equals(row.path("original_commit_id").asText(row.path("commit_id").asText("")))
+                    && GitHubReviewReads.matches(row, lookup.anchor())) {
+                return Optional.of(requiredId(row));
+            }
+        }
+        return Optional.empty();
     }
 
     static ReviewVerdict verdictOf(String state) {
