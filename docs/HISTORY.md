@@ -6110,7 +6110,6 @@ no `Cache-Control`, so the browser could decide by itself how long to keep the p
 old release. `location /` now sends `no-cache`: the browser keeps its copy and asks first, and an unchanged file answers 304.
 `render.sh` checks the line, and `deploy/e2e.sh` checks the answer. A copy that was kept before the upgrade can need one last reload.
 
-<<<<<<< HEAD
 ## External ticket closure (2026-12-29)
 
 Work-source adapters now report a confirmed ticket state alongside the tracker's status text.
@@ -6141,7 +6140,7 @@ phase visible. A notice during the first read of **Past decisions** triggers a f
 read before the panel displays the result. Synthetic scan and dashboard fixtures cover
 invalid plans, plan takeover, expired plan decisions and stopped reviews with a pull
 request closed without merging. The deployment checks remain in [UNVERIFIED.md](UNVERIFIED.md).
-=======
+
 ## A decision is answered where its text is (2026-12-30)
 
 Three places opened one side panel for an open decision, also on the item page, where the plan was already on screen. The panel drew the
@@ -6159,4 +6158,3 @@ two ways: a dialog over the list, or the item page on that step. A window up to 
   itself. One that is replaced while a person reads it still asks for a separate review.
 
 An address with `?decide=1` on the item page opens the step that waits. No setting, no migration, and no change of the server.
->>>>>>> spire-base-6f78e3f78a68f662511d15144fade4c6b210200a

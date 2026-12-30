@@ -1,8 +1,5 @@
-<<<<<<< HEAD
 import { closedCells, externallyClosed } from './externalClosure';
-=======
 import { decisionPage, type NextAction } from './workNavigation';
->>>>>>> spire-base-6f78e3f78a68f662511d15144fade4c6b210200a
 import type { WorkItemDetail, WorkItemSummary } from '../../api';
 import { actorLabel } from '../actorsApi';
 import { queueHint, queuePlace } from './workQueue';

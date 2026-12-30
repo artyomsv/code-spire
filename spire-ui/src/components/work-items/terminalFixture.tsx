@@ -8,6 +8,7 @@ import { createQueryClient } from '../../queryClient';
 import { evidence, item, row } from '../../test/decisionPanelFixture';
 import { mockListReads } from '../../test/workItemsList';
 import { FakeSocket } from '../../test/fakeSocket';
+import { openWideWindow } from '../../test/wideWindow';
 import * as approvalsApi from './approvalsApi';
 import * as preparation from './workPreparationApi';
 import WorkItemDetail from './WorkItemDetail';
@@ -22,6 +23,7 @@ export const waiting: api.WorkItemDetail = { ...item, issueKey: 'TEST-623', reas
 
 beforeEach(() => {
   mockListReads();
+  openWideWindow();
   vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: operator, roles: ['spire-admin'] });
   vi.spyOn(api, 'getWorkItemTracker').mockRejectedValue(new Error('TEST-tracker offline'));
   vi.spyOn(preparation, 'preparationEvidence').mockResolvedValue(evidence);
