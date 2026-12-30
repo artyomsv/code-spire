@@ -6,6 +6,7 @@ import type { WorkItemDetail as Detail } from '../../api';
 import * as approvalsApi from './approvalsApi';
 import * as draftApi from './workDraftApi';
 import * as preparationApi from './workPreparationApi';
+import { FakeSocket } from '../../test/fakeSocket';
 import { BINDING, SIGNED_IN, deferred, openGate, prepared, showDetail, waitingItem } from './workItemTestFixture';
 
 // What the item page says and locks when a read fails, two requests meet, or a text starts nothing.
@@ -65,6 +66,26 @@ it('locks a new preparation while an answer is on its way, and the answers while
   await waitFor(() => expect(box().getByRole('button', { name: 'Approve' })).toBeDisabled());
   expect(box().getByRole('button', { name: 'Reject' })).toBeDisabled();
   await act(async () => composed.reject(new Error('TEST-no')));
+  await approvable();
+});
+
+// A new revision remounts the controls, which forgot that they had asked: two preparations then shared one lock.
+it('keeps a preparation locked when a new revision arrives before it ends', async () => {
+  const composed = deferred<{ reason: string }>();
+  const compose = vi.spyOn(preparationApi, 'composePreparation').mockReturnValue(composed.promise as ReturnType<typeof preparationApi.composePreparation>);
+  showDetail();
+  await approvable();
+  fireEvent.click(box().getByRole('button', { name: 'Prepare again from the ticket' }));
+  vi.mocked(api.getWorkItem).mockResolvedValue({ ...waitingItem(), revision: 2 });
+  FakeSocket.push({ changed: ['TEST-item-0'] });
+  // The controls of the new revision have the name of a button that nobody pressed.
+  const again = await box().findByRole('button', { name: 'Prepare again from the ticket' });
+  expect(again).toBeDisabled();
+  expect(box().getByRole('button', { name: 'Approve' })).toBeDisabled();
+  fireEvent.click(again);
+  expect(compose).toHaveBeenCalledTimes(1);
+  await act(async () => composed.reject(new Error('TEST-no')));
+  await waitFor(() => expect(again).toBeEnabled());
   await approvable();
 });
 

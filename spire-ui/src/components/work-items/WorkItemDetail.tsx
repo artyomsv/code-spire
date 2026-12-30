@@ -123,12 +123,13 @@ function TakeoverNotice({ item }: { item: Detail }) {
 
 interface CurrentActionsProps {
   view: DetailView;
-  isAnswering: boolean;
+  /** An answer or a preparation is on its way. It is kept above these controls, because a new revision remounts them. */
+  isLocked: boolean;
   onComposing: (isComposing: boolean) => void;
 }
 
 /** What a person can do now. */
-function CurrentActions({ view: { item, open, start, action, setNotice }, isAnswering, onComposing }: CurrentActionsProps) {
+function CurrentActions({ view: { item, open, start, action, setNotice }, isLocked, onComposing }: CurrentActionsProps) {
   const client = useQueryClient();
   const stopping = useStoppingWorkItem(item.id);
   // The list asks nobody while the factory prepares the task; here a person may still prepare it by hand first.
@@ -142,7 +143,7 @@ function CurrentActions({ view: { item, open, start, action, setNotice }, isAnsw
     {item.reason === 'run_usage_unknown' && <Link className="btn-ghost sm" to="/settings/ai-providers?tab=models">Model prices</Link>}
     {!retiredSource(item) && !stoppedByOperator(item) && next?.label === 'Prepare the task' && <button className="btn sm" type="button" disabled={stopping} onClick={() => open('prepare')}>Prepare the task</button>}
     {takenOver(item) && <TakeoverNotice item={item} />}
-    <WorkItemActions key={`${item.id}:${item.revision}`} item={item} started={start} changed={changed} isLocked={isAnswering} onComposing={onComposing} />
+    <WorkItemActions key={`${item.id}:${item.revision}`} item={item} started={start} changed={changed} isLocked={isLocked} onComposing={onComposing} />
     {/* Not keyed by the revision: a live update must not close the panel under a note that is being written. */}
     <RaiseLimits key={item.id} item={item} started={start} changed={changed} />
   </>;
@@ -172,7 +173,7 @@ function Workflow(view: DetailView) {
       {/* The answer that was refused ended its decision, so the reason has no box to stand in. */}
       {!isDeciding && decision.answerError && <p className="prov-error" role="alert">{decision.answerError}{' '}
         <button className="text-btn" type="button" onClick={decision.reviewReplacement}>Dismiss</button></p>}
-      <CurrentActions view={view} isAnswering={decision.answering !== null} onComposing={setComposing} />
+      <CurrentActions view={view} isLocked={decision.answering !== null || isComposing} onComposing={setComposing} />
     </>} />
     <WorkItemSteps item={item} open={step.open} decision={isDeciding ? decision : undefined} />
   </>;

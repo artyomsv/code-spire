@@ -19,7 +19,7 @@ interface Props {
   started: () => number;
   /** The item changed. `notice` names the rule that stopped a recheck; `started` is the number this action was given. */
   changed: (notice: string | undefined, started: number) => void;
-  /** An answer to the open decision is on its way, so nothing else may change the item. */
+  /** An answer, or a preparation that an earlier revision of these controls began, is on its way: nothing else may change the item. */
   isLocked?: boolean;
   /** Preparing again replaces the open decision, so the page locks its answers. A new revision may remount this meanwhile. */
   onComposing?: (isComposing: boolean) => void;
@@ -34,7 +34,7 @@ export default function WorkItemActions({ item, started, changed, isLocked = fal
   const active = useRef(true);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const [action, setAction] = useState<'resume' | 'readmit' | 'compose' | 'retry' | 'push' | null>(null), [error, setError] = useState('');
-  const held = isLocked ? 'answer' : action;
+  const held = action ?? (isLocked ? 'other' : null);
   const busy = useStoppingWorkItem(item.id) ? 'stop' : held;
   const [dialog, setDialog] = useState(false), [landNote, setLandNote] = useState(''), [regenerate, setRegenerate] = useState(false);
   const landHintId = useId();
@@ -162,7 +162,7 @@ export default function WorkItemActions({ item, started, changed, isLocked = fal
     </div>
     {stoppable && <StopWorkItem key={`${item.id}:${item.revision}`} item={item} disabled={busy !== null}
       started={() => { setError(''); return started(); }} changed={changed} />}
-    {busy && busy !== 'answer' && <p className="factory-note" role="status">Working. The buttons unlock when the server answers.</p>}
+    {busy && busy !== 'other' && <p className="factory-note" role="status">Working. The buttons unlock when the server answers.</p>}
     {error && <p className="prov-error" role="alert">{error}</p>}
   </div>;
 }

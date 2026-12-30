@@ -21,9 +21,11 @@ export function useDialogFocus(dialog: RefObject<HTMLElement | null>, first: Ref
     function keepInside(event: KeyboardEvent) {
       const root = dialog.current, focused = document.activeElement;
       if (event.key !== 'Tab' || !root) return;
+      // A dialog that opened from this one has the keyboard, and so has another one that this one did not open from.
+      if (root.querySelector('[aria-modal="true"]')) return;
       const isInside = root.contains(focused);
-      // Another dialog opened over this one, and it has the keyboard.
-      if (!isInside && focused?.closest('[aria-modal="true"]')) return;
+      const other = isInside ? null : focused?.closest('[aria-modal="true"]');
+      if (other && !other.contains(root)) return;
       const stops = reachable(root);
       const start = stops[0], end = stops[stops.length - 1];
       if (isInside && focused !== (event.shiftKey ? start : end)) return;

@@ -63,6 +63,31 @@ it('delivers the accepted prefix with no builds remaining', async () => {
   expect(send).toHaveBeenCalledWith('deliver', gate, expect.any(String), '');
 });
 
+// The keyboard went back to the answers behind the question, and Enter sent the opposite one.
+it('keeps the keyboard in the question about Stop and locks the answers behind it', async () => {
+  const gate: api.Gate = { ...row.gate, phase: 'build', expiresAt: null,
+    refusal: { attemptId: 'TEST-fifth', runId: 'TEST-run', step: 5, blocked: [{ path: 'Jenkinsfile', kind: 'ADDED' }] } };
+  vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, gate, phase: 'build', reason: 'push_gate_refused',
+    refusalDecision: { totalSteps: 5, acceptedSteps: [1], remainingBuildRuns: 0, actions: ['deliver', 'stop'] } });
+  vi.mocked(api.approvals).mockResolvedValue([{ ...row, gate }]);
+  show();
+  const stop = await screen.findByRole('button', { name: 'Stop' });
+  stop.focus();
+  fireEvent.click(stop);
+  const question = within(screen.getByText('Stop this plan?').closest('.modal') as HTMLElement);
+  expect(question.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Deliver accepted steps' })).toBeDisabled();
+  const first = question.getByRole('button', { name: 'Close' }), last = question.getByRole('button', { name: 'Stop' });
+  first.focus();
+  fireEvent.keyDown(first, { key: 'Tab', shiftKey: true });
+  expect(last).toHaveFocus();
+  fireEvent.keyDown(last, { key: 'Tab' });
+  expect(first).toHaveFocus();
+  fireEvent.click(question.getByRole('button', { name: 'Cancel' }));
+  expect(stop).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Deliver accepted steps' })).toBeEnabled();
+});
+
 it('offers Retry for a first-step refusal with no accepted change', async () => {
   const gate: api.Gate = { ...row.gate, phase: 'build', expiresAt: null,
     refusal: { attemptId: 'TEST-first', runId: 'TEST-first-run', step: 1, blocked: [{ path: 'Jenkinsfile', kind: 'ADDED' }] } };
