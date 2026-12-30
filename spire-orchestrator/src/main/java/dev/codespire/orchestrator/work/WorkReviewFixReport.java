@@ -47,7 +47,7 @@ record WorkReviewFixReport(String reason, List<WorkReviewFixPrompt.Left> left) {
             return new WorkReviewFixReport(WorkReviewFixPrompt.leavesABlocker(left, targets, summary) ? "review_fix_findings_left" : null, left);
         }
         List<WorkReviewFixPrompt.Left> left = WorkReviewFixPrompt.checksLeft(summary, targets.size());
-        if (!left.isEmpty()) return new WorkReviewFixReport(stored.conflicts() ? "review_fix_conflict_left" : "review_fix_checks_left", left);
+        if (!left.isEmpty()) return new WorkReviewFixReport(WorkReviewFixRows.conflicts(stored.base()) ? "review_fix_conflict_left" : "review_fix_checks_left", left);
         // A deviation that was not read or not understood may name a target too, so half a report publishes nothing.
         boolean unclear = summary.deviationsIncomplete() || WorkReviewFixPrompt.leftUnclear(summary, targets.size());
         return new WorkReviewFixReport(unclear ? unreported(stored) : null, List.of());
@@ -55,6 +55,6 @@ record WorkReviewFixReport(String reason, List<WorkReviewFixPrompt.Left> left) {
 
     /** With a conflict target, nothing pushed means the conflict still holds the pull request. */
     private static String unreported(WorkReviewFixRows.Stored stored) {
-        return stored.conflicts() ? "review_fix_conflict_left" : "review_fix_checks_unreported";
+        return WorkReviewFixRows.conflicts(stored.base()) ? "review_fix_conflict_left" : "review_fix_checks_unreported";
     }
 }

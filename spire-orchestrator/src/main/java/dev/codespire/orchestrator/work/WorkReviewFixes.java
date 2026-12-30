@@ -83,9 +83,7 @@ public class WorkReviewFixes {
 
     /** What one batch is asked to fix. @param kind {@code findings}, {@code checks} (V156) or {@code conflict} (V158) */
     private record Batch(String reviewId, List<WorkReviewFixPrompt.Target> targets, boolean sameModel, String kind,
-                         WorkReviewFixRows.Base base) {
-        boolean conflicts() { return base != null && base.conflict(); }
-    }
+                         WorkReviewFixRows.Base base) {}
 
     /**
      * Caller revalidated the skip or conflict wait and asked {@link WorkReviewFixRows#manualFixHolds} under both locks.
@@ -142,12 +140,12 @@ public class WorkReviewFixes {
         String head = item.progress().execution().head();
         // Checked before the fix is requested, so the operator hears which limit, not policy_cap_reached deeper in build.
         String limit = item.repairLimitReached();
-        String overLimit = batch.conflicts() ? "review_fix_conflict_limit_reached" : "review_fix_item_limit_reached";
+        String overLimit = WorkReviewFixRows.conflicts(batch.base()) ? "review_fix_conflict_limit_reached" : "review_fix_item_limit_reached";
         WorkItemEvent requested = WorkReviewFixLifecycle.requested(item);
         // In the batch's transaction, and only when its build begins: a /fix that no batch replaces keeps its place.
         if (limit == null && transitions.begins(requested, history.size() + 1, clock.now(), WorkItemLifecycle.EntryMode.REVIEW_FIX))
             StaleManualFixes.withdraw(c, batch.reviewId());
-        if (limit == null && batch.conflicts()) WorkReviewFixHeads.supersede(c, item, head);
+        if (limit == null && WorkReviewFixRows.conflicts(batch.base())) WorkReviewFixHeads.supersede(c, item, head);
         // A limit stops a conflict's repair on a head that has its round: that round stays, and the item names the limit.
         if (limit == null || !WorkReviewFixHeads.occupied(c, item, head))
             rows.insert(c, new WorkReviewFixRows.Row(fixId, item, batch.reviewId(), head, limit == null ? "fixing" : "handed",

@@ -16,7 +16,7 @@ record WorkReviewCheckRepair(String reviewId, WorkReviewChecks.Evidence evidence
     enum Place { FREE, HELD, MADE, TRIED }
 
     boolean conflicts() {
-        return base != null && base.conflict();
+        return WorkReviewFixRows.conflicts(base);
     }
 
     boolean checksLocated() {

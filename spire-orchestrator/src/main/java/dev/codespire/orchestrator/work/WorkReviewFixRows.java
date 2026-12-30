@@ -42,6 +42,7 @@ public class WorkReviewFixRows {
 
     /** The observed destination and commit to merge. A clean pin carries no conflict target. */
     record Base(String branch, String tip, boolean conflict) {}
+    static boolean conflicts(Base base) { return base != null && base.conflict(); }
 
     /** One row to insert: the batch, the item it belongs to and what it is asked to fix. @param base null without a merge */
     record Row(UUID fixId, WorkItemEvent item, String reviewId, String head, String state, String reason, String note,
@@ -49,7 +50,6 @@ public class WorkReviewFixRows {
 
     /** A batch's reviewed head and targets. @param base null without a merge */
     record Stored(String reviewedHead, List<WorkReviewFixPrompt.Target> targets, String targetKind, Base base) {
-        boolean conflicts() { return base != null && base.conflict(); }
 
         /** Every target must be repaired and reported on; a review's findings may be left. */
         boolean strict() { return !"findings".equals(targetKind); }

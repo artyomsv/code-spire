@@ -146,9 +146,6 @@ public interface PullRequestLander {
         BRANCH_RULES
     }
 
-    /** What a block names: a thread, a person, a check or a rule. {@code url} is null when there is nothing to open. */
-    record BlockItem(String name, String url) {}
-
     /** The most items a {@link Block} names; {@code have} still counts every thread. */
     int MAX_BLOCK_ITEMS = 20;
 
