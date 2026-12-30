@@ -4,6 +4,7 @@ import dev.codespire.orchestrator.attention.AttentionBroadcaster;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.WebApplicationException;
+import org.apache.kafka.clients.producer.ProducerConfig;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,7 +21,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
@@ -119,43 +122,90 @@ class DlqReplayTest {
     }
 
     @Test
-    void failedSendLeavesPendingAndRetryAndDiscardRefreshAfterCommit() throws SQLException {
+    void replayBoundsKafkaWaitsWhileHoldingTheRowLock() {
+        var producer = new DlqReplayProducer();
+        producer.bootstrapServers = "localhost:9092";
+        var config = producer.configuration();
+        assertEquals(5_000, config.get(ProducerConfig.MAX_BLOCK_MS_CONFIG));
+        assertEquals(5_000, config.get(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG));
+        assertEquals(10_000, config.get(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG));
+    }
+
+    private void failFirstSend() {
+        resource.replayProducer = new DlqReplayProducer() {
+            @Override public void publish(String topic, String key, String payload) {
+                if (sends.incrementAndGet() == 1) {
+                    throw new PublishFailure(topic, new ExecutionException(new TimeoutException(key + payload)));
+                }
+            }
+        };
+    }
+
+    @Test
+    void missingEntryDoesNotPublish() {
+        failFirstSend();
+        assertReplayError(UUID.randomUUID(), 404);
+        assertEquals(0, sends.get());
+    }
+
+    @Test
+    void failedSendLeavesPendingWithOnlySafeDiagnostics() {
+        failFirstSend();
+        Pending before = pending();
+        var failure = assertThrows(IllegalStateException.class, () -> resource.replay(id.toString()));
+        assertEquals("Failed to publish dead-letter entry " + id
+                + " (Replay to cs.commands failed with TimeoutException)", failure.getMessage());
+        assertNull(failure.getCause());
+        assertEquals(before, pending());
+        assertEquals("pending", repository.get(id).orElseThrow().status());
+        assertTrue(refreshes.isEmpty());
+    }
+
+    @Test
+    void retryRefreshesAfterCommitAndRetainsCiphertext() throws SQLException {
         UUID older = UUID.randomUUID();
         repository.record(new DlqRepository.Input(older, "TEST-key", "TEST-reason", "TEST-old"));
         execute("UPDATE dlq_entry SET created_at = '2000-01-01 00:00:00+00' WHERE id = ?", older);
         String stored = ciphertext(id);
-        String retained = ciphertext(older);
-        Pending both = new Pending(2, repository.get(id).orElseThrow().createdAt());
-        assertEquals(both, pending());
-        resource.replayProducer = new DlqReplayProducer() {
-            @Override public void publish(String topic, String key, String payload) {
-                if (sends.incrementAndGet() == 1) {
-                    throw new IllegalArgumentException(key + payload);
-                }
-            }
-        };
-        assertReplayError(UUID.randomUUID(), 404);
-        var failure = assertThrows(IllegalStateException.class, () -> resource.replay(id.toString()));
-        assertEquals("Failed to publish dead-letter entry " + id, failure.getMessage());
-        assertNull(failure.getCause());
-        assertEquals(both, pending());
-        assertEquals("pending", repository.get(id).orElseThrow().status());
-        assertTrue(refreshes.isEmpty());
-
+        assertEquals(new Pending(2, repository.get(id).orElseThrow().createdAt()), pending());
+        failFirstSend();
+        assertThrows(IllegalStateException.class, () -> resource.replay(id.toString()));
         assertEquals("replayed", resource.replay(id.toString()).status());
         assertEquals(stored, ciphertext(id));
-        assertEquals(204, resource.discard(older.toString()).getStatus());
-        assertEquals("discarded", repository.get(older).orElseThrow().status());
-        assertEquals(retained, ciphertext(older));
-        assertEquals(List.of(new Pending(1, Instant.parse("2000-01-01T00:00:00Z")), new Pending(0, null)), refreshes);
+        assertEquals(2, sends.get());
+        assertEquals(List.of(new Pending(1, Instant.parse("2000-01-01T00:00:00Z"))), refreshes);
+    }
 
-        // A terminal row must return conflict even if its payload cannot be opened.
-        execute("UPDATE dlq_entry SET payload = 'broken' WHERE id = ?", older);
-        assertReplayError(older, 409);
+    @Test
+    void discardRefreshesAfterCommitAndRetainsCiphertext() throws SQLException {
+        String stored = ciphertext(id);
+        assertEquals(204, resource.discard(id.toString()).getStatus());
+        assertEquals("discarded", repository.get(id).orElseThrow().status());
+        assertEquals(stored, ciphertext(id));
+        assertEquals(List.of(new Pending(0, null)), refreshes);
+    }
+
+    @Test
+    void discardedEntryConflictsEvenWithDamagedPayload() throws SQLException {
+        failFirstSend();
+        resource.discard(id.toString());
+        execute("UPDATE dlq_entry SET payload = 'broken' WHERE id = ?", id);
+        assertReplayError(id, 409);
+        assertEquals(0, sends.get());
+        assertEquals(1, refreshes.size());
+    }
+
+    @Test
+    void replayedEntryCannotBeDiscarded() {
+        resource.replayProducer = new DlqReplayProducer() {
+            @Override public void publish(String topic, String key, String payload) {
+                sends.incrementAndGet();
+            }
+        };
+        resource.replay(id.toString());
         assertEquals(404, assertThrows(WebApplicationException.class,
                 () -> resource.discard(id.toString())).getResponse().getStatus());
-        assertEquals(2, sends.get());
-        assertEquals(2, refreshes.size());
+        assertEquals(1, refreshes.size());
     }
 
     @Test

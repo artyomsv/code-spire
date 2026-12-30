@@ -6250,5 +6250,7 @@ the plaintext rows. Marking them `discarded` leaves the payload intact. Historic
 
 In a controlled environment, use a safe synthetic message for the
 [administrator inspection and replay checks](UNVERIFIED.md#dead-letter-encryption-v205).
-Replay waits for Kafka confirmation before marking a pending row replayed. If confirmation is lost
+Replay waits for Kafka confirmation before marking a pending row replayed. While holding the row lock,
+the producer allows 5 seconds for metadata or buffer space and 10 seconds for delivery (5 seconds per
+request). Failures identify the row, topic and exception type. If confirmation is lost
 or the database commit fails, check downstream delivery before retrying to avoid duplicates.

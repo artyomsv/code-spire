@@ -149,16 +149,22 @@ public class DlqRepository {
         }
 
         // A database failure after Kafka confirms can still cause a duplicate on retry.
-        try {
-            producer.publish(entry.originalTopic(), entry.kafkaKey(), entry.payload());
-        } catch (RuntimeException failure) {
-            throw new IllegalStateException("Failed to publish dead-letter entry " + id);
-        }
+        publish(entry, producer);
         if (!updateStatus(connection, id, "replayed")) {
             throw new IllegalStateException("Failed to mark dead-letter entry replayed " + id);
         }
         return new Replay.Replayed(new DlqEntry(entry.id(), entry.kafkaKey(), entry.messageType(),
                 entry.originalTopic(), entry.reason(), entry.payload(), "replayed", entry.createdAt()));
+    }
+
+    private static void publish(DlqEntry entry, DlqReplayProducer producer) {
+        try {
+            producer.publish(entry.originalTopic(), entry.kafkaKey(), entry.payload());
+        } catch (RuntimeException failure) {
+            String detail = failure instanceof DlqReplayProducer.PublishFailure
+                    ? failure.getMessage() : entry.originalTopic() + " " + failure.getClass().getSimpleName();
+            throw new IllegalStateException("Failed to publish dead-letter entry " + entry.id() + " (" + detail + ")");
+        }
     }
 
     public boolean markDiscarded(UUID id) {

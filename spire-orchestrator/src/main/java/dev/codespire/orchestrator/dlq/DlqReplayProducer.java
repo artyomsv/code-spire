@@ -30,9 +30,21 @@ public class DlqReplayProducer {
             producer().send(new ProducerRecord<>(topic, key, payload)).get();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("Interrupted while replaying a dead-letter entry");
+            throw new PublishFailure(topic, e);
         } catch (ExecutionException | RuntimeException e) {
-            throw new IllegalStateException("Failed to replay a dead-letter entry");
+            throw new PublishFailure(topic, e);
+        }
+    }
+
+    static final class PublishFailure extends IllegalStateException {
+        PublishFailure(String topic, Exception failure) {
+            super("Replay to " + topic + " failed with " + failureType(failure));
+        }
+
+        private static String failureType(Exception failure) {
+            Throwable cause = failure instanceof ExecutionException && failure.getCause() != null
+                    ? failure.getCause() : failure;
+            return cause.getClass().getSimpleName();
         }
     }
 
@@ -43,14 +55,22 @@ public class DlqReplayProducer {
         }
         synchronized (this) {
             if (producer == null) {
-                Properties props = new Properties();
-                props.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
-                props.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class.getName());
-                props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class.getName());
-                producer = new KafkaProducer<>(props);
+                producer = new KafkaProducer<>(configuration());
             }
             return producer;
         }
+    }
+
+    Properties configuration() {
+        Properties props = new Properties();
+        props.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
+        props.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class.getName());
+        props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class.getName());
+        // Replay holds a connection and row lock until confirmation or failure.
+        props.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, 5_000);
+        props.put(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, 5_000);
+        props.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 10_000);
+        return props;
     }
 
     @PreDestroy
