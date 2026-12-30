@@ -30,6 +30,32 @@ class WorkScanCostTest extends WorkScanFixture {
         assertEquals(1 + 1 + 3 * 3, forge.getAllServeEvents().size());
     }
 
+    @Test
+    void changesReadOnlyListedClosuresBesidesTheBoundedTitleRound() throws Exception {
+        ObjectNode changed = labelled(61);
+        lists(changed, labelled(62), labelled(63), labelled(64), labelled(65), labelled(66));
+        assertTrue(scanner.scan(source));
+        stop(id(61)); // Also in the recovery subset. Read it only once.
+        changed.put("state", "closed").putArray("labels");
+        answers(61, changed);
+        ObjectNode unrelated = labelled(67).put("state", "closed");
+        answers(67, unrelated);
+        listsChanged(changed, unrelated);
+        execute("UPDATE work_source SET scan_spent=0 WHERE id=?", source);
+
+        int sent = sent(this::wholePass);
+
+        assertEquals(2 + 2 + 1 + WorkTitleRecheck.TICKETS_PER_PASS, sent);
+        assertEquals(1, count("SELECT count(*) FROM work_source WHERE id=? AND scan_spent=?", source, sent));
+        assertEquals(1, reads(path(61)));
+        assertEquals(1, reads(path(67)));
+        assertEquals("ticket_closed_externally", store.load(id(61)).reason());
+        assertNull(store.load(id(67)));
+        assertEquals(WorkTitleRecheck.TICKETS_PER_PASS,
+                java.util.stream.IntStream.rangeClosed(62, 66).map(number -> reads(path(number))).sum());
+        assertTrue(forge.findAll(getRequestedFor(urlPathMatching(".*/timeline"))).isEmpty());
+    }
+
     /** The numbers of docs/factory/REQUEST-BASELINE.md: eleven tickets without a factory label, then one with it, on two pages. */
     @Test
     void whatAPassCostsBeforeAndAfter() throws Exception {

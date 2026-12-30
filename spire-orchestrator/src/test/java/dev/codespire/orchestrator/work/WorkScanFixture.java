@@ -53,7 +53,8 @@ abstract class WorkScanFixture extends WorkFixture {
 
     /** What the forge lists when it is asked for changes only. */
     void listsChanged(ObjectNode... tickets) {
-        forge.stubFor(get(urlPathEqualTo("/repos/" + scope + "/issues")).withQueryParam("since", matching(".+"))
+        forge.stubFor(get(urlPathEqualTo("/repos/" + scope + "/issues")).withQueryParam("state", equalTo("all"))
+                .withQueryParam("since", matching(".+"))
                 .willReturn(okJson(array(tickets).toString())));
     }
 

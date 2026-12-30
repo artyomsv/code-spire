@@ -3,12 +3,14 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.orchestrator.factory.RunResultSaga;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -57,6 +59,31 @@ class WorkScanRecoveryIT extends WorkPreparedFixture {
         assertEquals(1, forge.findAll(getRequestedFor(urlEqualTo(endpoint()))).size());
         assertTrue(forge.findAll(getRequestedFor(urlPathEqualTo(endpoint() + "/timeline"))).isEmpty());
         assertEquals(0, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?", source));
+    }
+
+    @Test
+    void anOpenReadCannotResumeANewerStop() throws Exception {
+        String id = stoppedAtVerify();
+        AtomicBoolean intervened = new AtomicBoolean();
+        forge.addMockServiceRequestListener((request, response) -> {
+            if (!request.getUrl().equals(endpoint()) || !intervened.compareAndSet(false, true)) return;
+            selections.underLock(id, (c, history, item) -> {
+                WorkItemEvent newer = WorkItemLifecycle.state(item, "awaiting_input",
+                        "tracker_changed_during_read", "AUTHORITY_UNAVAILABLE", item.gate(), item.progress());
+                store.appendDecision(c, history, newer, "TEST-concurrent-stop");
+                return new WorkItemTransitions.Outcome(200, newer.reason(), newer);
+            });
+        });
+
+        assertTrue(scanner.scan(source));
+        assertEquals("tracker_changed_during_read", store.load(id).reason());
+        assertEquals(0, count("SELECT count(*) FROM work_verify_effect WHERE work_item_id=?", id));
+
+        forge.resetRequests();
+        assertTrue(scanner.scan(source));
+        assertEquals("active", store.load(id).workflowStatus());
+        assertEquals(2, forge.findAll(getRequestedFor(urlEqualTo(endpoint()))).size());
+        assertEquals(1, forge.findAll(getRequestedFor(urlPathEqualTo(endpoint() + "/timeline"))).size());
     }
 
     @Test

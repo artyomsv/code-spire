@@ -191,8 +191,8 @@ public class WorkSourceScanner {
                     return unavailable(source.id(), "Evidence collection failed: " + observation.failure());
                 }
             } else if (!committed(source, policyRevision, candidate, observation)) return false;
-            else {
-                WorkScanRecovery.Tried tried = recovery.resume(source, observation);
+            else if (binding != null && observation.state() == WorkTicket.State.OPEN) {
+                WorkScanRecovery.Tried tried = recovery.afterCheckpoint(binding, observation, candidate.deliveryId());
                 waits.spent(source.id(), tried.requests());
                 // The item is still stopped, so the pass after the reset reads it again.
                 if (tried.retryAt() != null) return rateLimited(source, tried.retryAt());
@@ -286,7 +286,7 @@ public class WorkSourceScanner {
             try (Connection c = dataSource.getConnection()) {
                 if (currentPolicy(c, source, policyRevision) == null) return false;
                 if (!candidate.equals(batch.next(c, source))) return false;
-                String delivery = "scan-" + candidate.batch() + "-" + candidate.position();
+                String delivery = candidate.deliveryId();
                 if (evidence != null && store.reconcile(source, policyRevision, evidence, delivery) == null) throw new IllegalStateException("Scan authority changed");
                 // Its labels have no applier until the audit answers, so the next pass must ask again.
                 if (evidence != null && evidence.reading().auditFailed()) WorkScanPass.incomplete(c, source.id());

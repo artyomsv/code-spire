@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.codespire.contract.work.WorkAutomaticRetry;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.orchestrator.factory.LandSettings;
@@ -107,6 +108,16 @@ class WorkTicketClosureLandIT extends WorkLandFixture {
         assertEquals("stopped", store.load(id).workflowStatus());
     }
 
+    private void scanClosure(ObjectNode closed) {
+        String issues = "/repos/" + scope + "/issues";
+        forge.stubFor(get(urlPathEqualTo(issues)).withQueryParam("state", equalTo("open")).willReturn(okJson("[]")));
+        assertTrue(scanner.scan(source));
+        forge.stubFor(get(urlPathEqualTo(issues)).withQueryParam("state", equalTo("all"))
+                .withQueryParam("since", matching(".+"))
+                .willReturn(okJson(mapper.createArrayNode().add(closed).toString())));
+        assertTrue(scanner.scan(source));
+    }
+
     @ParameterizedTest
     @ValueSource(booleans={true, false})
     void ticketCloseOnEitherSideOfLandKeepsOneMergeAndOnePairOfEffects(boolean closeFirst) throws Exception {
@@ -131,6 +142,7 @@ class WorkTicketClosureLandIT extends WorkLandFixture {
         forge.stubFor(get(urlEqualTo("/repos/" + scope + "/issues/" + location.issueKey()))
                 .willReturn(okJson(closed.toString())));
         assertEquals(id, intake.accept(signed(FACTORY_ID, closed, "closed")));
+        scanClosure(closed);
         land.drain();
         landed(id);
         assertEquals(result, store.load(id));

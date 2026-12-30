@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @QuarkusTest
 @io.quarkus.test.security.TestSecurity(user="TEST-operator",roles="spire-admin")
-class WorkTicketClosureTest extends WorkFixture {
+class WorkTicketClosureTest extends WorkTicketClosureFixture {
     @Inject WorkTicketClosure closure;
     @Inject WorkLimitRaises raises;
     @Inject WorkItemControl control;
@@ -37,30 +37,6 @@ class WorkTicketClosureTest extends WorkFixture {
 
     private boolean close(WorkTicketClosure.Binding binding) {
         return closure.reconcile(binding, ticketRead(issue, WorkTicket.State.CLOSED));
-    }
-
-    private void append(WorkItemEvent next) {
-        selections.underLock(itemId, (c, history, item) -> {
-            store.appendDecision(c, history, next, "TEST-fixture");
-            return new WorkItemTransitions.Outcome(200, next.reason(), next);
-        });
-    }
-
-    private WorkItemEvent plan(String status, String reason) throws Exception {
-        intake.accept(signed("900123"));
-        var item = store.load(itemId);
-        var progress = item.progress().start(UUID.randomUUID(), "plan", Instant.now()).finish(7, 11, 2).reserve(true);
-        WorkGate gate = new WorkGate(UUID.randomUUID(), 1, "OPEN", "plan", item.generation(), 2,
-                item.policyRevision(), item.authority(), null, Instant.EPOCH, Instant.EPOCH.plusSeconds(1),
-                null, null, null, null);
-        var waiting = item.decision(item.policyRevision(), item.authority(), item.policy(), "plan",
-                "waiting_approval", "approval_required", "GATE_OPENED", gate, progress).drafted(WorkDraft.admitted());
-        append(waiting);
-        if (!"waiting_approval".equals(status)) {
-            var expired = gate.resolve("EXPIRED", null, null, null);
-            append(WorkItemLifecycle.state(waiting, status, reason, "WORK_ITEM_REFUSED", expired, progress));
-        }
-        return store.load(itemId);
     }
 
     @ParameterizedTest

@@ -32,7 +32,9 @@ class WorkScanBatch {
     record Staged(WorkIssueLocation issue, boolean stopped) {}
 
     /** A staged ticket. {@code stopped}: no list named it; it is here because a failed read stopped its item. */
-    record Candidate(UUID batch, int position, WorkIssueLocation issue, boolean stopped) {}
+    record Candidate(UUID batch, int position, WorkIssueLocation issue, boolean stopped) {
+        String deliveryId() { return "scan-" + batch + "-" + position; }
+    }
 
     Candidate next(WorkSourceRegistry.Source source) {
         try (Connection c = dataSource.getConnection()) { return next(c, source); }
