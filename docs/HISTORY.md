@@ -6267,7 +6267,7 @@ or the database commit fails, check downstream delivery before retrying to avoid
 The GitHub review rollup used to discard the explanation that REST returned for a failed commit status.
 Both reads now mark the status explicitly and retain its bounded description. This lets a reader distinguish
 the migration check from a job even when both use the name `fast tests`. The reads now also identify the live base for these
-failures. A clean check batch can merge that exact commit before the fixer starts. V210 distinguishes
+failures. A clean check batch can merge that exact commit before the fixer starts. V211 distinguishes
 conflict targets from clean merges and preserves existing mixed conflict and check batches.
 When failed checks skip an automatic review, a counted status description can now start the repair
 without a job log or rerun. The fixer receives scrubbed text in a separate data fence. A concurrent

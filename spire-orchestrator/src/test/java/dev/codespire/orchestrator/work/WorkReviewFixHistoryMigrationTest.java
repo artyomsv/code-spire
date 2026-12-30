@@ -59,10 +59,10 @@ class WorkReviewFixHistoryMigrationTest {
                 assertEquals("23505", assertThrows(SQLException.class, () -> st.executeUpdate(replacement)).getSQLState());
                 assertEquals(1, st.executeUpdate("UPDATE work_review_fix SET state='handed',fixed_head=NULL,superseded=true WHERE NOT superseded"));
                 assertEquals(1, st.executeUpdate(replacement));
-                migrate(schema, "209");
+                migrate(schema, "210");
                 // A pre-upgrade mixed batch has kind checks and a base pin.
                 assertEquals(1, st.executeUpdate("UPDATE work_review_fix SET base_branch='main',base_tip=repeat('a',40) WHERE target_kind='checks'"));
-                migrate(schema, "210");
+                migrate(schema, "211");
                 try (ResultSet rs = st.executeQuery("SELECT target_kind FROM work_review_fix WHERE repairs_conflict")) {
                     assertTrue(rs.next());
                     assertEquals("checks", rs.getString(1));
