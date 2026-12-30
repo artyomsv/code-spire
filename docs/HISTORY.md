@@ -6198,7 +6198,8 @@ recovers, the operator can inspect and replay the pending result under Settings 
 
 A restart between committing a dead letter and acknowledging Kafka could create another pending
 dashboard entry. The orchestrator now derives the V15 primary key from the incoming Kafka topic,
-partition and offset. A duplicate insert leaves the entire row untouched, including a replay or
+partition, offset and record timestamp so a recreated topic can reuse offsets at a later time.
+A duplicate insert leaves the entire row untouched, including a replay or
 discard decision. No migration is needed. Older rows have random IDs and cannot be matched to
 redeliveries across the upgrade.
 

@@ -2,9 +2,12 @@ package dev.codespire.orchestrator.dlq;
 
 import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.common.header.internals.RecordHeaders;
+import org.apache.kafka.common.record.TimestampType;
 import org.eclipse.microprofile.reactive.messaging.Message;
 import org.eclipse.microprofile.reactive.messaging.Metadata;
 
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
@@ -21,11 +24,25 @@ class DlqDelivery implements Message<String> {
     int acks;
     int nacks;
 
-    DlqDelivery(String topic, int partition, long offset, String key, String payload, String reason) {
-        this.payload = payload;
-        var record = new ConsumerRecord<>(topic, partition, offset, key, payload);
+    record Coordinates(String topic, int partition, long offset, long timestampMillis) {
+        Coordinates(String topic, int partition, long offset) {
+            this(topic, partition, offset, 1_700_000_000_000L);
+        }
+    }
+
+    record Content(String key, String payload, String reason) {
+        Content(String key) {
+            this(key, PAYLOAD, "último");
+        }
+    }
+
+    DlqDelivery(Coordinates coordinates, Content content) {
+        payload = content.payload();
+        ConsumerRecord<String, String> record = new ConsumerRecord<>(
+                coordinates.topic(), coordinates.partition(), coordinates.offset(), coordinates.timestampMillis(),
+                TimestampType.CREATE_TIME, -1, -1, content.key(), payload, new RecordHeaders(), Optional.empty());
         record.headers().add("dead-letter-reason", "first".getBytes(UTF_8));
-        record.headers().add("dead-letter-reason", reason.getBytes(UTF_8));
+        record.headers().add("dead-letter-reason", content.reason().getBytes(UTF_8));
         metadata = Metadata.of(new IncomingKafkaRecordMetadata<>(record, "dlq-in"));
     }
 
@@ -42,13 +59,8 @@ class DlqDelivery implements Message<String> {
         return CompletableFuture.completedFuture(null);
     }
 
-    static void deliver(DlqConsumer consumer, String topic, int partition, long offset, String key) {
-        deliver(consumer, topic, partition, offset, key, PAYLOAD, "último");
-    }
-
-    static void deliver(DlqConsumer consumer, String topic, int partition, long offset, String key,
-                        String payload, String reason) {
-        var message = new DlqDelivery(topic, partition, offset, key, payload, reason);
+    static void deliver(DlqConsumer consumer, Coordinates coordinates, Content content) {
+        DlqDelivery message = new DlqDelivery(coordinates, content);
         assertSame(message.acknowledged, consumer.on(message));
         assertEquals(1, message.acks);
         assertEquals(0, message.nacks);

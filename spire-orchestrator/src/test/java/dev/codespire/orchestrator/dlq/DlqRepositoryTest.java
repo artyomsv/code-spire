@@ -1,6 +1,8 @@
 package dev.codespire.orchestrator.dlq;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.orchestrator.dlq.DlqDelivery.Content;
+import dev.codespire.orchestrator.dlq.DlqDelivery.Coordinates;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
@@ -57,12 +59,12 @@ class DlqRepositoryTest {
         };
 
         assertDiagnostic("Dropping dead letter because PostgreSQL rejected its content", () -> {
-            DlqDelivery.deliver(subject, "cs.dlq", 0, offset, key, payload, "TEST-private-header");
+            DlqDelivery.deliver(subject, new Coordinates("cs.dlq", 0, offset), new Content(key, payload, "TEST-private-header"));
             assertEquals(1, attempts.size());
             assertEquals(payload, attempts.getFirst().payload());
             assertTrue(entries().isEmpty());
 
-            DlqDelivery.deliver(subject, "cs.dlq", 0, offset + 1, key);
+            DlqDelivery.deliver(subject, new Coordinates("cs.dlq", 0, offset + 1), new Content(key));
             assertEquals(2, attempts.size());
             var stored = entries();
             assertEquals(1, stored.size());
@@ -93,7 +95,7 @@ class DlqRepositoryTest {
         };
 
         assertDiagnostic("Dead-letter storage failed, retrying locally",
-                () -> DlqDelivery.deliver(subject, "cs.dlq", 0, offset, key));
+                () -> DlqDelivery.deliver(subject, new Coordinates("cs.dlq", 0, offset), new Content(key)));
         assertEquals(2, attempts.size());
         assertSame(attempts.getFirst(), attempts.getLast());
         assertEquals(committed, entries());
@@ -129,8 +131,8 @@ class DlqRepositoryTest {
                 DlqDelivery.PAYLOAD, "pending", first.createdAt()), first);
         assertDuplicateUnchanged(first);
 
-        DlqDelivery.deliver(consumer, "cs.dlq", 0, offset + 1, key);
-        DlqDelivery.deliver(consumer, "cs.dlq", 1, offset, key);
+        DlqDelivery.deliver(consumer, new Coordinates("cs.dlq", 0, offset + 1), new Content(key));
+        DlqDelivery.deliver(consumer, new Coordinates("cs.dlq", 1, offset), new Content(key));
         assertEquals(3, entries().size());
     }
 
@@ -153,7 +155,7 @@ class DlqRepositoryTest {
     }
 
     private void deliver() {
-        DlqDelivery.deliver(consumer, "cs.dlq", 0, offset, key);
+        DlqDelivery.deliver(consumer, new Coordinates("cs.dlq", 0, offset), new Content(key));
     }
 
     private List<DlqEntry> entries() {

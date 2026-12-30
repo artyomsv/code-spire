@@ -39,7 +39,8 @@ The PostgreSQL tests supply Kafka metadata directly. They do not force a broker 
 a restart. In a controlled deployment, stop the orchestrator after an entry commits but before its
 offset commits. Restart it and confirm Kafka redelivers the record and the dashboard still shows
 one entry with the original fields and timestamps. Repeat with a replayed and a discarded entry
-and confirm neither returns to pending.
+and confirm neither returns to pending. In an isolated test broker, recreate the topic and verify
+that a later record at the same partition and offset gets a separate pending entry.
 
 In a controlled deployment, send a test tombstone and a test string containing a zero byte
 to `cs.dlq`, each followed by a valid record. Check that each rejection produces one fixed

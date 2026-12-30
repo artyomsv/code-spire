@@ -1,6 +1,8 @@
 package dev.codespire.orchestrator.dlq;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.orchestrator.dlq.DlqDelivery.Content;
+import dev.codespire.orchestrator.dlq.DlqDelivery.Coordinates;
 import org.eclipse.microprofile.reactive.messaging.Message;
 import org.junit.jupiter.api.Test;
 
@@ -35,7 +37,7 @@ class DlqConsumerTest {
     @Test void retriesTheSameDeliveryUntilStoredThenReturnsItsAck() {
         var events = new ArrayList<String>();
         var pending = new ArrayList<DlqInsert>();
-        var delivery = new DlqDelivery("cs.dlq", 1, 23, "TEST-key", DlqDelivery.PAYLOAD, "último") {
+        var delivery = new DlqDelivery(new Coordinates("cs.dlq", 1, 23), new Content("TEST-key")) {
             @Override public CompletionStage<Void> ack() {
                 events.add("ack");
                 return super.ack();
@@ -64,14 +66,14 @@ class DlqConsumerTest {
 
         assertSame(delivery.acknowledged, consumer.on(delivery));
         assertEquals(List.of("attempt", "wait", "attempt", "wait", "attempt", "ack"), events);
-        assertEquals(List.of(new DlqInsert(UUID.fromString("4eb9cbfc-3f53-398e-92d0-b2a5382e93aa"),
+        assertEquals(List.of(new DlqInsert(UUID.fromString("61e2d3e9-b647-398f-a15b-0b57f7404d92"),
                 "TEST-key", "ReviewGenerated", "cs.results", "último", DlqDelivery.PAYLOAD)), pending);
         assertEquals(1, delivery.acks);
         assertEquals(0, delivery.nacks);
     }
 
     @Test void interruptedWaitLeavesDeliveryUnsettledForRedelivery() {
-        var delivery = new DlqDelivery("cs.dlq", 1, 23, "TEST-key", DlqDelivery.PAYLOAD, "último");
+        var delivery = new DlqDelivery(new Coordinates("cs.dlq", 1, 23), new Content("TEST-key"));
         store = entry -> {
             if (attempts.size() == 1) {
                 throw new IllegalStateException("TEST-unavailable");
@@ -89,7 +91,7 @@ class DlqConsumerTest {
         assertEquals(0, delivery.acks);
         assertEquals(0, delivery.nacks);
 
-        deliver(consumer, "cs.dlq", 1, 23, "TEST-key");
+        deliver(consumer, new Coordinates("cs.dlq", 1, 23), new Content("TEST-key"));
         assertEquals(2, attempts.size());
         assertEquals(attempts.getFirst(), attempts.getLast());
     }
@@ -120,10 +122,10 @@ class DlqConsumerTest {
         };
         var waits = new ArrayList<Integer>();
         consumer.retryWait = millis -> waits.add(attempts.size());
-        deliver(consumer, "cs.dlq", 1, 23, "TEST-key");
+        deliver(consumer, new Coordinates("cs.dlq", 1, 23), new Content("TEST-key"));
         assertEquals(List.of(1), waits);
         assertEquals(2, attempts.size());
-        deliver(consumer, "cs.dlq", 1, 24, "TEST-key");
+        deliver(consumer, new Coordinates("cs.dlq", 1, 24), new Content("TEST-key"));
         assertEquals(3, attempts.size());
         assertNotEquals(attempts.getFirst().id(), attempts.getLast().id());
     }
@@ -147,21 +149,28 @@ class DlqConsumerTest {
     }
 
     @Test void redeliveryKeepsThePersistedIdAndReplayFields() {
-        deliver(consumer, "cs.dlq", 1, 23, "TEST-key");
-        deliver(consumer, "cs.dlq", 1, 23, "TEST-key");
+        deliver(consumer, new Coordinates("cs.dlq", 1, 23), new Content("TEST-key"));
+        deliver(consumer, new Coordinates("cs.dlq", 1, 23), new Content("TEST-key"));
 
-        var expected = new DlqInsert(UUID.fromString("4eb9cbfc-3f53-398e-92d0-b2a5382e93aa"),
+        var expected = new DlqInsert(UUID.fromString("61e2d3e9-b647-398f-a15b-0b57f7404d92"),
                 "TEST-key", "ReviewGenerated", "cs.results", "último", DlqDelivery.PAYLOAD);
         assertEquals(List.of(expected, expected), attempts);
     }
 
     @Test void identicalContentIsDistinctAtEveryOtherCoordinate() {
-        deliver(consumer, "cs.dlq", 1, 23, "TEST-key");
-        deliver(consumer, "cs.dlq", 1, 24, "TEST-key");
-        deliver(consumer, "cs.dlq", 12, 23, "TEST-key");
-        deliver(consumer, "cs.dlq", 12, 3, "TEST-key");
-        deliver(consumer, "TEST-other", 1, 23, "TEST-key");
+        deliver(consumer, new Coordinates("cs.dlq", 1, 23), new Content("TEST-key"));
+        deliver(consumer, new Coordinates("cs.dlq", 1, 24), new Content("TEST-key"));
+        deliver(consumer, new Coordinates("cs.dlq", 12, 23), new Content("TEST-key"));
+        deliver(consumer, new Coordinates("cs.dlq", 12, 3), new Content("TEST-key"));
+        deliver(consumer, new Coordinates("TEST-other", 1, 23), new Content("TEST-key"));
         assertEquals(5, attempts.stream().map(DlqInsert::id).distinct().count());
+    }
+
+    @Test void recreatedTopicCanReuseAnOffsetWithALaterTimestamp() {
+        Content content = new Content("TEST-key");
+        deliver(consumer, new Coordinates("cs.dlq", 1, 23), content);
+        deliver(consumer, new Coordinates("cs.dlq", 1, 23, 1_700_000_000_001L), content);
+        assertNotEquals(attempts.getFirst().id(), attempts.getLast().id());
     }
 
     @Test void missingMetadataGetsAFreshIdPerMessage() {

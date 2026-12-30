@@ -22,7 +22,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
 /**
- * Stores one entry per {@code cs.dlq} topic, partition and offset for inspection and manual replay.
+ * Stores one entry per Kafka topic, partition, offset and record timestamp.
  * Redelivery after commit leaves the original fields and any replay or discard decision intact.
  * Without Kafka metadata each message gets a fresh ID.
  * A data exception or a rejected null payload gets one fixed diagnostic and one acknowledgement.
@@ -130,7 +130,9 @@ public class DlqConsumer {
             return UUID.randomUUID();
         }
         // Persisted identity: keep this encoding stable. Kafka topic names cannot contain ':'.
-        String name = "dlq-entry:" + metadata.getTopic() + ":" + metadata.getPartition() + ":" + metadata.getOffset();
+        // A recreated topic can reuse offsets. The record timestamp survives redelivery.
+        String name = "dlq-entry:" + metadata.getTopic() + ":" + metadata.getPartition()
+                + ":" + metadata.getOffset() + ":" + metadata.getTimestamp().toEpochMilli();
         return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
     }
 
