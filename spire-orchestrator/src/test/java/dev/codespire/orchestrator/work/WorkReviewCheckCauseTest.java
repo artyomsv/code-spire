@@ -113,7 +113,7 @@ class WorkReviewCheckCauseTest {
         return source;
     }
 
-    @Test void completeProofKeepsOnlyNumberedDirectTargetsAndPublicationRemainsStrict() {
+    @Test void completeProofKeepsOnlyNumberedDirectTargetsAndOnlyTheTimeoutMayRemain() {
         Fake source = mixed();
         WorkReviewChecks.Evidence result = source.read();
         assertEquals(READY, result.outcome());
@@ -128,7 +128,7 @@ class WorkReviewCheckCauseTest {
         assertFalse(prompt.contains("TEST-private"));
         StepSummary left = new StepSummary(List.of(), List.of(), List.of("LEFT T1: TEST-private"));
         WorkReviewFixRows.Stored batch = new WorkReviewFixRows.Stored(HEAD, targets, "checks", null);
-        assertEquals("review_fix_checks_left", WorkReviewFixReport.of(batch, new WorkReviewFixReport.Told(left, true, true)).reason());
+        assertNull(WorkReviewFixReport.of(batch, new WorkReviewFixReport.Told(left, true, true, "changed")).reason());
         source.related = new RelatedFailures(source.related.jobs(), false);
         List<WorkReviewFixPrompt.Target> unproven = source.read().targets();
         assertEquals(3, unproven.size());
