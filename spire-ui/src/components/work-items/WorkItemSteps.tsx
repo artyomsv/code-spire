@@ -1,6 +1,7 @@
 import { STEP_NAMES, laterSummary, stepState } from './stepWords';
 import StepEvidence, { type StepItem } from './StepEvidence';
 import StepSummary from './StepSummary';
+import { externallyClosed } from './externalClosure';
 import { JOURNEY, journeyCells, landProgress, type JourneyPhase } from './workJourney';
 import { deliveredPullRequest } from './workReviewApi';
 import type { Decision } from './useDecision';
@@ -27,6 +28,12 @@ export default function WorkItemSteps({ item, open, decision }: Props) {
   const index = JOURNEY.indexOf(open);
   const cell = journeyCells(item)[index];
   const isEmpty = cell.startsWith('later-') && !hasEarlyEvidence(item, open);
+  if (cell === 'later-unknown' && isEmpty && externallyClosed(item)) {
+    return <section className="open-step" aria-label={`Step ${index + 1}: ${STEP_NAMES[open]}`}>
+      <h3>{STEP_NAMES[open]}</h3>
+      <p>The ticket closed before this step started.</p>
+    </section>;
+  }
   return <section className={`open-step ${stepState(cell)}`} aria-label={`Step ${index + 1}: ${STEP_NAMES[open]}`}>
     <div className="step-head">
       <h3>{STEP_NAMES[open]}</h3>

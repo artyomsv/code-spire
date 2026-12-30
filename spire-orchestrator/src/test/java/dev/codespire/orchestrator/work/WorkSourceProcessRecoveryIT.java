@@ -67,11 +67,13 @@ class WorkSourceProcessRecoveryIT extends WorkFixture {
         forge.resetRequests();
         // Refetching page one now fails: restart must load the committed cursor from storage.
         forge.stubFor(get(urlEqualTo(listing(1))).willReturn(aResponse().withStatus(503)));
-        forge.stubFor(get(urlEqualTo(listing(2))).willReturn(okJson(mapper.createArrayNode().add(otherTicket()).toString())));
+        forge.stubFor(get(urlEqualTo(listing(2))).willReturn(okJson(mapper.createArrayNode().add(ticket()).add(otherTicket()).toString())));
         Process second=startScanner("TEST-between-pages-second");
         await().atMost(Duration.ofSeconds(45)).untilAsserted(()-> {assertAlive(second);assertNotNull(store.load(secondId));assertNull(sources.get(source).orElseThrow().cursor());});
         kill(second);assertTwoSingleAdmissions(secondId);
         forge.verify(0,getRequestedFor(urlEqualTo(listing(1))));
+        forge.verify(0,getRequestedFor(urlEqualTo(path)));
+        assertEquals(0,count("SELECT count(*) FROM work_scan_seen WHERE source_id=?",source));
     }
     @Test void restartResumesInsideAStagedPageWithoutRefetchingIt() throws Exception {
         var idle = knownIdle();

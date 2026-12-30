@@ -71,7 +71,7 @@ abstract class WorkSourceParityCases extends WorkFixture {
         }
         ObjectNode node=mapper.createObjectNode().put("id","50001").put("key","TEST-42");
         ObjectNode fields=node.putObject("fields").put("summary","TEST-parity-title").put("description","TEST-parity-body");
-        fields.putObject("project").put("id","10001");fields.putObject("status").put("name","TEST-open");fields.putArray("labels").add(LABEL);return node;
+        fields.putObject("project").put("id","10001");fields.putObject("status").put("name","TEST-open").putObject("statusCategory").put("key","new");fields.putArray("labels").add(LABEL);return node;
     }
     ObjectNode labelEvent(String actor) {
         ObjectNode event=mapper.createObjectNode().put("created_at","2026-09-13T12:00:00Z");

@@ -1,5 +1,6 @@
 package dev.codespire.worksource.gitlab;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.context.gitlab.*;
@@ -28,7 +29,8 @@ public final class GitLabWorkSource implements WorkSource {
     public record Scope(String projectId, String name, URI htmlUrl) {}
 
     public GitLabWorkSource(GitLabIssueConfig config, ObjectMapper mapper, String projectId, String name) {
-        this.read = new GitLabIssueClient(config, mapper);
+        this.read = new GitLabIssueClient(config, mapper.copy().enable(
+                DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY, DeserializationFeature.FAIL_ON_TRAILING_TOKENS));
         this.write = GitLabApiConnection.writer(config, mapper);
         this.mapper = mapper;
         this.base = config.baseUrl().replaceAll("/+$", "");
@@ -94,16 +96,25 @@ public final class GitLabWorkSource implements WorkSource {
         try {
             requireIssue(issue);
             JsonNode node = ticketEvidence(read, issuePath(issue)).body();
+            if (node.has("source_branch") || node.has("target_branch") || node.has("merge_status"))
+                return new Fetch.Unavailable("The selected coordinate is a merge request.");
             WorkIssueLocation found = location(node);
-            if (!found.ref().equals(issue.ref())) return new Fetch.Unavailable("The issue identity changed.");
+            if (!found.ref().equals(issue.ref()) || !found.issueKey().equals(issue.issueKey()))
+                return new Fetch.Unavailable("The issue identity changed.");
             requireArray(node.path("labels"));
             Set<String> labels = new HashSet<>();
             for (JsonNode label : node.path("labels")) {
                 if (!label.isTextual() || label.asText().isBlank()) throw failure("Malformed current labels.");
                 labels.add(label.asText());
             }
+            String status = node.path("state").asText("");
+            WorkTicket.State state = switch (status) {
+                case "opened" -> WorkTicket.State.OPEN;
+                case "closed" -> WorkTicket.State.CLOSED;
+                default -> WorkTicket.State.UNKNOWN;
+            };
             return new Fetch.Found(new WorkTicket(found, node.path("title").asText(""), node.path("description").asText(""),
-                    node.path("state").asText(""), labels, TrackerTime.parse(node.path("updated_at").asText(""))));
+                    status, labels, TrackerTime.parse(node.path("updated_at").asText("")), null, state));
         } catch (RuntimeException unavailable) {
             // Private/confidential issues can be hidden by 404; token failures never prove deletion.
             return new Fetch.Unavailable("GitLab ticket unavailable; check the account and project scope.",

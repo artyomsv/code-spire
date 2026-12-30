@@ -1,4 +1,4 @@
-import { JOURNEY, journeyCells, standing, type StatusStanding, type WorkItemRow } from './workJourney';
+import { JOURNEY, journeyCells, standing, type StatusStanding, type JourneyItem } from './workJourney';
 import { queuePlace, queueText } from './workQueue';
 
 const STANDING_WORDS: Record<StatusStanding, string> = {
@@ -13,7 +13,7 @@ const STANDING_WORDS: Record<StatusStanding, string> = {
  *
  * <p>The cells are decoration; the strip speaks the whole position once for assistive tech.
  */
-export default function JourneyStrip({ item }: { item: Pick<WorkItemRow, 'phase' | 'workflowStatus' | 'effectiveModes' | 'queue' | 'preparing'> }) {
+export default function JourneyStrip({ item }: { item: JourneyItem }) {
   const cells = journeyCells(item);
   const current = Math.min(cells.findIndex(cell => cell.startsWith('now-')), JOURNEY.length - 1);
   const place = queuePlace(item);

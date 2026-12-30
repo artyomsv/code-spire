@@ -1072,7 +1072,7 @@ delimiters and suggested version numbers as untrusted data.
 A pinned check batch starts at the observed head. Workspace preparation merges the recorded commit
 before the fixer starts, even if the destination advances. The prompt identifies both commits.
 Only an actual conflict adds a blocking conflict target and sets `work_review_fix.repairs_conflict`
-(V205). Clean batches retain the ordinary check limits, retry rules and hand-off reasons. A new base
+(V210). Clean batches retain the ordinary check limits, retry rules and hand-off reasons. A new base
 alone gives them no extra round.
 
 After either kind of merge, the fixer compares the observed head with the pinned base. The pinned

@@ -484,6 +484,26 @@ of a review does not pause work either, but the reviewer does not read summaries
 
 A comment on the **ticket** is never a takeover: see [Comments and commands on the ticket](#comments-and-commands-on-the-ticket).
 
+### When someone closes the ticket outside the factory
+
+A successful read of the same ticket must confirm closure. A ticket missing from discovery
+says nothing about its state. An item waiting for input or approval, suspended, stopped,
+failed or lacking a capability can complete once the factory has no work left in progress.
+
+- Preparation, queued builds, draft runs, checks and active repairs keep their place.
+  A takeover can leave a worker running. The factory waits for its result and keeps its usage.
+- Stop can leave a pull request open. The factory checks every delivered pull request again
+  on the forge, including one reported after Stop or hidden by a later build. Each must be
+  closed without a merge. A previous close notification or the status on the page can be stale.
+- A pending restart closure, an uncertain dispatch, publication or merge, or a failed pull
+  request read leaves the item and its decisions alone. An open pull request can still go
+  through review, repair and land.
+
+The factory rechecks the item revision before recording completion and superseding open
+decisions. External completion preserves the phase history and sends no merge, ticket close
+or post-land comment. A factory land keeps its recorded merge and the ticket actions chosen
+by the repository's land rule, even when the tracker reports that close back to the factory.
+
 ### Preview recovery after takeover
 
 As an administrator, open **Recheck and resume** on a suspended item. Check the pull request number,

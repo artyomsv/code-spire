@@ -17,6 +17,7 @@ public class WorkItemIntake {
     @Inject WorkPolicyRegistry policies;
     @Inject WorkItemStore store;
     @Inject WorkGateChannels gates;
+    @Inject WorkTicketClosure closure;
 
     @Incoming("work-integration-in") @Blocking
     public void on(String payload) throws JsonProcessingException { accept(mapper.readValue(payload, WorkSourceDelivery.class)); }
@@ -42,7 +43,14 @@ public class WorkItemIntake {
         String retired = store.retiredId(source, issue);
         if (retired != null) return retired;
         WorkPolicyRegistry.Policy policy = policies.get(source.repositoryId());
-        WorkEvidence evidence = WorkEvidence.collect(() -> sources.client(source), issue, hint);
+        var binding = closure.beforeRead(source, policy.revision(), issue.ref());
+        var observation = WorkEvidence.intake(() -> sources.client(source), issue, hint);
+        if (observation instanceof WorkObservation.Closed closed) {
+            closure.reconcile(binding, closed.fetch());
+            return binding == null ? null : binding.id();
+        }
+        WorkEvidence evidence = (WorkEvidence) observation;
+        if (evidence.state() == WorkTicket.State.OPEN) closure.reopened(binding);
         // A hint names who applied a label, so its item can say why the label was refused. Nothing else can stand in for the audit.
         return store.reconcile(source, policy.revision(), hint == null ? evidence.orReadAgain() : evidence, deliveryId);
     }

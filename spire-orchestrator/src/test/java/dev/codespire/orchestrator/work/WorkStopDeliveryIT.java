@@ -169,6 +169,7 @@ class WorkStopDeliveryIT extends WorkDeliveryFixture {
         finally { target.runs = original; }
         assertEquals(901, store.load(id).progress().execution().pullRequest().number());
         assertEquals("readmission_publication_unconfirmed", transitions.resume(id, store.history(id).size(), true).reason());
+        assertFalse(externalClose(id));
         forge.verify(getRequestedFor(urlPathEqualTo(detail)));
         String response = proposed(false).replace("}", ",\"state\":\"closed\",\"merged\":" + merged
                 + ",\"merge_commit_sha\":\"" + "d".repeat(40) + "\",\"merged_by\":{\"id\":123}}");
@@ -181,6 +182,7 @@ class WorkStopDeliveryIT extends WorkDeliveryFixture {
         if (merged) assertEquals("readmission_landed", transitions.resume(id, store.history(id).size(), true).reason());
         assertEquals(1, count("SELECT count(*) FROM work_delivery_effect WHERE attempt_id=? AND state='delivered'", attempt));
         forge.verify(1, postRequestedFor(urlPathEqualTo(pulls())));
+        assertEquals(!merged, externalClose(id));
     }
 
     @Test void aLostProposalAnswerAfterStopIsObservedOnceAndBlocksReadmissionUntilKnown() throws Exception { recover("open"); }
@@ -197,6 +199,7 @@ class WorkStopDeliveryIT extends WorkDeliveryFixture {
         assertEquals(200, control.stopLand(new WorkItemControl.LandRequest(id,store.history(id).size(),"TEST-admin","TEST-stop")).status());
         delivery.drain();
         assertEquals("readmission_publication_unconfirmed", transitions.resume(id,store.history(id).size(),true).reason());
+        assertFalse(externalClose(id));
         String row = proposed(false).replace("}", ",\"state\":\"" + ("merged".equals(state) ? "closed" : state)
                 + "\",\"body\":\"<!-- spire-delivery:" + attempt + " -->\",\"merged_at\":"
                 + ("merged".equals(state) ? "\"TEST-time\"" : "null") + "}");

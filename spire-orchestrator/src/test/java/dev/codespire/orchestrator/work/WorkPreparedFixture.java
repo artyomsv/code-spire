@@ -16,6 +16,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Real assembly and database claims; only the final worker transport is explicitly TEST-only. */
 abstract class WorkPreparedFixture extends WorkFixture {
+    @Inject WorkTicketClosure ticketClosure;
+
+    boolean externalClose(String id) {
+        var location = store.load(id).issue();
+        var binding = ticketClosure.beforeRead(sources.get(source).orElseThrow(), policies.get(repository).revision(), location.ref());
+        var closed = new WorkTicket(location, "TEST-title", "", "closed", Set.of(), null, java.time.Instant.now(), WorkTicket.State.CLOSED);
+        return ticketClosure.reconcile(binding, new WorkSource.Fetch.Found(closed));
+    }
+
     @Inject WorkItemTransitions transitions;
     @Inject WorkArtifacts artifacts;
     @Inject WorkRunDispatcher builds;

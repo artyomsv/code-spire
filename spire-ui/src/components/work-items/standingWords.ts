@@ -1,4 +1,5 @@
 import type { ReviewStatus } from '../../api';
+import { externallyClosed } from './externalClosure';
 import { itemStanding, type WorkItemRow } from './workJourney';
 
 type Standing = Pick<WorkItemRow, 'phase' | 'reason' | 'workflowStatus' | 'queue' | 'preparing'>;
@@ -10,6 +11,7 @@ const RUNNING: Record<string, string> = {
 
 /** Where the item stands, in a few words. The sentence below it says why. `reviewStatus` is that of the review it waits for, when known. */
 export function standingTitle(item: Standing, reviewStatus?: ReviewStatus): string {
+  if (externallyClosed(item)) return 'Completed';
   if (item.preparing) return 'The factory prepares the task';
   if (item.workflowStatus === 'suspended') return 'The work is paused';
   if (item.workflowStatus === 'retired') return 'The ticket is gone';

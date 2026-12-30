@@ -11,7 +11,7 @@ import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.*;
 
 @QuarkusTest
-class WorkSourceCheckpointTest extends WorkFixture {
+class WorkSourceCheckpointTest extends WorkScanFixture {
     String listing(int page) {
         return "/repos/" + scope + "/issues?state=open&sort=created&direction=asc&per_page=100&page=" + page;
     }
@@ -85,9 +85,11 @@ class WorkSourceCheckpointTest extends WorkFixture {
         assertEquals(0,count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?",source));assertNull(store.load(itemId));
     }
     @Test void aSweepStopsAfterTenCommittedCoordinates() throws Exception {
-        page(11);assertTrue(scanner.scan(source));
+        lists(java.util.stream.IntStream.rangeClosed(61, 71).mapToObj(this::labelled)
+                .toArray(com.fasterxml.jackson.databind.node.ObjectNode[]::new));
+        assertTrue(scanner.scan(source));
         assertEquals(1,count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?",source));
-        assertEquals(1,store.history(itemId).size());
+        assertEquals(1,store.history(id(61)).size());
         assertTrue(scanner.scan(source));assertEquals(0,count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?",source));
     }
     @Test void concurrentReconciliationCommitsOneCheckpoint() throws Exception {
