@@ -6331,5 +6331,8 @@ publication credentials. Handing back a permit still drops only its publication 
 On each heartbeat, even with no leases, the worker checks its locally registered run IDs
 in one database read. It drops the log filter entries for committed releases only. A
 failed read leaves every entry in place for the next tick and does not affect liveness.
-Tests cover the release marker, retries and heartbeat writes. The two-worker case and
-live operation remain unverified.
+Tests cover the release marker, retries and heartbeat writes. `TwoWorkersSecretsTest`
+covers an idle worker dropping all three entries on the first heartbeat that sees
+another worker's committed release while a second held build stays protected.
+Dropping references does not guarantee immediate erasure from JVM memory. This
+cleanup has not been verified live.

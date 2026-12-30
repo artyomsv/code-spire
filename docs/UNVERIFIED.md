@@ -1244,6 +1244,12 @@ continued log protection for another build and a check of the same run.
 read or close. Only heartbeat writes count for liveness. `ReleasedBuildSecretsTest` uses
 PostgreSQL to check visibility before and after commit. Finished but held builds,
 pending removals, missing rows, active runs, checks and sign-ins keep their protection.
+
+`TwoWorkersSecretsTest` uses two workers with distinct lease owners on one PostgreSQL
+database. After the second worker commits the release, the first still scrubs all three
+entries until its first idle heartbeat. A separate held build stays protected across
+both heartbeats. The workers share a JVM and a fake runtime. This cleanup has not been
+verified live.
 Cleanup removes references from the log filter. JVM memory may still contain the values.
 
 **What is open.**
@@ -1267,8 +1273,6 @@ Cleanup removes references from the log filter. JVM memory may still contain the
   creating its unit, the wrong worker remembers the cancel. The unit then runs until its own time limit.
 - **Two Docker hosts on v0.6.1 or older left volumes behind.** A run worker that did not find a finished build of its arm recorded it as removed, and the volumes stayed on the other host. Since
   artyomsv/code-spire#680 the row names the host. Nothing finds the volumes that stayed before that.
-- **A secret stays in memory.** The heartbeat now checks for releases by any worker. Cleanup after a second worker
-  commits a release still needs a two-worker database test and has not been verified live.
 
 **What would settle it.** The kill of a run worker that checks, beside a living one, on a cluster and on a Docker host with several partitions; and a check in one of them
 while the other one sweeps on that Docker host.
