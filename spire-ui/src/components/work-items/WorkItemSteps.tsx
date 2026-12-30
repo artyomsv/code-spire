@@ -20,7 +20,7 @@ export default function WorkItemSteps({ item, open }: { item: StepItem; open: Jo
   const cell = journeyCells(item)[index];
   const isEmpty = cell.startsWith('later-') && !hasEarlyEvidence(item, open);
   if (isEmpty && externallyClosed(item)) {
-    return <section className="open-step later" aria-label={`Step ${index + 1}: ${STEP_NAMES[open]}`}>
+    return <section className="open-step" aria-label={`Step ${index + 1}: ${STEP_NAMES[open]}`}>
       <h3>{STEP_NAMES[open]}</h3>
       <p>The ticket closed before this step started.</p>
     </section>;
