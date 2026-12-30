@@ -2,7 +2,7 @@ package dev.codespire.scm.github;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.codespire.contract.port.PullRequestLander.Block;
-import dev.codespire.contract.port.PullRequestLander.BlockItem;
+import dev.codespire.contract.port.BlockItem;
 import dev.codespire.contract.port.PullRequestLander.BlockRule;
 import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;

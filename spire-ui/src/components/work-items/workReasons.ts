@@ -115,6 +115,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   review_post_failed: 'Posting the review failed. Automatic retries have stopped. The saved review is available for recovery. An administrator can select Retry posting on the review page.',
   review_post_unavailable: 'Posting the review failed. Posting cannot resume. The round is ineligible or the saved review is missing or unreadable.',
   review_in_progress: 'The reviewer is reviewing this build now.',
+  review_waiting_for_checks: 'Review passed. Waiting for checks to pass on the repaired commit before requesting land approval.',
   review_waits_on_conflict: 'The pull request conflicts with its base branch, so its checks cannot start and the review waits. Merge the base branch into the pull request branch and resolve the conflict.',
   review_refused: 'The reviewer refused this review, for example at a spend cap. Open it under Code reviews to see why.',
   review_cancelled: 'The review of this build was cancelled. Run it again from Code reviews.',

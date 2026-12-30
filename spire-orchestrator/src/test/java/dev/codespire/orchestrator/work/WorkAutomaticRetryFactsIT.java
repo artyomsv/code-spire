@@ -115,7 +115,7 @@ class WorkAutomaticRetryFactsIT extends WorkReviewRecheckFixture {
         String id = delivered(61);
         mixed(id);
         assertEquals(Set.of(), facts(id).mergedBases());
-        executeWith("UPDATE work_review_fix SET base_branch='main',base_tip=? WHERE work_item_id=?", TIP, id);
+        executeWith("UPDATE work_review_fix SET base_branch='main',base_tip=?,repairs_conflict=true WHERE work_item_id=?", TIP, id);
         assertEquals(Set.of(TIP), facts(id).mergedBases());
         execute("UPDATE work_review_fix SET reason='review_fix_conflict_limit_reached' WHERE work_item_id=?", id);
         assertEquals(Set.of(), facts(id).mergedBases(), "a limit stopped it before it ran");

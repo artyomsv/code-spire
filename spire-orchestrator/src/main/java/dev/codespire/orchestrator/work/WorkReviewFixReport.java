@@ -51,6 +51,7 @@ record WorkReviewFixReport(String reason, List<WorkReviewFixPrompt.Left> left) {
             return new WorkReviewFixReport(WorkReviewFixPrompt.leavesABlocker(left, targets, summary) ? "review_fix_findings_left" : null, left);
         }
         List<WorkReviewFixPrompt.Left> left = WorkReviewFixPrompt.checksLeft(summary, targets.size());
+<<<<<<< HEAD
         if (summary.deviationsIncomplete() || WorkReviewFixPrompt.leftUnclear(summary, targets.size()))
             return new WorkReviewFixReport(unreported(stored), left);
         if (left.isEmpty() || correctedCode(stored, lease, told, left)) return new WorkReviewFixReport(null, left);
@@ -69,13 +70,16 @@ record WorkReviewFixReport(String reason, List<WorkReviewFixPrompt.Left> left) {
             if (target.cause() == CheckCause.CODE) code = true;
         }
         return code && left.stream().allMatch(entry -> targets.get(entry.number() - 1).cause().external());
+=======
+        if (!left.isEmpty()) return new WorkReviewFixReport(WorkReviewFixRows.conflicts(stored.base()) ? "review_fix_conflict_left" : "review_fix_checks_left", left);
+        // A deviation that was not read or not understood may name a target too, so half a report publishes nothing.
+        boolean unclear = summary.deviationsIncomplete() || WorkReviewFixPrompt.leftUnclear(summary, targets.size());
+        return new WorkReviewFixReport(unclear ? unreported(stored) : null, List.of());
+>>>>>>> spire-base-2860d2292b24430562032cbee1fee33d33801590
     }
 
-    /**
-     * No usable report. A batch that merges the base always names the conflict, whatever else it repairs: nothing was
-     * pushed, so the pull request still conflicts, and its checks cannot start before that is repaired.
-     */
+    /** With a conflict target, nothing pushed means the conflict still holds the pull request. */
     private static String unreported(WorkReviewFixRows.Stored stored) {
-        return stored.base() == null ? "review_fix_checks_unreported" : "review_fix_conflict_left";
+        return WorkReviewFixRows.conflicts(stored.base()) ? "review_fix_conflict_left" : "review_fix_checks_unreported";
     }
 }

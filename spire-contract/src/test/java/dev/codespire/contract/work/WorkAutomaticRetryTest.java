@@ -144,6 +144,23 @@ class WorkAutomaticRetryTest {
                 handed.milestone(), null, handed.progress().unknownUsage()), BY_ITSELF));
     }
 
+    @Test void onlyTheUnansweredGateForTheReviewedHeadCanBeWithdrawn() {
+        WorkItemEvent item = atReview(HEAD);
+        WorkProgress reviewed = item.progress().finish(0, 0, 0).withExecution(execution(HEAD).reviewed("TEST-review"));
+        WorkItemEvent land = item.decision(1, item.authority(), item.policy(), "land", "awaiting_input",
+                "phase_completed", "PHASE_COMPLETED", null, reviewed);
+        WorkItemEvent gate = WorkGateOpenings.approvalGate(land, land, new WorkItemLifecycle.GateOpening(4, Instant.EPOCH, UUID.randomUUID()));
+        assertEquals(Set.of(Kind.REPAIR), WorkAutomaticRetry.allowed(gate, BY_ITSELF));
+        assertEquals(Set.of(), WorkAutomaticRetry.allowed(gate, CANCELLED));
+        assertFalse(WorkAutomaticRetry.landGate(WorkItemLifecycle.state(gate, gate.workflowStatus(), gate.reason(),
+                gate.milestone(), gate.gate(), reviewed.withExecution(execution(OTHER_HEAD).reviewed("TEST-review")))));
+        WorkItemEvent mark = WorkAutomaticRetry.marked(gate, Change.LAND_STATUS);
+        assertEquals(gate.gate().id(), mark.gate().id());
+        assertEquals("SUPERSEDED", mark.gate().state());
+        assertEquals(gate.gate().version() + 1, mark.gate().version());
+        assertFalse(mark.progress().reserved());
+    }
+
     @Test void aMarkCountsForItsHeadGenerationAndKindOnly() {
         WorkItemEvent handed = handedAtReview("review_fix_checks_left");
         WorkItemEvent mark = WorkAutomaticRetry.marked(handed, Change.NEW_CONFLICT);

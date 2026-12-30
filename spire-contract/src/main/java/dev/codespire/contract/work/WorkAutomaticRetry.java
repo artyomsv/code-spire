@@ -20,6 +20,7 @@ public final class WorkAutomaticRetry {
     public enum Change {
         NEW_CONFLICT("retry_new_conflict", Kind.REPAIR, "review"),
         REVIEW_PASSED("retry_review_passed", Kind.CONTINUE, "review"),
+        LAND_STATUS("retry_land_status", Kind.REPAIR, "review"),
         LAND_CONFLICT("retry_land_conflict", Kind.REPAIR, "review"),
         LAND_CLEAR("retry_land_cause_gone", Kind.CONTINUE, "land");
 
@@ -114,14 +115,29 @@ public final class WorkAutomaticRetry {
         return RULES.containsKey(reason);
     }
 
-    /** Whether the item stands where the table applies: a fix or land handed it over, or its findings had their round. */
+    /** Whether the item stands where the table applies: a land gate, a hand-off or a review with blockers left. */
     public static boolean waitsForPerson(WorkItemEvent item) {
-        return WorkReviewFixLifecycle.handedOver(item) || WorkItemLifecycle.landHandedOver(item) || blockersLeft(item);
+        return landGate(item) || WorkReviewFixLifecycle.handedOver(item) || WorkItemLifecycle.landHandedOver(item) || blockersLeft(item);
+    }
+
+    /** Only a described status may interrupt this approval. A conflict alone still waits for the answer. */
+    public static boolean landGate(WorkItemEvent item) {
+        WorkGate gate = item.gate();
+        WorkExecution execution = item.progress().execution();
+        return "land".equals(item.phase()) && "waiting_approval".equals(item.workflowStatus())
+                && "approval_required".equals(item.reason()) && gate != null && "OPEN".equals(gate.state())
+                && "land".equals(gate.phase()) && gate.refusal() == null && gate.generation() == item.generation()
+                && gate.policyRevision() == item.policyRevision() && gate.authority() != null
+                && gate.authority().sameDecisionAuthority(item.authority())
+                && execution != null && execution.pullRequest() != null && execution.reviewId() != null
+                && execution.head().equals(gate.artifact());
     }
 
     /** What the item may start by itself as it stands. Empty for every state that the table does not name. */
     public static Set<Kind> allowed(WorkItemEvent item, Ended ended) {
-        if (item.progress().usageUnknown() || item.gate() != null && "OPEN".equals(item.gate().state())) return Set.of();
+        if (item.progress().usageUnknown()) return Set.of();
+        if (landGate(item)) return ended.byPerson() ? Set.of() : Set.of(Kind.REPAIR);
+        if (item.gate() != null && "OPEN".equals(item.gate().state())) return Set.of();
         if (WorkReviewFixLifecycle.handedOver(item) || WorkItemLifecycle.landHandedOver(item)) {
             Rule rule = RULES.get(item.reason());
             return rule == null ? Set.of() : rule.kinds(ended);
@@ -158,7 +174,10 @@ public final class WorkAutomaticRetry {
     public static WorkItemEvent marked(WorkItemEvent item, Change change) {
         if (item.progress().execution() == null)
             throw new IllegalStateException("Item " + item.workItemId() + " holds no delivered head, so it cannot be tried again");
-        return item.decision(item.policyRevision(), item.authority(), item.policy(), change.phase, item.workflowStatus(),
-                change.reason(), AUTOMATIC_RETRY, item.gate(), item.progress());
+        return item.decision(item.policyRevision(), item.authority(), item.policy(), change.phase,
+                change == Change.LAND_STATUS ? "awaiting_input" : item.workflowStatus(),
+                change.reason(), AUTOMATIC_RETRY,
+                change == Change.LAND_STATUS ? WorkItemLifecycle.superseded(item.gate(), change.reason()) : item.gate(),
+                change == Change.LAND_STATUS ? item.progress().reserve(false) : item.progress());
     }
 }

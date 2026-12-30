@@ -2,7 +2,7 @@
 export const REVIEW_FIX_REASONS: Record<string, string> = {
   review_fix_conflict_left: 'The pull request still conflicts with its base branch. The fixer left a problem open or did not report on its work, so nothing was pushed. See what it left under Review. Resolve the conflict and what is left by hand, or stop the item.',
   review_fix_conflict_run_failed: 'The pull request conflicts with its base branch, and the run that had to resolve the conflict failed. Nothing was pushed. Inspect the run, then recheck to try again, resolve the conflict by hand or stop the item.',
-  review_fix_merge_missing: 'The pull request conflicts with its base branch, and the repair did not finish the merge. Nothing was pushed. Inspect the run for a missing base commit or files with conflict marks. Recheck to try again, resolve the conflict by hand or stop the item.',
+  review_fix_merge_missing: 'The repair did not finish the merge with the pinned base commit. Nothing was pushed. Inspect the run for a missing base commit or remaining conflict markers. Recheck to try again or stop the item.',
   review_fix_protected_paths: 'The repair changed protected files, so nothing was pushed. The files are listed under Review. If the repair had to merge the base branch, recheck to try again. Otherwise finish by hand or stop the item.',
   review_fix_conflict_already_tried: 'The factory already tried to merge the base branch into this commit, and it did not succeed. Resolve the conflict by hand, or stop the item.',
   review_fix_conflict_limit_reached: 'The pull request conflicts with its base branch, and a repair would go over a limit of this item. An admin can use Raise limits to go on. Otherwise resolve the conflict by hand or stop the item.',

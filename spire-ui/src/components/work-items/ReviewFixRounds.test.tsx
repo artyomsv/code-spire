@@ -142,7 +142,7 @@ it.each([
   ['review_fix_checks_unreported', 'did not report which failed checks'],
   ['review_fix_checks_left', 'left a failed check unresolved'],
   ['review_fix_run_failed', 'repair run failed'],
-  ['review_fix_merge_missing', 'did not finish the merge'],
+  ['review_fix_merge_missing', 'did not finish the merge with the pinned base commit'],
   ['review_fix_protected_paths', 'changed protected files'],
   ['review_fix_stopped', 'repair stopped'],
   ['review_fix_item_limit_reached', 'Limit reached: repairs per item.'],

@@ -164,11 +164,16 @@ public class WorkPullRequestWatch {
 
     /** Whether a land effect of this generation still drains; it reads the pull request itself. */
     private boolean liveEffect(WorkItemEvent item) {
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement(
+        try (Connection c = dataSource.getConnection()) { return liveEffect(c, item); }
+        catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+    }
+
+    static boolean liveEffect(Connection c, WorkItemEvent item) throws SQLException {
+        try(PreparedStatement ps=c.prepareStatement(
                 "SELECT 1 FROM work_land_effect WHERE work_item_id=? AND generation=? AND state=ANY(?) LIMIT 1")) {
             ps.setString(1,item.workItemId());ps.setLong(2,item.generation());ps.setArray(3,c.createArrayOf("text",WorkLandEffects.LIVE.toArray()));
             try(ResultSet rs=ps.executeQuery()){return rs.next();}
-        }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
+        }
     }
 
     /** The recorded or the current bot: the factory's own merge belongs to its land effect (A2). */

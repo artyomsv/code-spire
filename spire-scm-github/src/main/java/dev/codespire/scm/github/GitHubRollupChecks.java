@@ -52,7 +52,7 @@ final class GitHubRollupChecks {
             query($owner: String!, $name: String!, $oid: GitObjectID!, $number: Int!, $after: String) {
               repository(owner: $owner, name: $name) {
                 pullRequest(number: $number) {
-                  state merged mergeable headRefOid headRefName baseRefName baseRefOid baseRef { target { oid } }
+                  state merged mergeable headRefOid headRefName baseRefName baseRef { target { oid } }
                 }
                 object(oid: $oid) {
                   ... on Commit {
@@ -66,7 +66,7 @@ final class GitHubRollupChecks {
                             id databaseId name status conclusion detailsUrl isRequired(pullRequestNumber: $number)
                             checkSuite { databaseId app { databaseId slug } }
                           }
-                          ... on StatusContext { id context state isRequired(pullRequestNumber: $number) }
+                          ... on StatusContext { id context state description isRequired(pullRequestNumber: $number) }
                         }
                       }
                     }
@@ -76,8 +76,7 @@ final class GitHubRollupChecks {
             }""";
 
     /** The pull request whose requirements are asked, and the commit whose checks are read. */
-    record Target(RepoRef repo, long pullRequest, String head) {
-    }
+    record Target(RepoRef repo, long pullRequest, String head) {}
 
     private final GitHubClient client;
     private final Target target;
@@ -243,7 +242,7 @@ final class GitHubRollupChecks {
         if (!pull.path("merged").isBoolean()) throw unreadable("merged");
         Boolean mergeable = mergeable(pull);
         return new LandState(lower(pull, "state"), pull.path("merged").asBoolean(), null, null, text(pull, "headRefOid"),
-                text(pull, "headRefName"), text(pull, "baseRefName"), baseTip(pull, mergeable), mergeable,
+                text(pull, "headRefName"), text(pull, "baseRefName"), baseTip(pull), mergeable,
                 Boolean.FALSE.equals(mergeable) ? GitHubPullRequestLander.DIRTY : null, checks);
     }
 
@@ -255,20 +254,16 @@ final class GitHubRollupChecks {
         };
     }
 
-    /**
-     * The base branch as it is now: {@code baseRefOid} stays where it was when the pull request was last pushed to. Blank
-     * for a conflicting pull request whose branch GitHub did not send: the kept commit is not what a repair may merge.
-     */
-    private static String baseTip(JsonNode pull, Boolean mergeable) {
-        String tip = pull.path("baseRef").path("target").path("oid").asText("");
-        if (!tip.isBlank()) return tip;
-        return Boolean.FALSE.equals(mergeable) ? "" : text(pull, "baseRefOid");
+    /** Only the live target can pin a repair. baseRefOid can still name the base at the last push. */
+    private static String baseTip(JsonNode pull) {
+        return pull.path("baseRef").path("target").path("oid").asText("");
     }
 
     /** A status in the REST shape the reduction reads; one GitHub still expects is pending. */
     private static ObjectNode status(JsonNode node) {
         String state = text(node, "state");
         return JsonNodeFactory.instance.objectNode().put("context", text(node, "context"))
+                .put("description", node.path("description").asText(""))
                 .put("state", EXPECTED.equals(state) ? "pending" : lower(node, "state"));
     }
 
