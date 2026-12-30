@@ -34,10 +34,18 @@ class WorkProposalBatchIT extends WorkLandFixture {
             append(id, WorkItemLifecycle.state(stopped, "stopped", stopped.reason(), "TEST_HISTORY", null,
                     stopped.progress().withExecution(execution)));
         }
+        String later = admit("autonomous-land", 62);
+        var next = store.load(later);
+        append(later, WorkItemLifecycle.state(next, "stopped", "gate_expired", "WORK_ITEM_REFUSED", null,
+                next.progress().reserve(false)));
+        var other = closed.deepCopy().put("id", 50062).put("number", 62)
+                .put("html_url", next.issue().link().toString());
+        forge.stubFor(get(urlEqualTo(issues + "/62")).willReturn(okJson(other.toString())));
         forge.resetRequests();
         assertTrue(scanner.scan(source));
         assertEquals(0, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?", source));
         assertEquals(1, count("SELECT count(*) FROM work_closure_recheck WHERE work_item_id=?", id));
+        assertEquals("completed", store.load(later).workflowStatus());
         assertEquals(0, proposals());
         for (int checked = 0; checked < size; checked += limit) {
             assertEquals("stopped", store.load(id).workflowStatus());
