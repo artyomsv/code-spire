@@ -9,6 +9,8 @@ import dev.codespire.contract.scm.RepoRef;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -108,6 +110,24 @@ public class BitbucketCloudPullRequestSink implements PullRequestSink, PullReque
             if (match.isPresent()) return match;
         }
         return Optional.empty();
+    }
+
+    @Override
+    public Map<Long, String> closedProposals(RepoRef repo, List<Long> numbers) {
+        if (numbers.isEmpty() || numbers.size() > MAX_PROPOSALS_PER_READ) return Map.of();
+        String query = numbers.stream().map(n -> "id=" + n).collect(java.util.stream.Collectors.joining(" OR "));
+        String path = pullRequestsPath(repo) + "?state=DECLINED&state=SUPERSEDED&pagelen=50&q="
+                + URLEncoder.encode(query, StandardCharsets.UTF_8);
+        JsonNode rows = client.getJson(path).path("values");
+        if (!rows.isArray() || rows.size() != numbers.size()) return Map.of();
+        Map<Long, String> closed = new HashMap<>();
+        for (JsonNode row : rows) {
+            if (!row.path("id").isIntegralNumber()) return Map.of();
+            PullRequestRef ref = read(row, "GET", path);
+            if (proposal(ref, row).map(Proposal::state).orElse(null) != ProposalState.CLOSED
+                    || closed.put(ref.number(), ref.url()) != null) return Map.of();
+        }
+        return closed;
     }
 
     @Override

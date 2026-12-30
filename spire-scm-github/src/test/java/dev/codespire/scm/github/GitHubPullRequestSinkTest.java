@@ -11,6 +11,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
@@ -40,6 +42,18 @@ class GitHubPullRequestSinkTest {
 
     private WireMockServer wireMock;
     private GitHubPullRequestSink sink;
+
+    @Test
+    void bulkConfirmationRequiresAnUnmergedClosure() {
+        String answer = """
+                {"data":{"repository":{"p7":{"number":7,"url":"https://test/7","state":"CLOSED","merged":false}}}}
+                """;
+        var request = post(urlEqualTo("/graphql"));
+        wireMock.stubFor(request.willReturn(aResponse().withBody(answer)));
+        assertEquals(Map.of(7L, "https://test/7"), sink.closedProposals(REPO, List.of(7L)));
+        wireMock.stubFor(request.willReturn(aResponse().withBody(answer.replace("CLOSED", "MERGED"))));
+        assertTrue(sink.closedProposals(REPO, List.of(7L)).isEmpty());
+    }
 
     @BeforeEach
     void start() {

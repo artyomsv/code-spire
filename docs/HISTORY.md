@@ -6133,7 +6133,8 @@ upgrade. A ticket checked only for closure needs one read, including when it rem
 Migration V206 keeps blocked closures in the incremental scan until a fresh read confirms
 reopening or the item finishes, leaves scope or changes generation. Listed and recovery
 checks share the read. A stopped review can now finish after its pull request closes
-without another ticket notification.
+without another ticket notification. For long histories, each retry now checks the full
+set in bulk. A count saved before a pause could miss a pull request that reopened meanwhile.
 
 Work items now explains external completion under **Finished** and keeps the interrupted
 phase visible. A notice during the first read of **Past decisions** triggers a fresh

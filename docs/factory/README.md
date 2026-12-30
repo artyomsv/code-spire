@@ -32,7 +32,10 @@ when the tracker reports no changes. Once the work settles or the pull request c
 without merging, the ticket must still be closed to finish the item. A merge follows
 the usual land rule. Reopening cancels the pending check. Full scans also check unfinished
 items that discovery omitted, including tickets whose close notification never arrived.
-For long pull request histories, the scan moves on to other tickets and checks the history in batches on later passes. Each batch requires a fresh closed ticket. A changed item or reopened ticket discards progress.
+For long pull request histories, the scan moves on to other tickets first. A retry reads the
+ticket again and checks up to 50 pull requests per forge request. After a pause it starts
+from the first pull request, since an earlier one may have reopened. If the whole history
+cannot fit in one fresh scan window even in batches, the item stays pending and the scan moves on.
 
 A delayed notification after reopening uses the current ticket state. If the tracker
 cannot confirm the state, the decision stays in place. After restoring access, redeliver

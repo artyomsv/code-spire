@@ -4400,4 +4400,7 @@ access and closing the pull request without merging, confirm that the administra
 start exactly one generation under the current policy and still see the earlier history.
 
 Verify that a second close during administrator readmission prevents both reuse and regeneration until a fresh open read.
-On a test item with more pull requests than one scan window allows, verify other tickets advance and later passes finish the checks.
+On each forge, use a test item with 100 closed, unmerged pull requests. Verify that other
+tickets advance. Pause the retry after its first bulk request and reopen an early pull
+request. Check that the next attempt reads it again and leaves the item unchanged.
+Close it without merging and confirm that a fresh check of both batches completes the item.
