@@ -25,6 +25,7 @@ public class WorkItemTransitions {
     @Inject WorkPhaseCapability capability;
     @Inject WorkItemArtifacts storedArtifacts;
     @Inject WorkGateAnswers answers;
+    @Inject WorkGateHistory gates;
     @Inject WorkPhaseProgression phases;
     @Inject WorkRestart restart;
     public record Observation(WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy, WorkEvidence evidence, WorkArtifacts.Evidence artifacts,WorkPreparation preparation) {
@@ -217,26 +218,16 @@ public class WorkItemTransitions {
                 // Expiry needs local serialization, never a successful remote authority read.
                 var source=sources.get(c,reference.sourceId(),true).orElseThrow(NotFoundException::new);
                 policies.get(c,source.repositoryId(),true);
-                lockItem(c,id);var history=store.history(id);WorkItemEvent item=(WorkItemEvent)history.getLast().payload();
-                WorkGate gate=item.gate();
-                if(gate==null || !gate.id().equals(gateId) || !"OPEN".equals(gate.state()) || gate.expiresAt()==null || clock.now().isBefore(gate.expiresAt()))return;
-                decide(c,new Decision(history,expire(item,gate),"gate-expiry:"+gateId));
+                lockItem(c, id);
+                answers.expire(c, store.history(id), gateId);
             }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
             catch(java.io.IOException failure){throw new IllegalStateException("Cannot encode gate expiry",failure);}
         });
     }
 
-    WorkItemEvent expire(WorkItemEvent item,WorkGate gate) {
-        return state(item,"stopped","gate_expired","WORK_ITEM_REFUSED",gate.resolve("EXPIRED",null,null,null),item.progress().reserve(false));
-    }
-    public WorkGate gateFromHistory(String id,UUID gateId) {
-        return WorkGateHistory.read(store.history(id), gateId);
-    }
-    public String gateItem(UUID gate) {
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT work_item_id FROM work_item_gate WHERE id=?")) {
-            ps.setObject(1,gate);try(ResultSet rs=ps.executeQuery()){if(!rs.next())throw new NotFoundException();return rs.getString(1);}
-        }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-    }
+    public WorkGate gateFromHistory(String id, UUID gateId) { return gates.read(id, gateId); }
+    public String gateItem(UUID gate) { return gates.itemId(gate); }
+
     WorkItemEvent require(String id) {
         WorkItemEvent item=store.load(id);if(item==null)throw new NotFoundException();return item;
     }

@@ -44,6 +44,7 @@ class WorkTicketClosureTest extends WorkTicketClosureFixture {
                 + " AND NOT slot_reserved AND NOT policy_clamped", itemId, original.size() + 1));
         assertEquals(1, count("SELECT count(*) FROM work_phase_attempt WHERE work_item_id=? AND state='completed'", itemId));
         assertEquals(0, count("SELECT count(*) FROM work_item_gate WHERE work_item_id=? AND state='OPEN'", itemId));
+        assertEquals(itemId, selections.gateItem(prior.gate().id()));
         var gate = selections.gateFromHistory(itemId, prior.gate().id());
         if ("waiting_approval".equals(status)) {
             assertEquals("SUPERSEDED", gate.state());
