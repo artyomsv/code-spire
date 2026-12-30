@@ -11,11 +11,6 @@ import org.eclipse.microprofile.reactive.messaging.Message;
 import org.jboss.logging.Logger;
 
 import java.nio.charset.StandardCharsets;
-import java.sql.SQLException;
-import java.util.ArrayDeque;
-import java.util.Collections;
-import java.util.IdentityHashMap;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -41,10 +36,6 @@ public class DlqConsumer {
     @Inject
     DlqRepository repository;
 
-<<<<<<< HEAD
-    @Inject
-    ObjectMapper mapper;
-
     @FunctionalInterface
     interface RetryWait {
         void pause(long millis) throws InterruptedException;
@@ -52,16 +43,14 @@ public class DlqConsumer {
 
     RetryWait retryWait = Thread::sleep;
 
-=======
->>>>>>> spire-base-e1fea9303a63fca693e8f12a4761fc9902b705a9
     @Incoming("dlq-in")
     @Blocking(ordered = true)
     @Acknowledgment(Acknowledgment.Strategy.MANUAL)
     public CompletionStage<Void> on(Message<String> record) {
-<<<<<<< HEAD
         IncomingKafkaRecordMetadata<String, String> metadata =
                 record.getMetadata(IncomingKafkaRecordMetadata.class).orElse(null);
-        DlqInsert entry = toInsert(record.getPayload(), metadata);
+        DlqRepository.Input entry = new DlqRepository.Input(deliveryId(metadata), keyOf(metadata),
+                reasonOf(metadata), record.getPayload());
         String location = metadata == null ? "entry=" + entry.id()
                 : "topic=" + metadata.getTopic() + " partition=" + metadata.getPartition()
                 + " offset=" + metadata.getOffset();
@@ -72,28 +61,16 @@ public class DlqConsumer {
                 // Keep the ordered channel pending without triggering the connector's ignore path.
                 return new CompletableFuture<>();
             }
-=======
-        IncomingKafkaRecordMetadata<String, String> metadata = null;
-        try {
-            metadata = record.getMetadata(IncomingKafkaRecordMetadata.class).orElse(null);
-            persist(record.getPayload(), metadata);
-        } catch (RuntimeException e) {
-            String position = metadata == null ? "unknown position"
-                    : "partition " + metadata.getPartition() + " offset " + metadata.getOffset();
-            LOG.error("Dropping cs.dlq record at " + position + " after persistence failure",
-                    new IllegalStateException(DlqStorageFailure.describe(e)));
->>>>>>> spire-base-e1fea9303a63fca693e8f12a4761fc9902b705a9
         }
         return record.ack();
     }
 
-<<<<<<< HEAD
-    private boolean storeOrDrop(DlqInsert entry, String location, boolean warned) {
+    private boolean storeOrDrop(DlqRepository.Input entry, String location, boolean warned) {
         try {
             repository.record(entry);
             return true;
         } catch (RuntimeException failure) {
-            Diagnosis diagnosis = diagnose(failure, entry.payload());
+            var diagnosis = DlqStorageFailure.diagnose(failure, entry.payload());
             if (diagnosis.rejected()) {
                 LOG.error("Dropping dead letter because PostgreSQL rejected its content "
                         + location + diagnosis.details());
@@ -115,59 +92,6 @@ public class DlqConsumer {
             Thread.currentThread().interrupt();
             return false;
         }
-    }
-
-    record Diagnosis(boolean rejected, String exceptionClass, String state) {
-        String details() {
-            String safeState = state != null && state.matches("[A-Z0-9]{5}") ? state : "unknown";
-            return " exception=" + exceptionClass + " SQLSTATE=" + safeState;
-        }
-    }
-
-    // A JDBC wrapper may have no state of its own. Conflicting states make the diagnosis uncertain.
-    static Diagnosis diagnose(Throwable failure, String payload) {
-        ArrayDeque<Throwable> pending = new ArrayDeque<>();
-        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        pending.add(failure);
-        Diagnosis result = new Diagnosis(false, failure.getClass().getName(), null);
-        while (!pending.isEmpty()) {
-            Throwable cause = pending.remove();
-            if (!seen.add(cause)) {
-                continue;
-            }
-            if (cause.getCause() != null) {
-                pending.add(cause.getCause());
-            }
-            if (!(cause instanceof SQLException sql)) {
-                continue;
-            }
-            if (sql.getNextException() != null) {
-                pending.add(sql.getNextException());
-            }
-            String state = sql.getSQLState();
-            if (state != null && !isContentState(state, payload)) {
-                return new Diagnosis(false, sql.getClass().getName(), state);
-            }
-            if (state != null || !result.rejected()) {
-                result = new Diagnosis(state != null, sql.getClass().getName(), state);
-            }
-        }
-        return result;
-    }
-
-    private static boolean isContentState(String state, String payload) {
-        return (state.length() == 5 && state.startsWith("22"))
-                || (payload == null && state.equals("23502"));
-    }
-
-    private DlqInsert toInsert(String payload, IncomingKafkaRecordMetadata<String, String> metadata) {
-        String type = messageType(payload);
-        return new DlqInsert(deliveryId(metadata), keyOf(metadata), type, DlqTopics.forType(type),
-                reasonOf(metadata), payload);
-=======
-    private void persist(String payload, IncomingKafkaRecordMetadata<String, String> metadata) {
-        repository.record(new DlqRepository.Input(UUID.randomUUID(), keyOf(metadata), reasonOf(metadata), payload));
->>>>>>> spire-base-e1fea9303a63fca693e8f12a4761fc9902b705a9
     }
 
     private static UUID deliveryId(IncomingKafkaRecordMetadata<?, ?> metadata) {

@@ -1,6 +1,6 @@
 package dev.codespire.orchestrator.dlq;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.orchestrator.dlq.DlqRepository.Input;
 import dev.codespire.orchestrator.dlq.DlqDelivery.Content;
 import dev.codespire.orchestrator.dlq.DlqDelivery.Coordinates;
 import org.eclipse.microprofile.reactive.messaging.Message;
@@ -18,16 +18,15 @@ import static dev.codespire.orchestrator.dlq.DlqDelivery.deliver;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DlqConsumerTest {
-    private final List<DlqInsert> attempts = new ArrayList<>();
+    private final List<Input> attempts = new ArrayList<>();
     private final DlqConsumer consumer = new DlqConsumer();
 
-    private Consumer<DlqInsert> store = entry -> {};
+    private Consumer<Input> store = entry -> {};
 
     DlqConsumerTest() {
         consumer.retryWait = millis -> fail("Unexpected retry");
-        consumer.mapper = new ObjectMapper();
         consumer.repository = new DlqRepository() {
-            @Override public void record(DlqInsert entry) {
+            @Override public void record(Input entry) {
                 attempts.add(entry);
                 store.accept(entry);
             }
@@ -36,7 +35,7 @@ class DlqConsumerTest {
 
     @Test void retriesTheSameDeliveryUntilStoredThenReturnsItsAck() {
         List<String> events = new ArrayList<>();
-        List<DlqInsert> pending = new ArrayList<>();
+        List<Input> pending = new ArrayList<>();
         DlqDelivery delivery = new DlqDelivery(new Coordinates("cs.dlq", 1, 23), new Content("TEST-key")) {
             @Override public CompletionStage<Void> ack() {
                 events.add("ack");
@@ -54,13 +53,13 @@ class DlqConsumerTest {
 
         assertSame(delivery.acknowledged, consumer.on(delivery));
         assertEquals(List.of("attempt", "wait", "attempt", "wait", "attempt", "ack"), events);
-        assertEquals(List.of(new DlqInsert(UUID.fromString("61e2d3e9-b647-398f-a15b-0b57f7404d92"),
-                "TEST-key", "ReviewGenerated", "cs.results", "último", DlqDelivery.PAYLOAD)), pending);
+        assertEquals(List.of(new Input(UUID.fromString("61e2d3e9-b647-398f-a15b-0b57f7404d92"),
+                "TEST-key", "último", DlqDelivery.PAYLOAD)), pending);
         assertEquals(1, delivery.acks);
         assertEquals(0, delivery.nacks);
     }
 
-    private void failTwiceBeforeStoring(DlqDelivery delivery, List<String> events, List<DlqInsert> pending) {
+    private void failTwiceBeforeStoring(DlqDelivery delivery, List<String> events, List<Input> pending) {
         store = entry -> {
             events.add("attempt");
             assertSame(attempts.getFirst(), entry);
@@ -137,42 +136,45 @@ class DlqConsumerTest {
     @Test void followsWrappedJdbcNextExceptions() {
         SQLException wrapper = new SQLException("TEST-wrapper");
         wrapper.setNextException(new SQLException("TEST-secret", "22001"));
-        assertTrue(DlqConsumer.diagnose(new IllegalStateException(wrapper), "TEST-data").rejected());
+        DlqStorageFailure safe = new DlqStorageFailure(UUID.randomUUID(), wrapper, "TEST-data");
+        assertTrue(DlqStorageFailure.diagnose(safe, "TEST-data").rejected());
+        assertNull(safe.getCause());
+        assertFalse(safe.toString().contains("TEST-"));
     }
 
     @Test void outagesAndAmbiguousFailuresAreNotContentRejections() {
         SQLException connection = new SQLException("TEST-connection", "08006");
-        assertFalse(DlqConsumer.diagnose(new IllegalStateException(connection), "TEST-data").rejected());
+        assertFalse(DlqStorageFailure.diagnose(new IllegalStateException(connection), "TEST-data").rejected());
         SQLTimeoutException timeout = new SQLTimeoutException("TEST-acquisition timeout");
-        assertFalse(DlqConsumer.diagnose(new IllegalStateException(timeout), null).rejected());
-        assertFalse(DlqConsumer.diagnose(new SQLException("TEST-other column", "23502"), "TEST-data").rejected());
-        assertFalse(DlqConsumer.diagnose(new SQLException("TEST-constraint", "23505"), null).rejected());
+        assertFalse(DlqStorageFailure.diagnose(new IllegalStateException(timeout), null).rejected());
+        assertFalse(DlqStorageFailure.diagnose(new SQLException("TEST-other column", "23502"), "TEST-data").rejected());
+        assertFalse(DlqStorageFailure.diagnose(new SQLException("TEST-constraint", "23505"), null).rejected());
         SQLException mixed = new SQLException("TEST-data", "22021");
         mixed.setNextException(connection);
-        assertFalse(DlqConsumer.diagnose(mixed, "TEST-data").rejected());
+        assertFalse(DlqStorageFailure.diagnose(mixed, "TEST-data").rejected());
     }
 
     @Test void missingOrMalformedSqlStatesDoNotExposeErrorDetails() {
         SQLTimeoutException timeout = new SQLTimeoutException("TEST-secret");
         assertEquals(" exception=java.sql.SQLTimeoutException SQLSTATE=unknown",
-                DlqConsumer.diagnose(new IllegalStateException(timeout), null).details());
+                DlqStorageFailure.diagnose(new IllegalStateException(timeout), null).details());
         SQLException invalid = new SQLException("TEST-secret", "TEST-private");
         assertEquals(" exception=java.sql.SQLException SQLSTATE=unknown",
-                DlqConsumer.diagnose(invalid, null).details());
+                DlqStorageFailure.diagnose(invalid, null).details());
     }
 
     @Test void statelessChainedErrorDoesNotHideConfirmedRejection() {
         SQLException rejection = new SQLException("TEST-secret", "22001");
         rejection.setNextException(new SQLException("TEST-wrapper"));
-        assertTrue(DlqConsumer.diagnose(rejection, "TEST-data").rejected());
+        assertTrue(DlqStorageFailure.diagnose(rejection, "TEST-data").rejected());
     }
 
     @Test void redeliveryKeepsThePersistedIdAndReplayFields() {
         deliver(consumer, new Coordinates("cs.dlq", 1, 23), new Content("TEST-key"));
         deliver(consumer, new Coordinates("cs.dlq", 1, 23), new Content("TEST-key"));
 
-        DlqInsert expected = new DlqInsert(UUID.fromString("61e2d3e9-b647-398f-a15b-0b57f7404d92"),
-                "TEST-key", "ReviewGenerated", "cs.results", "último", DlqDelivery.PAYLOAD);
+        Input expected = new Input(UUID.fromString("61e2d3e9-b647-398f-a15b-0b57f7404d92"),
+                "TEST-key", "último", DlqDelivery.PAYLOAD);
         assertEquals(List.of(expected, expected), attempts);
     }
 
@@ -182,7 +184,7 @@ class DlqConsumerTest {
         deliver(consumer, new Coordinates("cs.dlq", 12, 23), new Content("TEST-key"));
         deliver(consumer, new Coordinates("cs.dlq", 12, 3), new Content("TEST-key"));
         deliver(consumer, new Coordinates("TEST-other", 1, 23), new Content("TEST-key"));
-        assertEquals(5, attempts.stream().map(DlqInsert::id).distinct().count());
+        assertEquals(5, attempts.stream().map(Input::id).distinct().count());
     }
 
     @Test void recreatedTopicCanReuseAnOffsetWithALaterTimestamp() {
@@ -198,6 +200,6 @@ class DlqConsumerTest {
         assertNotNull(attempts.get(0).id());
         assertNotNull(attempts.get(1).id());
         assertNotEquals(attempts.get(0).id(), attempts.get(1).id());
-        assertEquals(new DlqInsert(attempts.get(0).id(), null, "", "cs.commands", null, "raw"), attempts.get(0));
+        assertEquals(new Input(attempts.get(0).id(), null, null, "raw"), attempts.get(0));
     }
 }

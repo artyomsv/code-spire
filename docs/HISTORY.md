@@ -6226,7 +6226,6 @@ version against a local fake API, with no paid call (docs/UNVERIFIED.md).
 The catalog reaches an install before the new image does. Until then the Claude Code default for the two new models shows as `medium`,
 and the CLI sends `high`: choose a thinking level for them, or update the image first.
 
-<<<<<<< HEAD
 ## Dead-letter storage during an outage and on redelivery (2026-12-30)
 
 An outage could prevent both processing a review result and saving its dead letter. The
@@ -6239,8 +6238,8 @@ A restart between committing a dead letter and acknowledging Kafka could create 
 dashboard entry. The orchestrator now derives the V15 primary key from the incoming Kafka topic,
 partition, offset and record timestamp so a recreated topic can reuse offsets at a later time.
 A duplicate insert leaves the entire row untouched, including a replay or
-discard decision. No migration is needed. Older rows have random IDs and cannot be matched to
-redeliveries across the upgrade.
+discard decision. Deduplication needs no additional migration beyond V210. Older rows have
+random IDs and cannot be matched to redeliveries across the upgrade.
 
 PostgreSQL can include the rejected row in an error message. The dead-letter consumer now logs
 the Kafka coordinates, exception class and SQLSTATE without the error message or stack trace.
@@ -6254,7 +6253,7 @@ The orchestrator disables that age check only on `dlq-in`. Throttled offset trac
 Kafka connectivity checks and datasource readiness remain active. Automated tests simulate
 connection loss, pool timeout, interruption and a lost commit response. The multi-minute
 outage and probe check remains outstanding in `docs/UNVERIFIED.md`.
-=======
+
 ## Encrypt new and retained dead letters (V210)
 
 The orchestrator now encrypts the original Kafka value with Tink before inserting it. A UUID binding
@@ -6290,4 +6289,3 @@ Replay waits for Kafka confirmation before marking a pending row replayed. While
 the producer allows 5 seconds for metadata or buffer space and 10 seconds for delivery (5 seconds per
 request). Failures identify the row, topic and exception type. If confirmation is lost
 or the database commit fails, check downstream delivery before retrying to avoid duplicates.
->>>>>>> spire-base-e1fea9303a63fca693e8f12a4761fc9902b705a9

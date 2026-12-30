@@ -62,7 +62,7 @@ class DlqConsumerFailureTest {
     }
 
     @Test
-    void acknowledgesOnceWithoutSendingBackToTheDeadLetterQueue() {
+    void encryptionFailureLeavesDeliveryPendingWithoutExposingSensitiveValues() {
         DlqConsumer consumer = new DlqConsumer();
         consumer.repository = failingRepository();
         var record = new ConsumerRecord<>("cs.dlq", 3, 71L, MARKER, MARKER);
@@ -74,18 +74,21 @@ class DlqConsumerFailureTest {
             nacks.incrementAndGet();
             return CompletableFuture.completedFuture(null);
         });
-        List<LogRecord> lines = capture(() -> consumer.on(message).toCompletableFuture().join());
+        consumer.retryWait = millis -> { throw new InterruptedException(); };
+        List<LogRecord> lines;
+        try {
+            lines = capture(() -> assertFalse(consumer.on(message).toCompletableFuture().isDone()));
+        } finally {
+            Thread.interrupted();
+        }
         assertEquals(1, attempts.get());
-        assertEquals(1, acks.get());
+        assertEquals(0, acks.get());
         assertEquals(0, nacks.get());
         assertEquals(1, lines.size());
         assertFalse(lines.getFirst().getMessage().contains(MARKER));
-        assertTrue(lines.getFirst().getMessage().contains("partition 3 offset 71"));
-        Throwable diagnostic = lines.getFirst().getThrown();
-        assertTrue(diagnostic.getMessage().contains("Failed to encrypt dead-letter payload"));
-        assertTrue(diagnostic.getMessage().contains("IllegalStateException"));
-        assertFalse(diagnostic.toString().contains(MARKER));
-        assertNull(diagnostic.getCause());
+        assertTrue(lines.getFirst().getMessage().contains("partition=3 offset=71"));
+        assertTrue(lines.getFirst().getMessage().contains("IllegalStateException"));
+        assertNull(lines.getFirst().getThrown());
     }
 
     private static List<LogRecord> capture(Runnable action) {

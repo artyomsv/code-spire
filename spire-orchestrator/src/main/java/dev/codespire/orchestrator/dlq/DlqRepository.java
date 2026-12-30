@@ -22,9 +22,6 @@ public class DlqRepository {
     @Inject
     DataSource dataSource;
 
-<<<<<<< HEAD
-    public void record(DlqInsert entry) {
-=======
     @Inject
     DlqPayloads payloads;
 
@@ -36,27 +33,13 @@ public class DlqRepository {
 
     public void record(Input input) {
         DlqPayloads.Sealed sealed = payloads.seal(input.id(), input.payload());
->>>>>>> spire-base-e1fea9303a63fca693e8f12a4761fc9902b705a9
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("""
-<<<<<<< HEAD
-                     INSERT INTO dlq_entry (id, kafka_key, message_type, original_topic, reason, payload)
-                     VALUES (?, ?, ?, ?, ?, ?)
-                     ON CONFLICT (id) DO NOTHING
-=======
                      INSERT INTO dlq_entry (id, kafka_key, message_type, original_topic, reason, payload,
                                             payload_encrypted, review_id, thread_ref, comment_id)
                      VALUES (?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?)
->>>>>>> spire-base-e1fea9303a63fca693e8f12a4761fc9902b705a9
+                     ON CONFLICT (id) DO NOTHING
                      """)) {
-<<<<<<< HEAD
-            ps.setObject(1, entry.id());
-            ps.setString(2, entry.kafkaKey());
-            ps.setString(3, entry.messageType());
-            ps.setString(4, entry.originalTopic());
-            ps.setString(5, entry.reason());
-            ps.setString(6, entry.payload());
-=======
             ps.setObject(1, input.id());
             ps.setString(2, input.key());
             ps.setString(3, sealed.type());
@@ -66,15 +49,10 @@ public class DlqRepository {
             ps.setString(7, sealed.reviewId());
             ps.setString(8, sealed.threadRef());
             ps.setString(9, sealed.commentId());
->>>>>>> spire-base-e1fea9303a63fca693e8f12a4761fc9902b705a9
             ps.executeUpdate();
         } catch (SQLException e) {
-<<<<<<< HEAD
-            throw new IllegalStateException("Failed to record dead-letter entry " + entry.id(), e);
-=======
             // PostgreSQL can include the failing row in its diagnostic.
-            throw new DlqStorageFailure("Failed to record dead-letter entry", input.id(), e);
->>>>>>> spire-base-e1fea9303a63fca693e8f12a4761fc9902b705a9
+            throw new DlqStorageFailure(input.id(), e, input.payload());
         }
     }
 

@@ -1,6 +1,6 @@
 package dev.codespire.orchestrator.dlq;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.orchestrator.dlq.DlqRepository.Input;
 import dev.codespire.orchestrator.dlq.DlqDelivery.Content;
 import dev.codespire.orchestrator.dlq.DlqDelivery.Coordinates;
 import io.quarkus.test.junit.QuarkusTest;
@@ -41,19 +41,18 @@ class DlqRepositoryTest {
         }
     }
 
-    @Test void postgresRejectsEmbeddedZeroAndTheNextRecordIsStored() {
-        assertRejectedThenStored("TEST-secret\0TEST-payload");
+    @Test void postgresRejectsEmbeddedZeroInReasonAndTheNextRecordIsStored() {
+        assertRejectedThenStored("TEST-secret", "TEST-private\0header");
     }
 
     @Test void postgresRejectsNullPayloadAndTheNextRecordIsStored() {
-        assertRejectedThenStored(null);
+        assertRejectedThenStored(null, "TEST-private-header");
     }
 
-    private DlqConsumer recordingConsumer(List<DlqInsert> attempts, int lostResponses) {
+    private DlqConsumer recordingConsumer(List<Input> attempts, int lostResponses) {
         DlqConsumer subject = new DlqConsumer();
-        subject.mapper = new ObjectMapper();
         subject.repository = new DlqRepository() {
-            @Override public void record(DlqInsert entry) {
+            @Override public void record(Input entry) {
                 attempts.add(entry);
                 DlqRepositoryTest.this.repository.record(entry);
                 if (attempts.size() <= lostResponses) {
@@ -64,8 +63,8 @@ class DlqRepositoryTest {
         return subject;
     }
 
-    private void assertRejectedThenStored(String payload) {
-        List<DlqInsert> attempts = new ArrayList<>();
+    private void assertRejectedThenStored(String payload, String reason) {
+        List<Input> attempts = new ArrayList<>();
         DlqConsumer subject = recordingConsumer(attempts, 0);
         subject.retryWait = millis -> fail("Rejected content must not retry");
         String state = payload == null ? "23502" : "22021";
@@ -74,7 +73,7 @@ class DlqRepositoryTest {
                 + " exception=org.postgresql.util.PSQLException SQLSTATE=" + state;
         assertDiagnostic(expected, () -> {
             DlqDelivery.deliver(subject, new Coordinates("cs.dlq", 0, offset),
-                    new Content(key, payload, "TEST-private-header"));
+                    new Content(key, payload, reason));
             assertEquals(1, attempts.size());
             assertEquals(payload, attempts.getFirst().payload());
             assertTrue(entries().isEmpty());
@@ -89,7 +88,7 @@ class DlqRepositoryTest {
     }
 
     @Test void lostCommitResponsesWarnOnceAndRetryWithoutReplacingTheRow() throws SQLException {
-        List<DlqInsert> attempts = new ArrayList<>();
+        List<Input> attempts = new ArrayList<>();
         DlqConsumer subject = recordingConsumer(attempts, 2);
         List<DlqEntry> committed = new ArrayList<>();
         subject.retryWait = millis -> {
@@ -148,7 +147,13 @@ class DlqRepositoryTest {
     @Test void redeliveryKeepsReplay() throws SQLException {
         deliver();
         UUID id = UUID.fromString(entries().getFirst().id());
-        assertTrue(repository.markReplayed(id));
+        assertInstanceOf(DlqRepository.Replay.Replayed.class, repository.replay(id, new DlqReplayProducer() {
+            @Override public void publish(String topic, String kafkaKey, String payload) {
+                assertEquals("cs.results", topic);
+                assertEquals(key, kafkaKey);
+                assertEquals(DlqDelivery.PAYLOAD, payload);
+            }
+        }));
         DlqEntry replayed = repository.get(id).orElseThrow();
         assertEquals("replayed", replayed.status());
         assertDuplicateUnchanged(replayed);
@@ -176,7 +181,7 @@ class DlqRepositoryTest {
         Instant updated = updatedAt(id);
         deliver();
         // Exercise the conflict directly too: the consumer catches storage exceptions.
-        repository.record(new DlqInsert(id, "TEST-other", "FetchDiff", "cs.commands", "other", "{}"));
+        repository.record(new Input(id, "TEST-other", "other", "{}"));
         assertEquals(List.of(original), entries());
         assertEquals(updated, updatedAt(id));
     }
