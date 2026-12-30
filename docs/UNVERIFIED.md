@@ -585,7 +585,7 @@ publisher then read it from the bucket. No build is published twice, also when t
 - **A second Docker host that reads the store.** Live on two Docker hosts on one PC (docs/factory/SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md), and not on two machines ("The host of a finished build", above).
 - **The upgrade and the rollback on Docker** in docs/HISTORY.md come from reading the code. A publication that an older worker had begun is tested as a row, not with that worker.
 - **Two arms on one database.** That a step of a build of the other arm fails `CHECKPOINT_MISSING`, that a retry starts from the base, and that no link is signed is tested with stand-ins and one query on a real database.
-- **A publisher image that was pruned.** The pull happens after the permit is claimed and can take longer than the permit lives. The delivery then ends as an expired permit, and the item stops. Nothing prevents this (artyomsv/code-spire#741).
+- **A publisher image that was pruned** (artyomsv/code-spire#741). `BuildStoreMessagesTest` and `WorkPublisherImagePullIT` cover the report and the orchestrator response using a simulated worker and store. The Docker worker still pulls after claiming the permit, so a slow pull can expire it and stop the item. A live exercise with a pruned image and an S3-only build remains outstanding on an isolated Docker host with a test store.
 - **A build whose containers and networks were all pruned during a delivery.** When its publisher was started, the end is reported as `PUBLICATION_UNKNOWN`. This is tested with a stand-in for
   the arm. When it was not started, the orchestrator ends the delivery when the permit ends, and the run worker ends its row after the stale time.
 

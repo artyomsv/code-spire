@@ -138,10 +138,16 @@ the anchor of the unit stays there. Null, from an older worker, means that nobod
 run worker asked the store before it claimed the permit and got no answer, or it claimed the permit and the publisher could not read the
 store before any push (artyomsv/code-spire#683; on Docker artyomsv/code-spire#675). `cause` is then null, as in every message of an older run worker. Or the
 run worker could not make the publisher ready, and `cause` is `publisher_not_ready` (artyomsv/code-spire#676): on Kubernetes an old network policy did not go in
-time, or the API server did not make the policy in time; on both arms the publisher of the last permit could not be removed, or one was made and never started. It is `fault_before_the_claim` when the permit lost time before a publisher was asked for: the runtime or the database gave no answer, or the permit waited for the permits before it (the log of the run worker names a fault, and a wait that took too long, but not a shorter one or one that a stop ended). Either that left too little of the permit for a publisher, or a drained or stopping worker gave it back after that, and then the permit can have most of its life left. The orchestrator treats both the same. A cause, also one that the
-orchestrator does not know, says nothing about the store: it does not count as silent, and the next permit goes out after a minute
-without a question to the store. The third cause is `held_elsewhere` (artyomsv/code-spire#680), below. The orchestrator takes back that one permit, found by its
-`issuedAt`, and the delivery is `pending` again, with the reason `build_store_unavailable` when there is no cause and `publisher_not_ready` when there is one. For the cause `held_elsewhere` it has no reason: the next look, one minute later, says whether that host is away. It never cancels the run. The first permit of
+time, or the API server did not make the policy in time; on both arms the publisher of the last permit could not be removed, or one was made and never started. It is `fault_before_the_claim` when the permit lost time before a publisher was asked for: the runtime or the database gave no answer, or the permit waited for the permits before it (the log of the run worker names a fault, and a wait that took too long, but not a shorter one or one that a stop ended). Either that left too little of the permit for a publisher, or a drained or stopping worker gave it back after that, and then the permit can have most of its life left.
+The cause `publisher_image_pull` means Docker needs the publisher image before it can claim a permit for a stored build.
+It uses the existing optional string field. An absent or null cause still reports a store outage. Every non-null cause,
+including one unknown to the receiver, leaves store health unchanged.
+
+Only a delivery in `publishing` with the same run ID, attempt UUID and exact permit `issuedAt` returns to `pending`.
+Duplicate or late reports cannot postpone the retry, withdraw a newer permit or reopen a completed delivery.
+After one minute the same attempt can receive a fresh permit. An image pull uses the existing `publisher_not_ready`
+reason, as do other publisher readiness faults. There is no store warning or probe before reissue and other builds
+can still use the store. A missing or null cause sets `build_store_unavailable`. For the cause `held_elsewhere` it has no reason: the next look, one minute later, says whether that host is away. It never cancels the run. The first permit of
 a delivery is sent without a question to the store, because only the run worker knows whether the build is still on its disk. After
 a message without a cause the orchestrator asks the store before it sends another permit. Only an arm that frees disks sends it; both arms do. The run worker
 records the permit as declined, so a second copy of it publishes nothing, and repeats the report until the broker has it. For a permit that was

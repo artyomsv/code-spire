@@ -155,6 +155,21 @@ class BuildStoreMessagesTest {
         assertEquals(new BuildStoresCurrent(List.of(), List.of()), new BuildStoresCurrent(null, null));
     }
 
+    @Test
+    void anImagePullIdentifiesTheExactPermitOnRunResults() throws Exception {
+        Instant issued = Instant.parse("2026-12-01T10:20:30.123456Z");
+        RunWorkStoreUnavailable report = new RunWorkStoreUnavailable("TEST-run", UUID.randomUUID(), issued,
+                RunWorkStoreUnavailable.PUBLISHER_IMAGE_PULL);
+
+        String message = JSON.writerFor(RunResult.class).writeValueAsString(report);
+
+        assertEquals("RunWorkStoreUnavailable", JSON.readTree(message).path("type").asText());
+        RunWorkStoreUnavailable read = (RunWorkStoreUnavailable) JSON.readValue(message, RunResult.class);
+        assertEquals(report, read);
+        assertEquals("publisher_image_pull", read.cause());
+        assertFalse(read.blamesTheStore());
+    }
+
     /** An older run worker says no cause, and it gave a permit back for a silent store. A newer one may know more causes. */
     @Test
     void onlyADelayWithoutACauseBlamesTheStore() throws Exception {
@@ -166,6 +181,8 @@ class BuildStoreMessagesTest {
         assertFalse(notReady.blamesTheStore());
         json.put("cause", "TEST_a_later_cause");
         assertFalse(((RunWorkStoreUnavailable) JSON.treeToValue(json, RunResult.class)).blamesTheStore());
+        json.putNull("cause");
+        assertTrue(((RunWorkStoreUnavailable) JSON.treeToValue(json, RunResult.class)).blamesTheStore());
         json.remove("cause");
         assertTrue(((RunWorkStoreUnavailable) JSON.treeToValue(json, RunResult.class)).blamesTheStore());
     }

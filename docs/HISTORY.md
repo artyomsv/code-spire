@@ -6323,3 +6323,15 @@ earliest pending start. Operators can distinguish a validation retry from a tran
 failure and see when to re-admit or stop. V213 sends change notices for dispatch and
 attempt state so an open page follows the same snapshot without polling. Older results
 keep their recorded outcome even when the cause was never stored.
+
+## Publisher image delays and shared build stores (artyomsv/code-spire#741)
+
+The existing optional cause on `RunWorkStoreUnavailable` now names `publisher_image_pull`.
+The orchestrator already treats this as a publisher readiness delay. Only an absent or
+null cause reports a store outage. The wire record and permit checks are unchanged.
+
+`BuildStoreMessagesTest` covers the exact permit identity and older messages.
+`WorkPublisherImagePullIT` exercises the saga and delivery scheduler with a simulated
+worker and store, including a second item's build retry, stale reports, the one-minute
+delay and recovery from a genuine outage report. These tests do not exercise Docker
+image pruning or a live store.
