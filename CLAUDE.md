@@ -610,7 +610,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   artyomsv/code-spire#694): never ask an agent to merge a base, because it may not change the protected files a merge changes.
   The decisions are in `WorkReviewFixLifecycle` (`spire-contract`). Other Review modes wait as before (docs/CONTRACT.md, "Review fix"; docs/UNVERIFIED.md).
 
-- **Failed checks run again** (artyomsv/code-spire#788, V200 and V205–V207, pending live verification).
+- **Failed checks run again** (artyomsv/code-spire#788, V200 and V210–V212, pending live verification).
   Before repair diagnostics, `WorkCheckReruns` offers the full failed gate of a non-conflicting automatic skip
   one round per item, repository, pull request and head SHA, including across Recheck. Group eligible jobs by run.
   Skip cancellations. Claim under the item lock, revalidate and send after commit with the factory account

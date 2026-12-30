@@ -16,6 +16,21 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorkCheckRerunMigrationTest {
     @Inject DataSource dataSource;
 
+    @Test void flywayInstallsCheckMigrationsAfterTheVersionsReservedThroughV209() throws Exception {
+        try (Connection c = dataSource.getConnection(); Statement sql = c.createStatement();
+             ResultSet rows = sql.executeQuery("""
+                     SELECT script FROM flyway_schema_history
+                     WHERE success AND version IN ('210', '211', '212') ORDER BY installed_rank
+                     """)) {
+            for (String script : java.util.List.of("V210__work_check_rerun_head.sql",
+                    "V211__work_check_rerun_runs.sql", "V212__work_check_handoff.sql")) {
+                assertTrue(rows.next(), script);
+                assertEquals(script, rows.getString(1));
+            }
+            assertFalse(rows.next());
+        }
+    }
+
     @Test void preservesBothOldTriesAndEnforcesOnlyOneNewClaimPerQualifiedHead() throws Exception {
         String schema = "rerun_" + UUID.randomUUID().toString().replace("-", "");
         try (Connection c = dataSource.getConnection(); Statement sql = c.createStatement()) {
@@ -30,8 +45,8 @@ class WorkCheckRerunMigrationTest {
                         INSERT INTO work_check_rerun(attempt_id,try,work_item_id,head_commit,state)
                         SELECT a,n,'one','old','asked' FROM (SELECT gen_random_uuid() a) attempt, generate_series(1,2) n
                         """);
-                sql.execute(migration("V205__work_check_rerun_head.sql"));
-                sql.execute(migration("V206__work_check_rerun_runs.sql"));
+                sql.execute(migration("V210__work_check_rerun_head.sql"));
+                sql.execute(migration("V211__work_check_rerun_runs.sql"));
                 verifyRows(sql);
             } finally {
                 c.rollback();
