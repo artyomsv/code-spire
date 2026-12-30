@@ -230,6 +230,13 @@ class WorkDraftRetriesIT extends WorkPlanRunFixture {
         assertNotEquals("draft_retry_pending", store.load(id).reason());
         assertEquals(0, count("SELECT count(*) FROM work_prepare_effect WHERE work_item_id=? AND retry_at IS NOT NULL", id));
         assertEquals(1, count("SELECT count(*) FROM work_prepare_effect WHERE work_item_id=?", id));
+        if ("regenerate".equals(change)) {
+            assertState(store.load(id), "spec", "awaiting_input", "specification_to_write");
+            draftSweep.sweep();
+            var fresh = dispatched();
+            assertEquals(stale.generation() + 1, fresh.draft().generation());
+            assertEquals(0, count("SELECT count(*) FROM work_prepare_effect WHERE work_item_id=? AND transient_of IS NOT NULL", id));
+        }
     }
 
     @Test
@@ -255,7 +262,7 @@ class WorkDraftRetriesIT extends WorkPlanRunFixture {
     }
 
     @Test
-    void resumingAfterSuspensionCannotReviveAnOldSchedule() throws Exception {
+    void refusedStartOverCannotReviveASuspendedDraftRetry() throws Exception {
         String id = started("spec-approve", 161);
         saga.on(failure(dispatched().runId()));
         time = time.plusSeconds(60);
@@ -264,12 +271,15 @@ class WorkDraftRetriesIT extends WorkPlanRunFixture {
         var preview = previews.preview(id);
         var request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.START_OVER,
                 preview.revision(), preview.binding(), "TEST-restart");
-        assertEquals(200, control.resume(id, "TEST-admin", request).status());
+        var outcome = control.resume(id, "TEST-admin", request);
+        assertEquals(409, outcome.status());
+        assertEquals("resume_choice_not_supported", outcome.reason());
         retries.start(due);
-        assertState(store.load(id), "spec", "awaiting_input", "specification_to_write");
         draftSweep.sweep();
-        var fresh = dispatched();
-        assertEquals(due.generation() + 1, fresh.draft().generation());
+        prepare.drain();
+        assertState(store.load(id), "spec", "suspended", "human_takeover");
+        assertEquals(due.generation(), store.load(id).generation());
+        assertEquals(1, draftRuns.size());
         assertEquals(0, count("SELECT count(*) FROM work_prepare_effect WHERE work_item_id=? AND transient_of IS NOT NULL", id));
     }
 
