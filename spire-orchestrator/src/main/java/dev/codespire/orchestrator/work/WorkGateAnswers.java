@@ -90,7 +90,7 @@ public class WorkGateAnswers {
         String baseFailure = restart ? restartBaseFailure(reference) : null;
         WorkLandGateAnswers.Evidence land = command.approve() && "land".equals(reference.phase()) && reference.gate() != null
                 && command.gateId().equals(reference.gate().id()) && "OPEN".equals(reference.gate().state())
-                ? landAnswers.observe(snapshot, observed) : null;
+                ? landAnswers.observe(snapshot, observed, command) : null;
         return new Evidence(restart, baseFailure, land);
     }
 

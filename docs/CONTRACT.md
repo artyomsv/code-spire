@@ -797,6 +797,8 @@ remains permitted and the same open pull request and reviewed head are confirmed
 appends `GATE_SUPERSEDED` with the reason and answer metadata, then `GATE_OPENED` with a new ID,
 deadline, current authority and selection. Its revision includes any intervening `POLICY_CLAMPED`.
 The reservation stays in place. No land attempt starts. Reload the open decisions after the conflict.
+For a pull request review, the server measures permission again after the remote reads and checks
+the override revision under lock. A lost permission or released reservation prevents replacement.
 For this replacement and later retries on that head in the generation, `prReviewAvailable` is false.
 Approval requires the new dashboard decision ID or the complete ticket command.
 

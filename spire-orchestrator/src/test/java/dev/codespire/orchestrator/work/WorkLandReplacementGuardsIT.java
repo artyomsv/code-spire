@@ -81,6 +81,15 @@ class WorkLandReplacementGuardsIT extends WorkContinuedLandFixture {
     }
 
     @Test
+    void lostReservationCannotBeReacquiredByAnswering() throws Exception {
+        WorkItemEvent item = stale();
+        append(item.workItemId(), WorkItemLifecycle.state(item, item.workflowStatus(), item.reason(), "TEST-release",
+                item.gate(), item.progress().reserve(false)));
+        refused(item, "land_ownership_unconfirmed");
+        assertFalse(store.load(item.workItemId()).progress().reserved());
+    }
+
+    @Test
     void anExecutionChangeOnTheSameHeadIsNotAFreshnessConflict() throws Exception {
         WorkItemEvent item = stale();
         WorkExecution changed = item.progress().execution().reviewed("TEST-other-review");

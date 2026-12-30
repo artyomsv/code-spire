@@ -98,6 +98,21 @@ class WorkLandReplacementChannelsIT extends WorkContinuedLandFixture {
     }
 
     @Test
+    void permissionLostAfterTheChannelReadCannotReplaceTheGate() throws Exception {
+        String id = atLandGate();
+        WorkGate old = store.load(id).gate();
+        addUnusedMapping();
+        reviewApproval(id);
+        WorkItemTransitions.Measured measured = new WorkItemTransitions.Measured(sources.get(source).orElseThrow(), 0);
+        forge.stubFor(get(urlEqualTo("/repos/" + scope + "/collaborators/TEST-person/permission"))
+                .willReturn(okJson("{\"permission\":\"read\",\"user\":{\"id\":900123}}")));
+        ResolveGate delayed = new ResolveGate(old.id(), old.version(), "TEST-permission", true, null, "900123",
+                ResolveGate.Channel.PR_REVIEW, old.generation(), HEAD);
+        assertEquals(403, transitions.answer(delayed, measured).status());
+        assertEquals(old, store.load(id).gate());
+    }
+
+    @Test
     void aDeniedReviewerCannotReplaceTheGate() throws Exception {
         String id = atLandGate();
         WorkGate old = store.load(id).gate();
