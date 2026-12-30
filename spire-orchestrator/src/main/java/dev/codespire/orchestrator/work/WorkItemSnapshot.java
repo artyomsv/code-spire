@@ -2,6 +2,8 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.scm.PullRequestRef;
+import dev.codespire.contract.work.WorkDraftLifecycle;
+import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.orchestrator.eventstore.JdbcEventStore;
 import dev.codespire.orchestrator.factory.WorkItemCostReader;
 import dev.codespire.orchestrator.factory.WorkItemCostReader.Costs;
@@ -166,7 +168,12 @@ class WorkItemSnapshot {
         if (facts.events().isEmpty()) return facts;
         PullRequestRef delivered = DeliveredPullRequest.of(facts.events());
         var drafts = WorkDraftHistory.read(c, facts.events(), facts.preparing());
-        return new Facts(facts.id(), facts.events(), facts.builds(), facts.costs(), facts.preparing(), facts.preparationHealth(),
+        // The history can also reject a schedule tied to the wrong attempt at this revision.
+        boolean preparing = facts.preparing();
+        if (preparing && WorkDraftLifecycle.RETRY_PENDING.equals(
+                ((WorkItemEvent) facts.events().getLast().payload()).reason()))
+            preparing = drafts != null && drafts.stream().anyMatch(phase -> phase.earliestStart() != null);
+        return new Facts(facts.id(), facts.events(), facts.builds(), facts.costs(), preparing, facts.preparationHealth(),
                 facts.title(), facts.fallback(), delivered == null ? null : pullRequests.read(c, facts.id(), delivered.number()), drafts);
     }
 

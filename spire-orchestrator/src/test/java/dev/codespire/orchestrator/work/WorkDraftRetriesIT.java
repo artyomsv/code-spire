@@ -307,6 +307,32 @@ class WorkDraftRetriesIT extends WorkPlanRunFixture {
     }
 
     @Test
+    void onlyAValidScheduleCountsAsPreparingInTheListAndDetail() throws Exception {
+        String id = started("spec-approve", 163);
+        var command = dispatched();
+        saga.on(failure(command.runId()));
+        var params = new WorkItemListParams();
+        params.repo = repository.toString();
+        params.status = "preparing";
+        var row = resource.list(params).items().stream().filter(item -> id.equals(item.id())).findFirst().orElseThrow();
+        assertTrue(row.preparing());
+        assertNull(row.draftRetries());
+        assertNull(resource.get(id).automaticRetry());
+        assertNotNull(shown(id, "spec").earliestStart());
+
+        executeWith("UPDATE work_prepare_effect SET retry_ordinal=2 WHERE run_id=?", command.runId());
+        assertNull(shown(id, "spec").earliestStart());
+        assertFalse(resource.get(id).preparing());
+        assertTrue(resource.list(params).items().stream().noneMatch(item -> id.equals(item.id())));
+        executeWith("UPDATE work_prepare_effect SET retry_ordinal=1 WHERE run_id=?", command.runId());
+        try (NoticeTap tap = NoticeTap.listen()) {
+            executeWith("UPDATE work_phase_attempt SET state='superseded' WHERE id=?", command.draft().attemptId());
+            assertTrue(tap.drain(Duration.ofMillis(500)).contains(id));
+            assertNull(shown(id, "spec").earliestStart());
+        }
+    }
+
+    @Test
     void legacyFailuresKeepTheirOutcomeAndDispatchChangesNotifyThePage() throws Exception {
         String id = started("spec-approve", 162);
         var command = dispatched();
