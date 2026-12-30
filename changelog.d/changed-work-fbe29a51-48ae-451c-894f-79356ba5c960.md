@@ -4,3 +4,5 @@ headline: Automatic review reruns failed checks at most once per pull request he
 - Each work item gets one automatic rerun round for eligible failures on a pull request head.
   Recheck and service restarts keep that limit, even if the forge never answered.
   A new commit gets its own round.
+- Automatic review now retries eligible failed checks before spending a repair, even when a
+  test or source error is already located. Jobs in the same workflow run share one request.

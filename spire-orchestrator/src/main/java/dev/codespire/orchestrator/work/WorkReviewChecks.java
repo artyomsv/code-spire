@@ -26,7 +26,7 @@ public class WorkReviewChecks {
         INSUFFICIENT,
         /** Every log and annotation was read, and none names a file with a line, or a test. */
         UNLOCATED,
-        /** As one of the two above, and the forge refused to run the checks again. */
+        /** The forge refused a rerun before repair diagnostics. */
         RERUN_REFUSED,
         /** The checks pass now and no review started: the restart of skipped reviews is off, or something else refuses it. */
         NOT_RESTARTED

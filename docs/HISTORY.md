@@ -6194,3 +6194,9 @@ V205 keeps an item's automatic rerun limit across review attempts, including Rec
 Only a recorded attempt that identifies a different pull request excludes an old try on the same item and SHA.
 The winning sweep commits the claim with the wait, checks the live gate and locked state again, then sends.
 A crash in that gap can cost the item its round. Replaying the request could run the same jobs twice.
+
+## Rerun the failed review gate before repair (2026-12-30)
+
+Automatic review now offers the whole settled red gate a rerun before reading repair logs, even when a test failure
+is already located. Summaries count for reruns even when a repair could omit them. The factory checks the requested
+and effective scopes again before dispatch. Conflicts still go straight to the existing merge and repair decision.

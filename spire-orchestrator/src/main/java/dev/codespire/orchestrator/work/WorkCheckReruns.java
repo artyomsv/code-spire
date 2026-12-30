@@ -23,7 +23,7 @@ import javax.sql.DataSource;
 import org.jboss.logging.Logger;
 
 /**
- * Runs failed checks again when none of them names a place in the code, a download that failed for example
+ * Offers the failed review gate one rerun before the factory considers a checks repair
  * (artyomsv/code-spire#788). A green result starts the skipped review by itself, as after a person's re-run. The checks run
  * with the FACTORY account, which is the one that may write.
  */
@@ -130,7 +130,7 @@ public class WorkCheckReruns {
     void start(WorkItemEvent item, List<Run> runs, int number) {
         WorkLandTarget target = targets.of(item);
         Answer answer = target == null ? Answer.REFUSED : target.lander().checkReruns().start(target.repo(), runs);
-        LOG.infof("work item %s: no failed check names a place in the code, so %d CI run(s) of %s were asked to run again (%s)",
+        LOG.infof("work item %s: automatic rerun of failed jobs in %d CI run(s) on %s (%s)",
                 item.workItemId(), runs.size(), item.progress().execution().head(), answer);
         record(item.progress().attemptId(), number, answer);
     }

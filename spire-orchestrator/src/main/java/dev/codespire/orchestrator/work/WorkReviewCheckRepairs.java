@@ -29,7 +29,7 @@ import java.util.UUID;
 /**
  * Review {@code auto} on a head no review looks at: its checks failed and the review was skipped, or the pull request
  * conflicts with its base and the review waits for checks that cannot start (artyomsv/code-spire#664). Reads why, then
- * starts one repair batch for both or hands the item over. Checks that name no place in the code run again first
+ * starts one repair batch for both or hands the item over. On a conflict-free skip, eligible checks run again first
  * ({@link WorkCheckReruns}). Every forge read is made before the locks, so each fact it
  * rests on is read again under them.
  */
@@ -63,7 +63,7 @@ public class WorkReviewCheckRepairs {
     /**
      * What was read before the locks: who and what policy the item acts under, why its checks failed, and the "Wait for"
      * setting they were read in (null when the gate could not read them at all). {@code rerun} is what runs again
-     * before a hand-over, and {@code tries} the tries it was decided on.
+     * before diagnostics. A rerun needs no evidence or model comparison.
      */
     private record Measured(WorkItemTransitions.Observation authority, WorkReviewChecks.Evidence evidence, boolean sameModel,
                             ChecksVerdict verdict, WorkReviewFixRows.Base base, Possible rerun, WorkCheckReruns.Tries tries) {
@@ -92,7 +92,7 @@ public class WorkReviewCheckRepairs {
         if (tries.fresh()) return;
         Measured measured = measure(skip, tries);
         if (measured == null) return;
-        boolean review = measured.evidence().outcome() == WorkReviewChecks.Outcome.NOT_RESTARTED && tries.restarts();
+        boolean review = measured.evidence() != null && measured.evidence().outcome() == WorkReviewChecks.Outcome.NOT_RESTARTED && tries.restarts();
         WorkItemTransitions.Outcome outcome = locked(new Decision(skip, measured, review));
         if (outcome == null) return;
         if (WorkCheckReruns.RUNNING.equals(outcome.reason())) dispatch(new Skip(outcome.item(), skip.observed()), measured);
@@ -107,7 +107,8 @@ public class WorkReviewCheckRepairs {
         WorkItemEvent waiting = skip.item();
         ChecksVerdict live = gate.read(ChecksWait.admitted(skip.run(), waiting.repositoryId()));
         if (!live.pullRequestOpen() || live.conflicting() || live.kind() != ChecksVerdict.Kind.RED
-                || live.asked() != measured.verdict().asked() || !live.red().equals(measured.verdict().red())) return;
+                || live.asked() != measured.verdict().asked() || scope(live) != scope(measured.verdict())
+                || !live.red().equals(measured.verdict().red())) return;
         Decision claimed = new Decision(skip, measured.claimedBy(waiting.progress().attemptId()), false);
         String review = skip.observed().review();
         WorkItemTransitions.Outcome current = rounds.holding(review, () -> transitions.underLock(waiting.workItemId(),
@@ -134,18 +135,22 @@ public class WorkReviewCheckRepairs {
         WorkItemTransitions.Observation authority = transitions.observe(item.sourceId(), item.issue());
         if (!selected(authority, item)) return null; // The next intake pass gives the item its new policy.
         ChecksVerdict verdict = gate.read(ChecksWait.admitted(skip.run(), item.repositoryId()));
-        // A review is next, on a head that conflicts too: it comes before a repair. The check resolver starts it as well, but it
-        // stops looking after the window of the setting, and an item must not wait for ever.
-        boolean passed = !skip.waiting() && verdict.pullRequestOpen() && verdict.kind() == ChecksVerdict.Kind.GREEN;
-        WorkReviewChecks.Evidence evidence = passed ? new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.NOT_RESTARTED) : evidence(skip, verdict);
-        WorkReviewFixRows.Base base = verdict.conflicting() && !passed
-                ? new WorkReviewFixRows.Base(verdict.merge().baseBranch(), verdict.merge().baseTip()) : null;
-        if (evidence == null) return null;
-        Possible rerun = base == null && evidence.targets().isEmpty() && !verdict.red().isEmpty()
+        // The gate already selected the failed jobs. Repair targets may omit a summary or add related jobs.
+        Possible rerun = !skip.waiting() && verdict.pullRequestOpen() && !verdict.conflicting()
+                && verdict.kind() == ChecksVerdict.Kind.RED && !verdict.red().isEmpty()
                 ? reruns.next(item, verdict.red(), tries) : Possible.not(State.IMPOSSIBLE);
         if (rerun.state() == State.NOT_YET) return null;
-        if (rerun.state() == State.REFUSED)
-            evidence = new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.RERUN_REFUSED, List.of(), evidence.logs());
+        if (rerun.state() == State.POSSIBLE) return new Measured(authority, null, false, verdict, null, rerun, tries);
+
+        // A green skip gets a review first, even on a conflicting head or outside the restart window.
+        boolean passed = !skip.waiting() && verdict.pullRequestOpen() && verdict.kind() == ChecksVerdict.Kind.GREEN;
+        WorkReviewChecks.Evidence evidence;
+        if (passed) evidence = new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.NOT_RESTARTED);
+        else if (rerun.state() == State.REFUSED) evidence = new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.RERUN_REFUSED);
+        else evidence = evidence(skip, verdict);
+        if (evidence == null) return null;
+        WorkReviewFixRows.Base base = verdict.conflicting() && !passed
+                ? new WorkReviewFixRows.Base(verdict.merge().baseBranch(), verdict.merge().baseTip()) : null;
         return new Measured(authority, evidence, models.sameModel(item), verdict, base, rerun, tries);
     }
 
@@ -163,9 +168,14 @@ public class WorkReviewCheckRepairs {
         if (verdict.conflicting() && !verdict.merge().repairable()) return null;
         boolean conflict = verdict.conflicting() && verdict.kind() != ChecksVerdict.Kind.GREEN;
         if (verdict.kind() == ChecksVerdict.Kind.RED || conflict && !verdict.red().isEmpty()) {
-            return checks.read(skip.item(), verdict.red(), verdict.counts() == null ? null : verdict.counts().scope());
+            return checks.read(skip.item(), verdict.red(), scope(verdict));
         }
         return conflict || verdict.lasting() ? new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.INSUFFICIENT) : null;
+    }
+
+    /** The effective scope may be ALL even while the saved setting asks for REQUIRED. */
+    private static CheckScope scope(ChecksVerdict verdict) {
+        return verdict.counts() == null ? null : verdict.counts().scope();
     }
 
     /** The dispatcher refuses a build whose policy moved on ({@code policy_changed_before_dispatch}); so does this. */

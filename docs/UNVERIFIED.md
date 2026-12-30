@@ -68,7 +68,9 @@ when its post was already on its way: then the pull request shows both, and the 
 Built, not live-proven (artyomsv/code-spire#788). V205 limits each work item to one round per pull request head.
 The integration tests cover competing sweeps, the wait, refusals, a lost answer and Recheck. On a live upgrade,
 check that an old try still counts, that restarting and selecting Recheck add no run on the same SHA, and that a new
-head gets its own round. Not seen on
+head gets its own round. Try a located service test and a failed summary in one workflow with an optional failure in another.
+Compare required-only and all-check gates. Confirm one request per included workflow, no repair charge before rerun,
+and no request when a sibling outside the gate was cancelled. Not seen on
 GitHub: that `rerun-failed-jobs` works with the token of the factory account, and how long the old result stays visible after it (2
 minutes are assumed). To settle it: a work item whose check fails on a download; its history shows `review_checks_run_again` and the
 job has a second attempt. A run older than 30 days is refused by GitHub with the same status as a missing permission, so the

@@ -10,7 +10,10 @@ import dev.codespire.contract.port.CheckReruns.Possible;
 import dev.codespire.contract.port.CheckReruns.Run;
 import dev.codespire.contract.port.CheckReruns.State;
 import dev.codespire.contract.port.PullRequestLander;
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
+import dev.codespire.contract.port.PullRequestLander.ReviewChecks;
+import dev.codespire.contract.port.PullRequestLander.ReviewRead;
 import dev.codespire.contract.scm.RepoRef;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,6 +34,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -40,14 +44,16 @@ class GitHubCheckRerunsTest {
     private static final Possible NOT_POSSIBLE = Possible.not(State.IMPOSSIBLE);
     private final RepoRef repo = new RepoRef("TEST-owner", "TEST-repo");
     private WireMockServer api;
+    private GitHubPullRequestLander lander;
     private CheckReruns reruns;
 
     @BeforeEach
     void start() {
         api = new WireMockServer(WireMockConfiguration.options().dynamicPort());
         api.start();
-        reruns = new GitHubPullRequestLander(new GitHubClient(
-                new GitHubConfig(api.baseUrl(), "TEST-token", "TEST-secret"), new ObjectMapper())).checkReruns();
+        lander = new GitHubPullRequestLander(new GitHubClient(
+                new GitHubConfig(api.baseUrl(), "TEST-token", "TEST-secret"), new ObjectMapper()));
+        reruns = lander.checkReruns();
     }
 
     @AfterEach
@@ -93,6 +99,54 @@ class GitHubCheckRerunsTest {
         run("2", "completed");
         assertEquals(new Possible(State.POSSIBLE, List.of(new Run("1", 2), new Run("2", 2))), reruns.possible(repo, HEAD,
                 List.of(failed("11", "failure"), failed("12", "timed_out"), failed("21", "failure"))));
+    }
+
+    private void gateWithOptionalScan() {
+        String base = RequirementsJson.REPO;
+        RequirementsJson.none(api);
+        RequirementsJson.rule(api, "main", "service", "summary");
+        api.stubFor(post(urlEqualTo("/graphql")).willReturn(okJson("""
+                {"errors":[{"type":"FORBIDDEN"}]}""")));
+        api.stubFor(get(urlPathEqualTo(base + "/pulls/42")).willReturn(okJson("""
+                {"number":42,"state":"open","merged":false,"head":{"sha":"%s"},"base":{"ref":"main"}}""".formatted(HEAD))));
+        for (int id : List.of(11, 12, 21)) {
+            api.stubFor(get(urlPathEqualTo(base + "/check-runs/" + id + "/annotations")).willReturn(okJson("[]")));
+        }
+        String commit = base + "/commits/" + HEAD;
+        api.stubFor(get(urlPathEqualTo(commit + "/status")).willReturn(okJson("""
+                {"total_count":0,"statuses":[]}""")));
+        api.stubFor(get(urlPathEqualTo(commit + "/check-runs")).willReturn(okJson("""
+                {"check_runs":[%s,%s,%s]}""".formatted(check("service", 1, 11), check("summary", 1, 12), check("scan", 2, 21)))));
+        job("11", "1", HEAD);
+        job("12", "1", HEAD);
+        job("21", "2", HEAD);
+        run("1", "completed");
+        jobs("1", 2, "failure", "failure");
+        run("2", "completed");
+        again("1", 201);
+        again("2", 201);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"REQUIRED,1", "ALL,2"})
+    void eachRunInTheReviewGateGetsOnePost(CheckScope scope, int count) {
+        gateWithOptionalScan();
+        ReviewChecks gate = lander.readForReview(new ReviewRead(repo, 42, HEAD, scope));
+        assertEquals(scope, gate.counted());
+        List<FailedCheck> red = gate.pullRequest().checks().failed();
+        assertEquals(count + 1, red.size());
+        Possible possible = reruns.possible(repo, HEAD, red);
+        assertEquals(State.POSSIBLE, possible.state());
+        assertEquals(count, possible.runs().size());
+        assertEquals(Answer.STARTED, reruns.start(repo, possible.runs()));
+        api.verify(1, postRequestedFor(urlEqualTo(ACTIONS + "runs/1/rerun-failed-jobs")));
+        api.verify(count - 1, postRequestedFor(urlEqualTo(ACTIONS + "runs/2/rerun-failed-jobs")));
+    }
+
+    private static String check(String name, int run, int job) {
+        return """
+                {"id":%d,"name":"%s","status":"completed","conclusion":"failure","app":{"id":15368,"slug":"github-actions"},
+                 "details_url":"https://example.invalid/actions/runs/%d/job/%d"}""".formatted(job, name, run, job);
     }
 
     @ParameterizedTest

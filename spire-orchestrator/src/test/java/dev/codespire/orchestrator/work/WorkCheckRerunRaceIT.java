@@ -97,6 +97,21 @@ class WorkCheckRerunRaceIT extends WorkCheckRerunFixture {
         sent(0);
     }
 
+    @Test void settingChangedDuringTheGateReadStopsTheClaim() throws Exception {
+        String id = failedDownload();
+        int facts = store.history(id).size();
+        onRead(1, this::skippedReviewsStay).advance(id);
+        assertEquals(facts, store.history(id).size());
+        sent(0);
+    }
+
+    @Test void changedEffectiveScopeAfterCommitStopsDispatchEvenWithTheSameFailures() throws Exception {
+        String id = failedDownload();
+        onRead(2, () -> requires("TEST-types")).advance(id);
+        runsAgain(id);
+        sent(0);
+    }
+
     @Test void settingChangedAfterCommitStopsDispatch() throws Exception {
         String id = failedDownload();
         onRead(2, this::skippedReviewsStay).advance(id);

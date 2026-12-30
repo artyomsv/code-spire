@@ -2,11 +2,14 @@ package dev.codespire.orchestrator.work;
 
 import com.github.tomakehurst.wiremock.http.Fault;
 import dev.codespire.contract.port.CheckReruns;
+import dev.codespire.contract.port.PullRequestLander;
 import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.work.WorkItemEvent;
+import io.quarkus.arc.ClientProxy;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
+import java.sql.Connection;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -14,7 +17,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Failed checks that name no place in the code run again before the item goes to a person (artyomsv/code-spire#788). */
+/** Eligible failures run again before a checks repair or hand-off (artyomsv/code-spire#788). */
 @QuarkusTest
 @TestSecurity(user = "TEST-review-fix-admin", roles = "spire-admin")
 class WorkCheckRerunIT extends WorkCheckRerunFixture {
@@ -64,6 +67,22 @@ class WorkCheckRerunIT extends WorkCheckRerunFixture {
         assertTrue(WorkReviewRecheckHistory.candidate(store.load(id)), "a Recheck treats it as checks without a batch");
     }
 
+    @Test void aPartialRefusalWaitsForStartedJobsThenExplainsTheRefusal() throws Exception {
+        String id = failedDownload("completed", "PriceTest > roundsUp FAILED");
+        WorkItemEvent item = store.load(id);
+        try (Connection c = dataSource.getConnection()) {
+            assertTrue(reruns.claim(c, item, reruns.of(item)));
+        }
+        reruns.record(item.progress().attemptId(), 1, CheckReruns.Answer.PARTLY_REFUSED);
+        observer.advance(id);
+        assertEquals(item, store.load(id));
+        theForgeHadTimeToAnswer(id);
+        observer.advance(id);
+        handedAtReview(id, "review_fix_checks_rerun_refused", HEAD);
+        sent(0);
+        assertEquals(0, store.load(id).progress().repairs());
+    }
+
     @Test void anAccountThatMayNotReadTheJobsIsNamedToo() throws Exception {
         String id = failedDownload();
         forge.stubFor(get(urlEqualTo("/repos/" + scope + "/actions/jobs/11")).willReturn(aResponse().withStatus(403)));
@@ -80,19 +99,21 @@ class WorkCheckRerunIT extends WorkCheckRerunFixture {
         sent(0);
     }
 
-    @Test void aSettingSavedDuringTheReadsAsksForANewLook() throws Exception {
-        String id = failedDownload();
-        int facts = store.history(id).size();
-        WorkReview late = freshObserver();
-        late.checkRepairs = repairsReading(new WorkReviewChecks() {
-            @Override Evidence read(WorkItemEvent item, List<FailedCheck> red, CheckScope scope) {
-                skippedReviewsStay();
-                return new Evidence(Outcome.UNLOCATED);
+    /** This observer's provider can land but has no rerun support. */
+    private WorkReview withoutReruns(WorkReviewChecks reader) {
+        WorkReview sweep = freshObserver();
+        sweep.checkRepairs = repairsReading(reader);
+        WorkCheckReruns unsupported = new WorkCheckReruns();
+        unsupported.dataSource = dataSource;
+        unsupported.store = store;
+        unsupported.targets = new WorkLandTargets() {
+            @Override WorkLandTarget of(WorkItemEvent item) {
+                WorkLandTarget target = ClientProxy.unwrap(reruns).targets.of(item);
+                return new WorkLandTarget(new PullRequestLander() {}, target.repo(), target.method(), target.factoryId());
             }
-        });
-        late.advance(id);
-        sent(0);
-        assertEquals(facts, store.history(id).size());
+        };
+        sweep.checkRepairs.reruns = unsupported;
+        return sweep;
     }
 
     /** Another worker's try is committed between this worker's reads and its locks. */
@@ -100,8 +121,7 @@ class WorkCheckRerunIT extends WorkCheckRerunFixture {
     @EnumSource(value = WorkReviewChecks.Outcome.class, names = {"READY", "UNLOCATED"})
     void aTryOfAnotherWorkerAnswersThisLookToo(WorkReviewChecks.Outcome outcome) throws Exception {
         String id = failedDownload();
-        WorkReview late = freshObserver();
-        late.checkRepairs = repairsReading(new WorkReviewChecks() {
+        WorkReview late = withoutReruns(new WorkReviewChecks() {
             @Override Evidence read(WorkItemEvent item, List<FailedCheck> red, CheckScope scope) {
                 observer.advance(id);
                 return outcome == Outcome.UNLOCATED ? new Evidence(outcome) : new Evidence(outcome, List.of(
@@ -138,7 +158,7 @@ class WorkCheckRerunIT extends WorkCheckRerunFixture {
     }
 
     @Test void aRunWithOtherJobsAtWorkIsStartedAgainAfterThem() throws Exception {
-        String id = failedDownload("in_progress", "exit code 1");
+        String id = failedDownload("in_progress", "PriceTest > roundsUp FAILED");
         int facts = store.history(id).size();
         observer.advance(id);
         assertEquals(facts, store.history(id).size());
@@ -150,11 +170,54 @@ class WorkCheckRerunIT extends WorkCheckRerunFixture {
         sent(1);
     }
 
-    @Test void aCheckThatNamesAPlaceIsRepairedAndNotRunAgain() throws Exception {
+    @Test void aLocatedServiceTestAndItsSummaryRunAgainBeforeAnyRepair() throws Exception {
+        String id = failedDownload("completed", "PriceTest > roundsUp FAILED");
+        String actions = "/repos/" + scope + "/actions/";
+        checkRuns(HEAD, """
+                {"id":11,"name":"TEST-service","status":"completed","conclusion":"failure","app":{"slug":"github-actions"},
+                 "details_url":"https://example.invalid/actions/runs/1/job/11"},
+                {"id":12,"name":"TEST-summary","status":"completed","conclusion":"failure","app":{"slug":"github-actions"},
+                 "details_url":"https://example.invalid/actions/runs/1/job/12"}""");
+        forge.stubFor(get(urlEqualTo(actions + "jobs/12")).willReturn(okJson("""
+                {"id":12,"run_id":1,"run_attempt":1,"head_sha":"%s","status":"completed","conclusion":"failure"}
+                """.formatted(HEAD))));
+        forge.stubFor(get(urlPathEqualTo(actions + "runs/1/jobs")).willReturn(okJson("""
+                {"total_count":2,"jobs":[{"id":11,"conclusion":"failure"},{"id":12,"conclusion":"failure"}]}""")));
+        forge.stubFor(get(urlEqualTo(actions + "jobs/12/logs")).willReturn(ok("exit code 1")));
+        observer.advance(id);
+        runsAgain(id);
+        sent(1);
+        forge.verify(1, postRequestedFor(urlEqualTo(again())).withHeader("Authorization", equalTo("Bearer TEST-work-token")));
+        forge.verify(1, getRequestedFor(urlEqualTo(actions + "jobs/12")).withHeader("Authorization", equalTo("Bearer TEST-work-token")));
+        forge.verify(0, getRequestedFor(urlPathMatching(actions + "jobs/.*/logs")));
+        dispatcher.drain();
+        assertEquals(1, heldCommands.size());
+        assertTrue(fixResource.get(id).rounds().isEmpty());
+        assertEquals(0, store.load(id).progress().repairs());
+    }
+
+    @Test void aProviderWithoutRerunsStillRepairsLocatedFailures() throws Exception {
         String id = failedDownload("completed", "src/Main.ts:7 error TS9999: wrong type");
+        withoutReruns(ClientProxy.unwrap(checkRepairs).checks).advance(id);
+        assertNotNull(dispatchedFix());
+        sent(0);
+    }
+
+    @Test void disablingRestartStillAllowsARepair() throws Exception {
+        String id = failedDownload("completed", "src/Main.ts:7 error TS9999: wrong type");
+        skippedReviewsStay();
         observer.advance(id);
         assertNotNull(dispatchedFix());
         sent(0);
         assertEquals(0, count("SELECT count(*) FROM work_check_rerun WHERE work_item_id=?", id));
+    }
+
+    @Test void aConflictStillGoesStraightToRepair() throws Exception {
+        String id = failedDownload("completed", "PriceTest > roundsUp FAILED");
+        dirty(HEAD);
+        observer.advance(id);
+        assertNotNull(dispatchedFix());
+        assertEquals(TIP, batchColumn(id, 1, "base_tip"));
+        sent(0);
     }
 }

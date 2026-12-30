@@ -884,7 +884,7 @@ milestones, decided in `WorkReviewFixLifecycle` and appended under `WorkItemTran
 | Milestone | Item after it | When |
 |---|---|---|
 | `REVIEW_FIX_REQUESTED` | `build / awaiting_input / review_fix_requested`; `progress.attemptId` is the batch id | a blocking review or a checks-failed skip of the delivered head, Review `auto`, no batch that uses up this head (below), and no item limit reached; or an automatic try (below). The execution and its pull request are kept; a land fix in progress ends |
-| `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_already_made`, `review_fix_checks_insufficient` (a failed check could not be read), `review_fix_checks_unlocated` (every failed check was read and none names a place), `review_fix_checks_rerun_refused` (as these two, and the forge refused to run the checks again), `review_fix_checks_not_restarted` (the checks pass now, and no review started), `review_fix_checks_left`, `review_fix_checks_unreported` (a check repair ended without its step summary, or its deviations were not read whole), `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations for a blocking target; nothing is verified or pushed. A left target that does not block is only recorded, and the build goes on), `review_fix_run_failed`, `review_fix_forge_refused`, `review_fix_publication_failed`, `review_fix_stopped`, `review_fix_item_limit_reached`, `review_fix_manual_fix_pushed` (a person's `/fix` pushed while the batch waited for it), `review_fix_head_moved` (a live check after an external bot push confirmed a different pull request head during review) |
+| `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_already_made`, `review_fix_checks_insufficient` (a failed check could not be read), `review_fix_checks_unlocated` (every failed check was read and none names a place), `review_fix_checks_rerun_refused` (the forge refused at least one rerun), `review_fix_checks_not_restarted` (the checks pass now, and no review started), `review_fix_checks_left`, `review_fix_checks_unreported` (a check repair ended without its step summary, or its deviations were not read whole), `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations for a blocking target; nothing is verified or pushed. A left target that does not block is only recorded, and the build goes on), `review_fix_run_failed`, `review_fix_forge_refused`, `review_fix_publication_failed`, `review_fix_stopped`, `review_fix_item_limit_reached`, `review_fix_manual_fix_pushed` (a person's `/fix` pushed while the batch waited for it), `review_fix_head_moved` (a live check after an external bot push confirmed a different pull request head during review) |
 | `REVIEW_FIX_STOPPED` | `stopped / review_fix_stopped_by_operator` | an operator's Stop (`POST …/stop-land`) on an item a batch handed over, or one a person took over while a batch ran. The pull request stays open |
 
 A batch is in progress from its request until the review phase completes, a land gate opens, or one of
@@ -1028,7 +1028,7 @@ one skip at most once a minute, so a slow check read never delays another item's
 (`WorkReviewCheckRepairs`) first reads the item's policy, authority and tracker state again; a policy that moved on
 starts nothing, as in the dispatcher. It then asks the review gate (`ChecksReader`) for the live pull request and the
 checks of the repository's "Wait for" setting (V151), and goes on only when that pull request is open at this head and
-those checks are red. An optional check that failed beside green required ones is not repaired. While any check in that
+those checks are red. The factory offers eligible failures a rerun before collecting repair evidence (see "Checks run again first"). An optional check that failed beside green required ones is not repaired. While any check in that
 set still runs, the verdict is pending and the whole batch waits. A gate read the forge refuses for good
 (`ScmApiException.isLastingRefusal`: 401, 403 that is no rate limit, 404), a check list longer than one read returns
 (`history_incomplete`, which the review wait counts as pending) or a missing reviewer account hands the item over with `review_fix_checks_insufficient`, after the same checks under the locks; any other failed read is tried again.
@@ -1041,7 +1041,7 @@ still be skipped. The repository must still have the "Wait for" setting the chec
 statement as the wait row. A claimed revival takes precedence. Pending or green checks leave the next
 review to the check resolver.
 
-The same transaction records `ci_failed` on the matching delivered batch and requests the
+Once the rerun decision allows repair or hand-off, that transaction records `ci_failed` on the matching delivered batch and requests the
 next batch or hands over. Findings and checks share one attempt per generation and head; a conflict is counted per base commit (above).
 A skip on a head already attempted hands over with `review_fix_already_made`. A check repair
 uses the bound build settings and verify policy, pushes to the original branch with the
@@ -1145,8 +1145,12 @@ read fresh evidence. With targets, the same cumulative limits apply as for findi
 handed round names the exhausted policy limit in `note`. Recheck preserves the limit
 hand-off in history. Neither outcome dispatches a run or charges the skipped review.
 
-**Checks run again first** (artyomsv/code-spire#788). When no failed check of a skip names a place, or one could not be read, and
-nothing conflicts, the factory runs them again before it hands the item over (`WorkCheckReruns`). `CheckReruns.possible` says
+**Checks run again first** (artyomsv/code-spire#788). For an automatic skip on an open, current head without a conflict,
+the factory offers the settled red gate one rerun before reading repair logs, even for a located test or source failure.
+It uses every failure the gate counted, including summaries. The saved setting can ask for required checks while the gate counts
+all checks when the branch requires none. Dispatch rechecks both scopes. The factory requests failed jobs once per distinct
+workflow run. If reruns are disabled, unsupported or impossible, diagnostics decide between repair and hand-off as before.
+`CheckReruns.possible` says
 whether it can: every failed check is known, each is a job of the forge's own CI that failed or ran out of time, and its run ended the
 same way (never cancelled) with that job in its newest attempt. No job of the run may be cancelled, also one that the review does not
 wait for, because the forge starts what depends on a failed job too. A run with jobs at work is waited for. Each try is a row of
