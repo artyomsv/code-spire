@@ -68,9 +68,11 @@ final class ModelProxyResults {
             category = fault.category();
             status = fault.status();
         }
-        String problem = category == Category.NOT_FOUND
-                ? "the model proxy image was not found"
-                : "the registry could not be read for the model proxy image";
+        String problem = switch (category) {
+            case NOT_FOUND -> "the model proxy image was not found";
+            case UNKNOWN -> "the model proxy image could not be found or read. Build it or name one that can be pulled";
+            default -> "the registry could not be read for the model proxy image";
+        };
         return problem + " (" + ModelProxyImageCheck.VARIABLE + ", category=" + category
                 + (status == null ? "" : ", HTTP " + status) + ")";
     }

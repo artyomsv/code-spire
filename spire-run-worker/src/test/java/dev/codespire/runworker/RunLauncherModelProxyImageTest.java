@@ -9,6 +9,7 @@ import dev.codespire.runtime.ImageDescription;
 import dev.codespire.runtime.ImageReadFailure;
 import dev.codespire.runtime.ImageReadFailure.Category;
 import dev.codespire.runtime.k8s.RegistryImageReader;
+import org.jboss.logmanager.ExtLogRecord;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -98,7 +99,8 @@ class RunLauncherModelProxyImageTest {
 
     @Test
     void anUntypedFailureHasNoStatusEvenWithStatusLikeText() {
-        assertFailure(new IllegalStateException(SECRET), READ, "UNKNOWN");
+        assertFailure(new IllegalStateException(SECRET),
+                "the model proxy image could not be found or read. Build it or name one that can be pulled", "UNKNOWN");
     }
 
     private void assertFailure(RuntimeException fault, String problem, String facts) {
@@ -117,7 +119,7 @@ class RunLauncherModelProxyImageTest {
         LogRecord warning = warnings.getFirst();
         assertNull(warning.getThrown());
         assertEquals("run " + run.runId() + ": IMAGE_UNAVAILABLE: " + failed.detail(),
-                warning.getMessage());
+                ExtLogRecord.wrap(warning).getFormattedMessage());
     }
 
     @Test

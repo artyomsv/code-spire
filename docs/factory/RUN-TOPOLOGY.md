@@ -680,7 +680,8 @@ worker checks the image for proxied units only. Under `ALL` that includes builds
 A failed check stops the run with `IMAGE_UNAVAILABLE`. Find the run ID in the run-worker log.
 One WARN repeats the failure detail, including `SPIRE_RUN_CREDENTIAL_PROXY_IMAGE`, the category
 and any HTTP status. Both omit addresses, credentials, reply text and exception details.
-The startup check logs separately.
+The startup check logs separately. For an unclassified failure (`UNKNOWN`), check that
+the proxy image was built locally or that the runtime can pull the configured image.
 
 On Kubernetes the initial 401 can lead to a bearer challenge. Only a direct 404 for the requested
 tag or digest means the image was missing. A 404 from the token service, a redirect target,

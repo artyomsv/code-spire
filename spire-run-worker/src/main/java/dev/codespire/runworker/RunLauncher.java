@@ -155,7 +155,7 @@ public class RunLauncher {
         String detail = ModelProxyResults.imageMissing(runtime, unit).orElse(null);
         if (detail == null) return null;
         RunResult.RunFailed failed = failure(command, RunFailureCause.IMAGE_UNAVAILABLE.name(), detail);
-        LOG.warn("run " + command.runId() + ": IMAGE_UNAVAILABLE: " + failed.detail());
+        LOG.warnf("run %s: IMAGE_UNAVAILABLE: %s", command.runId(), failed.detail());
         return failed;
     }
 
