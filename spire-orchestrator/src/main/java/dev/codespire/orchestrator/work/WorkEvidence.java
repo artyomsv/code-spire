@@ -92,22 +92,24 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
     }
 
     public static WorkEvidence collect(Supplier<WorkSource> factory, WorkIssueLocation issue, LabelEvent hint) {
-        return (WorkEvidence) collect(factory, issue, hint, Mode.AUDIT);
+        return (WorkEvidence) collect(factory, new Query(issue, hint, Mode.AUDIT));
     }
 
     static WorkObservation intake(Supplier<WorkSource> factory, WorkIssueLocation issue, LabelEvent hint) {
-        return collect(factory, issue, hint, Mode.INTAKE);
+        return collect(factory, new Query(issue, hint, Mode.INTAKE));
     }
 
     static WorkObservation closureOnly(Supplier<WorkSource> factory, WorkIssueLocation issue) {
-        return collect(factory, issue, null, Mode.CLOSURE);
+        return collect(factory, new Query(issue, null, Mode.CLOSURE));
     }
 
     private enum Mode { AUDIT, INTAKE, CLOSURE }
 
-    private static WorkObservation collect(Supplier<WorkSource> factory, WorkIssueLocation issue, LabelEvent hint, Mode mode) {
-        Request request = new Request(issue, hint, new AtomicInteger());
-        FutureTask<WorkObservation> task = new FutureTask<>(() -> read(factory.get(), request, mode));
+    private record Query(WorkIssueLocation issue, LabelEvent hint, Mode mode) {}
+
+    private static WorkObservation collect(Supplier<WorkSource> factory, Query query) {
+        Request request = new Request(query.issue(), query.hint(), new AtomicInteger());
+        FutureTask<WorkObservation> task = new FutureTask<>(() -> read(factory.get(), request, query.mode()));
         Thread.ofVirtual().start(task);
         try { return task.get(20, TimeUnit.SECONDS); }
         catch (Exception failure) {

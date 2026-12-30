@@ -22,7 +22,9 @@ Neither **Resume** nor **Raise limits** is available.
 GitHub and GitLab issue webhooks prompt a fresh ticket read even when no label changed.
 An eligible waiting, suspended or stopped item can finish as soon as the tracker confirms
 closure. Active work, open pull requests and uncertain delivery or merge results block
-completion. A closed ticket cannot start new work or resume a stopped item. The factory
+completion. Intake skips admission and scan recovery when the ticket is closed.
+Re-admitting stopped or externally completed work requires a fresh read that confirms
+the ticket is open. The factory
 keeps earlier decisions in history and sends no merge, close or comment for this completion.
 
 If a confirmed close is blocked, later incremental scans check that ticket again, even

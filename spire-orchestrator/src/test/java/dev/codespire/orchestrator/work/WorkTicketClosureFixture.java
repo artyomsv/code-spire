@@ -1,10 +1,28 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.work.*;
+import dev.codespire.worksource.*;
+import jakarta.inject.Inject;
+import java.util.Set;
 import java.time.Instant;
 import java.util.UUID;
 
 abstract class WorkTicketClosureFixture extends WorkScanFixture {
+    @Inject WorkTicketClosure closure;
+
+    WorkTicketClosure.Binding before() {
+        return closure.beforeRead(sources.get(source).orElseThrow(), policies.get(repository).revision(), issue.ref());
+    }
+
+    WorkSource.Fetch.Found ticketRead(WorkIssueLocation location, WorkTicket.State state) {
+        return new WorkSource.Fetch.Found(new WorkTicket(location, "TEST-title", "TEST-body", "closed",
+                Set.of(LABEL), null, Instant.now(), state));
+    }
+
+    boolean close(WorkTicketClosure.Binding binding) {
+        return closure.reconcile(binding, ticketRead(issue, WorkTicket.State.CLOSED));
+    }
+
     void append(WorkItemEvent next) {
         selections.underLock(itemId, (c, history, item) -> {
             store.appendDecision(c, history, next, "TEST-fixture");

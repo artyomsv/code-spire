@@ -43,18 +43,27 @@ final class WorkReadmission {
     }
 
     /** The normal readmission checks have passed. Only the explicit restart path supplies fresh delivery evidence. */
-    static WorkItemTransitions.Outcome reopenRefusal(Connection c, List<EventEnvelope> history, WorkRestart.Request request,
-            WorkItemTransitions.Observation observed, WorkItemEvent fresh) throws SQLException {
+    record Reopening(WorkRestart.Request request, WorkItemTransitions.Observation observed, WorkItemEvent fresh) {}
+
+    static WorkItemTransitions.Outcome reopenRefusal(Connection c, List<EventEnvelope> history, Reopening reopening) throws SQLException {
+        var request = reopening.request();
+        var observed = reopening.observed();
+        var fresh = reopening.fresh();
         var facts = WorkItemTransitions.facts(history);
         var item = facts.getLast();
         var evidence = observed.evidence();
-        if (request == null || !"completed".equals(item.workflowStatus())
+        if (request.item() == null || !"completed".equals(item.workflowStatus())
                 || !item.sourceId().equals(observed.source().id()) || !item.repositoryId().equals(observed.source().repositoryId())
                 || !item.issue().ref().equals(evidence.issue().ref()) || evidence.state() != WorkTicket.State.OPEN
                 || evidence.ticketDigest() == null) return refused("readmission_requires_open_ticket", item);
         if (request.confirmed() == null || !request.confirmed().equals(WorkTicketClosure.deliveries(facts))
                 || !WorkClosureSafety.idle(c, new WorkClosureSafety.Check(observed.source(), facts, request.confirmed())))
             return refused("readmission_unavailable", item);
+        return policyRefusal(item, fresh, observed);
+    }
+
+    private static WorkItemTransitions.Outcome policyRefusal(WorkItemEvent item, WorkItemEvent fresh,
+                                                            WorkItemTransitions.Observation observed) {
         var policy = fresh.policy();
         if (policy.selected() == null) return refused(policy.reason(), item);
         if ("off".equals(policy.effective().get(WorkPolicy.Phase.INTAKE))) return refused("intake_off", item);

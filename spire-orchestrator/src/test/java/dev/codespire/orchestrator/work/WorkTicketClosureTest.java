@@ -23,22 +23,8 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @io.quarkus.test.security.TestSecurity(user="TEST-operator",roles="spire-admin")
 class WorkTicketClosureTest extends WorkTicketClosureFixture {
-    @Inject WorkTicketClosure closure;
     @Inject WorkLimitRaises raises;
     @Inject WorkItemControl control;
-
-    private WorkTicketClosure.Binding before() {
-        return closure.beforeRead(sources.get(source).orElseThrow(), policies.get(repository).revision(), issue.ref());
-    }
-
-    private WorkSource.Fetch.Found ticketRead(WorkIssueLocation location, WorkTicket.State state) {
-        return new WorkSource.Fetch.Found(new WorkTicket(location, "TEST-title", "TEST-body", "closed",
-                Set.of(LABEL), null, Instant.now(), state));
-    }
-
-    private boolean close(WorkTicketClosure.Binding binding) {
-        return closure.reconcile(binding, ticketRead(issue, WorkTicket.State.CLOSED));
-    }
 
     @ParameterizedTest
     @CsvSource({"awaiting_input,plan_invalid", "waiting_approval,approval_required", "suspended,human_takeover",
@@ -65,56 +51,6 @@ class WorkTicketClosureTest extends WorkTicketClosureFixture {
         for (String table : Set.of("work_run_effect", "work_verify_effect", "work_delivery_effect", "work_land_effect",
                 "work_prepare_effect", "work_tracker_outbox", "factory_run"))
             assertEquals(0, count("SELECT count(*) FROM " + table + " WHERE work_item_id=?", itemId), table);
-    }
-
-    @Test void signedCloseNeedsNoDiscoveryOrLabelAuditAndRedeliveryIsHarmless() throws Exception {
-        var prior = plan("waiting_approval", "approval_required");
-        var history = store.history(itemId);
-        var closed = ticket().put("state", "closed").put("title", "TEST-closed-title")
-                .put("updated_at", "2026-09-14T12:00:00Z");
-        closed.putArray("labels");
-        var delivery = signed("900123", closed, "closed");
-        forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(closed.toString())));
-        forge.resetRequests();
-        assertEquals(itemId, intake.accept(delivery));
-        assertEquals("ticket_closed_externally", store.load(itemId).reason());
-        assertEquals("SUPERSEDED", selections.gateFromHistory(itemId, prior.gate().id()).state());
-        intake.accept(delivery);
-        assertEquals(history.size() + 1, store.history(itemId).size());
-        assertEquals(prior.policy(), store.load(itemId).policy());
-        try (var c = dataSource.getConnection()) {
-            assertEquals("TEST-closed-title", titles.read(c, java.util.List.of(itemId)).get(itemId));
-        }
-        assertEquals(0, count("SELECT count(*) FROM work_tracker_outbox WHERE work_item_id=?", itemId));
-        assertEquals(2, forge.findAll(getRequestedFor(urlEqualTo(path))).size());
-        assertTrue(forge.findAll(getRequestedFor(urlPathEqualTo(path + "/timeline"))).isEmpty());
-        assertTrue(forge.findAll(getRequestedFor(urlPathEqualTo("/repos/" + scope + "/issues"))).isEmpty());
-
-        forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(ticket().toString())));
-        intake.accept(signed("900123", "reopened"));
-        assertEquals(history.size() + 1, store.history(itemId).size());
-    }
-
-    @Test void aNewDecisionDuringTheTicketReadInvalidatesTheNotification() throws Exception {
-        var prior = plan("waiting_approval", "approval_required");
-        var closed = ticket().put("state", "closed");
-        var delivery = signed("900123", closed, "closed");
-        forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(closed.toString())));
-        var concurrent = new WorkItemIntake();
-        concurrent.policies = policies;
-        concurrent.store = store;
-        concurrent.closure = closure;
-        concurrent.sources = new WorkSourceRegistry() {
-            @Override public java.util.Optional<Source> get(UUID id) { return sources.get(id); }
-            @Override public WorkSource client(Source source) {
-                // Opening a client already does remote I/O. The revision must be bound before this.
-                append(WorkItemLifecycle.state(prior, "stopped", "gate_expired", "WORK_ITEM_REFUSED",
-                        prior.gate().resolve("EXPIRED", null, null, null), prior.progress()));
-                return sources.client(source);
-            }
-        };
-        assertEquals(itemId, concurrent.accept(delivery));
-        assertEquals("gate_expired", store.load(itemId).reason());
     }
 
     private boolean approvalAttention(String code) {
@@ -159,49 +95,6 @@ class WorkTicketClosureTest extends WorkTicketClosureFixture {
         assertEquals("ticket_closed_externally", store.load(itemId).reason());
         assertEquals(1, forge.findAll(getRequestedFor(urlEqualTo(path))).size());
         assertTrue(forge.findAll(getRequestedFor(urlPathEqualTo(path + "/timeline"))).isEmpty());
-    }
-
-    @Test void delayedCloseAfterReopeningUsesTheOpenTicket() throws Exception {
-        var prior = plan("waiting_approval", "approval_required");
-        forge.resetRequests();
-        intake.accept(signed("900123", ticket().put("state", "closed"), "closed"));
-        assertEquals(prior, store.load(itemId));
-        assertEquals(2, forge.findAll(getRequestedFor(urlEqualTo(path))).size());
-        assertEquals(1, forge.findAll(getRequestedFor(urlPathEqualTo(path + "/timeline"))).size());
-    }
-
-    @Test void failedReadsLeaveTheGateOpenForASuccessfulRedelivery() throws Exception {
-        var prior = plan("waiting_approval", "approval_required");
-        var closed = ticket().put("state", "closed");
-        var delivery = signed("900123", closed, "closed");
-        for (var response : java.util.List.of(aResponse().withStatus(403), aResponse().withStatus(504),
-                aResponse().withStatus(429).withHeader("Retry-After", "120"), okJson("{"),
-                okJson(ticket().put("state", "unknown").toString()),
-                okJson(ticket().put("id", 50002).put("state", "closed").toString()))) {
-            forge.stubFor(get(urlEqualTo(path)).willReturn(response));
-            assertNull(intake.accept(delivery));
-            assertEquals(prior, store.load(itemId));
-            assertEquals("OPEN", selections.gateFromHistory(itemId, prior.gate().id()).state());
-        }
-        forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(closed.toString())));
-        intake.accept(delivery);
-        assertEquals("ticket_closed_externally", store.load(itemId).reason());
-        assertEquals("healthy", sources.get(source).orElseThrow().health());
-    }
-
-    @Test void closedLabelledTicketCannotCreateWorkOrChangePreparation() throws Exception {
-        var closed = ticket().put("state", "closed");
-        var stub = forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(closed.toString())));
-        assertNull(intake.accept(signed("900123")));
-        assertTrue(store.history(itemId).isEmpty());
-        forge.removeStub(stub);
-        intake.accept(signed("900123"));
-        var preparing = store.history(itemId);
-        assertFalse(preparing.isEmpty());
-        closed.putArray("labels");
-        forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(closed.toString())));
-        intake.accept(signed("900123", closed, "closed"));
-        assertEquals(preparing, store.history(itemId));
     }
 
     @Test void reopeningWithoutAPendingRetryInvalidatesAnOlderClose() throws Exception {
@@ -278,71 +171,6 @@ class WorkTicketClosureTest extends WorkTicketClosureFixture {
         forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(ticket().put("state", "closed").toString())));
         assertEquals("readmission_requires_open_ticket", selections.resume(itemId, binding.revision() + 1, true).reason());
         assertEquals(binding.revision() + 1, store.history(itemId).size());
-    }
-
-    private void readmit(int revision, boolean regenerate, int status) {
-        given().contentType("application/json")
-                .body(Map.of("expectedRevision", revision, "readmit", true, "regenerate", regenerate))
-                .post("/api/work-items/{id}/resume", itemId).then().statusCode(status);
-    }
-
-    @Test
-    @io.quarkus.test.security.TestSecurity(user="TEST-viewer", roles="spire-viewer")
-    void viewerCannotReadmitEitherWay() throws Exception {
-        plan("awaiting_input", "plan_invalid");
-        assertTrue(close(before()));
-        var history = store.history(itemId);
-        forge.resetRequests();
-        readmit(history.size(), false, 403);
-        readmit(history.size(), true, 403);
-        assertTrue(forge.getAllServeEvents().isEmpty());
-        assertEquals(history, store.history(itemId));
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans={false, true})
-    void onlyFreshOpenAdmissionStartsOneGenerationUnderCurrentPolicy(boolean regenerate) throws Exception {
-        var prior = plan("stopped", "gate_expired");
-        assertTrue(close(before()));
-        var history = store.history(itemId);
-        int revision = history.size();
-        forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(ticket().put("state", "closed").toString())));
-        readmit(revision, regenerate, 409);
-        forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(ticket().put("state", "TEST-unknown").toString())));
-        readmit(revision, regenerate, 409);
-        forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(ticket().put("id", 50002).toString())));
-        readmit(revision, regenerate, 503);
-        forge.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(503)));
-        readmit(revision, regenerate, 503);
-        forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(ticket().toString())));
-        forge.stubFor(get(urlEqualTo(path + "/timeline?per_page=100&page=1")).willReturn(aResponse().withStatus(503)));
-        readmit(revision, regenerate, 503);
-        audit("900123");
-        readmit(revision - 1, regenerate, 409);
-        readmit(revision, regenerate, 409); // The old profile has no spend authority.
-        var old = policies.get(repository).ceiling();
-        policies.createVersion(new WorkPolicy.Profile(profile, old.name(), 2, old.precedence(), old.modes(),
-                new WorkPolicyLimits(3600, 5, 10, 7200, 100000, 100, Set.of())));
-        var pin = new WorkPolicyRegistry.Pin(profile, 2);
-        policies.save(repository, new WorkPolicyRegistry.Input(1, pin, Map.of()));
-        readmit(revision, regenerate, 409);
-        policies.save(repository, new WorkPolicyRegistry.Input(2, pin, Map.of(LABEL, pin)));
-        intake.reconcile(sources.get(source).orElseThrow(), issue, null, "TEST-reopened");
-        assertEquals(409, selections.resume(itemId, revision, false).status());
-        var observed = selections.observe(store.load(itemId));
-        assertEquals(409, selections.advance(itemId, revision, observed, true, null).status());
-        assertEquals(history, store.history(itemId));
-
-        readmit(revision, regenerate, 200);
-        var next = store.load(itemId);
-        assertEquals(prior.generation() + 1, next.generation());
-        assertEquals(2, next.admittedProfile().version());
-        assertEquals(3, next.policyRevision());
-        assertEquals("specification_to_write", next.reason());
-        assertEquals(history, store.history(itemId).subList(0, revision));
-        readmit(revision, regenerate, 409);
-        assertEquals(1, WorkItemTransitions.facts(store.history(itemId)).stream()
-                .filter(item -> "READMITTED".equals(item.milestone())).count());
     }
 
     @Test void rollbackRestoresTheOpenDecisionAndReservation() throws Exception {

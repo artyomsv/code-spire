@@ -62,7 +62,7 @@ public class WorkItemTransitions {
 
     WorkRestart.SourceState sourceState(String id) { return restart.sourceState(id); }
     public Outcome resume(String id,long expectedRevision,boolean readmit) {
-        return restart.resume(id,expectedRevision,readmit);
+        return restart.resume(id, expectedRevision, readmit ? WorkRestart.Mode.READMIT : WorkRestart.Mode.RECHECK);
     }
 
     @Inject WorkRestartClosure closures;
@@ -88,7 +88,9 @@ public class WorkItemTransitions {
     }
     Outcome recordLateResult(String id,PhaseResult result) { return phases.recordLateResult(id,result); }
     Outcome advance(String id,long expected,Observation observed,boolean readmit,PhaseResult result) {
-        return phases.advance(id,expected,observed,readmit,result);
+        var mode = readmit ? WorkRestart.Mode.READMIT : WorkRestart.Mode.RECHECK;
+        return phases.advance(new WorkPhaseProgression.Command(id, expected, observed, result,
+                new WorkRestart.Request(null, mode, null)));
     }
 
     /**
