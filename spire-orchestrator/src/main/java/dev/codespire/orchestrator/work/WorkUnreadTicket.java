@@ -35,11 +35,8 @@ class WorkUnreadTicket {
 
     private final Map<UUID, Wait> waits = new ConcurrentHashMap<>();
 
-    /** Whether the tracker gave no answer. A source that is switched off is an answer. */
+    /** Whether the tracker gave no answer. A source that is switched off is an answer, with a reason of its own. */
     static boolean isUnread(WorkItemTransitions.Observation observed) {
-        if (!observed.source().enabled()) {
-            return false;
-        }
         String ticket = observed.evidence().failure();
         return ticket == null ? "artifacts_unavailable".equals(observed.artifacts().failure())
                 : WorkEvidence.TRANSIENT.contains(ticket);
