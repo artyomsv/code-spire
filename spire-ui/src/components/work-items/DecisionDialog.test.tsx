@@ -235,6 +235,7 @@ it('does not hold a land decision back on the task texts', async () => {
 // Review finding: a decision bound to a preparation the item no longer has skipped the text check entirely.
 it('offers no Approve for a decision whose prepared task the item no longer has', async () => {
   vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, preparation: null });
+  vi.spyOn(draft, 'workDraft').mockResolvedValue({ specification: null, plan: null, revisions: { specification: 0, plan: 0 }, ticketLink: 'https://TEST.example/issues/42' });
   show();
   expect(await screen.findByRole('alert')).toHaveTextContent('binds a prepared task the item no longer has');
   expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();

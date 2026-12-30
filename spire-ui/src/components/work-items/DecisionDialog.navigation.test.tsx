@@ -65,7 +65,8 @@ it('gives the focus back to what opened it', () => {
   const opener = screen.getByRole('button', { name: 'TEST-list button' });
   opener.focus();
   view.rerender(page(true));
-  expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+  // While it loads, the foot has a Close button too; the one in the head comes first.
+  expect(screen.getAllByRole('button', { name: 'Close' })[0]).toHaveFocus();
   view.rerender(page(false));
   expect(opener).toHaveFocus();
 });
