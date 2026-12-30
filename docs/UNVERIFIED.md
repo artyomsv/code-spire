@@ -4371,6 +4371,8 @@ messages, including a `ReviewGenerated` with distinctive whitespace and non-ASCI
 - As `spire-admin`, inspect the pending review with `GET /api/dlq` and replay it with
   `POST /api/dlq/{id}/replay`. Compare the Kafka key and exact UTF-8 bytes on `cs.results` with the input.
   Verify the retained PostgreSQL row contains ciphertext and no synthetic finding before and after replay.
+- Corrupt a synthetic ciphertext. Confirm the administrator can still inspect healthy rows, see the
+  unreadable marker and discard the damaged UUID. Verify replay never publishes the marker.
 - Race two replays of one pending entry. Expect one confirmed send and one HTTP 409. Separately, force
   a send failure and verify the entry remains pending. Check downstream delivery before retrying if the
   acknowledgement or commit was uncertain. Confirm a successful retry removes it from pending attention.

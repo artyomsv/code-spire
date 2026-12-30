@@ -64,7 +64,7 @@ public class DlqRepository {
              ResultSet rs = ps.executeQuery()) {
             List<DlqEntry> out = new ArrayList<>();
             while (rs.next()) {
-                out.add(toEntry(rs));
+                out.add(toEntry(rs, true));
             }
             return out;
         } catch (SQLException e) {
@@ -77,7 +77,7 @@ public class DlqRepository {
              PreparedStatement ps = c.prepareStatement("SELECT * FROM dlq_entry WHERE id = ?")) {
             ps.setObject(1, id);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(toEntry(rs)) : Optional.empty();
+                return rs.next() ? Optional.of(toEntry(rs, false)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to load dead-letter entry " + id, e);
@@ -144,7 +144,7 @@ public class DlqRepository {
                 if (!"pending".equals(status)) {
                     return new Replay.Conflict(status);
                 }
-                entry = toEntry(row);
+                entry = toEntry(row, false);
             }
         }
 
@@ -178,10 +178,19 @@ public class DlqRepository {
         }
     }
 
-    private DlqEntry toEntry(ResultSet rs) throws SQLException {
+    private DlqEntry toEntry(ResultSet rs, boolean listing) throws SQLException {
         UUID id = rs.getObject("id", UUID.class);
+        String payload;
         if (!rs.getBoolean("payload_encrypted")) {
-            throw new IllegalStateException("Dead-letter payload migration required");
+            if (!listing) throw new IllegalStateException("Dead-letter payload migration required " + id);
+            payload = "[Awaiting encryption]";
+        } else {
+            try {
+                payload = payloads.open(id, rs.getString("payload"));
+            } catch (IllegalStateException failure) {
+                if (!listing) throw failure;
+                payload = "[Unreadable dead-letter payload]";
+            }
         }
         return new DlqEntry(
                 id.toString(),
@@ -189,7 +198,7 @@ public class DlqRepository {
                 rs.getString("message_type"),
                 rs.getString("original_topic"),
                 rs.getString("reason"),
-                payloads.open(id, rs.getString("payload")),
+                payload,
                 rs.getString("status"),
                 rs.getTimestamp("created_at").toInstant());
     }

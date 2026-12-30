@@ -44,6 +44,7 @@ class DlqDamageTest {
     @Inject DlqRepository repository;
     @Inject ObjectMapper mapper;
 
+    private final Map<UUID, String> listedPayloads = new HashMap<>();
     private final UUID older = UUID.randomUUID();
     private final UUID newer = UUID.randomUUID();
     private final Instant first = Instant.parse("2026-01-01T00:00:00Z");
@@ -118,6 +119,7 @@ class DlqDamageTest {
                 {"type":"FollowUpPosted","reviewId":"TEST-review","threadRef":{"value":"TEST-thread"},
                  "commentId":"%s","body":"%s"}
                 """.formatted(id, marker);
+        listedPayloads.put(id, payload);
         repository.record(new DlqRepository.Input(id, "TEST-key", "TEST-reason", payload));
         try (Connection connection = dataSource.getConnection();
              PreparedStatement update = connection.prepareStatement("UPDATE dlq_entry SET created_at = ? WHERE id = ?")) {
@@ -132,9 +134,8 @@ class DlqDamageTest {
         var original = snapshot();
         replace(newer, original.get(older).get("payload").asText());
         replace(older, original.get(newer).get("payload").asText());
-        rejectThenDiscard(newer, authenticationFailures, 2, last, first);
-        // With the newer entry discarded, listing must reach the other half of the swap.
-        rejectThenDiscard(older, authenticationFailures, 1, first, null);
+        rejectThenDiscard(newer, authenticationFailures, new Expected(2, last, first));
+        rejectThenDiscard(older, authenticationFailures, new Expected(1, first, null));
     }
 
     @Test
@@ -142,14 +143,13 @@ class DlqDamageTest {
         byte[] bytes = Base64.getDecoder().decode(snapshot().get(older).get("payload").asText());
         bytes[bytes.length - 1] ^= 1;
         replace(older, Base64.getEncoder().encodeToString(bytes));
-        // Listing encounters a healthy row first. No partial result may escape.
-        rejectThenDiscard(older, authenticationFailures, 2, last, last);
+        rejectThenDiscard(older, authenticationFailures, new Expected(2, last, last));
     }
 
     @Test
     void invalidBase64FailsDecoding() throws Exception {
         replace(newer, "!!!" + marker);
-        rejectThenDiscard(newer, decodingFailures, 2, last, first);
+        rejectThenDiscard(newer, decodingFailures, new Expected(2, last, first));
     }
 
     @Test
@@ -157,10 +157,11 @@ class DlqDamageTest {
         replace(newer, """
                 {"type":"ReviewGenerated","finding":"%s"}
                 """.formatted(marker));
-        rejectThenDiscard(newer, decodingFailures, 2, last, first);
+        rejectThenDiscard(newer, decodingFailures, new Expected(2, last, first));
     }
 
     private void replace(UUID id, String value) throws SQLException {
+        listedPayloads.put(id, "[Unreadable dead-letter payload]");
         try (Connection connection = dataSource.getConnection();
              PreparedStatement update = connection.prepareStatement(
                      "UPDATE dlq_entry SET payload = ? WHERE id = ? AND payload_encrypted AND status = 'pending'")) {
@@ -170,29 +171,24 @@ class DlqDamageTest {
         }
     }
 
-    private void rejectThenDiscard(UUID id, AtomicInteger failures, int count, Instant newest, Instant remaining)
-            throws Exception {
+    private record Expected(int count, Instant newest, Instant remaining) {}
+
+    private void rejectThenDiscard(UUID id, AtomicInteger failures, Expected queue) throws Exception {
         var expected = snapshot();
         int prior = failures.get();
         IllegalStateException error = assertThrows(IllegalStateException.class, () -> repository.get(id));
-        assertEquals("Failed to decrypt dead-letter payload", error.getMessage());
+        assertEquals("Failed to decrypt dead-letter payload " + id, error.getMessage());
         assertNull(error.getCause());
         assertUnchanged(expected);
         assertEquals(prior + 1, failures.get());
 
-        assertRejected(given().get("/api/dlq"), expected);
-        assertEquals(prior + 2, failures.get());
+        assertListing(id, expected);
+        int afterListing = failures.get();
+        assertTrue(afterListing > prior + 1);
         assertRejected(given().post("/api/dlq/{id}/replay", id), expected);
-        assertEquals(prior + 3, failures.get());
+        assertEquals(afterListing + 1, failures.get());
 
-        int attempts = decrypts.get();
-        assertEquals(count, repository.countPending());
-        assertEquals(newest, repository.newestPendingAt());
-        given().delete("/api/dlq/{id}", id).then().statusCode(204);
-        assertEquals(count - 1, repository.countPending());
-        assertEquals(remaining, repository.newestPendingAt());
-        assertEquals(attempts, decrypts.get());
-
+        discard(id, queue);
         var actual = snapshot();
         expected.get(id).put("status", "discarded");
         expected.get(id).remove("updated_at");
@@ -200,6 +196,35 @@ class DlqDamageTest {
         assertTrue(expected.equals(actual), "Discard must preserve payload and routing metadata");
         assertEquals(0, sends.get());
         assertSafe(logs.toString(), expected);
+    }
+
+    private void discard(UUID id, Expected queue) {
+        int attempts = decrypts.get();
+        assertEquals(queue.count(), repository.countPending());
+        assertEquals(queue.newest(), repository.newestPendingAt());
+        given().delete("/api/dlq/{id}", id).then().statusCode(204);
+        assertEquals(queue.count() - 1, repository.countPending());
+        assertEquals(queue.remaining(), repository.newestPendingAt());
+        assertEquals(attempts, decrypts.get());
+    }
+
+    private void assertListing(UUID damaged, Map<UUID, ObjectNode> expected) throws Exception {
+        Response response = given().get("/api/dlq");
+        assertEquals(200, response.statusCode());
+        var entries = mapper.readTree(response.asString());
+        assertEquals(repository.countPending(), entries.size());
+        var pending = new HashMap<>(listedPayloads);
+        pending.keySet().removeIf(id -> !"pending".equals(expected.get(id).get("status").asText()));
+        assertTrue(pending.containsKey(damaged));
+        for (var entry : entries) {
+            UUID id = UUID.fromString(entry.get("id").asText());
+            assertEquals(pending.remove(id), entry.get("payload").asText());
+            ((ObjectNode) entry).remove("payload");
+        }
+        assertTrue(pending.isEmpty());
+        assertSafe(entries.toString(), expected);
+        assertSafe(response.headers().toString(), expected);
+        assertUnchanged(expected);
     }
 
     private void assertRejected(Response response, Map<UUID, ObjectNode> expected) throws Exception {

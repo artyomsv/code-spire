@@ -841,7 +841,7 @@ Tink ciphertext bound to `dlq-entry:<canonical UUID>:payload` and set `payload_e
 to true. V210 keeps a false default for one release to cover older writers. Only the startup and periodic sweeps read
 false rows as plaintext. In UUID order it locks up to 100 rows per transaction across all statuses and
 replaces each payload, identifiers and flag together. It preserves the UUID, routing, reason, status and both
-timestamps. Inspection and replay reject any remaining false row.
+timestamps. Lists mark remaining false rows as awaiting encryption. Replay rejects them.
 The UUID, Kafka key, message type, original topic, reason, status and timestamps remain readable.
 Before encryption of a `FollowUpPosted`, the orchestrator extracts `reviewId`, `threadRef.value` and `commentId`
 independently into nullable TEXT columns `review_id`, `thread_ref` and `comment_id`. Missing or unusable

@@ -57,7 +57,7 @@ class DlqPayloads {
         try {
             return encryption.decryptString(ciphertext, aad(id));
         } catch (RuntimeException failure) {
-            throw new IllegalStateException("Failed to decrypt dead-letter payload");
+            throw new IllegalStateException("Failed to decrypt dead-letter payload " + id);
         }
     }
 

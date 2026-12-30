@@ -101,7 +101,8 @@ class DlqStorageTest {
                 VALUES (?, 'cs.commands', 'VEVTVC1vbGQ=', FALSE)
                 """, id);
         assertThrows(IllegalStateException.class, () -> repository.get(id));
-        assertThrows(IllegalStateException.class, () -> repository.list(false));
+        assertEquals("[Awaiting encryption]", repository.list(false).stream()
+                .filter(entry -> entry.id().equals(id.toString())).findFirst().orElseThrow().payload());
     }
 
     private void execute(String sql, Object parameter) throws SQLException {

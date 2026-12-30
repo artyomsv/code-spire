@@ -302,13 +302,14 @@ A second Docker host (deploy/README.md, "A second Docker host") moves the bounda
   is lost from the database queue. There is no plaintext fallback or return to `cs.dlq`.
 - **Administrator access.** Only `spire-admin` can list, replay or discard entries. `GET /api/dlq` returns
   decrypted pending messages newest first. Use `?pending=false` for all statuses. If Tink cannot authenticate a
-  value, the entire listing that includes it fails. Replay stops before publication and leaves the entry
+  value, the listing shows `[Unreadable dead-letter payload]` beside its UUID. Legacy rows show
+  `[Awaiting encryption]`. Replay stops before publication and leaves the entry
   pending. Errors omit the payload and key material. Discard by UUID and the attention panel's pending
   count and newest timestamp work without decryption. Replay and discard update status and `updated_at`
   while retaining the ciphertext.
 - **Upgrade boundary.** Stop all old orchestrators before V210. Follow the
   [upgrade procedure](HISTORY.md#encrypt-new-and-retained-dead-letters-v205) to verify that the startup
-  sweep has replaced every legacy plaintext value. This protects the PostgreSQL payload column only.
+  and periodic sweeps have replaced every legacy plaintext value. This protects the PostgreSQL payload column only.
   Kafka records still depend on broker protections and retention. Historical backups may still contain
   plaintext and must remain protected under their own retention policy.
 - **Harness reviews put the assembled context on the bus, and a dead letter keeps it (ADR-050, step 6).** The API
