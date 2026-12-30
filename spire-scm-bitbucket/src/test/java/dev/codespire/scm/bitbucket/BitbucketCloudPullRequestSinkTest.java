@@ -48,10 +48,10 @@ class BitbucketCloudPullRequestSinkTest {
         String answer = """
                 {"values":[{"id":7,"links":{"html":{"href":"https://test/7"}},"state":"DECLINED"}]}
                 """;
-        var request = get(urlEqualTo(PRS + "?state=DECLINED&state=SUPERSEDED&pagelen=50&q=id%3D7"));
-        wireMock.stubFor(request.willReturn(aResponse().withBody(answer)));
+        var url = urlEqualTo(PRS + "?state=DECLINED&state=SUPERSEDED&pagelen=50&q=id%3D7");
+        wireMock.stubFor(get(url).willReturn(json(answer)));
         assertEquals(Map.of(7L, "https://test/7"), sink.closedProposals(REPO, List.of(7L)));
-        wireMock.stubFor(request.willReturn(aResponse().withBody(answer.replace("DECLINED", "MERGED"))));
+        wireMock.stubFor(get(url).willReturn(json(answer.replace("DECLINED", "MERGED"))));
         assertTrue(sink.closedProposals(REPO, List.of(7L)).isEmpty());
     }
 
