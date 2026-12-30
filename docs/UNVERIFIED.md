@@ -81,6 +81,11 @@ for the workflow, then starts one review outside the restart window without char
 check that the repair names only the remaining failure and uses its new job log. Change branch rules during the
 log read and verify that the factory discards the old decision. These scenarios still need a live pull request.
 
+On a live mixed head, confirm that a dependency download timeout and a service test remain two numbered
+targets when a verified summary repeats both failures. Check the runner disconnect and job timeout messages
+against real logs. Confirm that an unreadable log or a missing plugin version alone stays unknown, and that
+a conflicting test location wins. Check events and service logs for accidental disclosure of CI output.
+
 ## Large reviews and refused posts (2026-12-28)
 
 **Version 0.9.1** was partly live-proven (artyomsv/code-spire#721). On 2026-12-29 a deployment on 0.9.1 posted a review with 114 findings on GitHub

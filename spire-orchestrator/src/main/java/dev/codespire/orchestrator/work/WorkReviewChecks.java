@@ -33,14 +33,26 @@ public class WorkReviewChecks {
         /** The checks pass now and no review started: the restart of skipped reviews is off, or something else refuses it. */
         NOT_RESTARTED
     }
-    /** @param logs how the fetched logs compare with the CI log limit, whatever the outcome; null when that is not known */
+
+    /** Numbered, classified targets may also accompany a hand-off. Only READY authorizes a checks repair. */
     record Evidence(Outcome outcome, List<WorkReviewFixPrompt.Target> targets, CheckLogNotice logs, boolean retryable) {
         Evidence(Outcome outcome, List<WorkReviewFixPrompt.Target> targets, CheckLogNotice logs) {
             this(outcome, targets, logs, false);
         }
+        static Evidence measured(Outcome outcome, List<WorkReviewFixPrompt.Target> targets, CheckLogNotice notice) {
+            if (!WorkReviewCheckRead.fits(targets)) return new Evidence(Outcome.INSUFFICIENT, List.of(), notice);
+            return new Evidence(outcome, List.copyOf(targets), notice);
+        }
+
         Evidence retryLater() { return new Evidence(outcome, targets, logs, true); }
         Evidence(Outcome outcome, List<WorkReviewFixPrompt.Target> targets) { this(outcome, targets, null); }
         Evidence(Outcome outcome) { this(outcome, List.of()); }
+    }
+
+    static boolean readable(List<FailedCheck> failed) {
+        return !failed.isEmpty() && failed.size() < dev.codespire.contract.port.PullRequestLander.MAX_FAILED_CHECKS
+                && failed.stream().allMatch(check -> !check.name().isBlank() && !check.conclusion().isBlank()
+                        && !"completed".equals(check.conclusion()));
     }
 
     static boolean transientFailure(Throwable failure) {

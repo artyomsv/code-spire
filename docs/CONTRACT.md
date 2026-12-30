@@ -1092,12 +1092,26 @@ An unavailable or truncated tree leaves verification incomplete. Safe facts stay
 the counted check's fence, even if its name is withheld. Discovery stops after one level. The all-checks
 scope, including fallback when the branch has no requirements, uses only the counted jobs' direct evidence.
 A complete, untruncated read with no fact can prompt a metadata lookup. The repair omits a proven summary
-only when every failed dependency matches a counted failure by both handles and has a concrete fact.
+only when every failed dependency matches a counted failure by both handles and has direct code evidence or a confirmed external cause.
 The gate still counts the summary. The remaining repair targets get contiguous numbers before storage and
 rendering. Leaving any of them blocks publication, as does an out-of-range report.
 
-One concrete fact can start a mixed batch. Independent failures remain blocking even without diagnostics.
-With no facts, complete diagnostic reads yield `UNLOCATED` and incomplete reads or
+**Check causes.** Each numbered check keeps a server-derived cause in the encrypted target alongside its
+verified job name. A withheld name has the fallback `Check <number>`. A direct source position or failing
+test gives `CODE` and overrides external evidence. A verified related code clue can still locate work for
+a required check, but never supplies that check's own cause. A missing cause in an older batch reads as
+`UNKNOWN`. Neither the job name nor the fixer's explanation establishes a cause.
+
+A readable, untruncated job log with unambiguous handles and successful reads of any available annotations
+can establish `DEPENDENCY_TRANSFER` (an explicit dependency fetch with a network error on the same or next
+line), `RUNNER_LOST` (a runner disconnect) or `TIME_LIMIT` (a job execution limit, including the gate's
+`timed_out` conclusion). The bounded scan uses the same failed steps as code diagnostics. Only fixed
+explanations survive. Missing plugin versions, generic exits, ambiguous signals and unreadable diagnostics
+without a code location stay `UNKNOWN`.
+
+One located code or test failure can start a mixed batch. Independent failures remain blocking even without diagnostics.
+The prompt asks for code corrections and a separate `LEFT T<n>:` entry for each outstanding external check.
+An external explanation alone cannot start a repair. With no code location, complete diagnostic reads yield `UNLOCATED` and incomplete reads or
 discovery yield `INSUFFICIENT`. A generic exit code alone cannot start a repair.
 
 Definitions, tree verification, discovery, logs and failure annotations share 20 seconds. Direct jobs have first claim on the
@@ -1119,7 +1133,7 @@ with the tool's error code or a known phrase (`src/Main.ts:7 error TS2322`,
 `./main.go:10:2 error: undefined`), or the failing test (`PriceTest FAILED`, `PriceTest.roundsUp:12 FAILED`, `tests/test_a.py::test_b FAILED`). What
 Gradle prints after `PriceTest > ` is a display name and is dropped, even when it is one word.
 The rest of the line, an assertion's values among it, is dropped, since it can hold a credential no
-filter knows. A line without a position or a test, such as "Error: step failed", is not evidence.
+filter knows. A line without a position or a test, such as "Error: step failed", cannot locate a repair.
 An annotation adds only `file:line error`, never its message, and only when its path has the shape of a source file. Log
 facts come first, a place both name is told once, and `file FAILED` gives way to the lines annotated in that file.
 A job is named in the prompt only by the parts of its name that stand word for word in the repository's CI files at that

@@ -3,7 +3,7 @@ package dev.codespire.orchestrator.work;
 /**
  * A head no review looks at: its checks failed, it conflicts with its base, or both.
  *
- * @param evidence why the checks failed; without targets when that is not known
+ * @param evidence the counted failures and whether they locate work for a repair
  * @param sameModel whether the fix shares the review's model
  * @param base what to merge when the pull request conflicts, or null
  */

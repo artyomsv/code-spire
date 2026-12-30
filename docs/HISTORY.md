@@ -6207,3 +6207,10 @@ V206 saves the workflow IDs in each new rerun claim. A sweep can now wait for th
 even if the required checks have passed. It rejects failures from older job attempts and checks the gate again
 after reading diagnostics. A recovered job drops out of the repair. Green still uses the skipped review's claim
 and restart path, including the hand-off when the review cannot start.
+
+## Classify failed review checks before repair (2026-12-30)
+
+Automatic review now keeps a cause with each numbered check in the encrypted batch. The reader can
+recognize a dependency transfer failure, a disconnected runner or a job time limit. Only located code
+work starts a checks repair. Confirmed external evidence can establish a summary dependency directly.
+A reported outstanding check still blocks publication.
