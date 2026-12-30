@@ -51,7 +51,7 @@ function PreparedTexts({ decision, preparation }: { decision: Decision; preparat
       <SourceToggle text={evidence.specification} label="Specification text" isDecision><FactoryDocument text={evidence.specification} isDecision /></SourceToggle></>}
     {steps && <PlanView plan={{ sha256: preparation.plan.sha256, steps, operatorActions: evidence?.operatorActions, review: evidence?.review }} />}
     {!steps && isPlan && evidence?.review && <PlanWarnings review={evidence.review} />}
-    {isStepped && <p className="prov-note">This build is a step of the plan. The Plan step of the item page shows every step and where the build is.</p>}
+    {isStepped && <p className="prov-note">The build follows the plan. The Plan step of the item page shows every step and where the build is.</p>}
     {!steps && !isStepped && evidence?.instruction && <>
       <p className="prov-sub">Plan — the one step the build runs</p>
       <blockquote className="decision-quote step" aria-label="The step the build runs">{evidence.instruction}</blockquote></>}

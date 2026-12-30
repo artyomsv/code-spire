@@ -109,7 +109,7 @@ it('does not call the first instruction the step that a retry builds', async () 
   vi.mocked(approvalsApi.approvals).mockResolvedValue([{ ...openGate(), gate }]);
   vi.spyOn(preparationApi, 'workSteps').mockResolvedValue({ rows: [] });
   showDetail();
-  expect(await screen.findByText(/This build is a step of the plan/)).toBeInTheDocument();
+  expect(await screen.findByText(/The build follows the plan/)).toBeInTheDocument();
   expect(await screen.findByText('TEST-specification')).toBeInTheDocument();
   expect(screen.queryByText('TEST-the one step')).toBeNull();
 });
