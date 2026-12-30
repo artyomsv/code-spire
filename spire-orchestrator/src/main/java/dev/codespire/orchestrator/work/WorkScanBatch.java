@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.event.WorkItemIds;
 import dev.codespire.worksource.WorkIssueLocation;
 import dev.codespire.worksource.WorkIssueRef;
 import io.quarkus.narayana.jta.QuarkusTransaction;
@@ -27,8 +28,12 @@ class WorkScanBatch {
     @Inject WorkPolicyRegistry policies;
     @Inject WorkItemTitles titles;
 
+    enum Purpose { LISTED, RECOVERY, CLOSURE }
+
     /** Only unlisted full-pass tickets outside recovery can skip the label audit. */
-    record Candidate(UUID batch, int position, WorkIssueLocation issue, boolean stopped, boolean closureOnly) {
+    record Candidate(UUID batch, int position, WorkIssueLocation issue, Purpose purpose) {
+        boolean stopped() { return purpose == Purpose.RECOVERY; }
+        boolean closureOnly() { return purpose == Purpose.CLOSURE; }
         String deliveryId() { return "scan-" + batch + "-" + position; }
     }
 
@@ -43,7 +48,8 @@ class WorkScanBatch {
             ps.setObject(1, source.id());
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? new Candidate(rs.getObject(1, UUID.class), rs.getInt(2),
-                        location(source, rs.getString(3), rs.getString(4), rs.getString(5)), rs.getBoolean(6), rs.getBoolean(7)) : null;
+                        location(source, rs.getString(3), rs.getString(4), rs.getString(5)),
+                        rs.getBoolean(6) ? Purpose.RECOVERY : rs.getBoolean(7) ? Purpose.CLOSURE : Purpose.LISTED) : null;
             }
         }
     }
@@ -52,15 +58,18 @@ class WorkScanBatch {
         return new WorkIssueLocation(new WorkIssueRef(source.type(), source.origin(), source.projectId(), row[0]), row[1], URI.create(row[2]));
     }
 
+    record Page(UUID source, String nextCursor, List<WorkIssueLocation> listed, WorkScanPass pass) {}
+
     /** Listed tickets take precedence on every page, including over recovery for the same identity. */
-    boolean write(Connection c, UUID source, String nextCursor, List<WorkIssueLocation> listed, boolean full) throws SQLException {
+    boolean write(Connection c, Page page) throws SQLException {
+        UUID source = page.source();
         UUID batch = UUID.randomUUID();
         int position = 0;
-        try (var ps = c.prepareStatement("""
+        try (PreparedStatement ps = c.prepareStatement("""
                 INSERT INTO work_scan_candidate(source_id,batch_id,position,issue_id,issue_key,tracker_url)
                 SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM work_scan_seen WHERE source_id=? AND issue_id=?)
                 """)) {
-            for (var issue : listed) {
+            for (WorkIssueLocation issue : page.listed()) {
                 ps.setObject(1, source);
                 ps.setObject(2, batch);
                 ps.setInt(3, position);
@@ -72,20 +81,22 @@ class WorkScanBatch {
                 position += ps.executeUpdate();
             }
         }
-        if (nextCursor == null) position += remaining(c, source, batch, position, full);
+        if (page.nextCursor() == null) position += remaining(c, new Batch(page, batch), position);
         if (position == 0) return false;
-        try (var ps = c.prepareStatement("UPDATE work_source SET scan_batch=?,scan_next_cursor=?,scan_requested=true WHERE id=?")) {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE work_source SET scan_batch=?,scan_next_cursor=?,scan_requested=true WHERE id=?")) {
             ps.setObject(1, batch);
-            ps.setString(2, nextCursor);
+            ps.setString(2, page.nextCursor());
             ps.setObject(3, source);
             ps.executeUpdate();
         }
         return true;
     }
 
+    private record Batch(Page page, UUID id) {}
+
     /** Stage the backlog in one statement after the last list, even when every page was empty. */
-    private static int remaining(Connection c, UUID source, UUID batch, int start, boolean full) throws SQLException {
-        try (var ps = c.prepareStatement("""
+    private static int remaining(Connection c, Batch batch, int start) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
                 WITH items AS (
                     SELECT DISTINCT ON (w.issue_id) w.id,w.source_id,w.issue_id,w.issue_key,w.tracker_url,w.updated_at,
                            (w.workflow_status='awaiting_input' AND coalesce(w.reason=ANY(?),false)) AS recovery
@@ -101,12 +112,12 @@ class WorkScanBatch {
                 SELECT source_id,?,? + row_number() OVER (ORDER BY recovery DESC,updated_at,id) - 1,
                        issue_id,issue_key,tracker_url,recovery,NOT recovery FROM items
                 """)) {
-            var reasons = c.createArrayOf("text", WorkEvidence.TRANSIENT.toArray(String[]::new));
+            java.sql.Array reasons = c.createArrayOf("text", WorkEvidence.TRANSIENT.toArray(String[]::new));
             ps.setArray(1, reasons);
-            ps.setObject(2, source);
-            ps.setBoolean(3, full);
+            ps.setObject(2, batch.page().source());
+            ps.setBoolean(3, batch.page().pass().since() == null);
             ps.setArray(4, reasons);
-            ps.setObject(5, batch);
+            ps.setObject(5, batch.id());
             ps.setInt(6, start);
             return ps.executeUpdate();
         }
@@ -132,7 +143,7 @@ class WorkScanBatch {
                         source.id(), failures);
                 // A timeout is a try too. Do not immediately repeat it in the title round.
                 if (candidate.stopped() || candidate.closureOnly()) {
-                    titles.checked(c, List.of(dev.codespire.contract.event.WorkItemIds.of(source.scm(), source.forgeOrigin(),
+                    titles.checked(c, List.of(WorkItemIds.of(source.scm(), source.forgeOrigin(),
                             source.repository(), candidate.issue().ref())));
                 }
                 done(c, current, candidate);
@@ -169,7 +180,7 @@ class WorkScanBatch {
             ps.setObject(1, source.id()); ps.setObject(2, candidate.batch()); ps.setInt(3, candidate.position());
             if (ps.executeUpdate() != 1) throw new IllegalStateException("Scan checkpoint changed");
         }
-        try (var ps = c.prepareStatement("INSERT INTO work_scan_seen(source_id,issue_id) VALUES (?,?) ON CONFLICT DO NOTHING")) {
+        try (PreparedStatement ps = c.prepareStatement("INSERT INTO work_scan_seen(source_id,issue_id) VALUES (?,?) ON CONFLICT DO NOTHING")) {
             ps.setObject(1, source.id());
             ps.setString(2, candidate.issue().ref().issueId());
             ps.executeUpdate();
