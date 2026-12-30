@@ -376,6 +376,12 @@ keeps the commit and can be refused before it starts a run. That page asks for i
 one unknown kind refuses the request. The publisher of an ordinary run that
 ends with no bundle prints `{"event":"nothing_to_publish"}` beside its agent as well as after it.
 
+**Review prompt safety refusals.** For harness `REVIEW` and `RECONCILE` runs, `RunFailed.cause` can carry
+`PROMPT_SAFETY_REFUSED` when the vendor's safety filter rejects the review prompt. Like `AGENT_FAILED`,
+it has `retryable=false` and `agentMayHaveSpent=true` because earlier calls may have incurred charges.
+The shared transient failure policy excludes this cause. The existing rules for scrubbing `facts` and
+`detail` apply even when the vendor supplies no error code.
+
 **A vendor limit on a run's credential (PR #485, 2026-12-02).** The model proxy writes one more log line kind,
 `spire-limit <route> <status> at=<epochSeconds> [<name>=<number> ...]`: for every 429, and for another status only when
 it carries `x-codex-*` numbers that differ from the last line written. A pair is `retry-after`, `retry-after-ms` or an

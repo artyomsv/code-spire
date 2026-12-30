@@ -103,6 +103,18 @@ class RunFailureCauseTest {
     }
 
     @Test
+    void aSafetyRefusalKeepsTheRetryAndSpendRulesOfAnAgentFailure() {
+        RunFailureCause refused = RunFailureCause.of("PROMPT_SAFETY_REFUSED");
+        assertEquals(RunFailureCause.PROMPT_SAFETY_REFUSED, refused);
+        assertEquals("The vendor's safety filter rejected the review prompt", refused.title());
+        assertEquals(RunFailureCause.AGENT_FAILED, RunFailureCause.of("HARNESS_EXIT_NONZERO"));
+        for (RunFailureCause cause : List.of(refused, RunFailureCause.AGENT_FAILED)) {
+            assertFalse(cause.isRetryable());
+            assertTrue(cause.agentMayHaveSpent());
+        }
+    }
+
+    @Test
     void aCauseFitsTheColumnItIsStoredIn() {
         // factory_run.failure_cause is VARCHAR(32). A longer name would be rejected by Postgres at
         // the moment a run failed, turning a classified failure into an unrecorded one.

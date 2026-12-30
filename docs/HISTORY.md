@@ -6323,3 +6323,9 @@ earliest pending start. Operators can distinguish a validation retry from a tran
 failure and see when to re-admit or stop. V213 sends change notices for dispatch and
 attempt state so an open page follows the same snapshot without polling. Older results
 keep their recorded outcome even when the cause was never stored.
+
+### Review prompt safety refusals (2026-12-30)
+
+The run contract and V214 give a refusal by the vendor's safety filter its own cause,
+`PROMPT_SAFETY_REFUSED`. A run can now explain the refusal while retaining the retry and
+spend rules of `AGENT_FAILED`. This change leaves harness detection and restart decisions unchanged.

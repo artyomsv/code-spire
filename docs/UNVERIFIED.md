@@ -33,6 +33,13 @@ evidence would settle it**.
 
 ---
 
+## Review prompt safety refusals (2026-12-30)
+
+The contract and run detail tests supply `PROMPT_SAFETY_REFUSED` directly. Live verification
+still needs a vendor refusal during a harness review or reconciliation and a check that the
+upgraded orchestrator stores the cause and returns the safety filter explanation on the run.
+Harness detection and automatic recovery remain pending.
+
 ## Dead-letter storage during an outage and after a restart (2026-12-30)
 
 The PostgreSQL tests supply Kafka metadata directly. They do not force a broker redelivery during

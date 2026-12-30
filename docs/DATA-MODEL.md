@@ -499,6 +499,12 @@ nullable): a rate-limited run's claim on its seat rest, written in the same tran
 A replayed `CREDENTIAL_RATE_LIMITED` finds it and rests nothing; a failed rest write rolls it back, so a redelivery
 rests the seat once.
 
+## Review prompt safety refusals (orchestrator V214)
+
+V214 adds `PROMPT_SAFETY_REFUSED` to the V126 `factory_run_failure_cause_closed` check.
+`factory_run.failure_cause` still accepts every earlier cause and null. Existing rows keep their
+original cause. The run detail endpoint derives the title from the stored name when it reads the row.
+
 ## The factory queue (orchestrator V160)
 
 V160 adds `run_worker`: `worker_id` (key), `arm` (`DOCKER`, `KUBERNETES`), `build_slots` (0 and up), `sequence` (the
