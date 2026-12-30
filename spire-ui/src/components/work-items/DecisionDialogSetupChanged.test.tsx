@@ -36,7 +36,7 @@ function show(phase: 'spec' | 'plan', setupChanged: boolean) {
 it('says that the build setup changed and shows none of its new settings', async () => {
   show('plan', true);
   expect(await screen.findByRole('alert')).toHaveTextContent('Approving it starts no build');
-  expect(screen.getByText('TEST-step-1')).toBeInTheDocument();
+  expect(screen.getByRole('list', { name: 'Plan steps' })).toHaveTextContent('TEST-step-1');
   expect(screen.queryByText(/run in the agent image/)).toBeNull();
   expect(screen.queryByText(/the agent may open/)).toBeNull();
   expect(screen.queryByText(/No check commands are set/)).toBeNull();

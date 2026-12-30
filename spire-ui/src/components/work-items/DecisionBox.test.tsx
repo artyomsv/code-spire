@@ -20,7 +20,10 @@ beforeEach(() => {
 });
 
 const box = () => within(screen.getByRole('region', { name: 'Where it stands' }));
-const answer = (name: string) => box().findByRole('button', { name });
+async function answer(name: string) {
+  await screen.findByRole('region', { name: 'Where it stands' });
+  return box().findByRole('button', { name });
+}
 const note = () => box().getByLabelText('Decision note', { selector: 'textarea' });
 async function approvable() {
   const button = await answer('Approve');
