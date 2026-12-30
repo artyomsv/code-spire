@@ -47,8 +47,12 @@ record WorkGateEvidence(List<EventEnvelope> history, WorkItemTransitions.Observa
     }
 
     /** Only freshness conflicts can reach replacement, after every binding check passed. */
+    static boolean freshness(String conflict) {
+        return POLICY.equals(conflict) || AUTHORITY.equals(conflict) || LABELS.equals(conflict);
+    }
+
     boolean canReauthorizeVerify(String conflict) {
-        if (!POLICY.equals(conflict) && !AUTHORITY.equals(conflict) && !LABELS.equals(conflict)) return false;
+        if (!freshness(conflict)) return false;
         WorkItemEvent current = (WorkItemEvent) history.getLast().payload();
         return "verify".equals(current.phase()) && WorkItemLifecycle.VERIFY_RESULT_REASONS.contains(current.reason())
                 && current.preparation() != null

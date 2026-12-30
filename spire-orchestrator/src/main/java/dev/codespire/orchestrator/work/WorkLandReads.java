@@ -101,19 +101,24 @@ public class WorkLandReads {
         return execution != null && execution.deliverable();
     }
 
+    record AnswerRequirements(boolean continued, boolean replacement) {}
+
     /**
      * Why the open land gate cannot be approved now; null when the forge says nothing against it. It reads the forge, so
      * never call it under the item lock.
      */
-    String answerFailure(WorkItemEvent item, WorkSourceRegistry.Source source) {
-        boolean continued = WorkContinuedLand.continued(store.history(item.workItemId()));
-        if (!continued && verified(item)) return null;
+    String answerFailure(WorkItemEvent item, WorkSourceRegistry.Source source, AnswerRequirements requirements) {
+        boolean continued = requirements.continued();
+        boolean replacement = requirements.replacement();
+        if (!replacement && !continued && verified(item)) return null;
         WorkExecution execution = item.progress().execution();
         // A failed fix leaves its own run as the item's control, so an ordinary land is not asked for its ownership.
         if (continued ? !owned(item, source) : execution == null || execution.pullRequest() == null) return "land_read_failed";
         LandState pr = readPullRequest(item, execution.pullRequest().number());
-        if (continued) return approvalFailure(item, pr);
         if (pr == null) return "land_read_failed";
+        if (replacement && (pr.merged() || !"open".equals(pr.state()) || !execution.head().equals(pr.headSha())))
+            return "land_head_moved";
+        if (continued) return approvalFailure(item, pr);
         // The sweep has its own answer to an ended or moved pull request, and to checks that failed or still run.
         boolean settled = pr.checks() == null || pr.checks().state() == PullRequestLander.Checks.PASSED;
         boolean current = "open".equals(pr.state()) && execution.head().equals(pr.headSha());

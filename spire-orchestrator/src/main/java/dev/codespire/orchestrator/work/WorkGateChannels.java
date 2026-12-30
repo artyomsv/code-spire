@@ -143,6 +143,10 @@ public class WorkGateChannels {
     private void approval(WorkItemEvent item,WorkSourceRegistry.Source source,IntegrationEvent.RepositoryActivity activity,String delivery) {
         WorkGate gate=item.gate();
         if(!"waiting_approval".equals(item.workflowStatus()) || gate==null || !"OPEN".equals(gate.state()) || !"land".equals(gate.phase()))return;
+        if (WorkContinuedLand.requiresExplicitAnswer(store.history(item.workItemId()))) {
+            receipt(item.workItemId(), "scm", delivery, "gate_answer:explicit_land_answer_required");
+            return;
+        }
         var account=accounts.resolve(item.repositoryId(),ProviderRole.REVIEWER).orElse(null);
         if(account==null)return;
         var approvals=clients.pullRequestApprovalSource(account);if(!approvals.available())return;

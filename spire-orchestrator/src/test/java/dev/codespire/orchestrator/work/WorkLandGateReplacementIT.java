@@ -1,0 +1,173 @@
+package dev.codespire.orchestrator.work;
+
+import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.work.*;
+import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
+import java.util.List;
+import java.util.concurrent.Executors;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.*;
+import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.is;
+import static org.junit.jupiter.api.Assertions.*;
+
+@QuarkusTest
+@TestSecurity(user = "TEST-land-admin", roles = "spire-admin")
+class WorkLandGateReplacementIT extends WorkLandThreadsFixture {
+    private static final String POLICY = "policy_changed_requires_new_decision";
+
+    @Test
+    void onlySeparateConsentResolvesThreadsAndMergesOnce() throws Exception {
+        String id = atLandGate();
+        WorkItemEvent before = store.load(id);
+        WorkGate old = before.gate();
+        long holds = count("SELECT count(*) FROM work_run_hold_outbox WHERE work_item_id=?", id);
+        addUnusedMapping();
+        openAt(HEAD, "clean", "success");
+        clockAt(old.openedAt().plusSeconds(10));
+        given().contentType("application/json").body(new WorkGateResource.Answer(old.version(), "TEST-old", true, "TEST-note"))
+                .post("/api/approvals/" + old.id() + "/answer").then().statusCode(409).body("reason", is(POLICY));
+        WorkItemEvent fresh = replacement(before, POLICY);
+        WorkGate closed = transitions.gateFromHistory(id, old.id());
+        assertEquals("TEST-old", closed.answerKey());
+        assertEquals("TEST-note", closed.note());
+        assertEquals("dashboard", closed.channel());
+        assertEquals(old.policyRevision() + 1, fresh.gate().policyRevision());
+        assertTrue(fresh.gate().expiresAt().isAfter(old.expiresAt()));
+        assertEquals("gate_changed", answer(old).reason());
+        land.drain();
+        assertEquals(holds, count("SELECT count(*) FROM work_run_hold_outbox WHERE work_item_id=?", id));
+        assertEquals(0, replies());
+        assertEquals(0, resolves());
+        assertEquals(0, merges());
+        approve(id);
+        land.drain();
+        land.drain();
+        landed(id);
+        assertEquals(1, resolves());
+        assertEquals(1, merges());
+    }
+
+    private WorkItemEvent replacement(WorkItemEvent before, String reason) throws Exception {
+        String id = before.workItemId();
+        WorkItemEvent fresh = store.load(id);
+        List<EventEnvelope> history = store.history(id);
+        WorkItemEvent closed = (WorkItemEvent) history.get(history.size() - 2).payload();
+        assertEquals("GATE_SUPERSEDED", closed.milestone());
+        assertEquals(reason, closed.reason());
+        assertEquals("SUPERSEDED", closed.gate().state());
+        assertEquals(before.gate().id(), closed.gate().id());
+        assertTrue(closed.progress().reserved());
+        assertEquals("GATE_OPENED", fresh.milestone());
+        assertEquals("waiting_approval", fresh.workflowStatus());
+        assertEquals("land", fresh.phase());
+        assertNotEquals(before.gate().id(), fresh.gate().id());
+        assertEquals(HEAD, fresh.gate().artifact());
+        assertEquals(history.size(), fresh.gate().itemRevision());
+        assertEquals(fresh.gate().openedAt().plusSeconds(fresh.policy().limits().gateTtlSeconds()), fresh.gate().expiresAt());
+        assertEquals(before.generation(), fresh.generation());
+        assertEquals(before.preparation(), fresh.preparation());
+        assertEquals(before.admittedLimits(), fresh.admittedLimits());
+        assertEquals(before.progress(), fresh.progress());
+        assertEquals(before.steps(), fresh.steps());
+        assertEquals(1, runCount(id));
+        given().queryParam("item", id).get("/api/approvals").then().statusCode(200).body("size()", is(1))
+                .body("[0].gate.id", is(fresh.gate().id().toString())).body("[0].prReviewAvailable", is(false));
+        return fresh;
+    }
+
+    enum Change { POLICY_EDIT, AUTHORITY, LABEL, ACTOR }
+
+    @ParameterizedTest @EnumSource(Change.class)
+    void scannedInitialDecisionComparesWithItsOpening(Change change) throws Exception {
+        if (change == Change.ACTOR) allowAnotherActor();
+        String id = atLandGate();
+        afterScan(id, change);
+    }
+
+    @ParameterizedTest @EnumSource(Change.class)
+    void scannedRetryComparesWithItsOwnOpening(Change change) throws Exception {
+        if (change == Change.ACTOR) allowAnotherActor();
+        String id = approved();
+        openAt(HEAD, "blocked", null);
+        land.drain();
+        handed(id, "land_blocked");
+        assertEquals(200, control.retryLand(new WorkItemControl.LandRequest(id, store.history(id).size(),
+                "TEST-admin", "TEST-retry")).status());
+        assertEquals("LAND_RETRY_REQUESTED", store.load(id).milestone());
+        afterScan(id, change);
+    }
+
+    private void afterScan(String id, Change change) throws Exception {
+        WorkItemEvent opening = store.load(id);
+        String reason = switch (change) {
+            case POLICY_EDIT -> { addUnusedMapping(); yield POLICY; }
+            case AUTHORITY -> { allowAnotherActor(); yield "authority_changed_requires_new_decision"; }
+            case LABEL, ACTOR -> { relabel(change); yield "labels_changed_requires_new_decision"; }
+        };
+        observedAgain(id);
+        WorkItemEvent scanned = store.load(id);
+        assertEquals(opening.gate(), scanned.gate());
+        openAt(HEAD, "clean", "success");
+        int size = store.history(id).size();
+        WorkItemTransitions.Outcome result = answer(opening.gate());
+        assertEquals(409, result.status());
+        assertEquals(reason, result.reason());
+        assertEquals(size + 2, store.history(id).size());
+        WorkItemEvent fresh = replacement(scanned, reason);
+        assertEquals(scanned.policy(), fresh.policy());
+        assertEquals(scanned.authority(), fresh.gate().authority());
+        assertEquals(scanned.policyRevision(), fresh.gate().policyRevision());
+        assertEquals(0, merges());
+    }
+
+    @Test
+    void aNewClampPrecedesTheActualOpeningRevision() throws Exception {
+        String id = atLandGate();
+        WorkGate old = store.load(id).gate();
+        relabel(Change.LABEL);
+        openAt(HEAD, "clean", "success");
+        int size = store.history(id).size();
+        assertEquals("labels_changed_requires_new_decision", answer(old).reason());
+        List<WorkItemEvent> facts = WorkItemTransitions.facts(store.history(id));
+        assertEquals(List.of("GATE_SUPERSEDED", "POLICY_CLAMPED", "GATE_OPENED"),
+                facts.subList(size, facts.size()).stream().map(WorkItemEvent::milestone).toList());
+        assertEquals(size + 3, facts.getLast().gate().itemRevision());
+        approve(id);
+    }
+
+    private void relabel(Change change) {
+        String label = change == Change.LABEL ? "TEST-autonomous-two-runs" : "TEST-autonomous-land";
+        ticketLabels(61, label);
+        String event = """
+                [{"id":161,"event":"labeled","created_at":"2026-09-14T00:00:00Z",
+                  "label":{"name":"%s"},"actor":{"id":%s}}]
+                """.formatted(label, change == Change.ACTOR ? "900456" : "900123");
+        forge.stubFor(get(urlEqualTo("/repos/" + scope + "/issues/61/timeline?per_page=100&page=1")).willReturn(okJson(event)));
+    }
+
+    private WorkItemTransitions.Outcome answer(WorkGate gate) {
+        return transitions.answer(gate.id(), gate.version(), "TEST-old", true, "TEST-note", "TEST-land-admin");
+    }
+
+    @Test
+    void twoOldAnswersHaveOneWinnerAndNeitherApproves() throws Exception {
+        String id = atLandGate();
+        WorkItemEvent before = store.load(id);
+        int size = store.history(id).size();
+        addUnusedMapping();
+        openAt(HEAD, "clean", "success");
+        try (java.util.concurrent.ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Future<WorkItemTransitions.Outcome> first = pool.submit(() -> answer(before.gate()));
+            java.util.concurrent.Future<WorkItemTransitions.Outcome> second = pool.submit(() -> answer(before.gate()));
+            assertEquals(java.util.Set.of(POLICY, "gate_changed"), java.util.Set.of(first.get().reason(), second.get().reason()));
+        }
+        assertEquals(size + 2, store.history(id).size());
+        replacement(before, POLICY);
+        assertEquals(0, merges());
+    }
+}
