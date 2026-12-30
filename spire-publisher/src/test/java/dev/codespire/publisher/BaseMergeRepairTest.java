@@ -75,28 +75,6 @@ class BaseMergeRepairTest {
     }
 
     @Test
-    void aCleanRepairMergesThePinnedCommitEvenAfterTheBaseAdvances() throws Exception {
-        String cleanBranch = "spire/clean";
-        git.run(seed, "git", "checkout", "-q", "-b", cleanBranch, "main~1");
-        write("branch.txt", "TEST branch");
-        String head = commit(cleanBranch);
-        git.run(seed, "git", "checkout", "-q", "main");
-        write("later.txt", "TEST after pin");
-        commit("main");
-
-        var request = new WorkspaceClone.CloneRequest(git.originUri(), head, cleanBranch, workspace, CloneMainTest.CREDENTIAL,
-                "TEST-user", "TEST-user@factory.invalid", "main", null);
-        CloneMain.populate(request, null, baseTip);
-
-        assertEquals(head + " " + baseTip, git.out(workspace, "git", "log", "-1", "--format=%P"));
-        assertTrue(Files.exists(workspace.resolve("branch.txt")));
-        assertTrue(Files.readString(workspace.resolve("CODE.md")).contains("TEST base side"));
-        assertFalse(Files.exists(workspace.resolve("later.txt")));
-        assertEquals("", Files.readString(workspace.resolve(".git").resolve(BaseMerge.CONFLICTS_FILE)));
-        assertEquals("", git.out(workspace, "git", "status", "--porcelain"));
-    }
-
-    @Test
     void theAgentFindsTheMergeMadeAndTheConflictsListed() throws Exception {
         init();
 

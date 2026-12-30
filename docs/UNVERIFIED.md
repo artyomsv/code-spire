@@ -42,7 +42,7 @@ GitHub's documented rule. The merge box for such a pull request still needs live
 WireMock tests cover the factory's GraphQL and REST reads of a failing status alongside a successful run of the same name.
 They cover scope, descriptions, stale pull request bases and missing live refs. A constructed check batch
 in `WorkReviewCheckHandoffIT` covers the head, destination, pinned tip and check-only report.
-`BaseMergeRepairTest` checks the merge parents and empty conflict list in a temporary Git workspace after
+`CleanBaseMergeTest` checks the merge parents and empty conflict list in a temporary Git workspace after
 the destination advances. The skipped-review tests in `WorkReviewStatusRepairIT` and
 `WorkReviewConflictGuardIT` cover a status-only repair, missing-base recovery and a mixed conflict batch.
 `WorkReviewStatusEvidenceTest` covers diagnostic isolation and evidence bounds. These are automated cases.
@@ -54,7 +54,7 @@ They also simulate a restart with empty retry memory and inject a database failu
 that the gate and repair allowance survive rollback. `WorkStatusPublicationIT` follows the permit through
 delivery and review on the same pull request. It covers duplicate notifications, an old review result,
 a queued read, absent or pending checks, a late failure after a clear review, a blocked review and a distinct gate awaiting approval after a clear review
-and green checks. `PublishCycleTest` uses a local Git origin to exercise the pinned review permit with
+and green checks. `PinnedStatusPublishTest` uses a local Git origin to exercise the pinned review permit with
 the expected head and a competing fast-forward. These Java cases still need a CI run.
 
 `MergedBasePromptTest` covers the instructions for clean and conflicting merges. In a temporary Git
