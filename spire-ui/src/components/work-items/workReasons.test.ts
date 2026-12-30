@@ -100,6 +100,14 @@ it('offers a reload after a stale /fix save', () => {
 });
 
 describe('land reasons (M4)', () => {
+  it('explains a policy hand-off before or after approval', () => {
+    const reason = workReason('land_policy_changed');
+    expect(reason).toContain('Retry land');
+    expect(reason).toContain('Stop land');
+    expect(reason).not.toMatch(/approved|after approval/i);
+    expect(workReason('retry_land_unavailable')).toContain('policy');
+    expect(workReason('land_head_moved')).toContain('reviewed commit');
+  });
   it.each(['landed', 'pr_closed_by_human', 'land_head_moved', 'land_checks_timeout', 'land_checks_not_code', 'land_blocked', 'land_pr_draft',
     'land_merge_refused', 'land_merge_method_not_allowed', 'land_fix_attempts_exhausted', 'land_item_limit_reached', 'land_fix_review_blocked',
     'land_checks_failed', 'land_conflict', 'land_branch_behind', 'land_fix_run_failed', 'land_fix_stopped', 'readmission_landed', 'readmission_land_pending',

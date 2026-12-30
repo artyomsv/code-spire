@@ -13,12 +13,25 @@ function handedItem(reason = 'land_blocked'): Detail {
   return { ...detail(), phase: 'land', workflowStatus: 'awaiting_input', reason, progress: { execution: deliveredExecution(false) },
     land: { ...landView('handed', true, true), reason } };
 }
-async function showHanded(reason = 'land_blocked') {
+async function showHanded(reason = 'land_blocked', selection: Partial<Detail> = {}) {
   vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] });
-  vi.spyOn(api, 'getWorkItem').mockResolvedValue(handedItem(reason));
+  vi.spyOn(api, 'getWorkItem').mockResolvedValue({ ...handedItem(reason), ...selection });
   vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-title', body: 'TEST-body', trackerStatus: 'open' });
   showDetail();await screen.findByText('TEST-title');await act(async () => {});
 }
+it.each<[string, string, RegExp]>([
+  ['no_eligible_label', '', /No eligible label selects a profile/],
+  ['policy_clamped', 'off', /Land is off for this item/],
+  ['policy_selected', 'auto_if_green', /Automatic land alone/],
+])('explains the %s restriction with land mode %s and offers both actions', async (policyReason, mode, message) => {
+  await showHanded('land_policy_changed', { policyReason, effectiveModes: mode ? { LAND: mode } : {},
+    land: landView('not_started', true, true) });
+  expect(screen.getByText(message)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Retry land' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Stop land' })).toHaveAccessibleDescription('Write a stop note to unlock Stop land.');
+  expect(screen.queryByRole('button', { name: 'Recheck and resume' })).toBeNull();
+  expect(screen.queryByText(/after land was approved/i)).toBeNull();
+});
 it('handed item shows Retry land and not Recheck', async () => {
   vi.spyOn(api, 'retryLand').mockResolvedValue({ reason: 'approval_required' });
   await showHanded();
@@ -31,7 +44,7 @@ it('handed item shows Retry land and not Recheck', async () => {
 it('handed item offers Stop with the note', async () => {
   vi.spyOn(api, 'stopLand').mockResolvedValue({ reason: 'land_stopped_by_operator' });
   await showHanded();
-  const stop = screen.getByRole('button', { name: 'Stop work item' });expect(stop).toBeDisabled();
+  const stop = screen.getByRole('button', { name: 'Stop land' });expect(stop).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Stop note', { selector: 'textarea' }), { target: { value: 'TEST-merging it by hand' } });
   fireEvent.click(stop);
   fireEvent.click(screen.getByRole('button', { name: 'Confirm stop' }));
@@ -39,7 +52,7 @@ it('handed item offers Stop with the note', async () => {
 });
 it('keeps Retry land and Stop notes independent', async () => {
   await showHanded();
-  const stop = screen.getByRole('button', { name: 'Stop work item' });
+  const stop = screen.getByRole('button', { name: 'Stop land' });
   const retry = screen.getByRole('button', { name: 'Retry land' });
   expect(retry).toHaveAccessibleDescription('Write a land note to unlock Retry land.');
   fireEvent.change(screen.getByRole('textbox', { name: 'Land note' }), { target: { value: 'TEST-approved' } });

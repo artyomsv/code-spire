@@ -1,3 +1,4 @@
+import { landRestriction } from './landReasons';
 import { stoppedByOperator } from './workCommandReasons';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -130,6 +131,8 @@ export default function WorkItemActions({ item, started, changed, isLocked = fal
   const canCompose = !pendingDraft && !stoppedByOperator(item) && !retired && !attempted && item.generated !== true
     && ['awaiting_input', 'capability_unavailable', 'not_eligible', 'stopped', 'waiting_approval'].includes(item.workflowStatus);
   if (!canResume && !canReadmit && !canCompose && !stoppable) return null;
+  const restriction = handedAtLand && item.reason === 'land_policy_changed'
+    ? landRestriction(item.policyReason, item.effectiveModes.LAND) : null;
   const landHint = handedAtLand && !landNote.trim() ? 'Write a land note to unlock Retry land.' : null;
   return <div className="work-actions">
     {publicationFailed && <p className="factory-note">{workReason(item.reason)}</p>}
@@ -140,6 +143,7 @@ export default function WorkItemActions({ item, started, changed, isLocked = fal
     {dialog && canResume && item.workflowStatus === 'suspended' &&
       <ResumeDialog id={item.id} revision={item.revision} started={started} cancel={() => setDialog(false)}
         done={number => { if (active.current) { setDialog(false); changed(undefined, number); } }} />}
+    {restriction && <p className="factory-note">{restriction}</p>}
     {handedAtLand && <SettingField label="Land note" scope="work item" hint="Required. Explain why land may be tried again.">
       <textarea aria-label="Land note" disabled={busy !== null} value={landNote} onChange={event => setLandNote(event.target.value)} /></SettingField>}
     {landHint && <p id={landHintId} className="prov-sub">{landHint}</p>}

@@ -1,8 +1,17 @@
+/** The displayed profile can fall back to the admitted profile when no label qualifies now. */
+export function landRestriction(policyReason: string, mode?: string): string | null {
+  if (policyReason === 'no_eligible_label') return 'No eligible label selects a profile. Restore an allowed label or its mapping before retrying.';
+  if (policyReason === 'ceiling_missing') return 'The repository has no policy ceiling. Set one before retrying.';
+  if (mode === 'off') return 'Land is off for this item. Enable land approval before retrying.';
+  if (mode === 'auto_if_green') return 'Automatic land allows a new decision only after Continue. Otherwise, switch land to approval before retrying.';
+  return null;
+}
+
 /** Why land waits, merged, stopped or handed an item over, in the operator's words (M4 land). */
 export const LAND_REASON_TEXTS: Record<string, string> = {
   landed: 'The pull request was merged, and the item is complete.',
   pr_closed_by_human: 'Someone closed the pull request without merging it, so the item stopped.',
-  land_head_moved: 'The pull request changed after its merge was approved. Retry land to decide on what is there now, or stop.',
+  land_head_moved: 'The pull request no longer matches the reviewed commit. Retry land requires the same open pull request on that commit.',
   land_checks_timeout: 'The checks on the pull request did not finish in time, or none succeeded on a commit that the factory did not verify. Look at them on GitHub, then retry land or stop.',
   land_checks_not_code: 'A check failed for a reason a code change cannot fix, such as a cancelled or stale run. Look at it on GitHub, then retry land or stop.',
   land_blocked: 'GitHub requires something only a person can give, such as an approving review or a resolved conversation. The Land step names what was found. Give it on GitHub, then retry land or stop.',
@@ -18,15 +27,15 @@ export const LAND_REASON_TEXTS: Record<string, string> = {
   land_fix_run_failed: 'The build that was fixing the pull request failed. Look at its run, then retry land or stop.',
   land_fix_stopped: 'The fix stopped before land could be approved again; the land step names why. Fix the cause, then retry land or stop.',
   retry_land_required: 'Land handed this item to you, so it goes on with Retry land, which records your note, or Stop. Recheck would open land again without either.',
-  retry_land_unavailable: 'Retry land is for an item land handed to you, and Stop for an item waiting at land; this item is not waiting there. Read it again.',
-  retry_land_head_unavailable: 'The pull request could not be read on GitHub, so it is unknown whether it still holds the approved head. Nothing changed; try again.',
+  retry_land_unavailable: 'Retry land requires a hand-off, an open pull request and a policy that permits an explicit land decision. Check the latest item and policy.',
+  retry_land_head_unavailable: 'The pull request could not be read on GitHub, so it is unknown whether it still holds the reviewed commit. Nothing changed; try again.',
   land_stopped_by_operator: 'Stopped at land by an operator. The pull request stays open; re-admitting builds the work again on a new pull request.',
   readmission_landed: 'This item was merged, so it cannot be re-admitted. Open a new ticket for further work.',
   readmission_land_pending: 'This item waits at land, or is fixing, with its pull request still open, so re-admitting would build a second one. Recheck, retry land or stop it instead.',
   land_account_unavailable: "This repository's factory account could not be used to merge for six hours: it is missing, switched off, or has no login. Fix it on the Repositories screen, then retry land or stop.",
   land_read_failed: 'The pull request or its ticket could not be read, and no merge was sent. After six hours of this the item waits for you: check that the repository, the pull request and the ticket still exist and that the factory account can read them, then retry land or stop.',
   land_merge_unconfirmed: 'A merge was sent, and GitHub has not confirmed whether it happened. The factory keeps reading and will record what GitHub did; check the pull request on GitHub.',
-  land_policy_changed: 'The labels, the policy or the work source changed after land was approved, so nothing was merged. Retry land asks for a new approval under the current policy; or stop.',
+  land_policy_changed: 'The policy, permissions or applied labels changed. The factory did not merge the pull request. Retry land checks the current rules and requests a new decision when allowed. Stop land ends the wait and leaves the pull request open.',
   land_merge_unreadable: 'GitHub reports the pull request merged but did not say by whom or at which commit. The factory reads it again shortly.',
   merge_outcome_unknown: 'The merge was sent and its answer was lost. The factory reads the pull request to find out what happened, and never sends the merge blind.',
   readmission_merge_unconfirmed: 'A merge of this pull request may already have happened, and the factory is still reading GitHub to find out. Try again once it has recorded the outcome.',
