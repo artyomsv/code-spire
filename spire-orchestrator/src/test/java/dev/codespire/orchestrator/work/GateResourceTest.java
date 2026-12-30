@@ -47,7 +47,7 @@ class GateResourceTest extends WorkPolicyFixture {
     }
     @Test void rejectRequiresAnExplicitBooleanAndCurrentBindingAfterPolicySave() throws Exception {
         WorkGate gate = open();
-        lower(ceiling);
+        addUnusedMapping();
         for (String field : List.of("", ",\"approve\":null", ",\"approve\":0", ",\"approve\":\"false\"")) {
             given().contentType("application/json")
                     .body("{\"expectedVersion\":" + gate.version() + ",\"idempotencyKey\":\"TEST-invalid\"" + field + "}")
@@ -98,7 +98,7 @@ class GateResourceTest extends WorkPolicyFixture {
     }
     @Test @TestSecurity(user="TEST-viewer",roles="spire-viewer")
     void viewerCannotResolveAGate() throws Exception {
-        WorkGate gate=open();lower(ceiling);assertEquals(403,answer(gate,"TEST-forbidden",false));assertEquals(403,answer(gate,"TEST-forbidden",true));assertEquals("OPEN",store.load(itemId).gate().state());
+        WorkGate gate=open();addUnusedMapping();assertEquals(403,answer(gate,"TEST-forbidden",false));assertEquals(403,answer(gate,"TEST-forbidden",true));assertEquals("OPEN",store.load(itemId).gate().state());
     }
     @Test void resolvedGateDisappearsFromOpenViewsAndKeepsAnEncryptedNote() throws Exception {
         WorkGate gate=open();
@@ -114,7 +114,7 @@ class GateResourceTest extends WorkPolicyFixture {
     }
     @Test void unavailableTrackerDoesNotRecordAnAnswer() throws Exception {
         WorkGate gate=open();forge.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(503)));
-        lower(ceiling);assertEquals(503,answer(gate,"TEST-unavailable",false));assertEquals(503,answer(gate,"TEST-unavailable",true));assertEquals("OPEN",store.load(itemId).gate().state());
+        addUnusedMapping();assertEquals(503,answer(gate,"TEST-unavailable",false));assertEquals(503,answer(gate,"TEST-unavailable",true));assertEquals("OPEN",store.load(itemId).gate().state());
     }
     @Test void concurrentAnswersProduceOneResolution() throws Exception {
         WorkGate gate=open();

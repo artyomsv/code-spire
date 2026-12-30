@@ -162,11 +162,8 @@ class WorkLandRetryIT extends WorkContinuedLandFixture {
     }
     @Test void theRetryGateBindsTheCurrentPolicyRevision() throws Exception {
         String id=handedBlocked();
-        var policy=policies.get(repository);Map<String,WorkPolicyRegistry.Pin> mappings=new HashMap<>();
-        policy.mappings().forEach((key,pin)->mappings.put(key,new WorkPolicyRegistry.Pin(pin.id(),pin.version())));
-        policies.save(repository,new WorkPolicyRegistry.Input(policy.revision(),new WorkPolicyRegistry.Pin(policy.ceiling().id(),policy.ceiling().version()),mappings));
-        long revised=policies.get(repository).revision();
-        assertNotEquals(policy.revision(),revised);
+        addUnusedMapping();
+        long revised = policies.get(repository).revision();
         retry(id,"TEST-retry note").statusCode(200);
         assertEquals(revised,store.load(id).gate().policyRevision());
         openAt(HEAD,"clean",null);merge(merged());branchAt(HEAD,204);

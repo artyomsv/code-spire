@@ -4516,3 +4516,12 @@ On each forge, use a test item with 100 closed, unmerged pull requests. Verify t
 tickets advance. Pause the retry after its first bulk request and reopen an early pull
 request. Check that the next attempt reads it again and leaves the item unchanged.
 Close it without merging and confirm that a fresh check of both batches completes the item.
+
+## Repository policy saves with an open decision (2026-12-30)
+
+On a test repository, open a plan decision and record its ID and the policy revision.
+Save the same ceiling and mappings in a different order. After a tracker scan,
+refresh the item and confirm the revision and decision ID are unchanged. Approve
+the original decision and check that the plan starts once. In two browser sessions,
+add an unused mapping in one and confirm the other must reload before saving,
+even if it submits the same pins.

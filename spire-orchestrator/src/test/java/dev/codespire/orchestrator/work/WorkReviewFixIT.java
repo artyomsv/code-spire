@@ -174,7 +174,7 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         String id=delivered(61,"autonomous-two-runs");repairsUsed(id,WorkProgress.REPAIRS_PER_ITEM-1);
         reviewedAt(id,HEAD,blocker("TEST unresolved blocker"));observer.advance(id);
         assertEquals("build",store.load(id).phase(),store.load(id).reason());
-        saveCeiling("autonomous");dispatcher.drain();
+        addUnusedMapping();dispatcher.drain();
         handedAtReview(id,"review_fix_stopped",HEAD);
         assertEquals("policy_changed_before_dispatch",batchColumn(id,1,"note"));
         assertEquals(1,store.load(id).progress().runs());assertEquals(15,store.load(id).progress().repairs());

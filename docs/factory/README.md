@@ -66,6 +66,17 @@ To use the API instead, follow these steps.
    before retrying. If the tracker or forge cannot confirm the required state, wait
    until it can. The completed generation stays in place.
 
+## Save a repository policy with decisions open
+
+Saving the same ceiling and label mappings keeps the policy revision. You can still
+answer an open decision if its other checks pass. Mapping order does not matter.
+Check both the profile ID and the pinned version for the ceiling and every label.
+
+Adding or removing a mapping, even for a label absent from the ticket, or changing
+any pin advances the revision once per save. This can invalidate an open approval
+request. If the policy changed while you were editing, reload it and review the
+current pins before saving again.
+
 ## Stop a stranded work item
 
 As an administrator, open **Work items** and select the item. Enter why work should end

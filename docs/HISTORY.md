@@ -6323,3 +6323,11 @@ earliest pending start. Operators can distinguish a validation retry from a tran
 failure and see when to re-admit or stop. V213 sends change notices for dispatch and
 attempt state so an open page follows the same snapshot without polling. Older results
 keep their recorded outcome even when the cause was never stored.
+
+## Unchanged repository policies keep open decisions (2026-12-30)
+
+Saving identical ceiling and label pins used to advance the revision and make an
+open decision stale. The registry now checks the expected revision and validates
+the pins under the repository lock, then skips both writes when the full policy
+matches. Tests that need a new revision add an unused label so the ticket keeps
+the same selection.

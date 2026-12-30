@@ -155,8 +155,7 @@ class WorkItemPolicyIT extends WorkPolicyFixture {
     }
     @Test void unchangedClampDoesNotAddAnotherMilestoneForANewPolicyRevision() throws Exception {
         configureClamp();intake.accept(signed("900123"));
-        var current=policies.get(repository);
-        policies.save(repository,new WorkPolicyRegistry.Input(current.revision(),new WorkPolicyRegistry.Pin(ceiling.id(),1),Map.of(LABEL,new WorkPolicyRegistry.Pin(requested.id(),1))));
+        addUnusedMapping();
         intake.reconcile(sources.get(source).orElseThrow(),issue,null,"TEST-"+UUID.randomUUID());assertEquals(1,clampEvents());assertTrue(hasClampAttention());
     }
     @Test void aRemovedLabelClearsTheCurrentClampCondition() throws Exception {
