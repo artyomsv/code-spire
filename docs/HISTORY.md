@@ -6226,6 +6226,34 @@ version against a local fake API, with no paid call (docs/UNVERIFIED.md).
 The catalog reaches an install before the new image does. Until then the Claude Code default for the two new models shows as `medium`,
 and the CLI sends `high`: choose a thinking level for them, or update the image first.
 
+## Dead-letter storage during an outage and on redelivery (2026-12-30)
+
+An outage could prevent both processing a review result and saving its dead letter. The
+orchestrator used to acknowledge the failed insert, leaving nothing to replay. It now retries
+the same insert after a five-second wait for as long as storage fails without a confirmed
+content rejection. An interrupted wait leaves the delivery unacknowledged. Once PostgreSQL
+recovers, the operator can inspect and replay the pending result under Settings → Dead-letter.
+
+A restart between committing a dead letter and acknowledging Kafka could create another pending
+dashboard entry. The orchestrator now derives the V15 primary key from the incoming Kafka topic,
+partition, offset and record timestamp so a recreated topic can reuse offsets at a later time.
+A duplicate insert leaves the entire row untouched, including a replay or
+discard decision. Deduplication needs no additional migration beyond V210. Older rows have
+random IDs and cannot be matched to redeliveries across the upgrade.
+
+PostgreSQL can include the rejected row in an error message. The dead-letter consumer now logs
+the Kafka coordinates, exception class and SQLSTATE without the error message or stack trace.
+It checks wrapped JDBC causes and chained errors
+for data exceptions and null payload violations. It acknowledges a rejected record once and
+continues with the next record. Connection failures and acquisition timeouts have a separate
+storage failure diagnostic.
+
+A dead letter waiting for PostgreSQL can exceed SmallRye's 60-second health threshold.
+The orchestrator disables that age check only on `dlq-in`. Throttled offset tracking,
+Kafka connectivity checks and datasource readiness remain active. Automated tests simulate
+connection loss, pool timeout, interruption and a lost commit response. The multi-minute
+outage and probe check remains outstanding in `docs/UNVERIFIED.md`.
+
 ## Encrypt new and retained dead letters (V210)
 
 The orchestrator now encrypts the original Kafka value with Tink before inserting it. A UUID binding
@@ -6262,12 +6290,46 @@ the producer allows 5 seconds for metadata or buffer space and 10 seconds for de
 request). Failures identify the row, topic and exception type. If confirmation is lost
 or the database commit fails, check downstream delivery before retrying to avoid duplicates.
 
+## Model proxy image diagnostics (2026-12-30)
+
+A failed preflight used to suggest building the proxy image even when the registry was
+unreachable. The run worker now reports the fault category and any HTTP status in the
+`IMAGE_UNAVAILABLE` detail and one WARN with the run ID. Only a direct 404 for the requested
+manifest reports a missing image. The worker omits the image address and exception text.
+
+A brief registry fault could end a run before the unit started. The Kubernetes worker now
+retries the affected request up to twice for a timeout, lost connection, 429 or 5xx.
+The factory slot stays occupied for the lookup, bounded at 90 seconds with at most 30
+seconds per attempt including the body. Waits default to 250 ms then 750 ms and total at
+most two seconds across the lookup. A longer `Retry-After` than the remaining allowance
+ends the check. Recovery keeps the original manifest pin and leaves no failure warning.
+
+Generated specifications and plans now record the same terminal run classification used
+by review restart. A registry 404 ends the request immediately, while the resulting
+`IMAGE_UNAVAILABLE` run cause still qualifies as transient. V211 adds nullable
+`failure_cause` and `failure_transient` to `work_prepare_effect` without backfilling past rows.
+The draft decision, usage and inbox acknowledgement now commit together. Recovery recognizes
+an earlier committed decision even if the inbox still shows it as pending.
+
+V212 lets generated specifications and plans recover from transient failures without
+holding a factory slot. Each phase can start two retries per generation, after one minute
+and then five minutes, on the next available draft sweep. A restart keeps the wait and a
+changed item cancels it. Permanent failures, exhausted retries and older parked items
+still need manual recovery. Invalid output retains its separate retry.
+
+The work-item page now shows the current generation’s specification and plan runs in
+attempt order. Each phase has a transient retry count, links to dispatched runs and the
+earliest pending start. Operators can distinguish a validation retry from a transient
+failure and see when to re-admit or stop. V213 sends change notices for dispatch and
+attempt state so an open page follows the same snapshot without polling. Older results
+keep their recorded outcome even when the cause was never stored.
+
 ## Automatic review repairs migration collisions reported by commit status (2026-12-30)
 
 The GitHub review rollup used to discard the explanation that REST returned for a failed commit status.
 Both reads now mark the status explicitly and retain its bounded description. This lets a reader distinguish
 the migration check from a job even when both use the name `fast tests`. The reads now also identify the live base for these
-failures. A clean check batch can merge that exact commit before the fixer starts. V211 distinguishes
+failures. A clean check batch can merge that exact commit before the fixer starts. V214 distinguishes
 conflict targets from clean merges and preserves existing mixed conflict and check batches.
 When failed checks skip an automatic review, a counted status description can now start the repair
 without a job log or rerun. The fixer receives scrubbed text in a separate data fence. A concurrent

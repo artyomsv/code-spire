@@ -36,6 +36,7 @@ class RunLauncherModelProxyTest {
     static class ProxiedRuntime extends RunLauncherTest.FakeRuntime {
         ModelProxyReport report = ModelProxyReport.NONE;
         int reads;
+        RuntimeException imageFailure;
         /** Images this runtime holds; describing any other throws, as a failed pull does. */
         final java.util.Set<String> images = new java.util.HashSet<>();
         final List<String> described = new java.util.ArrayList<>();
@@ -50,6 +51,7 @@ class RunLauncherModelProxyTest {
         @Override
         public dev.codespire.runtime.ImageDescription describeImage(String image) {
             described.add(image);
+            if (imageFailure != null) throw imageFailure;
             if (!images.contains(image)) throw new IllegalStateException("TEST pull access denied for " + image);
             return new dev.codespire.runtime.ImageDescription("TEST-pinned", Map.of());
         }

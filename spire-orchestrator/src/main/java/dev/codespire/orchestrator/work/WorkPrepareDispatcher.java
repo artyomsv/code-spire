@@ -157,6 +157,12 @@ public class WorkPrepareDispatcher {
         WorkItemTransitions.Observation observed = claim.observed();
         if (!transitions.select(observed, item).equals(admitted.policy()) || observed.policy().revision() != admitted.policyRevision())
             return "policy_changed_before_dispatch";
+        // The retry may have waited in the factory queue after the sweep admitted it.
+        String previous = claim.effect().predecessorDigest();
+        if (previous != null && (!admitted.authority().equals(WorkItemTransitions.authority(observed.source()))
+                || !previous.equals(WorkPrepareReads.provisionalDigest(claim.remote().setup().revision(),
+                        claim.remote().ticket(), claim.effect().kind()))))
+            return "draft_inputs_changed";
         return null;
     }
 

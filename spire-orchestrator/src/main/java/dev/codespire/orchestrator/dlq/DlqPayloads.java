@@ -25,6 +25,8 @@ class DlqPayloads {
     EncryptionService encryption;
 
     Sealed seal(UUID id, String payload) {
+        // A Kafka tombstone must reach the payload NOT NULL constraint as SQL NULL.
+        if (payload == null) return new Sealed(null, "", null, null, null);
         JsonNode document = parse(payload);
         String type = document.path("type").asText("");
         if (!storable(type)) type = "";

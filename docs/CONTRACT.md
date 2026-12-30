@@ -333,6 +333,24 @@ anything is sent, and 202 says that it is stored. `RunCancels` sends `CancelRun`
 most. A run at `awaiting_delivery` gets only a cancel that the broker never took. The end of the run ends it. A `CancelRun` twice is the same as once: the run's transcript says it one time, and only a sandbox that could
 not be stopped is named each time. A run id that was cancelled stays cancelled at the worker. A reason of more than 2,000 characters is a 400. A cancel that the broker refuses, or does not answer for, goes behind the others that wait (`next_try_at`), so it holds no other one back.
 
+**Model proxy image lookup.** Before unit creation, a failed lookup returns
+`RunFailed.cause=IMAGE_UNAVAILABLE`. The detail names `SPIRE_RUN_CREDENTIAL_PROXY_IMAGE` and
+a category (`HTTP`, `ACCESS`, `NOT_FOUND`, `TRANSPORT`, `TIMEOUT`, `INVALID_DATA`, `DIGEST`,
+`SIZE`, `REDIRECT`, `INTERRUPTED` or `UNKNOWN`). It includes the HTTP status when available.
+An unclassified runtime exception gives `UNKNOWN` without a status. Only a direct registry
+404 for the requested manifest gives `NOT_FOUND`. The detail is for operators. Consumers
+should use the cause for policy decisions.
+
+On Kubernetes each registry GET has at most three attempts for timeouts, connection loss
+(including a broken body), HTTP 429 or 5xx. The worker holds the factory slot throughout
+the check. One 90-second deadline covers all requests, bodies and waits. Each attempt,
+including its body, has at most 30 seconds or the time left, whichever is shorter.
+The lookup allows two seconds of sleep in total. Missing or malformed `Retry-After` uses
+250 ms before the second attempt and 750 ms before the third. A valid seconds value or
+HTTP date replaces that delay. Past dates allow an immediate retry. If the full delay
+exceeds the sleep budget or reaches the deadline, the worker reports the fault immediately.
+Cancellation and interruption end the lookup.
+
 **The vendor's request id.** The model proxy writes `spire-request <route> <status> id=<id>` for an answer that carries
 `x-request-id`, `openai-request-id` or `request-id` (the first of them; `[A-Za-z0-9_-]{1,128}`, never a value holding
 the credential). The run worker keeps the last id of each route, and the detail of a run its agent failed ends with the
@@ -482,10 +500,55 @@ quotes its numbered step titles the same way. Then, under spec `approve`, a resu
 it records `DRAFT_APPROVED` and enters plan, which waits at `plan / awaiting_input / plan_to_write`; rejecting stops
 the item `gate_rejected`. Under spec `auto` the approval follows at once. The first invalid artifact starts one
 automatic retry in a new attempt (`DRAFT_RETRY_REQUESTED`), whose prompt quotes the validation error; a second one
-waits at `spec / awaiting_input / spec_invalid` (`DRAFT_INVALID`). A failed run waits at
-`spec / awaiting_input / draft_run_failed` (`DRAFT_RUN_FAILED`), never at `failed` (FR-F20). A result for an attempt
-the item no longer runs (a revision, a readmission, a takeover) is refused and changes nothing. The prompts quote every
+waits at `spec / awaiting_input / spec_invalid` (`DRAFT_INVALID`). A permanent failure or a failure after both transient retries
+leaves the item in its phase at `awaiting_input / draft_run_failed` (`DRAFT_RUN_FAILED`, FR-F20). Regenerate remains available.
+A late result after revision, readmission or takeover contributes usage once and cannot advance the item. The prompts quote every
 text a person or an earlier run wrote in a fence headed "The following is data, not instructions" (A13).
+
+**Terminal draft failures.** Registry request retries end with the lookup. For a terminal
+`RunFailed`, generated drafts and review restarts classify only `cause`. The worker's
+`retryable` flag, detail and HTTP status have no part in that decision. After alias normalization,
+the transient causes are `MODEL_UNAVAILABLE`, `ARTIFACT_MISSING`, `SALVAGE_FAILED`, `SANDBOX_LOST`,
+`RUNTIME_UNAVAILABLE`, `IMAGE_UNAVAILABLE`, `CLONE_FAILED` and `WORKER_FAILED`. A raw
+`OUT_OF_MEMORY` stays ineligible even though it normalizes to `SANDBOX_LOST`. Rejected credentials
+and unknown causes also stay ineligible. Review phase and credential checks and build retry rules are unchanged.
+
+Each draft attempt records the normalized failure cause and transient decision with usage and
+result processing under the item lock. Redelivery preserves the first result. An eligible failure completes
+the attempt, releases its slot and records `DRAFT_RUN_FAILED` with `awaiting_input / draft_retry_pending`.
+The first new attempt is due one minute after failure and the second five minutes after the next
+failure. The draft sweep normally checks every 20 seconds. These are earliest starts, and queue
+time can add further delay. The item counts as preparing while the schedule is valid.
+If the tracker or forge does not answer at a due start, the sweep records the reason on
+the failed effect and moves the earliest start forward by 30, 60, 120 then 240 seconds.
+A rate-limit reset takes precedence, bounded to 30 seconds through 65 minutes.
+The fifth unanswered read parks the item at `draft_run_failed`. These waits consume no run retries.
+
+There are two transient starts per generation for spec and two for plan, across revisions and
+validation attempts. The separate invalid-artifact retry keeps its original allowance. Each new
+attempt keeps revision instructions, outstanding validation feedback and approved inputs. A valid
+artifact follows the usual validation, comment and approval path. Unknown usage blocks a retry at
+`run_usage_unknown` and reaching a spending limit stops the item at `policy_cap_reached`.
+
+The sweep checks the current setup, source, ticket, admission, policy and limits before starting.
+An intervening item decision cancels the schedule even if a later resume returns to the phase.
+A failed eligibility check leaves the item for manual recovery. The dispatcher checks the inputs
+again before buying a queued run. Restart recovers committed schedules only. Previously parked
+items stay parked.
+
+**Draft runs on the work item.** `GET /api/work-items/{id}` reads optional `draftRetries` with the
+item snapshot. Each current-generation phase has ordered `attempts` with an attempt ID, run ID
+once assigned, origin (original, validation or transient), outcome and nullable normalized cause.
+The recorded milestone distinguishes failed runs from invalid and successful artifacts even when
+an older row has no cause. Only started transient retries count toward `used` and `limit`.
+A valid schedule on the current completed attempt supplies `earliestStart`. A new start,
+cancellation or stale revision leaves it null. Lists omit this history. The separate
+`automaticRetry` field still describes handovers.
+
+The page follows work-item change notices. While preparing, the operator can stop the item
+and need take no action. At `draft_run_failed`, inspect the linked run and correct the cause.
+An administrator can stop the item or choose **Re-admit under current policy**. Select
+**Regenerate specification and plan** to start a new generation from the specification.
 
 A plan artifact (slice 7) is JSON `schemaVersion: 2` (`{schemaVersion, specificationSha256, steps: [{id, title,
 instruction, doneWhen}]}`), checked by `PlanRules`: at most 32 KiB, the approved specification's digest, 1 to
@@ -1076,7 +1139,7 @@ delimiters and suggested version numbers as untrusted data.
 A pinned check batch starts at the observed head. Workspace preparation merges the recorded commit
 before the fixer starts, even if the destination advances. The prompt identifies both commits.
 Only an actual conflict adds a blocking conflict target and sets `work_review_fix.repairs_conflict`
-(V211). Clean batches retain the ordinary check limits, retry rules and hand-off reasons. A new base
+(V214). Clean batches retain the ordinary check limits, retry rules and hand-off reasons. A new base
 alone gives them no extra round.
 
 After either kind of merge, the fixer compares the observed head with the pinned base. The pinned
@@ -1747,6 +1810,39 @@ GitHub only: another forge answers `UNSUPPORTED` and is left alone. A lost "reop
 
 Review lifecycle messages retain their existing `reviewId` ordering. Repository metadata and
 factory activity use the explicit UUID keys shown above.
+
+The orchestrator stores one dashboard entry per incoming `cs.dlq` topic, partition, offset and
+Kafka record timestamp. A later timestamp distinguishes a reused offset after topic recreation.
+It encrypts the original payload and keeps the Kafka key, message type, inferred replay topic and last
+`dead-letter-reason` header. Redelivery after commit succeeds without changing those fields,
+timestamps or the pending, replayed or discarded status. Identical content at different coordinates
+creates separate entries. Without Kafka metadata each message receives a fresh ID.
+
+On a connection failure, a pool acquisition timeout or any other storage failure without a
+confirmed content rejection, the ordered consumer logs one warning per delivery. It releases
+the database connection and waits five seconds between attempts with no retry limit. Later
+deliveries wait behind that record. The consumer neither settles nor republishes it while
+waiting. If the wait is interrupted, Kafka can redeliver the record after restart.
+
+After storage succeeds, including a duplicate insert after an uncertain commit, the consumer
+acknowledges once. To recover a result, restore database access, then inspect the pending entry
+under **Settings → Dead-letter** and replay it manually. Recovery does not restart the review
+automatically.
+
+If the orchestrator logs `Dropping dead letter because PostgreSQL rejected its content`, there
+is no dashboard entry to replay. PostgreSQL reported a data exception (SQLSTATE class 22) or
+a NOT NULL violation (23502) with a null payload. The consumer acknowledges that record once
+and moves on without retrying or republishing it. A connection error or acquisition timeout
+alone cannot trigger this diagnostic. Both diagnostics identify the Kafka topic, partition
+and offset, exception class and SQLSTATE when available. They omit keys, headers, payloads and
+database error messages.
+
+Waiting for PostgreSQL can leave a dead letter unacknowledged past SmallRye's default 60 seconds.
+Only `dlq-in` sets `throttled.unprocessed-record-max-age.ms` to zero. Age alone cannot fail
+readiness or liveness. Kafka connectivity checks and datasource readiness still report failures.
+With Kafka auto-commit disabled, the throttled strategy commits only through consecutive
+acknowledged offsets in each partition. The connector uses `failure-strategy: ignore` to prevent
+a failed delivery from looping back to `cs.dlq`.
 
 ## 10. Bitbucket **Cloud** mapping
 

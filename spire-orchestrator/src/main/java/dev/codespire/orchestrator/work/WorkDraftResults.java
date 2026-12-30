@@ -41,7 +41,7 @@ public class WorkDraftResults {
     @Inject WorkDraftTransitions drafts;
 
     /** The effect row a stored result is applied from. */
-    private record Row(String itemId, UUID attempt, WorkDraftBinding.Kind kind, RunResult result, UUID retryOf, long setupRevision) {}
+    private record Row(String itemId, UUID attempt, WorkDraftBinding.Kind kind, RunResult result, boolean validationUsed, long setupRevision) {}
 
     private static String aad(String runId) { return "work-prepare-result:" + runId; }
 
@@ -59,7 +59,7 @@ public class WorkDraftResults {
             ps.setString(1, artifact.runId()); ps.setString(2, bound.workItemId()); ps.setLong(3, bound.generation());
             ps.setObject(4, bound.attemptId()); ps.setString(5, bound.kind().name()); ps.setString(6, bound.provisionalDigest());
             try (ResultSet rs = ps.executeQuery()) { if (rs.next()) return true; }
-            try (PreparedStatement note = c.prepareStatement("UPDATE work_prepare_effect SET reason='draft_binding_mismatch',updated_at=now() WHERE run_id=?")) {
+            try (PreparedStatement note = c.prepareStatement("UPDATE work_prepare_effect SET reason='draft_binding_mismatch',updated_at=now() WHERE run_id=? AND result_payload IS NULL")) {
                 note.setString(1, artifact.runId());
                 note.executeUpdate();
             }
@@ -101,21 +101,14 @@ public class WorkDraftResults {
         for (String id : ids) apply(id);
     }
 
-    /** Applies a stored, unprocessed result once; a result the item no longer waits for is refused and changes nothing. */
+    /** Applies a stored, unprocessed result once; a late result still contributes usage. */
     void apply(String runId) {
         Row row = row(runId);
         if (row == null) return;
         FactoryRunProjection.RunView run = runs.find(runId).orElseThrow(() -> new IllegalStateException("Draft run " + runId + " has no row"));
         WorkDraftTransitions.DraftResult result = new WorkDraftTransitions.DraftResult(row.attempt(), row.kind(), row.result(),
-                usage(row.result(), run), new WorkDraftTransitions.Origin(run.baseCommit(), row.setupRevision(), row.retryOf() != null));
-        WorkItemTransitions.Outcome outcome = drafts.apply(row.itemId(), result);
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "UPDATE work_prepare_effect SET result_processed=true,state=?,reason=?,updated_at=now() WHERE run_id=? AND NOT result_processed")) {
-            ps.setString(1, outcome.status() == 200 ? "done" : "refused");
-            ps.setString(2, outcome.status() == 200 ? null : outcome.reason());
-            ps.setString(3, runId);
-            ps.executeUpdate();
-        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+                usage(row.result(), run), new WorkDraftTransitions.Origin(run.baseCommit(), row.setupRevision(), row.validationUsed()));
+        drafts.apply(row.itemId(), result);
     }
 
     /**
@@ -140,7 +133,7 @@ public class WorkDraftResults {
 
     private Row row(String runId) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                SELECT work_item_id,attempt_id,kind,result_payload,retry_of,setup_revision FROM work_prepare_effect
+                SELECT work_item_id,attempt_id,kind,result_payload,(retry_of IS NOT NULL OR validation_error IS NOT NULL),setup_revision FROM work_prepare_effect
                  WHERE run_id=? AND result_payload IS NOT NULL AND NOT result_processed
                 """)) {
             ps.setString(1, runId);
@@ -148,7 +141,7 @@ public class WorkDraftResults {
                 if (!rs.next()) return null;
                 RunResult result = mapper.readValue(encryption.decrypt(rs.getBytes(4), aad(runId)), RunResult.class);
                 return new Row(rs.getString(1), rs.getObject(2, UUID.class), WorkDraftBinding.Kind.valueOf(rs.getString(3)), result,
-                        rs.getObject(5, UUID.class), rs.getLong(6));
+                        rs.getBoolean(5), rs.getLong(6));
             }
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         catch (java.io.IOException failure) { throw new IllegalStateException("Cannot decode a draft run result", failure); }

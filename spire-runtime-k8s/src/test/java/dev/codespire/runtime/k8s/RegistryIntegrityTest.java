@@ -12,6 +12,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.runtime.ImageDescription;
+import dev.codespire.runtime.ImageReadFailure;
+import dev.codespire.runtime.ImageReadFailure.Category;
 import java.io.IOException;
 import java.net.URI;
 import org.junit.jupiter.api.AfterEach;
@@ -85,9 +87,12 @@ class RegistryIntegrityTest {
     void aRedirectFromHttpsToPlainHttpIsRefused() {
         URI registryUri = URI.create("https://registry.acme.example/v2/a/b/blobs/sha256:00");
 
-        assertThrows(IllegalStateException.class, () -> RegistrySession.nextHop(registryUri, "http://cdn.acme.example/b"));
+        ImageReadFailure failure = assertThrows(ImageReadFailure.class,
+                () -> RegistrySession.nextHop(registryUri, "http://cdn.acme.example/b?TEST-secret", 302));
+        assertEquals(Category.REDIRECT, failure.category());
+        assertEquals(302, failure.status());
         assertEquals(URI.create("https://cdn.acme.example/x/c"),
-                RegistrySession.nextHop(URI.create("https://cdn.acme.example/x/b"), "c"));
+                RegistrySession.nextHop(URI.create("https://cdn.acme.example/x/b"), "c", 302));
     }
 
     @Test
@@ -95,10 +100,11 @@ class RegistryIntegrityTest {
         registry.routes.put(BASE + "/blobs/" + CONFIG_DIGEST,
                 new Object[] {200, resource("amd64-config.json").replace("spire-publisher", "spire-tampered"), null});
 
-        IllegalStateException refused = assertThrows(IllegalStateException.class,
+        ImageReadFailure refused = assertThrows(ImageReadFailure.class,
                 () -> registry.reader(null).describe(registry.image()));
 
-        assertTrue(refused.getMessage().contains(CONFIG_DIGEST), refused.getMessage());
+        assertEquals(Category.DIGEST, refused.category());
+        assertEquals(200, refused.status());
     }
 
     @Test
@@ -106,10 +112,11 @@ class RegistryIntegrityTest {
         registry.routes.put(BASE + "/manifests/" + registry.amd64Digest,
                 new Object[] {200, resource("amd64-manifest.json") + " ", registry.amd64Digest});
 
-        IllegalStateException refused = assertThrows(IllegalStateException.class,
+        ImageReadFailure refused = assertThrows(ImageReadFailure.class,
                 () -> registry.reader(null).describe(registry.image()));
 
-        assertTrue(refused.getMessage().contains(registry.amd64Digest), refused.getMessage());
+        assertEquals(Category.DIGEST, refused.category());
+        assertEquals(200, refused.status());
     }
 
     @Test
@@ -117,10 +124,11 @@ class RegistryIntegrityTest {
         registry.routes.put(BASE + "/manifests/" + TAG,
                 new Object[] {200, resource("index.json"), registry.amd64Digest});
 
-        IllegalStateException refused = assertThrows(IllegalStateException.class,
+        ImageReadFailure refused = assertThrows(ImageReadFailure.class,
                 () -> registry.reader(null).describe(registry.image()));
 
-        assertTrue(refused.getMessage().contains(REPOSITORY + ":" + TAG), refused.getMessage());
+        assertEquals(Category.DIGEST, refused.category());
+        assertEquals(200, refused.status());
     }
 
     @Test
@@ -148,6 +156,8 @@ class RegistryIntegrityTest {
         registry.routes.put(BASE + "/manifests/" + registry.amd64Digest,
                 new Object[] {200, resource("amd64-manifest.json") + " ", null});
 
-        assertThrows(IllegalStateException.class, () -> registry.reader(null).describe(pinnedImage));
+        ImageReadFailure failure = assertThrows(ImageReadFailure.class,
+                () -> registry.reader(null).describe(pinnedImage));
+        assertEquals(Category.DIGEST, failure.category());
     }
 }
