@@ -168,7 +168,6 @@ public class WorkDelivery {
                 // observation invalidates it; an already executing push may still win that race.
                 Effect waiting=effect;
                 var authority=transitions.observe(store.load(effect.item()));
-                if(WorkUnreadTicket.isUnread(authority))return; // No answer takes no permit back. It ends by itself.
                 Claim retry = QuarkusTransaction.requiringNew().call(()->claim(waiting,authority));
                 if (retry != null && retry.permit() != null) {
                     // A broker ack does not prove acceptance. Redelivery contends for the same durable claim.
