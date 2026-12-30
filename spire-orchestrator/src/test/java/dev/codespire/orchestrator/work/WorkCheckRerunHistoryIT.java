@@ -55,17 +55,20 @@ class WorkCheckRerunHistoryIT extends WorkCheckRerunFixture {
         try (Connection c = dataSource.getConnection()) {
             assertTrue(reruns.claim(c, item, reruns.of(item)));
             assertTrue(reruns.claim(c, next, reruns.of(next)));
+            WorkItemEvent other = at(item, 902, HEAD);
+            assertTrue(reruns.claim(c, other, reruns.of(other)));
         }
         reruns.record(item.progress().attemptId(), 1, Answer.PARTLY_REFUSED);
         assertTrue(reruns.of(item).fresh());
         assertTrue(reruns.of(item).refused());
         assertFalse(reruns.of(next).refused());
+        assertFalse(reruns.of(at(item, 902, HEAD)).refused());
         assertEquals("asked", reruns.of(next).claims().getFirst().state());
         observer.advance(id);
-        runsAgainAfterPause(id);
+        handedAfterPause(id);
     }
 
-    private void runsAgainAfterPause(String id) throws Exception {
+    private void handedAfterPause(String id) throws Exception {
         assertEquals("active", store.load(id).workflowStatus());
         theForgeHadTimeToAnswer(id);
         observer.advance(id);

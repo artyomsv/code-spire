@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.port.CheckReruns.Answer;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.orchestrator.review.checks.ChecksReader;
@@ -80,6 +81,20 @@ class WorkCheckRerunRaceIT extends WorkCheckRerunFixture {
         sent(0);
         observer.advance(id);
         sent(1);
+    }
+
+    @Test void aLateRefusalDuringTheGateReadInvalidatesTheDecision() throws Exception {
+        String id = failedDownload();
+        WorkItemEvent item = store.load(id);
+        try (Connection c = dataSource.getConnection()) {
+            assertTrue(reruns.claim(c, item, reruns.of(item)));
+        }
+        theForgeHadTimeToAnswer(id);
+        onRead(1, () -> reruns.record(item.progress().attemptId(), 1, Answer.REFUSED)).advance(id);
+        assertEquals(item, store.load(id));
+        freshObserver().advance(id);
+        handedAtReview(id, "review_fix_checks_rerun_refused", HEAD);
+        sent(0);
     }
 
     @Test void settingChangedAfterCommitStopsDispatch() throws Exception {
