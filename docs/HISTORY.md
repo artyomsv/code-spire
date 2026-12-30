@@ -6199,6 +6199,12 @@ On 2026-12-30 GitHub could not be read for about three minutes. At that moment a
 missing answer as a refusal: `review_fix_publication_failed`, a person needed, the build not pushed. The start of a build had the same
 fault. A draft and a land waited already. Now all four wait (`WorkUnreadTicket`, artyomsv/code-spire#825).
 
+Review of artyomsv/code-spire#826 identified a risk when a hold or an unavailable host or build store interrupts reads.
+A build or delivery could be refused on its first failed read after the interruption. Each attempt now tracks both
+the first failure of the outage and the latest actual failure reading the ticket or its bound texts. A failed read
+at least three hours after the previous one starts a fresh two hours. Checks that reuse a cached failure advance
+neither time. Continuous retries still expire two hours after the first failure even when the reason changes.
+
 The wait is in memory and not in the row. A restart reads at once and counts the 2 hours again, which costs a read and never the work, and
 no migration is needed.
 

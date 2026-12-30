@@ -47,6 +47,12 @@ Built, not live-proven (artyomsv/code-spire#825). Tests on a real database and a
 and after its push, and of a permit that is out. A ticket that was deleted looks like an outage, so its work also waits 2 hours before it
 stops. The item page does not say that the work waits; the orchestrator logs each read without an answer.
 
+The three-hour gap still needs a deployment check for a pending build and a verified delivery (artyomsv/code-spire#826).
+Keep the same orchestrator running, fail a ticket read, and check again during the first minute without another
+tracker request. Leave three hours between actual failed reads. Confirm the second failure leaves the item active
+without dispatch or a publication permit, then keep failing each minute and confirm refusal with
+`tracker_unavailable` exactly two hours after that second failure.
+
 ## Continue after a restart (2026-12-29)
 
 Built, not live-proven (artyomsv/code-spire#783). Tests on a real database stop the orchestrator between the round and its wait, let a

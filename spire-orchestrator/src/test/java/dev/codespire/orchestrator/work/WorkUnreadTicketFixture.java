@@ -18,6 +18,7 @@ abstract class WorkUnreadTicketFixture extends WorkDeliveryFixture {
 
     static final int TICKET = 55;
     static final int SPECIFICATION = 71;
+    private Instant fixedTime;
 
     StubMapping unanswered(int issue, ResponseDefinitionBuilder answer) {
         return forge.stubFor(get(urlEqualTo("/repos/" + scope + "/issues/" + issue)).willReturn(answer));
@@ -36,11 +37,19 @@ abstract class WorkUnreadTicketFixture extends WorkDeliveryFixture {
     }
 
     void later(Duration by) {
-        Instant then = Instant.now().plus(by);
+        at(Instant.now().plus(by));
+    }
+
+    void at(Instant then) {
+        if (fixedTime != null) {
+            fixedTime = then;
+            return;
+        }
+        fixedTime = then;
         QuarkusMock.installMockForType(new WorkClock() {
             @Override
             public Instant now() {
-                return then;
+                return fixedTime;
             }
         }, WorkClock.class);
     }
