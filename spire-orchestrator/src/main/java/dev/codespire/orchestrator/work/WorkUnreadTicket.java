@@ -92,7 +92,6 @@ class WorkUnreadTicket {
     private void note(UUID attempt, WorkItemTransitions.Observation observed) {
         String failure = unanswered(observed);
         if (failure == null) {
-            waits.remove(attempt);
             return;
         }
         Instant now = clock.now();
