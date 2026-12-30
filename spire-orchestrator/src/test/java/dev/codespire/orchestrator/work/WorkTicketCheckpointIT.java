@@ -15,6 +15,9 @@ class WorkTicketCheckpointIT extends WorkVerifyGateFixture {
         execute("UPDATE work_run_effect SET ready_processed=false WHERE work_item_id=?", id);
         assertFalse(externalClose(id));
         execute("UPDATE work_run_effect SET ready_processed=true WHERE work_item_id=?", id);
+        execute("UPDATE work_run_effect SET result_payload=ready_payload WHERE work_item_id=?", id);
+        assertFalse(externalClose(id), "a terminal report is still being applied");
+        execute("UPDATE work_run_effect SET result_payload=NULL WHERE work_item_id=?", id);
         assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE work_item_id=?", id));
         assertTrue(externalClose(id));
         assertEquals(1, count("SELECT count(*) FROM work_run_hold_outbox WHERE work_item_id=?", id));

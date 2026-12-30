@@ -16,6 +16,7 @@ class WorkIncompletePassTitlesTest extends WorkTitleRecheckFixture {
     @Test
     void incompletePassStillRechecksAccessAfterTheLastWatermark() throws Exception {
         discoverIdle();
+        lists(mapper.createArrayNode());
         answer(path, aResponse().withStatus(404));
         execute("UPDATE work_source SET scan_watermark=now()-interval '1 day',scan_incomplete=true,"
                 + "scan_pass_started_at=now(),scan_pass_basis='test' WHERE id=?", source);
