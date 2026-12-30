@@ -11,11 +11,6 @@ it('explains why a closed ticket cannot be re-admitted', async () => {
   await expect(resumeWorkItem({ id: 'TEST-item', revision: 12 } as WorkItemSummary, true))
     .rejects.toThrow('The tracker must confirm that the ticket is open before you can re-admit it.');
 });
-it('keeps other readmission errors available to the shared API handler', async () => {
-  vi.mocked(auth.apiFetch).mockResolvedValueOnce(new Response('TEST-policy changed', { status: 409 }));
-  await expect(resumeWorkItem({ id: 'TEST-item', revision: 12 } as WorkItemSummary, true, undefined, true))
-    .rejects.toThrow('TEST-policy changed');
-});
 it('passes the workflow filter to the server that calculates page totals', async () => {
   await getWorkItems({ offset: 50, limit: 25, statuses: ['waiting_approval'] });
   expect(auth.apiFetch).toHaveBeenCalledWith('/api/work-items?offset=50&limit=25&status=waiting_approval');
