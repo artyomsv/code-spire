@@ -2,6 +2,7 @@ package dev.codespire.worksource;
 
 import java.time.Instant;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 
 /** A source instance is bound to one registered scope and explicit account by composition. */
@@ -97,11 +98,30 @@ public interface WorkSource {
         default boolean accessLost() { return false; }
 
         record Found(WorkTicket ticket) implements Fetch {}
-        /**
-         * @param accessLost as {@link WorkSourceException#accessLost()}; false for an outage, a rate limit or a malformed answer
-         * @param retryAt when the tracker takes requests again, or null when a rate limit was not the reason
-         */
-        record Unavailable(String reason, boolean accessLost, Instant retryAt) implements Fetch {
+        /** NOT_FOUND and GONE describe only a direct ticket GET. Neither proves deletion or movement. */
+        enum Refusal { NONE, ACCESS_DENIED, NOT_FOUND, GONE }
+
+        record Unavailable(String reason, Refusal refusal, Instant retryAt) implements Fetch {
+            public Unavailable {
+                java.util.Objects.requireNonNull(refusal);
+                if (retryAt != null) refusal = Refusal.NONE;
+            }
+
+            public static Unavailable fromTicketRead(String reason, OptionalInt refusalStatus, Instant retryAt) {
+                Refusal refusal = switch (refusalStatus.orElse(0)) {
+                    case 401, 403 -> Refusal.ACCESS_DENIED;
+                    case 404 -> Refusal.NOT_FOUND;
+                    case 410 -> Refusal.GONE;
+                    default -> Refusal.NONE;
+                };
+                return new Unavailable(reason, refusal, retryAt);
+            }
+
+            @Override public boolean accessLost() { return refusal != Refusal.NONE; }
+
+            public Unavailable(String reason, boolean accessLost, Instant retryAt) {
+                this(reason, accessLost ? Refusal.ACCESS_DENIED : Refusal.NONE, retryAt);
+            }
             public Unavailable(String reason) { this(reason, false, null); }
             public Unavailable(String reason, Instant retryAt) { this(reason, false, retryAt); }
         }

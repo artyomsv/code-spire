@@ -2,6 +2,7 @@ package dev.codespire.http;
 
 import dev.codespire.http.usage.GitHubLimitHeaders;
 import java.net.http.HttpResponse;
+import java.util.OptionalInt;
 
 /**
  * Marks a failure that the API itself gave because this credential may not see the resource: 401, 404, or a 403 that is no
@@ -32,6 +33,12 @@ public final class AccessLost extends RuntimeException {
      */
     public static boolean ofTickets(Throwable failure) {
         return markOf(failure) != null;
+    }
+
+    /** Only the status marked on this response, for callers handling a direct ticket read. */
+    public static OptionalInt ticketRefusalStatus(Throwable failure) {
+        AccessLost mark = markOf(failure);
+        return mark == null ? OptionalInt.empty() : OptionalInt.of(mark.status);
     }
 
     private static AccessLost markOf(Throwable failure) {
