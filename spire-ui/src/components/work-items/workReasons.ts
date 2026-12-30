@@ -36,6 +36,8 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   plan_to_write: 'The factory will write the plan with the build model, from the approved specification.',
   specification_written: 'The factory wrote the specification. Read it, then approve it or reject it.',
   spec_invalid: 'The specification the factory wrote twice still broke a rule: a heading was missing, the acceptance criteria had no list item, or it was over 16 KiB. Readmit to write it again, or stop.',
+  draft_retry_pending: 'The factory scheduled another draft run.',
+  draft_inputs_changed: 'The draft inputs changed before dispatch. Check the ticket and build setup before re-admission.',
   draft_run_failed: 'The run that was writing the specification or plan failed. Look at its run, then readmit to write it again, or stop.',
   draft_binding_mismatch: 'A run result named another attempt of this item, so it was ignored.',
   plan_written: 'The factory wrote the plan. Read its steps, then approve, revise or reject it.',

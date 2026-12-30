@@ -2,6 +2,8 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.scm.PullRequestRef;
+import dev.codespire.contract.work.WorkDraftLifecycle;
+import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.orchestrator.eventstore.JdbcEventStore;
 import dev.codespire.orchestrator.factory.WorkItemCostReader;
 import dev.codespire.orchestrator.factory.WorkItemCostReader.Costs;
@@ -65,7 +67,7 @@ class WorkItemSnapshot {
      */
     record Facts(String id, List<EventEnvelope> events, List<WorkItemResource.Build> builds, Costs costs, boolean preparing,
                  WorkPreparationAttempts.Health preparationHealth, String title, UnreadableWorkItem fallback,
-                 WorkPullRequestStates.State pullRequest) {
+                 WorkPullRequestStates.State pullRequest, List<WorkDraftHistory.Phase> draftRetries) {
     }
 
     /** What is read once for every item of an answer. */
@@ -131,7 +133,7 @@ class WorkItemSnapshot {
 
     /** @throws IllegalArgumentException when {@code id} is not the id of a work item */
     Moment<Facts> item(String id) {
-        return moment(c -> withPullRequest(c, facts(c, new Stream(id, store.history(c, id)), shared(c, List.of(id)))));
+        return moment(c -> withDetail(c, facts(c, new Stream(id, store.history(c, id)), shared(c, List.of(id)))));
     }
 
     /** The order is made after the transaction, so the connection is not held for it. */
@@ -159,14 +161,20 @@ class WorkItemSnapshot {
     private Facts facts(Connection c, Stream item, Shared shared) throws SQLException {
         String id = item.id();
         return new Facts(id, item.events(), builds(c, id), shared.prices().getOrDefault(id, Costs.EMPTY),
-                shared.preparing().contains(id), shared.preparationHealth().get(id), shared.titles().get(id), null, null);
+                shared.preparing().contains(id), shared.preparationHealth().get(id), shared.titles().get(id), null, null, null);
     }
 
-    private Facts withPullRequest(Connection c, Facts facts) throws SQLException {
-        PullRequestRef delivered = facts.events().isEmpty() ? null : DeliveredPullRequest.of(facts.events());
-        if (delivered == null) return facts;
-        return new Facts(facts.id(), facts.events(), facts.builds(), facts.costs(), facts.preparing(), facts.preparationHealth(),
-                facts.title(), facts.fallback(), pullRequests.read(c, facts.id(), delivered.number()));
+    private Facts withDetail(Connection c, Facts facts) throws SQLException {
+        if (facts.events().isEmpty()) return facts;
+        PullRequestRef delivered = DeliveredPullRequest.of(facts.events());
+        List<WorkDraftHistory.Phase> drafts = WorkDraftHistory.read(c, facts.events(), facts.preparing());
+        // The history can also reject a schedule tied to the wrong attempt at this revision.
+        boolean preparing = facts.preparing();
+        if (preparing && WorkDraftLifecycle.RETRY_PENDING.equals(
+                ((WorkItemEvent) facts.events().getLast().payload()).reason()))
+            preparing = drafts != null && drafts.stream().anyMatch(phase -> phase.earliestStart() != null);
+        return new Facts(facts.id(), facts.events(), facts.builds(), facts.costs(), preparing, facts.preparationHealth(),
+                facts.title(), facts.fallback(), delivered == null ? null : pullRequests.read(c, facts.id(), delivered.number()), drafts);
     }
 
     /**
@@ -176,7 +184,7 @@ class WorkItemSnapshot {
      */
     private Facts found(Connection c, String id, Shared shared) throws SQLException {
         return new Facts(id, readable(c, id), builds(c, id), shared.prices().getOrDefault(id, Costs.EMPTY), shared.preparing().contains(id),
-                shared.preparationHealth().get(id), shared.titles().get(id), UnreadableWorkItem.read(c, id), null);
+                shared.preparationHealth().get(id), shared.titles().get(id), UnreadableWorkItem.read(c, id), null, null);
     }
 
     /** What a row needs of the history, or nothing when it cannot be read. */

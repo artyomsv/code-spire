@@ -107,13 +107,14 @@ export default function WorkItemActions({ item, started, changed, isLocked = fal
   const publicationFailed = item.reason === 'review_fix_forge_refused' || item.reason === 'review_fix_publication_failed';
   const reviewFixOpen = publicationFailed || reviewFix.data?.inProgress === true || reviewFix.data?.handedOver === true;
   // A plan whose every step was empty has nothing left to build (M4 slice 3, §6.7): the server refuses a recheck there.
-  const canResume = !missingBranch && !retired && !handedAtLand && item.reason !== 'plan_produced_no_change'
+  const pendingDraft = item.preparing && item.reason === 'draft_retry_pending';
+  const canResume = !pendingDraft && !missingBranch && !retired && !handedAtLand && item.reason !== 'plan_produced_no_change'
     && !(item.workflowStatus === 'suspended' && reviewFixOpen
       && item.phase !== 'build' && !(item.phase === 'review' && reviewFix.data?.publishedReview))
     && ['awaiting_input', 'capability_unavailable', 'suspended'].includes(item.workflowStatus);
   // A land fix keeps its pull request open; readmit would build a second one beside it. Only the server sees the history.
   const fixing = item.land?.fixInProgress === true;
-  const canReadmit = !retired && !landed && !waitingAtLand && !fixing && !reviewFixOpen
+  const canReadmit = !pendingDraft && !retired && !landed && !waitingAtLand && !fixing && !reviewFixOpen
     && ['not_eligible', 'stopped', 'failed', 'completed', 'awaiting_input', 'capability_unavailable'].includes(item.workflowStatus);
   // Composing is offered wherever a person could want the ticket read again: before anything is
   // prepared, and after an edit they made on purpose.
@@ -126,7 +127,7 @@ export default function WorkItemActions({ item, started, changed, isLocked = fal
   // button the server might have allowed rather than offering one it must refuse.
   const attempted = (item.builds ?? []).some(build => build.generation === item.generation);
   // A generated item's specification and plan are written by the factory; the server refuses to copy its ticket.
-  const canCompose = !stoppedByOperator(item) && !retired && !attempted && item.generated !== true
+  const canCompose = !pendingDraft && !stoppedByOperator(item) && !retired && !attempted && item.generated !== true
     && ['awaiting_input', 'capability_unavailable', 'not_eligible', 'stopped', 'waiting_approval'].includes(item.workflowStatus);
   if (!canResume && !canReadmit && !canCompose && !stoppable) return null;
   const landHint = handedAtLand && !landNote.trim() ? 'Write a land note to unlock Retry land.' : null;

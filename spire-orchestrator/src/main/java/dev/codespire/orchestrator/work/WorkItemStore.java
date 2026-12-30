@@ -164,6 +164,10 @@ public class WorkItemStore {
 
     void appendDecision(Connection c, List<EventEnvelope> history, WorkItemEvent next, String cause) throws SQLException, java.io.IOException {
         WorkItemEvent previous = history.isEmpty() ? null : (WorkItemEvent) history.getLast().payload();
+        if (previous != null && WorkDraftLifecycle.RETRY_PENDING.equals(previous.reason())) {
+            WorkDraftRetries.clear(c, previous.workItemId());
+            next = WorkDraftLifecycle.cancelWait(next);
+        }
         List<EventEnvelope> appended = new ArrayList<>();
         if (WorkItemLifecycle.clampChanged(previous, next))
             appended.add(EventEnvelope.domain(next.workItemId(), history.size(), cause, null, next.withMilestone("POLICY_CLAMPED")));

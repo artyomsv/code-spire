@@ -4383,6 +4383,44 @@ messages, including a `ReviewGenerated` with distinctive whitespace and non-ASCI
   a send failure and verify the entry remains pending. Check downstream delivery before retrying if the
   acknowledgement or commit was uncertain. Confirm a successful retry removes it from pending attention.
 
+## Model proxy image diagnostics (2026-12-30)
+
+On a deployed Kubernetes worker, sustain a registry 503 and then a connection loss before headers through all attempts.
+Compare each stored `IMAGE_UNAVAILABLE` detail with the single WARN for that run ID in collected
+logs. Check for HTTP 503 only in the first case and verify that neither output contains test
+credentials, signed addresses, reply text or a stack trace. Check the startup log separately.
+
+Repeat with a single 503, a truncated config body and a 429 with `Retry-After` in seconds
+and as an HTTP date. Verify the original pin and labels, one unit start and no terminal
+WARN. Check the registry logs for credential-free redirect retries and at most three sends
+per request. Confirm 250 ms then 750 ms fallback waits, two seconds of total sleep and
+immediate failure on an excessive hint. Stall bodies across stages and verify the slot stays
+occupied during the check, with 30 seconds per attempt and 90 seconds overall.
+
+On a live orchestrator, verify that generated specification and plan failures retain the
+first cause and classification across a restart and redelivery. Check for one usage charge,
+including a failure received after suspension, and confirm that a rejected credential leaves
+the item waiting for manual recovery without another dispatch.
+
+For each generated phase, keep a registry outage through three runs. Confirm another item
+can use the slot between runs. Restart during the first wait and run two orchestrators at
+the second deadline. Compare timestamps and run IDs for one start per deadline, after one
+minute and five minutes plus sweep and queue latency. Verify the third failure leaves
+`draft_run_failed`, Regenerate works and older parked items stay put. Repeat with recovery,
+revision and validation feedback, then stop or suspend during a wait and confirm the old
+schedule never runs after resume. Interrupt a tracker read at a due start and check that
+the new earliest start survives a restart without a new attempt or slot reservation.
+
+The integration and dashboard test cases cover stored outcomes, notices and the page
+with simulated failures. Live verification remains outstanding. Keep the page open through
+a specification retry and a plan retry. Check the earliest local time against the stored
+schedule, the absence of a request for intervention during the wait, and the new run link
+after dispatch without a refresh. Verify that success and cancellation remove the time.
+Compare a rejected credential at zero of two with exhaustion at two of two. Follow each
+run link, match its ID to the worker log, and verify that an administrator can stop or
+re-admit with **Regenerate specification and plan**. Confirm the validation retry does
+not change the transient count and the list agrees with the detail after reconnecting.
+
 ## External ticket closure (2026-12-29)
 
 **Pending operator check after deployment.** The automated fixtures use synthetic tickets.

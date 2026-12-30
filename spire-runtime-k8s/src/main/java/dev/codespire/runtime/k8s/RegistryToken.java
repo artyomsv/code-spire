@@ -2,6 +2,8 @@ package dev.codespire.runtime.k8s;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.runtime.ImageReadFailure;
+import dev.codespire.runtime.ImageReadFailure.Category;
 import dev.codespire.runtime.RegistryCredential;
 import java.io.IOException;
 import java.net.URI;
@@ -38,37 +40,40 @@ final class RegistryToken {
         Map<String, String> params = challengeParams(challenge);
         String realm = params.get("realm");
         if (!challenge.regionMatches(true, 0, BEARER, 0, BEARER.length()) || realm == null) {
-            throw new IllegalStateException("The registry for " + image.repositoryAsWritten()
-                    + " asks for an authentication this reader does not speak");
+            throw new ImageReadFailure(Category.ACCESS, 401);
         }
-        URI tokenUri = tokenUri(realm, params, image);
-        HttpRequest.Builder request = HttpRequest.newBuilder(tokenUri).GET().header("Accept", "application/json");
+        URI tokenUri;
+        HttpRequest.Builder request;
+        try {
+            tokenUri = tokenUri(realm, params, image);
+            request = HttpRequest.newBuilder(tokenUri).GET().header("Accept", "application/json");
+        } catch (IllegalArgumentException e) {
+            throw new ImageReadFailure(Category.INVALID_DATA, 401);
+        }
         if (isFor(credentialOrNull, image)) {
             if (!ImageReference.mayCarryCredential(tokenUri)) {
-                throw new IllegalStateException("The token realm of " + image.repositoryAsWritten()
-                        + " is not HTTPS: the registry credential was not sent");
+                throw new ImageReadFailure(Category.ACCESS, 401);
             }
             request.header("Authorization", basic(credentialOrNull));
         }
         return request;
     }
 
-    /** The token of a realm's reply; a status other than 200, no JSON or no token fails naming the image only. */
-    static String read(HttpResponse<byte[]> response, ImageReference image) throws IOException {
+    /** A failed token request says nothing about whether the image exists. */
+    static String read(HttpResponse<byte[]> response) {
         if (response.statusCode() != 200) {
-            throw new IllegalStateException("The token service for " + image.repositoryAsWritten()
-                    + " answered " + response.statusCode());
+            throw RegistrySession.httpFailure(response.statusCode());
         }
         JsonNode reply;
         try {
             reply = JSON.readTree(response.body());
         } catch (IOException e) {
             // The parser's message can quote the reply, and a token reply is a credential.
-            throw new IOException("The token service for " + image.repositoryAsWritten() + " answered no JSON");
+            throw new ImageReadFailure(Category.INVALID_DATA, response.statusCode());
         }
         String token = reply.path("token").asText(reply.path("access_token").asText(""));
         if (token.isEmpty()) {
-            throw new IllegalStateException("The token service for " + image.repositoryAsWritten() + " gave no token");
+            throw new ImageReadFailure(Category.INVALID_DATA, response.statusCode());
         }
         return token;
     }

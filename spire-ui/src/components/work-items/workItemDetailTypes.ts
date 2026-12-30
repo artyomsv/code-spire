@@ -25,6 +25,8 @@ export interface WorkItemDetail extends WorkItemSummary {
   limitStop?: { limit: string | null; buildKeptUntil: string | null } | null;
   /** What the factory does by itself with an item it handed over; null in every other state, absent from an older server. */
   automaticRetry?: AutomaticRetryView | null;
+  /** Draft starts in this generation, ordered within each phase. Older servers omit this. */
+  draftRetries?: DraftRetryPhase[] | null;
   /** Null when the item does not wait for a build slot; absent from an older server. */
   queue?: import('./factoryQueueApi').QueuePlace | null;
   /** `runs` counts the builds of the plan, `repairs` those that change its open pull request. `repairs` is absent from an older server. */
@@ -149,4 +151,18 @@ export interface LandView {
   threadsResolved?: number;
   /** Why GitHub blocked the merge; null when nobody asked. */
   blocks?: LandBlocks | null;
+}
+
+export interface DraftRetryPhase {
+  phase: 'spec' | 'plan';
+  used: number;
+  limit: number;
+  earliestStart: string | null;
+  attempts: {
+    attemptId: string;
+    runId: string | null;
+    origin: 'original' | 'validation' | 'transient';
+    outcome: string;
+    cause: string | null;
+  }[];
 }

@@ -31,7 +31,7 @@ final class WorkItemRows {
                 item.admittedModes(), policy.reason(), profile(policy.ceiling()), policy.applied(), policy.limits(), item.admittedLimits(),
                 item.gate(), item.progress(), item.preparation(), facts.builds(), item.control(), List.of(), facts.preparationHealth(), null,
                 List.of(), item.draft() != null, false, null, places.get(facts.id()), facts.costs(), facts.preparing(), null, facts.title(),
-                limitStop(item, facts.events()), null, item.maxRepairs(), null, null, null);
+                limitStop(item, facts.events()), null, item.maxRepairs(), null, null, null, null);
     }
 
     /** Only for a review: the other stops at a limit need the events before the newest one. */

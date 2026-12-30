@@ -147,7 +147,9 @@ public class WorkItemResource {
                        /** The pull request as the periodic read saw it last, to show and never to decide on; null before that, and in the list. */
                        WorkPullRequestStates.State pullRequestState,
                        /** What the factory pushed to it in this attempt, the oldest first; null when the history cannot be read. */
-                       List<WorkPushes.Push> pushes) {}
+                       List<WorkPushes.Push> pushes,
+                       /** Current generation only. Absent in lists and before the first draft start. */
+                       List<WorkDraftHistory.Phase> draftRetries) {}
 
     /**
      * @param message GitHub's own words when it refused, so the operator reads the cause and not a code

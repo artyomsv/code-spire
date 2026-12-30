@@ -202,7 +202,7 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
     }
 
     /** A changed body invalidates a resume preview without changing ordinary label reconciliation. */
-    private static String digest(WorkTicket ticket) {
+    static String digest(WorkTicket ticket) {
         StringBuilder text = new StringBuilder();
         for (String value : Arrays.asList(ticket.title(), ticket.body(), ticket.trackerStatus())) {
             text.append(value == null ? -1 : value.length()).append(':').append(value);

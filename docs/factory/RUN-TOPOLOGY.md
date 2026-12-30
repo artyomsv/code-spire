@@ -676,8 +676,52 @@ failure. The worker reads that log once the agent is gone (`ModelProxyReport`) a
 failed anyway: a 401 on a model call path (`/v1/responses`, `/backend-api/codex/responses`, `/v1/messages`) fails the run as
 `CREDENTIAL_REJECTED`, which marks the pool member; a refused request fails it as `BLOCKED_EGRESS`, the detail
 saying the model proxy refused a request the harness does not declare (`<refused>`, never the path); a 403 keeps the adapter's own cause (and names no path). Before the unit is created the
-worker looks the image up; a missing one fails a proxied run as `IMAGE_UNAVAILABLE`, naming
-`SPIRE_RUN_CREDENTIAL_PROXY_IMAGE`. Under `ALL` that is every run, builds included. The worker also logs a missing image at startup.
+worker checks the image for proxied units only. Under `ALL` that includes builds.
+A failed check stops the run with `IMAGE_UNAVAILABLE`. Find the run ID in the run-worker log.
+One WARN repeats the failure detail, including `SPIRE_RUN_CREDENTIAL_PROXY_IMAGE`, the category
+and any HTTP status. Both omit addresses, credentials, reply text and exception details.
+The startup check logs separately. For an unclassified failure (`UNKNOWN`), check that
+the proxy image was built locally or that the runtime can pull the configured image.
+
+On Kubernetes the initial 401 can lead to a bearer challenge. Only a direct 404 for the requested
+tag or digest means the image was missing. A 404 from the token service, a redirect target,
+a platform manifest or a configuration blob means the registry could not be read. A 200 with
+`DIGEST`, `SIZE` or `INVALID_DATA` means the worker refused the returned content.
+
+The run keeps its factory slot during the Kubernetes lookup. A timeout, lost connection,
+429 or 5xx can repeat just that GET twice, including token requests and redirected reads.
+The worker keeps the first successful manifest pin and checks downstream digests. Each
+document is limited to 4 MiB and each token reply to 64 KiB. Up to three redirect hops
+carry no registry credentials. A redirect from HTTPS to HTTP ends the check.
+
+Allow up to 90 seconds overall, including at most 30 seconds per attempt through the
+last body byte. Retry waits default to 250 ms and 750 ms. A valid `Retry-After` replaces
+the default only if the full wait fits the remaining two-second sleep allowance and
+leaves time to send again. Otherwise the check fails immediately. A recovered check
+starts the unit normally and produces no terminal WARN.
+
+**Generated specifications and plans.** Once the worker returns a terminal failure, the
+orchestrator classifies its run cause with the review restart allowlist. Even a definitive
+image 404 can therefore lead to a fresh run with cause `IMAGE_UNAVAILABLE`. A rejected
+credential never does. The failed attempt releases its slot. Its `work_prepare_effect` row
+holds the item revision after the decision, retry ordinal and earliest start. Each generation
+allows two starts in each phase, one minute after the first transient failure and five minutes
+after the next. The draft sweep checks up to five due retries separately from ordinary
+preparation every 20 seconds by default. A backlog or a busy queue can delay execution.
+
+After observing the ticket outside the lock, the sweep validates the schedule against the
+locked history, completed attempt and current inputs. Consuming the wait, appending
+`PHASE_STARTED` and queuing a fresh effect commit together. The unique `transient_of` link
+counts starts across revisions. Only validation uses `retry_of`. A restart can pick up the
+wait or the queued effect. A stop, suspension or superseding decision cancels the wait.
+A permanent cause or exhausted budget leaves `draft_run_failed` for a person.
+
+On the work-item page, expand **Specification runs** or **Plan runs** to match the failed
+run ID with the worker warning. Registry retries all belong to that same run. A transient
+draft retry gets its own link when dispatched. The earliest start disappears when the
+factory queues the attempt or cancels the wait. Validation retries have their own label.
+When no further run is scheduled at `draft_run_failed`, correct the underlying problem and
+re-admit under current policy with **Regenerate specification and plan**, or stop the item.
 
 The runtime starts the model proxy and waits up to 120 s for it to listen before the agent starts (the egress proxy
 waits 20 s). It listened in about 2 s in the live acceptance; once it was running and not seen listening within the
