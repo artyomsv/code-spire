@@ -4357,7 +4357,6 @@ Not proven live:
 - **A partial GraphQL answer.** That GitHub gives the pull request beside an error of its checks is assumed from the GraphQL rules, not seen.
 - **A real rate limit during the check.** Tests show it with fakes: the account is asked nothing more, its next pass begins with the review that was refused, and other accounts go on.
 
-<<<<<<< HEAD
 ## Dead-letter encryption (V205)
 
 The following checks remain unverified on a live stack. Use a controlled environment and safe synthetic
@@ -4373,7 +4372,7 @@ messages, including a `ReviewGenerated` with distinctive whitespace and non-ASCI
 - Race two replays of one pending entry. Expect one confirmed send and one HTTP 409. Separately, force
   a send failure and verify the entry remains pending. Check downstream delivery before retrying if the
   acknowledgement or commit was uncertain. Confirm a successful retry removes it from pending attention.
-=======
+
 ## External ticket closure (2026-12-29)
 
 **Pending operator check after deployment.** The automated fixtures use synthetic tickets.
@@ -4443,4 +4442,3 @@ On each forge, use a test item with 100 closed, unmerged pull requests. Verify t
 tickets advance. Pause the retry after its first bulk request and reopen an early pull
 request. Check that the next attempt reads it again and leaves the item unchanged.
 Close it without merging and confirm that a fresh check of both batches completes the item.
->>>>>>> spire-base-ee8c3d8dedf4054f4ea87666ad3cdb62efd4d0f9
