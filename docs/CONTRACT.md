@@ -802,12 +802,20 @@ the override revision under lock. A lost permission or released reservation prev
 For this replacement and later retries on that head in the generation, `prReviewAvailable` is false.
 Approval requires the new dashboard decision ID or the complete ticket command.
 
+When those same checks pass but the current selection disallows explicit land, the transaction
+appends `GATE_SUPERSEDED` and then `LAND_HANDED` with `land_policy_changed`, including any intervening
+`POLICY_CLAMPED`. The 409 keeps the original conflict reason. The item records the current selection,
+releases its reservation and waits without a gate or a new land effect. An unanswered ticket read
+returns 503 and leaves the decision open. Retry checks the expected revision, current policy and
+authority, preparation, merge uncertainty and the open pull request on the same head. It requires
+a selected profile and effective `approve`, or `auto_if_green` after Continue at land in this generation.
+Either opens one explicit decision. Stop needs no remote read.
+
 Hand-off reasons: `land_head_moved`, `land_checks_timeout`, `land_checks_not_code`, `land_blocked`,
 `land_pr_draft`, `land_merge_refused`, `land_merge_method_not_allowed`, `land_fix_attempts_exhausted`,
 `land_item_limit_reached`, `land_fix_review_blocked`, `land_fix_run_failed`, `land_fix_stopped`,
 `land_account_unavailable`, `land_read_failed`, `land_policy_changed` (the labels, the policy revision or the
-source changed after approval, or the land authorization no longer holds; re-observed under the item lock before the merge is
-claimed, as delivery re-observes before its permit). `land_blocked` carries the rules that hold the merge and those that could
+source changed and prevented a new decision, or the authorization failed its final check before the merge claim). `land_blocked` carries the rules that hold the merge and those that could
 not be read (`LandView.blocks`). Before the merge, the reviewer's bot answers and resolves the threads the gate listed, when it was
 approved in the dashboard (`LandView.threads`, artyomsv/code-spire#655). While a land fix is in progress (derived from history
 under the lock, never by the decider), the build and deliver `approve` gates are skipped; verify and land

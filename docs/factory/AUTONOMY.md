@@ -360,6 +360,12 @@ the previous decision. Use the dashboard or the complete ticket command for the 
 and any later retries on that head in the same generation. The usual review, check and merge
 requirements still apply.
 
+If no profile applies or land is off, the old decision is superseded and the item
+waits for an operator. **Retry land** checks the current selection within the
+admitted limits. It requires **Approve** for ordinary land. After **Continue** at
+land, **Auto if green** also allows a new decision that you must answer explicitly.
+**Stop land** ends the wait and leaves the pull request open.
+
 ### Comments and commands on the ticket
 
 A person answers a decision on the ticket with a command that is the whole comment. The person must be on the source's

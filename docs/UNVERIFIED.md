@@ -4537,3 +4537,13 @@ the new decision still waits. Approve it separately on the dashboard and verify
 the listed threads and exactly one merge. Repeat after Retry land with an allowed
 actor change and a different label applier. Try a moved head and an unavailable
 forge and confirm neither opens a replacement.
+
+Repeat with land off and with the last eligible label removed. Confirm the
+original 409 reason, supersession and a policy hand-off with neither an open
+gate nor a merge. Check the explanation and both administrator actions. Retry
+while restricted, then after restoring permission with a moved head. Neither
+should open a gate. Restore the reviewed head and retry twice at one revision.
+Expect one decision requiring a separate answer. Repeat with Stop and confirm
+the pull request stays open. Check that automatic policy allows this explicit
+retry only after Continue. Simulate an unreadable ticket during approval and
+confirm the original decision remains open.

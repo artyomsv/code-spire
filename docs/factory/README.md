@@ -84,10 +84,16 @@ Review the current rules, commit and listed threads before answering it separate
 Use the dashboard or copy the new full ticket command. The earlier answer never
 merges the pull request. You do not need to readmit or rebuild for this replacement.
 
+If the item waits at land without a decision, check the displayed policy and labels.
+Restore a qualifying label and mapping or enable land approval as needed. Enter a
+**Land note** and choose **Retry land**. The factory checks the current rules and
+the open pull request again. Only the same reviewed commit can get a new decision.
+To end the wait without merging, enter a **Stop note** and confirm **Stop land**.
+
 ## Stop a stranded work item
 
 As an administrator, open **Work items** and select the item. Enter why work should end
-in **Stop note**, then choose **Stop work item**. Check the ticket, revision and note.
+in **Stop note**, then choose **Stop work item** (or **Stop land** at a land hand-off). Check the ticket, revision and note.
 Choose **Confirm stop** to end work or **Cancel** to leave it unchanged. If a live update
 changes the revision, review the new state and enter the note again. **Full history**
 shows the reason, operator and note for each Stop.

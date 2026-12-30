@@ -9,3 +9,6 @@ headline: Saving an unchanged repository policy keeps open decisions valid
   land decision opens a fresh decision when the same reviewed pull request is
   still eligible. Approve it separately on the dashboard or with its full
   ticket command. A delayed pull request review cannot approve it.
+- If the current rules prevent a new land decision, the work item explains
+  why land must wait. Restore permission and choose Retry land on the same
+  reviewed commit, or choose Stop land to leave the pull request open.
