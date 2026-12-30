@@ -364,6 +364,18 @@ the remaining items stopped by a failed tracker read. A full pass adds every oth
 except ignored and left-out items. Incremental passes skip that extra work. The last checkpoint
 clears the IDs and ends the pass. Starting a new pass also clears any old IDs.
 
+**Blocked closures get another read.** A matching closed ticket that cannot complete its
+item leaves one request in `work_closure_recheck` per source, item and generation (V202).
+The last page of an incremental pass adds these requests, even on an empty list. Listed
+and recovery reads take precedence. A full pass covers the same tickets independently.
+Each check reads the current ticket and repeats the eligibility and delivery checks.
+An unavailable read or uncertain delivery leaves the request for another try.
+
+An open read removes only the request token it saw before contacting the tracker.
+Completion, retirement, exclusion and a new generation discard requests in the item
+transaction. A paused candidate staged solely for that token skips the read if the
+request has since changed or disappeared.
+
 A closed ticket costs one ticket request. An open listed or recovery ticket costs two ticket
 requests plus the label audit pages. The first read checks closure too. An unlisted ticket checked
 only for closure costs one request even when open and cannot authorize admission. These costs

@@ -3,6 +3,8 @@ headline: Scans and issue notifications complete idle work when a ticket closes
 ---
 - Full scans check unfinished tickets even when the tracker lists no issues. They resume
   after a pause or restart without repeating completed checks.
+- If work or an open pull request blocks completion, later scans recheck the ticket
+  without waiting for another notification. Reopening cancels the pending check.
 - With notifications disabled, incremental scans on GitHub, GitLab and Jira also check
   changed tickets for closure, even if someone removed the last factory label.
 - GitHub and GitLab issue notifications check the current ticket even without a label

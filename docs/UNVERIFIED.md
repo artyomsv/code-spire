@@ -4306,6 +4306,13 @@ Not proven live:
 
 ## External ticket closure (2026-12-29)
 
+Close a ticket during preparation and another while a stopped item has an open pull
+request. Restart the orchestrator, let preparation finish and close the pull request
+without merging. With no new tracker changes, check that incremental scans read each
+ticket once and complete eligible items. Repeat with a temporary read failure, then
+with a ticket reopened before the retry. Verify that reopening preserves the decision
+and ends targeted reads. Check that a merge keeps the normal land result and effects.
+
 Check an enabled source whose open list is empty. Confirm the full pass reads each
 unlisted unfinished ticket once, including after a budget pause and orchestrator restart.
 Compare the tracker request log with scan spending. Count both reads and the audit pages

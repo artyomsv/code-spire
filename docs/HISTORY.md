@@ -6073,3 +6073,7 @@ Recovery reuses an open ticket read only if no other decision intervened.
 Full passes now check unfinished tickets omitted from discovery. Migration V201 records
 coverage across pages and restarts. The updated scan basis schedules a full pass after
 upgrade. A ticket checked only for closure needs one read, including when it remains open.
+Migration V202 keeps blocked closures in the incremental scan until a fresh read confirms
+reopening or the item finishes, leaves scope or changes generation. Listed and recovery
+checks share the read. A stopped review can now finish after its pull request closes
+without another ticket notification.

@@ -18,6 +18,12 @@ closure. Active work, open pull requests and uncertain delivery or merge results
 completion. A closed ticket cannot start new work or resume a stopped item. The factory
 keeps earlier decisions in history and sends no merge, close or comment for this completion.
 
+If a confirmed close is blocked, later incremental scans check that ticket again, even
+when the tracker reports no changes. Once the work settles or the pull request closes
+without merging, the ticket must still be closed to finish the item. A merge follows
+the usual land rule. Reopening cancels the pending check. Full scans also check unfinished
+items that discovery omitted, including tickets whose close notification never arrived.
+
 A delayed notification after reopening uses the current ticket state. If the tracker
 cannot confirm the state, the decision stays in place. After restoring access, redeliver
 the issue notification to request another read. Deletion and transfer follow the existing
