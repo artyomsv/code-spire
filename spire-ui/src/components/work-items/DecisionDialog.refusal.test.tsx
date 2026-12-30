@@ -6,7 +6,7 @@ import * as auth from '../../auth';
 import * as api from './approvalsApi';
 import * as refusals from './refusalApi';
 import * as preparation from './workPreparationApi';
-import DecisionPanel from './DecisionPanel';
+import DecisionDialog from './DecisionDialog';
 import { evidence, item, row } from '../../test/decisionPanelFixture';
 import { queryWrapper } from '../../test/queryWrapper';
 
@@ -21,7 +21,7 @@ beforeEach(() => {
   vi.spyOn(gateway, 'getWorkItem').mockResolvedValue(item);
   vi.spyOn(preparation, 'preparationEvidence').mockResolvedValue(evidence);
 });
-function show() { return render(<MemoryRouter><DecisionPanel itemId="TEST-item" title="TEST-ticket title" onClose={vi.fn()} onDecided={decided} /></MemoryRouter>, { wrapper: queryWrapper() }); }
+function show() { return render(<MemoryRouter><DecisionDialog itemId="TEST-item" onClose={vi.fn()} onDecided={decided} /></MemoryRouter>, { wrapper: queryWrapper() }); }
 
 it('shows the final refused step, accepted work and exhausted budget and sends only Stop', async () => {
   const gate: api.Gate = { ...row.gate, phase: 'build', expiresAt: null,
@@ -61,6 +61,31 @@ it('delivers the accepted prefix with no builds remaining', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Deliver accepted steps' }));
   await waitFor(() => expect(decided).toHaveBeenCalledWith('Delivery started for the accepted steps.'));
   expect(send).toHaveBeenCalledWith('deliver', gate, expect.any(String), '');
+});
+
+// The keyboard went back to the answers behind the question, and Enter sent the opposite one.
+it('keeps the keyboard in the question about Stop and locks the answers behind it', async () => {
+  const gate: api.Gate = { ...row.gate, phase: 'build', expiresAt: null,
+    refusal: { attemptId: 'TEST-fifth', runId: 'TEST-run', step: 5, blocked: [{ path: 'Jenkinsfile', kind: 'ADDED' }] } };
+  vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, gate, phase: 'build', reason: 'push_gate_refused',
+    refusalDecision: { totalSteps: 5, acceptedSteps: [1], remainingBuildRuns: 0, actions: ['deliver', 'stop'] } });
+  vi.mocked(api.approvals).mockResolvedValue([{ ...row, gate }]);
+  show();
+  const stop = await screen.findByRole('button', { name: 'Stop' });
+  stop.focus();
+  fireEvent.click(stop);
+  const question = within(screen.getByText('Stop this plan?').closest('.modal') as HTMLElement);
+  expect(question.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Deliver accepted steps' })).toBeDisabled();
+  const first = question.getByRole('button', { name: 'Close' }), last = question.getByRole('button', { name: 'Stop' });
+  first.focus();
+  fireEvent.keyDown(first, { key: 'Tab', shiftKey: true });
+  expect(last).toHaveFocus();
+  fireEvent.keyDown(last, { key: 'Tab' });
+  expect(first).toHaveFocus();
+  fireEvent.click(question.getByRole('button', { name: 'Cancel' }));
+  expect(stop).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Deliver accepted steps' })).toBeEnabled();
 });
 
 it('offers Retry for a first-step refusal with no accepted change', async () => {
@@ -126,8 +151,10 @@ it('shows the flagged step in a reused generated plan bound to its digest', asyn
   show();
   expect(await screen.findByLabelText('Protected paths')).toHaveTextContent('Step 2 — Jenkinsfile');
   expect(screen.getByLabelText('Plan steps')).toHaveTextContent('TEST-two');
-  // Approval authorizes the text the build is given, so the flagged step's instruction is on screen too.
-  expect(screen.getByLabelText('Step two instruction')).toHaveTextContent('two');
+  // Approval authorizes the text the build is given, so the flagged step's instruction can be read here.
+  fireEvent.click(screen.getByRole('button', { name: /TEST-two/ }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Instructions' }));
+  expect(screen.getByLabelText('Step 2 instructions').textContent).toBe('two');
   const approve = await screen.findByRole('button', { name: 'Approve' });
   await waitFor(() => expect(approve).toBeEnabled());
 });

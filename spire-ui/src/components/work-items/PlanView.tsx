@@ -1,6 +1,7 @@
+import type { ReactNode } from 'react';
 import AttentionBox from '../AttentionBox';
+import PlanSteps from './PlanSteps';
 import ShortText from './ShortText';
-import StepText from './StepText';
 import { sentences } from './sentences';
 import type { PlanReview, WrittenPlan } from './workDraftApi';
 
@@ -51,28 +52,25 @@ interface Props {
   agentImage?: string | null;
   /** Set when the build setup has no check command: what then happens to each build of this plan. */
   noChecks?: string;
+  /** What was paid to write it, when that is known. */
+  cost?: ReactNode;
 }
 
 /**
- * The plan as a person approves it (M4 slice 3, §6.10): every step in full, one below the other, so nobody approves a text
- * that was folded away. {@link PlanSteps} is the form for reading it later. All of it is model output from a ticket anyone
- * could write: titles are plain text, instructions are shown as stored, or drawn by {@link FactoryDocument} on request.
+ * The plan as a person approves it (M4 slice 3, §6.10), in the form the plan step always has: every title, and one step
+ * open beside them. The warnings and what a person must do are never folded. All of it is model output from a ticket
+ * anyone could write: titles are plain text, and each text opens as it is stored, which is what the approval binds.
  */
-export default function PlanView({ plan, internet, agentImage, noChecks }: Props) {
-  return <div>
-    <p className="prov-sub">
-      Plan — written by the factory · {!plan.review && <>{plan.steps.length} {plan.steps.length === 1 ? 'step' : 'steps'} · </>}
-      digest <code>{plan.sha256.slice(0, 12)}</code>
-    </p>
+export default function PlanView({ plan, internet, agentImage, noChecks, cost }: Props) {
+  return <div className="decision-plan">
+    <div className="plan-facts">
+      <span>Written by the factory</span>
+      {cost}
+      {!plan.review && <span>{plan.steps.length} {plan.steps.length === 1 ? 'step' : 'steps'}</span>}
+      <span className="plan-digest">digest <code>{plan.sha256.slice(0, 12)}</code></span>
+    </div>
     {plan.review && <PlanWarnings review={plan.review} />}
-    <ol aria-label="Plan steps">
-      {plan.steps.map(step => <li key={step.id}>
-        <strong>{step.title}</strong>
-        {/* Approving the plan approves the text each build is given, not only its title. */}
-        <StepText text={step.instruction} label={`Step ${step.id} instruction`} isDecision />
-        <p className="prov-note">Done when: {step.doneWhen}</p>
-      </li>)}
-    </ol>
+    <PlanSteps steps={plan.steps} rows={[]} isDecision />
     <OperatorActions actions={plan.operatorActions} isDecision />
     {internet && <p className="prov-note">If you approve, the agent may open: <b>{internet}</b>. The check commands may open the same sites, and never the model.</p>}
     {agentImage && <p className="prov-note">Its builds and their checks run in the agent image <b>{agentImage}</b>.</p>}

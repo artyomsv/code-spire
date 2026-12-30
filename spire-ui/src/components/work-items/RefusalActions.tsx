@@ -10,6 +10,8 @@ interface Props {
   item: WorkItemDetail;
   note: string;
   answering: Answering;
+  /** Another request holds the item, so no answer may start. */
+  isLocked?: boolean;
   send: (answer: Send) => Promise<void>;
 }
 
@@ -24,15 +26,22 @@ const DONE: Record<RefusalAction, string> = {
  * The answers to a protected-path refusal: Retry this step, Deliver accepted steps, Stop. Stop releases the accepted
  * work that waits, so it asks first (the .codespire rule for a destructive action).
  */
-export default function RefusalActions({ gate, item, note, answering, send }: Props) {
+export default function RefusalActions({ gate, item, note, answering, isLocked = false, send }: Props) {
   const [confirming, setConfirming] = useState(false);
   const actions = item.refusalDecision?.actions ?? [];
   const accepted = item.refusalDecision?.acceptedSteps ?? [];
-  const busy = answering !== null;
+  const isHeld = isLocked || answering !== null;
+  const busy = isHeld || confirming;
 
   function answer(action: RefusalAction) {
     return send({ kind: KIND[action], bind: `${gate.id}:${gate.version}:${action}`, approve: action !== 'stop', done: DONE[action],
       run: key => resolveRefusal(action, gate, key, note) });
+  }
+
+  // A request that started while the question was open wins; the dialog shows why nothing was stopped.
+  async function stop() {
+    if (isHeld) throw new Error('Another request is on its way. Try again when it ends.');
+    await answer('stop');
   }
 
   return <>
@@ -46,6 +55,6 @@ export default function RefusalActions({ gate, item, note, answering, send }: Pr
       message={accepted.length
         ? `Stop ends the item without publishing. The accepted work of ${accepted.length === 1 ? 'step' : 'steps'} ${accepted.join(', ')} is released and cannot be delivered later.`
         : 'Stop ends the item without publishing. No accepted step has made changes.'}
-      onConfirm={() => answer('stop')} onClose={() => setConfirming(false)} />}
+      onConfirm={stop} onClose={() => setConfirming(false)} />}
   </>;
 }

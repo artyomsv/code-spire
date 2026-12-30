@@ -810,7 +810,7 @@ a real database.
 resolve them before the merge, and a merge GitHub still blocks is handed over with the rule that blocks it.
 
 **What tests hold it.** `WorkLandThreadsIT` and `WorkLandThreadClaimIT` (production gate, approval, sweep and GitHub adapter against a WireMock GitHub),
-`WorkLandThreadsTest`, `GitHubReviewThreadsTest`, `GitHubMergeBlocksTest`, and the dashboard tests of the decision panel and the Land step.
+`WorkLandThreadsTest`, `GitHubReviewThreadsTest`, `GitHubMergeBlocksTest`, and the dashboard tests of the decision dialog and the Land step.
 
 **What is open.**
 - **One pull request ran live** (2026-12-24, docs/factory/JAVA-BUILDS-ACCEPTANCE.md, part 2): the land resolved two threads on a branch that requires
@@ -1268,7 +1268,7 @@ open issues and pull requests combined.
 
 **Built, in CI; not live-proven.** An administrator can accept a build whose checks did not run, and the item goes
 on (ADR-046, amended 2026-12-20). Tests: `WorkVerifyAcceptanceTest` (contract), `WorkVerifyAcceptIT`, `WorkAcceptedStepsIT`,
-`WorkPullRequestUnverifiedTest`, and the dashboard's `DecisionPanel` and `WorkItemSteps` tests. Not proven:
+`WorkPullRequestUnverifiedTest`, and the dashboard's `DecisionDialog` and `WorkItemSteps` tests. Not proven:
 
 - **A gate that was open before the upgrade.** A contract test reads an execution stored without the acceptance
   field. No test upgrades a real database with a waiting item. Check an older gate with an unchanged account and

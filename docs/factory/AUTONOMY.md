@@ -318,7 +318,7 @@ answer for a different gate ID or version cannot authorize progress.
 
 ### When an answer is refused
 
-Read the reason in the decision panel. A conflict from Approve, Reject, Retry build, Stop, Revise
+Read the reason beside the decision. A conflict from Approve, Reject, Retry build, Stop, Revise
 or Accept unverified refreshes the item and its open decisions. If current evidence is unavailable,
 retry when the source is available. Retry build on a result the factory is still recording is
 refused with "The verify result is still being recorded": try again in a moment.

@@ -165,3 +165,10 @@ it.each([['403: ', 'Only an administrator can read the plan.'], ['500: TEST', 'T
   renderPlan();
   expect(await screen.findByText(words)).toBeInTheDocument();
 });
+
+it('opens each text as it is stored while the plan is being approved', () => {
+  render(<PlanSteps steps={[{ ...steps[0], doneWhen: 'TEST *a*', instruction: 'TEST *b*' }]} rows={[]} isDecision />);
+  expect(detail().getByLabelText('Step 1 done when').textContent).toBe('TEST *a*');
+  fireEvent.click(tab('Instructions'));
+  expect(detail().getByLabelText('Step 1 instructions').textContent).toBe('TEST *b*');
+});

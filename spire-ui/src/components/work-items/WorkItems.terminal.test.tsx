@@ -8,6 +8,7 @@ import { createQueryClient } from '../../queryClient';
 import { evidence, item, row } from '../../test/decisionPanelFixture';
 import { mockListReads } from '../../test/workItemsList';
 import { FakeSocket } from '../../test/fakeSocket';
+import { openWideWindow } from '../../test/wideWindow';
 import * as approvalsApi from './approvalsApi';
 import * as preparation from './workPreparationApi';
 import WorkItemDetail from './WorkItemDetail';
@@ -23,6 +24,7 @@ const waiting: api.WorkItemDetail = { ...item, issueKey: 'TEST-623', reason: 'po
 
 beforeEach(() => {
   mockListReads();
+  openWideWindow();
   vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: operator, roles: ['spire-admin'] });
   vi.spyOn(api, 'getWorkItemTracker').mockRejectedValue(new Error('TEST-tracker offline'));
   vi.spyOn(preparation, 'preparationEvidence').mockResolvedValue(evidence);
@@ -63,7 +65,7 @@ const needs = '/work-items?filter=needs-you';
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 
 function noActions() {
-  expect(screen.queryByRole('button', { name: /^(Stop work item|Review the plan decision|Reject|Approve)$/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^(Stop work item|Reject|Approve)$/ })).toBeNull();
 }
 
 async function visitStopped(key: string) {
@@ -111,7 +113,7 @@ it('rejects the plan after a profile save from Needs you and refreshes the decis
 });
 
 it.each(['notice', 'reconnect'])('withdraws a plan decision in a second session on %s', async delivery => {
-  const { commit, client } = session(waiting, '/work-items/' + waiting.id + '?decide=1');
+  const { commit, client } = session(waiting, '/work-items/' + waiting.id);
   await screen.findByRole('button', { name: 'Reject' });
   FakeSocket.open();
   await waitFor(() => expect(client.isFetching()).toBe(0));

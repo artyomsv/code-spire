@@ -4,6 +4,7 @@ import { formatEventTime } from '../../format';
 import JourneyStrip, { JourneyLegend } from './JourneyStrip';
 import { nextAction, rowReason, shownStatus, type WorkItemRow } from './workJourney';
 import { queuePlace } from './workQueue';
+import NextActionLinks from './NextActionLinks';
 import { WorkflowStatus } from './WorkItems';
 
 interface Props {
@@ -34,7 +35,7 @@ export default function WorkItemTable({ rows, busy, repo, q }: Props) {
             <td><div className="work-where"><JourneyStrip item={row} /><span><WorkflowStatus status={shownStatus(row)} queue={queuePlace(row)} /> <span className="prov-sub">{row.phase}</span></span></div></td>
             <td>
               <div className="work-why">{rowReason(row)}</div>
-              {action && <Link className="btn sm work-next" to={action.to}>{action.label}</Link>}
+              {action && <div className="work-next"><NextActionLinks action={action} /></div>}
             </td>
             <td className="mono">{row.profile ? `${row.profile.name} v${row.profile.version}` : '—'}</td>
             <td className="cell-r"><WorkItemCost item={row} /></td>

@@ -12,6 +12,8 @@ interface Props {
   isDecision?: boolean;
   /** Who wrote it and at what cost, for a reader. */
   origin?: ReactNode;
+  /** What writing it cost, for a person who decides about it. */
+  cost?: ReactNode;
 }
 
 /** Only an address the tracker returned is opened; a bare comment id is not a link. */
@@ -30,7 +32,7 @@ function CommentLine({ comment, ticketLink }: { comment: DraftComment | null; ti
  * The specification the factory wrote (M4 slice 3, §6.10). It is model output from a ticket anyone could write, so
  * {@link FactoryDocument} draws it: no HTML, no image from an address, and its source as stored on request.
  */
-export default function SpecificationView({ specification, ticketLink, isDecision = false, origin = 'Written by the factory' }: Props) {
+export default function SpecificationView({ specification, ticketLink, isDecision = false, origin = 'Written by the factory', cost }: Props) {
   const { text, comment } = specification;
   const digest = <code>{specification.sha256.slice(0, 12)}</code>;
   const posted = <CommentLine comment={comment} ticketLink={ticketLink} />;
@@ -40,7 +42,7 @@ export default function SpecificationView({ specification, ticketLink, isDecisio
     </SourceToggle>;
   }
   return <div>
-    <p className="prov-sub">Specification — written by the factory · digest {digest}</p>
+    <p className="prov-sub">Specification — written by the factory · digest {digest} {cost}</p>
     <SourceToggle text={text} label="Specification text" isDecision><FactoryDocument text={text} isDecision /></SourceToggle>
     {posted}
   </div>;

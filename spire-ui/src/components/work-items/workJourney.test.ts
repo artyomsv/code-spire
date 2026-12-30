@@ -41,12 +41,13 @@ it('draws a retired item as stopped where it was, not as done', () => {
   expect(standing('retired')).toBe('stopped');
   expect(journeyCells(row({ phase: 'build', workflowStatus: 'retired' })).slice(2, 5)).toEqual(['done', 'now-stopped', 'later-auto']);
 });
-it('opens an open decision beside the list', () => {
+it('opens an open decision over the list, or on the item page', () => {
   const gate = { id: 'TEST-gate', version: 1, state: 'OPEN' as const, phase: 'plan', generation: 1, itemRevision: 1, policyRevision: 1, artifact: null,
     openedAt: '2026-09-15T17:42:46Z', expiresAt: '2026-09-16T17:42:00Z', resolver: null, channel: null, note: null };
   expect(nextAction(row({ workflowStatus: 'waiting_approval', gate }), 'TEST-repo')?.to)
     .toBe('/work-items?filter=needs-you&decide=TEST-item&repo=TEST-repo');
-  expect(nextAction(row({ workflowStatus: 'waiting_approval', gate }))).toEqual({ label: 'Review the plan decision', to: '/work-items?filter=needs-you&decide=TEST-item' });
+  expect(nextAction(row({ workflowStatus: 'waiting_approval', gate }))).toEqual({ label: 'Review the plan decision', to: '/work-items?filter=needs-you&decide=TEST-item',
+    page: { label: 'Open the plan', to: '/work-items/TEST-item?step=plan' } });
   expect(nextAction(row({ workflowStatus: 'waiting_approval', gate }), '', 'TEST words')?.to)
     .toBe('/work-items?filter=needs-you&decide=TEST-item&q=TEST+words');
   // A decision that is no longer open offers nothing to answer.

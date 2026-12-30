@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router';
 import { getWorkItemRepositories, type WorkItemPage } from '../../api';
 import { useSearchText, type ListParams } from '../../hooks/useListParams';
 import AttentionBox from '../AttentionBox';
 import RepositoryFilter from '../RepositoryFilter';
 import SearchField from '../SearchField';
-import { FILTERS, filterById, nextAction, type NextAction } from './workJourney';
+import NextActionLinks from './NextActionLinks';
+import { FILTERS, filterById, nextAction } from './workJourney';
+import type { NextAction } from './workNavigation';
 import { workKeys } from './workQueries';
 
 interface Props {
@@ -36,7 +37,7 @@ interface WaitingTicketProps {
 function WaitingTicket({ issueKey, repository, title, action }: WaitingTicketProps) {
   return <li>
     <span className="waiting-ticket"><span className="prov-sub">Ticket {issueKey} · {repository}</span>{title && <q>{title}</q>}</span>
-    <Link className="btn sm" to={action.to} aria-label={`${action.label}, ticket ${issueKey} in ${repository}`}>{action.label}</Link>
+    <NextActionLinks action={action} ticket={`ticket ${issueKey} in ${repository}`} />
   </li>;
 }
 

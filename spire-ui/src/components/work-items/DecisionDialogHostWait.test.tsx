@@ -6,7 +6,7 @@ import * as auth from '../../auth';
 import { evidence, item, row } from '../../test/decisionPanelFixture';
 import { queryWrapper } from '../../test/queryWrapper';
 import * as api from './approvalsApi';
-import DecisionPanel from './DecisionPanel';
+import DecisionDialog from './DecisionDialog';
 import * as preparation from './workPreparationApi';
 
 const resultGateRow = { ...row, gate: { ...row.gate, phase: 'verify' } };
@@ -20,7 +20,7 @@ beforeEach(() => {
   vi.spyOn(preparation, 'preparationEvidence').mockResolvedValue(evidence);
 });
 function show() {
-  return render(<MemoryRouter><DecisionPanel itemId="TEST-item" title="TEST-ticket title" onClose={vi.fn()} onDecided={vi.fn()} /></MemoryRouter>, { wrapper: queryWrapper() });
+  return render(<MemoryRouter><DecisionDialog itemId="TEST-item" onClose={vi.fn()} onDecided={vi.fn()} /></MemoryRouter>, { wrapper: queryWrapper() });
 }
 
 // artyomsv/code-spire#680: no run was made, so "the run failed" would hide what a person has to do first.
