@@ -204,7 +204,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   round's late message, an API key or a refused seat on a re-review, an over-cap answer are proven
   against fakes only. Redelivery funds twice, and a stuck `reviewing` review is left with Stop, then Re-run
   (docs/UNVERIFIED.md, the step 5 and step 6 entries). Harness reviews and replies carry sensitive text inline
-  on Kafka. The orchestrator encrypts new and retained `dlq_entry.payload` values with Tink (V205 and startup
+  on Kafka. The orchestrator encrypts new and retained `dlq_entry.payload` values with Tink (V210 and startup
   sweep). Replay and discard retain the ciphertext. See docs/HISTORY.md for the upgrade order.
   Step 7 answers a reply on a harness repository with one `FOLLOWUP` run per turn, after every
   conversation policy check: the worker prepares `/inputs/thread.md` and claims `followup:<commentId>`

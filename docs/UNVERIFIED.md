@@ -2799,7 +2799,7 @@ thread in under a minute, charged once per turn under `…|<thread>:<comment>|FO
   the author makes the answer name them twice.
 - **Paths not proven live.** A refused seat on a reply, an over-cap answer, a summary-thread reply (unless the proof
   runs one), Bitbucket and GitLab replies on a harness, and a dead-lettered `PostHarnessReply` replayed.
-- **Retained harness replies.** Kafka carries thread text and answers inline. V205 and the startup sweep
+- **Retained harness replies.** Kafka carries thread text and answers inline. V210 and the startup sweep
   protect new and retained PostgreSQL payloads for `PrepareHarnessReply`, `HarnessReplyPrepared` and
   `PostHarnessReply` with Tink. Replay and discard retain the ciphertext. Live verification is pending
   [below](#dead-letter-encryption-v205).
@@ -4357,7 +4357,7 @@ Not proven live:
 - **A partial GraphQL answer.** That GitHub gives the pull request beside an error of its checks is assumed from the GraphQL rules, not seen.
 - **A real rate limit during the check.** Tests show it with fakes: the account is asked nothing more, its next pass begins with the review that was refused, and other accounts go on.
 
-## Dead-letter encryption (V205)
+## Dead-letter encryption (V210)
 
 The following checks remain unverified on a live stack. Use a controlled environment and safe synthetic
 messages, including a `ReviewGenerated` with distinctive whitespace and non-ASCII text.

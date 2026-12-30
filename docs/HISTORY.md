@@ -6220,7 +6220,7 @@ version against a local fake API, with no paid call (docs/UNVERIFIED.md).
 The catalog reaches an install before the new image does. Until then the Claude Code default for the two new models shows as `medium`,
 and the CLI sends `high`: choose a thinking level for them, or update the image first.
 
-## Encrypt new and retained dead letters (V205)
+## Encrypt new and retained dead letters (V210)
 
 The orchestrator now encrypts the original Kafka value with Tink before inserting it. A UUID binding
 prevents swapping ciphertext between rows. Separate follow-up identifiers keep the V112 conversation
@@ -6228,11 +6228,11 @@ root lookup possible without searching message bodies. V15 and V112 are unchange
 
 **Upgrade procedure**
 
-1. Stop every old orchestrator and keep old writers offline. V205 drops the default for
+1. Stop every old orchestrator and keep old writers offline. V210 drops the default for
    `payload_encrypted`. Old writers omit this required flag and acknowledge failed inserts, losing messages.
 2. Start the upgraded orchestrator with the existing Tink keyset. Let Flyway run in order. On upgrades
    crossing V112, it reads pending plaintext `FollowUpPosted` messages to file conversation-root receipts
-   and skips invalid JSON. V205 then marks all retained rows as legacy. Flyway alone leaves them in plaintext.
+   and skips invalid JSON. V210 then marks all retained rows as legacy. Flyway alone leaves them in plaintext.
 3. Allow startup to finish before serving traffic. Before scheduling and messaging start, the sweep
    encrypts pending, replayed and discarded values in batches of up to 100 and checks for zero legacy rows.
    A failed batch rolls back and stops startup. After a failure or interruption, check the database and

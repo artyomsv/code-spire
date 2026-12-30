@@ -14,7 +14,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.UUID;
 
-/** Replace V205 legacy values after Flyway and before the scheduler and messaging start. */
+/** Replace V210 legacy values after Flyway and before the scheduler and messaging start. */
 @ApplicationScoped
 class DlqPayloadMigration {
     private static final int PRIORITY = Interceptor.Priority.PLATFORM_BEFORE - 5;

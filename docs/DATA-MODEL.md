@@ -836,9 +836,9 @@ before them does not, and is filed here without a count or a change of `last_com
 brings it back and in whatever order. A receipt therefore means "seen", not "counted". **V113** created a per-thread
 greatest-answer-id cutoff, which the greatest surviving id could not establish; **V114** drops it.
 
-`dlq_entry` (**V15**, **V205**) retains the Kafka value in `payload TEXT NOT NULL`. New rows store base64
+`dlq_entry` (**V15**, **V210**) retains the Kafka value in `payload TEXT NOT NULL`. New rows store base64
 Tink ciphertext bound to `dlq-entry:<canonical UUID>:payload` and set `payload_encrypted BOOLEAN NOT NULL`
-to true. V205 marks existing rows false, then drops the default. Only the startup migration reads
+to true. V210 marks existing rows false, then drops the default. Only the startup migration reads
 false rows as plaintext. In UUID order it locks up to 100 rows per transaction across all statuses and
 replaces each payload, identifiers and flag together. It preserves the UUID, routing, reason, status and both
 timestamps. Inspection and replay reject any remaining false row.
@@ -847,7 +847,7 @@ Before encryption of a `FollowUpPosted`, the orchestrator extracts `reviewId`, `
 independently into nullable TEXT columns `review_id`, `thread_ref` and `comment_id`. Missing or unusable
 identifiers stay null. Invalid JSON still gets encrypted. The sweep uses the stored `message_type`.
 For pending follow-ups, left join `review_thread` on review and thread and use `COALESCE(t.root_ref, d.thread_ref)`
-for the receipt thread. V112 still runs on plaintext before V205. No new lookup needs to parse the payload.
+for the receipt thread. V112 still runs on plaintext before V210. No new lookup needs to parse the payload.
 
 Replay locks the row with `SELECT ... FOR UPDATE` and checks for pending status before decrypting.
 The lock spans Kafka confirmation and the pending-to-replayed update. Other replays and discards of
