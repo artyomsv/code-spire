@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import dev.codespire.contract.event.RunResult;
@@ -105,6 +106,20 @@ class WorkStatusPublicationIT extends WorkStatusRetryFixture {
         assertEquals(1, reads.size());
         reads.getFirst().run();
         assertEquals("review_waiting_for_checks", store.load(id).reason());
+    }
+
+    @Test void aLastingBaseRefRefusalHandsOverTheRepairedHead() throws Exception {
+        String id = waiting();
+        publishRepair(id);
+        gateReads(FIXED);
+        checks(FIXED, "failure");
+        forge.stubFor(get(urlPathEqualTo("/repos/" + scope + "/git/ref/heads/main"))
+                .willReturn(aResponse().withStatus(403)));
+        reviewedAt(id, FIXED);
+        freshObserver().advance(id);
+        handedAtReview(id, "review_fix_checks_insufficient", FIXED);
+        assertEquals(1, store.load(id).progress().repairs());
+        assertEquals("ci_failed", batchColumn(id, 1, "state"));
     }
 
     @Test void aLateFailureAfterAClearReviewStartsACountedRepair() throws Exception {

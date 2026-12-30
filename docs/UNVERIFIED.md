@@ -40,7 +40,7 @@ red status on artyomsv/code-spire#735 (2026-12-28). That a red status beside a g
 GitHub's documented rule. The merge box for such a pull request still needs live verification.
 
 WireMock tests cover the factory's GraphQL and REST reads of a failing status alongside a successful run of the same name.
-They cover scope, descriptions, stale pull request bases and missing live refs. A constructed check batch
+They cover scope, descriptions, stale pull request bases, missing live refs, rate limits and permanent refusals. A constructed check batch
 in `WorkReviewCheckHandoffIT` covers the head, destination, pinned tip and check-only report.
 `CleanBaseMergeTest` checks the merge parents and empty conflict list in a temporary Git workspace after
 the destination advances. The skipped-review tests in `WorkReviewStatusRepairIT` and
@@ -53,7 +53,8 @@ both approval orders, concurrent watches, a replacement gate, a manual fix and a
 They also simulate a restart with empty retry memory and inject a database failure before commit to check
 that the gate and repair allowance survive rollback. `WorkStatusPublicationIT` follows the permit through
 delivery and review on the same pull request. It covers duplicate notifications, an old review result,
-a queued read, absent or pending checks, a late failure after a clear review, a blocked review and a distinct gate awaiting approval after a clear review
+a queued read, absent or pending checks, a late failure after a clear review and hand-off after a permanent
+base read refusal. It also covers a blocked review and a distinct gate awaiting approval after a clear review
 and green checks. `PinnedStatusPublishTest` uses a local Git origin to exercise the pinned review permit with
 the expected head and a competing fast-forward. These Java cases still need a CI run.
 
