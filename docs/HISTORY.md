@@ -6198,3 +6198,7 @@ conflict targets from clean merges and preserves existing mixed conflict and che
 When failed checks skip an automatic review, a counted status description can now start the repair
 without a job log or rerun. The fixer receives scrubbed text in a separate data fence. A concurrent
 conflict and failing jobs share the same repair.
+
+Clean and conflicting merges now give the fixer the same migration instructions. A temporary Git
+fixture reproduces a stale V43 suggestion. A deterministic stand-in uses the check against the pinned
+base to move two branch migrations to V44 and V45 and update their references.

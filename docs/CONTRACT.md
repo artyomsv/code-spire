@@ -1073,6 +1073,14 @@ Only an actual conflict adds a blocking conflict target and sets `work_review_fi
 (V205). Clean batches retain the ordinary check limits, retry rules and hand-off reasons. A new base
 alone gives them no extra round.
 
+After either kind of merge, the fixer compares the observed head with the pinned base. The pinned
+commit determines the highest migration version for each service across all its migration folders,
+including nested folders. A status suggestion may be stale. The fixer must move only affected branch
+additions in numeric order above that maximum and update their filename and version references in
+code, tests and documentation. Base migrations, unrelated services and protected files stay intact.
+Where available, the fixer runs `node tools/migrations/order.mjs check --base <pinned-tip> --head HEAD`
+after committing the repair.
+
 **Check repair evidence.** `WorkReviewChecks.read(item, red, scope)` gets the failed checks of the gate's own verdict
 (`ChecksVerdict.red`) and uses the repository's bound reviewer to read job logs. The gate selects the counted
 failures. In ALL scope the repair may omit a proven redundant summary before numbering targets. Each job in

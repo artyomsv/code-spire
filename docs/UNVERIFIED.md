@@ -46,7 +46,16 @@ in `WorkReviewCheckHandoffIT` covers the head, destination, pinned tip and check
 the destination advances. The skipped-review tests in `WorkReviewStatusRepairIT` and
 `WorkReviewConflictGuardIT` cover a status-only repair, missing-base recovery and a mixed conflict batch.
 `WorkReviewStatusEvidenceTest` covers diagnostic isolation and evidence bounds. These are automated cases.
-A live repair, migration renumbering and a failure arriving at an open land gate remain unverified.
+
+`MergedBasePromptTest` covers the instructions for clean and conflicting merges. In a temporary Git
+repository, `tools/migrations/test/repair.test.mjs` reproduces a V43 suggestion before the base reaches
+V43. The real order check rejects the clean merge. A deterministic stand-in follows the new diagnostics
+and moves branch V42 and V43 to V44 and V45, retaining the nested folder. The test checks SQL contents,
+code, test and documentation references, unchanged base migrations and a second service, then verifies
+the repaired commit passes against the same base.
+
+The fixture does not run a live fixer. A live repair still needs to show that the fixer follows these
+instructions and updates all references when a failure arrives at an open land gate.
 
 ## A ticket that cannot be read for a while (2026-12-30)
 

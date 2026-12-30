@@ -5,3 +5,5 @@ headline: Automatic review can repair a failing commit status without a job log
 - A failing commit status keeps its description even when a successful job shares its name.
 - Check repairs can merge the current base commit even when Git reports no conflict.
   If the base cannot be confirmed, the repair waits without using an attempt.
+- Migration repair instructions use the merged base to choose versions even when a status suggests
+  an older number. They also call for updating references in code, tests and documentation.
