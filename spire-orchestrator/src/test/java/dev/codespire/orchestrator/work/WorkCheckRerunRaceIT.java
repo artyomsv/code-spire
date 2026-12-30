@@ -142,7 +142,7 @@ class WorkCheckRerunRaceIT extends WorkCheckRerunFixture {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"scope", "head", "pending", "unreadable"})
+    @ValueSource(strings = {"scope", "head", "pending", "unreadable", "workflow"})
     void aGateChangedDuringPostRerunDiagnosticsDiscardsTheBatch(String change) throws Exception {
         String id = failedDownload("completed", "PriceTest > roundsUp FAILED");
         observer.advance(id);
@@ -154,6 +154,9 @@ class WorkCheckRerunRaceIT extends WorkCheckRerunFixture {
                 Evidence evidence = provider.read(item, red, counted);
                 assertEquals(Outcome.READY, evidence.outcome());
                 switch (change) {
+                    case "workflow" -> forge.stubFor(get(urlEqualTo("/repos/" + scope + "/actions/runs/1"))
+                            .willReturn(okJson("""
+                                    {"id":1,"run_attempt":2,"status":"in_progress"}""")));
                     case "scope" -> requires("TEST-types");
                     case "head" -> gateReads(FIXED);
                     case "pending" -> checkRuns(HEAD, """

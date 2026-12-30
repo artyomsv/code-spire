@@ -76,6 +76,11 @@ minutes are assumed). To settle it: a work item whose check fails on a download;
 job has a second attempt. A run older than 30 days is refused by GitHub with the same status as a missing permission, so the
 sentence on the page names the permission only.
 
+For V206, leave a workflow running after its required job turns green. Restart the factory and confirm it waits
+for the workflow, then starts one review outside the restart window without charging a repair. On partial recovery,
+check that the repair names only the remaining failure and uses its new job log. Change branch rules during the
+log read and verify that the factory discards the old decision. These scenarios still need a live pull request.
+
 ## Large reviews and refused posts (2026-12-28)
 
 **Version 0.9.1** was partly live-proven (artyomsv/code-spire#721). On 2026-12-29 a deployment on 0.9.1 posted a review with 114 findings on GitHub

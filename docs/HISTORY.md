@@ -6200,3 +6200,10 @@ A crash in that gap can cost the item its round. Replaying the request could run
 Automatic review now offers the whole settled red gate a rerun before reading repair logs, even when a test failure
 is already located. Summaries count for reruns even when a repair could omit them. The factory checks the requested
 and effective scopes again before dispatch. Conflicts still go straight to the existing merge and repair decision.
+
+## Decide automatic review from settled reruns (2026-12-30)
+
+V206 saves the workflow IDs in each new rerun claim. A sweep can now wait for those workflows after a restart,
+even if the required checks have passed. It rejects failures from older job attempts and checks the gate again
+after reading diagnostics. A recovered job drops out of the repair. Green still uses the skipped review's claim
+and restart path, including the hand-off when the review cannot start.

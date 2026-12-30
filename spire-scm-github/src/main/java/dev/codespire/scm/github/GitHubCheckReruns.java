@@ -60,6 +60,7 @@ final class GitHubCheckReruns implements CheckReruns {
             for (FailedCheck check : observation.failed()) {
                 if (check.logRef() == null || !ID.matcher(check.logRef()).matches()) continue;
                 JsonNode job = client.getIdentityJson(actions(repo) + "jobs/" + check.logRef());
+                if (GOES_ON.contains(job.path("status").asText())) return Settlement.PENDING;
                 String id = job.path("run_id").asText("");
                 if (!ID.matcher(id).matches() || !head.equals(job.path("head_sha").asText())) return Settlement.PENDING;
                 JsonNode run = runs.computeIfAbsent(id, key -> client.getIdentityJson(actions(repo) + "runs/" + key));

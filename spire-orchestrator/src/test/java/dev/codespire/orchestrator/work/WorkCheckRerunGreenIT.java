@@ -66,6 +66,7 @@ class WorkCheckRerunGreenIT extends WorkCheckRerunFixture {
 
     private void noBuild(String id) {
         dispatcher.drain();
+        assertTrue(queueKinds().isEmpty());
         assertEquals(1, heldCommands.size(), "only the original build");
         assertEquals(0, store.load(id).progress().repairs());
         assertTrue(fixResource.get(id).rounds().isEmpty());

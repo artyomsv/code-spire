@@ -1165,6 +1165,13 @@ After a start, partial refusal or missing answer, the factory waits two minutes 
 still show the old result. A full refusal is handled at the next look. A run is read once more just before its request.
 One with a newer attempt or another end is left alone.
 
+After the pause the factory reads the live review gate. V206 records the workflow run IDs with the claim so even a
+green gate waits for those runs to finish. For older claims the factory can check only the gate and the workflows
+identified by its current failures. A failed job from an older workflow attempt, a pending gate or a transient
+read failure defers the decision. A red gate supplies fresh job handles and the effective scope for diagnostics.
+Before acting, the factory compares the gate and workflow status again, then checks the item, claim and skipped
+round under the locks. Only failures still in scope enter the existing repair decision.
+
 Green checks start the skipped review as they always do. For a work item the factory starts it too, also after the window of
 "Automatic restart": it claims the skip under the locks and starts the review after the commit. When no review starts (that setting is
 off for skipped reviews, Observe mode, no reviewer account), green checks hand the item over with `review_fix_checks_not_restarted`,

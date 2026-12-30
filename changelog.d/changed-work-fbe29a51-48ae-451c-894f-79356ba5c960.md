@@ -6,3 +6,5 @@ headline: Automatic review reruns failed checks at most once per pull request he
   A new commit gets its own round.
 - Automatic review now retries eligible failed checks before spending a repair, even when a
   test or source error is already located. Jobs in the same workflow run share one request.
+- After a rerun, automatic review waits for the workflows to finish. Passing checks resume
+  the review without spending a repair. Only remaining failures are considered for repair.

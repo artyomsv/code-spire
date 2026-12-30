@@ -99,6 +99,10 @@ class GitHubCheckRerunsTest {
         assertEquals(Settlement.PENDING, reruns.settlement(repo, new Observation(HEAD, List.of("1"), red)));
         run("1", "completed");
         assertEquals(Settlement.SETTLED, reruns.settlement(repo, new Observation(HEAD, List.of(), red)));
+        api.stubFor(get(urlEqualTo(ACTIONS + "jobs/11")).willReturn(okJson("""
+                {"id":11,"run_attempt":2,"run_id":1,"head_sha":"%s","status":"in_progress"}
+                """.formatted(HEAD))));
+        assertEquals(Settlement.PENDING, reruns.settlement(repo, new Observation(HEAD, List.of("1"), red)));
         api.stubFor(get(urlEqualTo(ACTIONS + "runs/1")).willReturn(aResponse().withStatus(502)));
         assertEquals(Settlement.PENDING, reruns.settlement(repo, new Observation(HEAD, List.of("1"), red)));
         api.stubFor(get(urlEqualTo(ACTIONS + "runs/1")).willReturn(aResponse().withStatus(401)));
