@@ -4525,3 +4525,15 @@ refresh the item and confirm the revision and decision ID are unchanged. Approve
 the original decision and check that the plan starts once. In two browser sessions,
 add an unused mapping in one and confirm the other must reload before saving,
 even if it submits the same pins.
+
+## Replace a stale land decision (2026-12-30)
+
+On a test repository, open a land decision for a green reviewed pull request.
+Add an unused policy mapping, let a scan finish and approve the original decision.
+Check for HTTP 409, one supersession and one new waiting decision on the same head.
+Confirm the build, reservation and review survived with no thread writes or merge.
+Replay the old answer, a pull request approval and a bare ticket approval. Check that
+the new decision still waits. Approve it separately on the dashboard and verify
+the listed threads and exactly one merge. Repeat after Retry land with an allowed
+actor change and a different label applier. Try a moved head and an unavailable
+forge and confirm neither opens a replacement.

@@ -5,3 +5,7 @@ headline: Saving an unchanged repository policy keeps open decisions valid
   mappings, even if you reorder the labels.
 - Changing a pinned profile or version, adding a mapping or removing one advances
   the policy revision once per save.
+- If policy, approval permissions or applied labels change, approving a stale
+  land decision opens a fresh decision when the same reviewed pull request is
+  still eligible. Approve it separately on the dashboard or with its full
+  ticket command. A delayed pull request review cannot approve it.

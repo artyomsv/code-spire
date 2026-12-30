@@ -347,9 +347,18 @@ A human should never have to learn a new tool to unblock work:
 |---|---|
 | **Dashboard** | Approve / reject with a note |
 | **Tracker** | A command in a comment on the ticket, from an allowlisted actor ([what it needs](#comments-and-commands-on-the-ticket)) |
-| **Pull request** | Approving the review approves the `land` gate |
+| **Pull request** | A current human approval can answer a land decision when the dashboard lists this channel as available |
 
-All three write the same `GateResolved` event; the channel is recorded as an attribute.
+Accepted answers record their channel on `GATE_RESOLVED`.
+
+If a land approval conflicts with the policy revision, decision authority or applied labels
+(including who applied them), check **Full history** and refresh the open decisions. When the
+same reviewed head is still eligible, the factory supersedes the old decision and opens a new
+one with a fresh deadline. This also applies after **Retry land**. Review the new decision
+separately. A pull request review identifies only the head, and a bare `/approve` could refer to
+the previous decision. Use the dashboard or the complete ticket command for the replacement
+and any later retries on that head in the same generation. The usual review, check and merge
+requirements still apply.
 
 ### Comments and commands on the ticket
 
@@ -393,7 +402,7 @@ active. Such a comment gets no receipt and no reply. A comment on another Jira p
 **A refused command** gets one reply on the ticket with the reason and, while a decision that a ticket can answer is open,
 the right command to copy. Reasons are a command that is not complete, a decision that is answered, expired or not of this item, another
 generation or artifact, no open decision, more than one, a comment that is not more than 30 seconds newer than the decision or that has no
-time, a short approval of a merge after a takeover, a protected-path decision (dashboard only), a build store that gives no answer to Retry build, and `/fix`, `/review` or `/finding`, which work on the pull request. The
+time, a short approval of a merge after a takeover or replacement, a protected-path decision (dashboard only), a build store that gives no answer to Retry build, and `/fix`, `/review` or `/finding`, which work on the pull request. The
 reply never quotes the comment. The factory never replies to its own account, and never twice to one delivery.
 
 **A comment that only some people can read gets no reply** (artyomsv/code-spire#621). Everyone who can read the ticket can read a reply,

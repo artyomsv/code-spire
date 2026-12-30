@@ -45,7 +45,7 @@ item, and only its six numbers and its repairs. The selected profile name is a
 display choice, not the whole effective policy. Events retain applied/ignored evidence and the
 source, account, repository and policy revisions. Humans register fetched specification and plan
 references; their versions bind later decisions. Dashboard answers, explicit tracker commands
-and supported current native PR approvals enter `ResolveGate` and persist `GATE_RESOLVED`.
+and supported current native PR approvals enter `ResolveGate`. Accepted answers persist `GATE_RESOLVED`.
 A comment activity on `cs.work-integration` carries `answer` (a complete command), `command` (`word`, and `bare` when the
 comment is `/approve` or `/reject` alone) and `occurredAt`, never the text. `command` is absent from an older gateway: a complete
 command still works, and any other comment is recorded. `unrestricted` is true only when the adapter knows that every reader of the
@@ -789,6 +789,16 @@ request; after Continue the factory starts the round itself when the review is r
 | `PULL_REQUEST_CLOSED` | `stopped / pr_closed_by_human` | a person closed the pull request unmerged (reported by either webhook, or found by the periodic read), or the land effect read it closed |
 | `LAND_RETRY_REQUESTED` | `land / waiting_approval`, a fresh gate on `execution.head()` | Retry land on a handed item |
 | `LAND_STOPPED` | `stopped / land_stopped_by_operator` | Stop on a handed item, on one at `land / capability_unavailable` or `land / not_eligible`, or on `land / active` while its land row has sent no merge (`pending`, `checking`, `waiting_checks`); that row is refused in the same transaction |
+
+An authorized approval can return HTTP 409 with `policy_changed_requires_new_decision`,
+`authority_changed_requires_new_decision` or `labels_changed_requires_new_decision`. The comparison
+uses the original `GATE_OPENED` or `LAND_RETRY_REQUESTED` event even after a scan. When explicit land
+remains permitted and the same open pull request and reviewed head are confirmed, one transaction
+appends `GATE_SUPERSEDED` with the reason and answer metadata, then `GATE_OPENED` with a new ID,
+deadline, current authority and selection. Its revision includes any intervening `POLICY_CLAMPED`.
+The reservation stays in place. No land attempt starts. Reload the open decisions after the conflict.
+For this replacement and later retries on that head in the generation, `prReviewAvailable` is false.
+Approval requires the new dashboard decision ID or the complete ticket command.
 
 Hand-off reasons: `land_head_moved`, `land_checks_timeout`, `land_checks_not_code`, `land_blocked`,
 `land_pr_draft`, `land_merge_refused`, `land_merge_method_not_allowed`, `land_fix_attempts_exhausted`,

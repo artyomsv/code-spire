@@ -77,6 +77,13 @@ any pin advances the revision once per save. This can invalidate an open approva
 request. If the policy changed while you were editing, reload it and review the
 current pins before saving again.
 
+If approval reports a change to policy, the source account, allowed people or
+applied labels, refresh the work item. When land still requires approval and the
+same reviewed commit is on the open pull request, look for a new land decision.
+Review the current rules, commit and listed threads before answering it separately.
+Use the dashboard or copy the new full ticket command. The earlier answer never
+merges the pull request. You do not need to readmit or rebuild for this replacement.
+
 ## Stop a stranded work item
 
 As an administrator, open **Work items** and select the item. Enter why work should end

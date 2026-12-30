@@ -6331,3 +6331,12 @@ open decision stale. The registry now checks the expected revision and validates
 the pins under the repository lock, then skips both writes when the full policy
 matches. Tests that need a new revision add an unused label so the ticket keeps
 the same selection.
+
+## Fresh consent for stale land decisions (2026-12-30)
+
+A change to policy, decision authority or applied labels used to stop land when an
+operator approved the old decision. For an eligible initial or Retry decision, the
+factory now checks the open pull request and review, records the conflict and opens
+a replacement in one transaction. The generation and execution stay in place.
+A review of the same commit can arrive late, so replacement and subsequent Retry
+approvals on that head must identify the decision.
