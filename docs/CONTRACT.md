@@ -515,6 +515,10 @@ the attempt, releases its slot and records `DRAFT_RUN_FAILED` with `awaiting_inp
 The first new attempt is due one minute after failure and the second five minutes after the next
 failure. The draft sweep normally checks every 20 seconds. These are earliest starts, and queue
 time can add further delay. The item counts as preparing while the schedule is valid.
+If the tracker or forge does not answer at a due start, the sweep records the reason on
+the failed effect and moves the earliest start forward by 30, 60, 120 then 240 seconds.
+A rate-limit reset takes precedence, bounded to 30 seconds through 65 minutes.
+The fifth unanswered read parks the item at `draft_run_failed`. These waits consume no run retries.
 
 There are two transient starts per generation for spec and two for plan, across revisions and
 validation attempts. The separate invalid-artifact retry keeps its original allowance. Each new

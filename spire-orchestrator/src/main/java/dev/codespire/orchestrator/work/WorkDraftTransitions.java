@@ -123,9 +123,9 @@ public class WorkDraftTransitions {
         int starts = transientFailure ? WorkDraftRetries.starts(locked.c(), item) : 0;
         WorkItemEvent next = transientFailure ? WorkDraftLifecycle.transientFailure(item, result.usage(), starts)
                 : WorkDraftLifecycle.runFailed(item, result.usage());
-        var outcome = decided(locked, next, "draft-failed:" + attempt);
+        WorkItemTransitions.Outcome outcome = decided(locked, next, "draft-failed:" + attempt);
         if (WorkDraftLifecycle.RETRY_PENDING.equals(outcome.reason()))
-            WorkDraftRetries.schedule(locked.c(), item, starts + 1, clock.now());
+            WorkDraftRetries.schedule(locked.c(), item, new WorkDraftRetries.Schedule(starts + 1, clock.now()));
         return outcome;
     }
 

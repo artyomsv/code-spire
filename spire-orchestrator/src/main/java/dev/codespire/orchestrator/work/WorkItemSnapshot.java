@@ -167,7 +167,7 @@ class WorkItemSnapshot {
     private Facts withDetail(Connection c, Facts facts) throws SQLException {
         if (facts.events().isEmpty()) return facts;
         PullRequestRef delivered = DeliveredPullRequest.of(facts.events());
-        var drafts = WorkDraftHistory.read(c, facts.events(), facts.preparing());
+        List<WorkDraftHistory.Phase> drafts = WorkDraftHistory.read(c, facts.events(), facts.preparing());
         // The history can also reject a schedule tied to the wrong attempt at this revision.
         boolean preparing = facts.preparing();
         if (preparing && WorkDraftLifecycle.RETRY_PENDING.equals(

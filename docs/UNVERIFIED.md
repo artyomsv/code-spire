@@ -4382,7 +4382,8 @@ the second deadline. Compare timestamps and run IDs for one start per deadline, 
 minute and five minutes plus sweep and queue latency. Verify the third failure leaves
 `draft_run_failed`, Regenerate works and older parked items stay put. Repeat with recovery,
 revision and validation feedback, then stop or suspend during a wait and confirm the old
-schedule never runs after resume.
+schedule never runs after resume. Interrupt a tracker read at a due start and check that
+the new earliest start survives a restart without a new attempt or slot reservation.
 
 The integration and dashboard test cases cover stored outcomes, notices and the page
 with simulated failures. Live verification remains outstanding. Keep the page open through

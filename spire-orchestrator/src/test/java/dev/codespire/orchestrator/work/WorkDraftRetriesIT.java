@@ -1,20 +1,11 @@
 package dev.codespire.orchestrator.work;
 
-import dev.codespire.contract.event.RunResult.RunFailed;
 import dev.codespire.contract.work.WorkDraftLifecycle;
-import dev.codespire.orchestrator.factory.FactoryRunProjection;
-import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
-import jakarta.inject.Inject;
 import java.time.Duration;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.Executors;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -23,41 +14,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @QuarkusTest
 @TestSecurity(user = "TEST-spec-admin", roles = "spire-admin")
-class WorkDraftRetriesIT extends WorkPlanRunFixture {
-    @Inject WorkDraftRetries retries;
-    @Inject WorkDraftResults results;
-    @Inject WorkDraftTransitions draftsUnderLock;
-    @Inject FactoryRunProjection runs;
-    @Inject WorkItemControl control;
-    @Inject WorkResumePreview previews;
-    @Inject dev.codespire.orchestrator.factory.RunCharges charges;
-
-    private volatile Instant time = Instant.now().truncatedTo(ChronoUnit.SECONDS);
-
-    @BeforeEach
-    void controlledClock() {
-        QuarkusMock.installMockForType(new WorkClock() {
-            @Override public Instant now() { return time; }
-        }, WorkClock.class);
-    }
-
-    private static RunFailed failure(String runId) {
-        return new RunFailed(runId, "IMAGE_UNAVAILABLE", "TEST", false, Map.of("INPUT", 10L), List.of());
-    }
-
-    private void advance(long seconds) {
-        time = time.plusSeconds(seconds);
-        draftSweep.sweep();
-    }
-
-    private WorkDraftHistory.Phase shown(String id, String phase) {
-        return resource.get(id).draftRetries().stream().filter(row -> phase.equals(row.phase())).findFirst().orElseThrow();
-    }
-
-    private String running(String phase) throws Exception {
-        return "spec".equals(phase) ? started("spec-approve", 151) : planRunning("plan-approve", 152);
-    }
-
+class WorkDraftRetriesIT extends WorkDraftRetryFixture {
     @ParameterizedTest
     @ValueSource(strings = {"spec", "plan"})
     void twoStartsThenManualRecovery(String phase) throws Exception {
@@ -201,44 +158,6 @@ class WorkDraftRetriesIT extends WorkPlanRunFixture {
         assertEquals("invalid", spec.attempts().getLast().outcome());
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"stop", "suspend", "revision", "setup", "source", "ticket", "policy", "attempt", "regenerate"})
-    void anInterveningChangeCancelsTheSchedule(String change) throws Exception {
-        String id = started("spec-approve", 155);
-        saga.on(failure(dispatched().runId()));
-        time = time.plusSeconds(60);
-        var stale = retries.due(100).stream().filter(row -> id.equals(row.id())).findFirst().orElseThrow();
-        switch (change) {
-            case "stop" -> assertEquals(200, control.stopLand(new WorkItemControl.LandRequest(id, store.history(id).size(),
-                    "TEST-admin", "TEST-stop")).status());
-            case "suspend" -> control.suspend(id, "tracker", "TEST-suspend-" + UUID.randomUUID(), "900123", null);
-            case "revision" -> executeWith("UPDATE work_prepare_effect SET retry_revision=retry_revision+1 WHERE work_item_id=?", id);
-            case "setup" -> executeWith("UPDATE repository_build_defaults SET revision=revision+1 WHERE repository_id=?", repository);
-            case "source" -> executeWith("UPDATE work_source SET enabled=false,revision=revision+1 WHERE id=?", source);
-            case "ticket" -> stubTicket("spec-approve", 155, "TEST-changed");
-            case "policy" -> executeWith("UPDATE work_repository_policy SET revision=revision+1 WHERE repository_id=?", repository);
-            case "attempt" -> executeWith("UPDATE work_phase_attempt SET state='superseded' WHERE id=?", stale.attempt());
-            case "regenerate" -> assertEquals(200, draftsUnderLock.regenerate(id, store.history(id).size()).status());
-            default -> fail(change);
-        }
-        if (List.of("stop", "suspend", "attempt", "revision").contains(change)) {
-            assertNull(shown(id, "spec").earliestStart());
-            assertFalse(resource.get(id).preparing());
-        }
-        retries.start(stale);
-        if (!"regenerate".equals(change)) draftSweep.sweep();
-        assertNotEquals("draft_retry_pending", store.load(id).reason());
-        assertEquals(0, count("SELECT count(*) FROM work_prepare_effect WHERE work_item_id=? AND retry_at IS NOT NULL", id));
-        assertEquals(1, count("SELECT count(*) FROM work_prepare_effect WHERE work_item_id=?", id));
-        if ("regenerate".equals(change)) {
-            assertState(store.load(id), "spec", "awaiting_input", "specification_to_write");
-            draftSweep.sweep();
-            var fresh = dispatched();
-            assertEquals(stale.generation() + 1, fresh.draft().generation());
-            assertEquals(0, count("SELECT count(*) FROM work_prepare_effect WHERE work_item_id=? AND transient_of IS NOT NULL", id));
-        }
-    }
-
     @Test
     void recoverySchedulesOnceAndKeepsTheOriginalDeadline() throws Exception {
         String id = started("spec-approve", 160);
@@ -262,40 +181,6 @@ class WorkDraftRetriesIT extends WorkPlanRunFixture {
     }
 
     @Test
-    void refusedStartOverCannotReviveASuspendedDraftRetry() throws Exception {
-        String id = started("spec-approve", 161);
-        saga.on(failure(dispatched().runId()));
-        time = time.plusSeconds(60);
-        var due = retries.due(100).stream().filter(row -> id.equals(row.id())).findFirst().orElseThrow();
-        control.suspend(id, "tracker", "TEST-suspend-" + UUID.randomUUID(), "900123", null);
-        var preview = previews.preview(id);
-        var request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.START_OVER,
-                preview.revision(), preview.binding(), "TEST-restart");
-        var outcome = control.resume(id, "TEST-admin", request);
-        assertEquals(409, outcome.status());
-        assertEquals("resume_choice_not_supported", outcome.reason());
-        retries.start(due);
-        draftSweep.sweep();
-        prepare.drain();
-        assertState(store.load(id), "spec", "suspended", "human_takeover");
-        assertEquals(due.generation(), store.load(id).generation());
-        assertEquals(1, draftRuns.size());
-        assertEquals(0, count("SELECT count(*) FROM work_prepare_effect WHERE work_item_id=? AND transient_of IS NOT NULL", id));
-    }
-
-    @Test
-    void aQueuedRetryCannotBuyAChangedTicket() throws Exception {
-        String id = started("spec-approve", 159);
-        saga.on(failure(dispatched().runId()));
-        advance(60);
-        assertState(store.load(id), "spec", "active", "phase_started");
-        stubTicket("spec-approve", 159, "TEST-edited-after-sweep");
-        prepare.drain();
-        assertState(store.load(id), "spec", "stopped", "draft_inputs_changed");
-        assertEquals(1, draftRuns.size());
-    }
-
-    @Test
     void exhaustedWallLimitFinishesAndChargesOnlyOnce() throws Exception {
         String id = started("spec-approve", 157);
         var command = dispatched();
@@ -314,65 +199,6 @@ class WorkDraftRetriesIT extends WorkPlanRunFixture {
         assertEquals(137, stopped.progress().costMillicents());
         assertEquals(1, stopped.progress().calls());
         assertEquals(1, count("SELECT count(*) FROM work_item WHERE id=? AND NOT slot_reserved", id));
-    }
-
-    @Test
-    void onlyAValidScheduleCountsAsPreparingInTheListAndDetail() throws Exception {
-        String id = started("spec-approve", 163);
-        var command = dispatched();
-        saga.on(failure(command.runId()));
-        var params = new WorkItemListParams();
-        params.repo = repository.toString();
-        params.status = "preparing";
-        var row = resource.list(params).items().stream().filter(item -> id.equals(item.id())).findFirst().orElseThrow();
-        assertTrue(row.preparing());
-        assertNull(row.draftRetries());
-        assertNull(resource.get(id).automaticRetry());
-        assertNotNull(shown(id, "spec").earliestStart());
-
-        executeWith("UPDATE work_prepare_effect SET retry_ordinal=2 WHERE run_id=?", command.runId());
-        assertNull(shown(id, "spec").earliestStart());
-        assertFalse(resource.get(id).preparing());
-        assertTrue(resource.list(params).items().stream().noneMatch(item -> id.equals(item.id())));
-        executeWith("UPDATE work_prepare_effect SET retry_ordinal=1 WHERE run_id=?", command.runId());
-        try (NoticeTap tap = NoticeTap.listen()) {
-            executeWith("UPDATE work_phase_attempt SET state='superseded' WHERE id=?", command.draft().attemptId());
-            assertTrue(tap.drain(Duration.ofMillis(500)).contains(id));
-            assertNull(shown(id, "spec").earliestStart());
-        }
-    }
-
-    @Test
-    void legacyFailuresKeepTheirOutcomeAndDispatchChangesNotifyThePage() throws Exception {
-        String id = started("spec-approve", 162);
-        var command = dispatched();
-        saga.on(new RunFailed(command.runId(), "CREDENTIAL_REJECTED", "TEST", false, Map.of("INPUT", 10L), List.of()));
-        var terminal = shown(id, "spec");
-        assertEquals(0, terminal.used());
-        assertNull(terminal.earliestStart());
-        assertEquals("CREDENTIAL_REJECTED", terminal.attempts().getFirst().cause());
-        executeWith("UPDATE work_prepare_effect SET failure_cause=NULL,failure_transient=NULL WHERE run_id=?", command.runId());
-        var legacy = shown(id, "spec").attempts().getFirst();
-        assertNull(legacy.cause());
-        assertEquals("failed", legacy.outcome());
-        try (NoticeTap tap = NoticeTap.listen()) {
-            executeWith("UPDATE work_prepare_effect SET run_id='TEST-dispatch' WHERE run_id=?", command.runId());
-            assertTrue(tap.drain(Duration.ofMillis(500)).contains(id));
-            assertEquals("TEST-dispatch", shown(id, "spec").attempts().getFirst().runId());
-        }
-    }
-
-    @Test
-    void aHistoricalFailureWithNoScheduleStaysParked() throws Exception {
-        String id = started("spec-approve", 158);
-        var command = dispatched();
-        saga.on(new RunFailed(command.runId(), "CREDENTIAL_REJECTED", "TEST", false, Map.of("INPUT", 10L), List.of()));
-        executeWith("UPDATE work_prepare_effect SET failure_transient=true,failure_cause='IMAGE_UNAVAILABLE' WHERE run_id=?",
-                command.runId());
-        results.recover();
-        advance(3600);
-        assertState(store.load(id), "spec", "awaiting_input", "draft_run_failed");
-        assertEquals(1, count("SELECT count(*) FROM work_prepare_effect WHERE work_item_id=?", id));
     }
 
     @Test

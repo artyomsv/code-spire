@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.work.WorkDraftBinding;
 import dev.codespire.contract.work.WorkDraftLifecycle;
 import dev.codespire.contract.work.WorkItemEvent;
@@ -43,17 +44,22 @@ class WorkDraftRetries {
         }
     }
 
-    static void schedule(Connection c, WorkItemEvent item, int ordinal, Instant now) throws SQLException {
+    record Schedule(int ordinal, Instant now) {}
+
+    private static Instant roundedUp(Instant at) {
+        // PostgreSQL timestamps have microsecond precision. Round up to avoid an early start.
+        return at.plusNanos(999).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+    }
+
+    static void schedule(Connection c, WorkItemEvent item, Schedule schedule) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
-                UPDATE work_prepare_effect e SET retry_revision=i.revision,retry_ordinal=?,retry_at=?
+                UPDATE work_prepare_effect e SET retry_revision=i.revision,retry_ordinal=?,retry_at=?,deferrals=0
                   FROM work_item i WHERE i.id=? AND e.work_item_id=i.id AND e.generation=i.generation
                    AND e.kind=upper(i.phase) AND e.attempt_id=? AND i.reason='draft_retry_pending'
                 """)) {
-            ps.setInt(1, ordinal);
-            // PostgreSQL timestamps have microsecond precision. Round up to avoid an early start.
-            Instant at = now.plusSeconds(ordinal == 1 ? 60 : 300).plusNanos(999)
-                    .truncatedTo(java.time.temporal.ChronoUnit.MICROS);
-            ps.setTimestamp(2, Timestamp.from(at));
+            ps.setInt(1, schedule.ordinal());
+            Instant at = schedule.now().plusSeconds(schedule.ordinal() == 1 ? 60 : 300);
+            ps.setTimestamp(2, Timestamp.from(roundedUp(at)));
             ps.setString(3, item.workItemId());
             ps.setObject(4, item.progress().attemptId());
             if (ps.executeUpdate() != 1) throw new IllegalStateException("Missing failed draft attempt");
@@ -97,19 +103,31 @@ class WorkDraftRetries {
         return result;
     }
 
+    private record Inputs(Due due, WorkItemTransitions.Observation observed, WorkPrepareReads.Reads remote) {}
+
+    private Inputs observe(Due due) {
+        List<EventEnvelope> snapshot = store.history(due.id());
+        WorkItemEvent before = (WorkItemEvent) snapshot.getLast().payload();
+        if (!due.matches(before, snapshot.size())) return null;
+        WorkItemTransitions.Observation observed = transitions.observe(before.sourceId(), before.issue());
+        WorkPrepareReads.Reads remote = reads.read(before, observed);
+        return new Inputs(due, observed, remote);
+    }
+
     /** Remote reads precede the lock. A competing sweep can win while those reads are in flight. */
     void start(Due due) {
-        var snapshot = store.history(due.id());
-        WorkItemEvent before = (WorkItemEvent) snapshot.getLast().payload();
         if (clock.now().isBefore(due.at())) return;
-        boolean matches = due.matches(before, snapshot.size());
-        var observed = matches ? transitions.observe(before.sourceId(), before.issue()) : null;
-        var remote = matches ? reads.read(before, observed) : null;
+        Inputs inputs = observe(due);
         transitions.underLock(due.id(), (c, history, item) -> {
             Instant now = clock.now();
-            if (now.isBefore(due.at()) || !scheduled(c, due)) return null;
-            if (!matches || !due.matches(item, history.size()) || starts(c, item) + 1 != due.ordinal()
-                    || !eligible(c, due, item, observed, remote)) {
+            if (now.isBefore(due.at())) return null;
+            int deferrals = lockedDeferrals(c, due);
+            if (deferrals < 0) return null;
+            boolean current = inputs != null && due.matches(item, history.size()) && starts(c, item) + 1 == due.ordinal()
+                    && authorityCurrent(c, item, inputs);
+            if (current && inputs.remote().deferral() != null
+                    && defer(c, inputs, new Backoff(deferrals, now))) return null;
+            if (!current || !eligible(c, item, inputs)) {
                 if (WorkDraftLifecycle.RETRY_PENDING.equals(item.reason()))
                     store.appendDecision(c, history, WorkDraftLifecycle.cancelWait(item).withMilestone("DRAFT_RETRY_CANCELLED"),
                             "draft-cancel:" + due.attempt());
@@ -124,9 +142,9 @@ class WorkDraftRetries {
         });
     }
 
-    private static boolean scheduled(Connection c, Due due) throws SQLException {
+    private static int lockedDeferrals(Connection c, Due due) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
-                SELECT 1 FROM work_prepare_effect WHERE work_item_id=? AND attempt_id=? AND retry_revision=?
+                SELECT deferrals FROM work_prepare_effect WHERE work_item_id=? AND attempt_id=? AND retry_revision=?
                    AND generation=? AND kind=? AND retry_ordinal=? AND retry_at=? FOR UPDATE
                 """)) {
             ps.setString(1, due.id());
@@ -136,15 +154,45 @@ class WorkDraftRetries {
             ps.setString(5, due.kind().name());
             ps.setInt(6, due.ordinal());
             ps.setTimestamp(7, Timestamp.from(due.at()));
-            try (ResultSet rs = ps.executeQuery()) { return rs.next(); }
+            try (ResultSet rs = ps.executeQuery()) { return rs.next() ? rs.getInt(1) : -1; }
         }
     }
 
-    private boolean eligible(Connection c, Due due, WorkItemEvent item, WorkItemTransitions.Observation observed,
-                             WorkPrepareReads.Reads remote) throws SQLException {
-        if (remote.refusal() != null || remote.deferral() != null || !transitions.current(c, observed)
-                || !observed.source().enabled() || !WorkItemTransitions.authority(observed.source()).equals(item.authority())
-                || observed.policy().revision() != item.policyRevision() || !transitions.select(observed, item).equals(item.policy())
+    private record Backoff(int previous, Instant now) {
+        Instant next(Instant reset) {
+            return reset == null ? now.plusSeconds(30L << previous) : WorkRateWait.bounded(reset, now);
+        }
+    }
+
+    /** The locked schedule still belongs to this sweep. A fifth unanswered read ends the wait. */
+    private static boolean defer(Connection c, Inputs inputs, Backoff backoff) throws SQLException {
+        WorkPrepareReads.Deferral failure = inputs.remote().deferral();
+        boolean retry = backoff.previous() < 4;
+        try (PreparedStatement ps = c.prepareStatement("""
+                UPDATE work_prepare_effect SET reason=?,deferrals=deferrals+1,retry_at=?,updated_at=now()
+                 WHERE attempt_id=?
+                """)) {
+            ps.setString(1, failure.reason());
+            Instant at = retry ? roundedUp(backoff.next(failure.retryAt())) : inputs.due().at();
+            ps.setTimestamp(2, Timestamp.from(at));
+            ps.setObject(3, inputs.due().attempt());
+            ps.executeUpdate();
+        }
+        return retry;
+    }
+
+    private boolean authorityCurrent(Connection c, WorkItemEvent item, Inputs inputs) throws SQLException {
+        WorkItemTransitions.Observation observed = inputs.observed();
+        return transitions.current(c, observed) && observed.source().enabled()
+                && WorkItemTransitions.authority(observed.source()).equals(item.authority())
+                && observed.policy().revision() == item.policyRevision();
+    }
+
+    private boolean eligible(Connection c, WorkItemEvent item, Inputs inputs) throws SQLException {
+        WorkItemTransitions.Observation observed = inputs.observed();
+        WorkPrepareReads.Reads remote = inputs.remote();
+        Due due = inputs.due();
+        if (remote.refusal() != null || remote.deferral() != null || !transitions.select(observed, item).equals(item.policy())
                 || !WorkEvidence.digest(remote.ticket()).equals(observed.evidence().ticketDigest())) return false;
         long setup = remote.setup().revision();
         if (defaults.get(c, item.repositoryId(), true).revision() != setup

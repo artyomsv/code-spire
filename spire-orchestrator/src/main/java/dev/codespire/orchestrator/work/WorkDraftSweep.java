@@ -47,7 +47,7 @@ public class WorkDraftSweep {
             LOG.warn("Could not select due draft retries", failure);
             ready = List.of();
         }
-        for (var due : ready) {
+        for (WorkDraftRetries.Due due : ready) {
             try { retries.start(due); }
             catch (RuntimeException failure) { LOG.warnf(failure, "work item %s could not retry its draft", due.id()); }
         }
