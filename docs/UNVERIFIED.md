@@ -48,7 +48,10 @@ the destination advances. The skipped-review tests in `WorkReviewStatusRepairIT`
 `WorkReviewStatusEvidenceTest` covers diagnostic isolation and evidence bounds. These are automated cases.
 
 `WorkAutomaticRetryStatusIT` exercises the periodic watch after review with an unanswered land gate,
-including rejection of a late answer, a missing base tip and a simultaneous conflict. Live evidence of
+including a missing base tip and a simultaneous conflict. The tests pause decisions before locking to cover
+both approval orders, concurrent watches, a replacement gate, a manual fix and a moved head or generation.
+They also simulate a restart with empty retry memory and inject a database failure before commit to check
+that the gate and repair allowance survive rollback. Live evidence of
 the withdrawal, one pinned repair and a fresh approval request on the repaired head is still outstanding.
 
 `MergedBasePromptTest` covers the instructions for clean and conflicting merges. In a temporary Git
