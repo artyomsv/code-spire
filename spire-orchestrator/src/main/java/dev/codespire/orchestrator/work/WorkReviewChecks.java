@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
+import dev.codespire.contract.scm.ScmApiException;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.orchestrator.provider.ProviderClients;
 import dev.codespire.orchestrator.provider.ProviderRole;
@@ -10,6 +11,7 @@ import dev.codespire.orchestrator.settings.CheckLogLimit;
 import dev.codespire.secrets.SecretScrub;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.List;
 import org.jboss.logging.Logger;
@@ -32,9 +34,21 @@ public class WorkReviewChecks {
         NOT_RESTARTED
     }
     /** @param logs how the fetched logs compare with the CI log limit, whatever the outcome; null when that is not known */
-    record Evidence(Outcome outcome, List<WorkReviewFixPrompt.Target> targets, CheckLogNotice logs) {
+    record Evidence(Outcome outcome, List<WorkReviewFixPrompt.Target> targets, CheckLogNotice logs, boolean retryable) {
+        Evidence(Outcome outcome, List<WorkReviewFixPrompt.Target> targets, CheckLogNotice logs) {
+            this(outcome, targets, logs, false);
+        }
+        Evidence retryLater() { return new Evidence(outcome, targets, logs, true); }
         Evidence(Outcome outcome, List<WorkReviewFixPrompt.Target> targets) { this(outcome, targets, null); }
         Evidence(Outcome outcome) { this(outcome, List.of()); }
+    }
+
+    static boolean transientFailure(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ScmApiException api) return api.isRateLimited() || api.status() >= 500 || api.status() == 408;
+            if (cause instanceof UncheckedIOException || cause instanceof java.io.IOException) return true;
+        }
+        return false;
     }
 
     @Inject WorkSourceRegistry sources;
@@ -56,7 +70,8 @@ public class WorkReviewChecks {
         } catch (RuntimeException unavailable) {
             // The type only: a forge error can quote its response.
             LOG.warnf("work item %s: the failed checks could not be read (%s)", item.workItemId(), unavailable.getClass().getSimpleName());
-            return new Evidence(Outcome.INSUFFICIENT);
+            Evidence missing = new Evidence(Outcome.INSUFFICIENT);
+            return transientFailure(unavailable) ? missing.retryLater() : missing;
         }
     }
 }

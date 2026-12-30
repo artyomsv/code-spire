@@ -61,6 +61,82 @@ class WorkCheckRerunGreenIT extends WorkCheckRerunFixture {
         assertEquals(1, commands.size());
         assertEquals("active", store.load(id).workflowStatus());
         sent(1);
+        noBuild(id);
+    }
+
+    private void noBuild(String id) {
+        dispatcher.drain();
+        assertEquals(1, heldCommands.size(), "only the original build");
+        assertEquals(0, store.load(id).progress().repairs());
+        assertTrue(fixResource.get(id).rounds().isEmpty());
+    }
+
+    @Test void aGreenGateWaitsForTheClaimedWorkflowEvenAfterRestart() throws Exception {
+        String id = passedAfterTheWindow();
+        List<String> commands = startedReviews();
+        reviewerAccount(Optional.of("TEST-packed"));
+        String run = "/repos/" + scope + "/actions/runs/1";
+        forge.stubFor(get(urlEqualTo(run)).willReturn(okJson("""
+                {"id":1,"run_attempt":2,"status":"in_progress"}""")));
+        freshObserver().advance(id);
+        runsAgain(id);
+        forge.stubFor(get(urlEqualTo(run)).willReturn(aResponse().withStatus(502)));
+        freshObserver().advance(id);
+        runsAgain(id);
+        assertTrue(commands.isEmpty());
+        forge.stubFor(get(urlEqualTo(run)).willReturn(okJson("""
+                {"id":1,"run_attempt":2,"status":"completed","conclusion":"success"}""")));
+        freshObserver().advance(id);
+        assertEquals(List.of(HEAD), commands);
+        noBuild(id);
+        sent(1);
+    }
+
+    @Test void aWorkerThatReadGreenBeforeAnotherRevivedDoesNothing() throws Exception {
+        String id = passedAfterTheWindow();
+        List<String> commands = startedReviews();
+        reviewerAccount(Optional.of("TEST-packed"));
+        WorkReview late = freshObserver();
+        late.checkRepairs = repairsReading(ClientProxy.unwrap(checkRepairs).checks);
+        ChecksReader reader = late.checkRepairs.gate;
+        late.checkRepairs.gate = new ChecksReader() {
+            private boolean first = true;
+            @Override public ChecksVerdict read(ChecksWait wait) {
+                ChecksVerdict seen = reader.read(wait);
+                if (first) {
+                    first = false;
+                    observer.advance(id);
+                    assertEquals(List.of(HEAD), commands);
+                }
+                return seen;
+            }
+        };
+        late.advance(id);
+        assertEquals(List.of(HEAD), commands);
+        assertEquals("active", store.load(id).workflowStatus());
+        noBuild(id);
+        sent(1);
+    }
+
+    @Test void aGreenReadSupersededByRunningChecksCannotReviveOrHandOver() throws Exception {
+        String id = passedAfterTheWindow();
+        List<String> commands = startedReviews();
+        reviewerAccount(Optional.of("TEST-packed"));
+        WorkReview late = freshObserver();
+        late.checkRepairs = repairsReading(ClientProxy.unwrap(checkRepairs).checks);
+        ChecksReader reader = late.checkRepairs.gate;
+        late.checkRepairs.gate = new ChecksReader() {
+            @Override public ChecksVerdict read(ChecksWait wait) {
+                ChecksVerdict seen = reader.read(wait);
+                checkRuns(HEAD, """
+                        {"id":13,"name":"TEST-types","status":"in_progress","app":{"slug":"github-actions"}}""");
+                return seen;
+            }
+        };
+        late.advance(id);
+        runsAgain(id);
+        assertTrue(commands.isEmpty());
+        noBuild(id);
     }
 
     @Test void greenChecksWithoutAReviewerAccountGoToAPerson() throws Exception {

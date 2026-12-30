@@ -6,8 +6,10 @@ import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.github.tomakehurst.wiremock.http.Fault;
 import dev.codespire.contract.port.CheckReruns;
 import dev.codespire.contract.port.CheckReruns.Answer;
+import dev.codespire.contract.port.CheckReruns.Observation;
 import dev.codespire.contract.port.CheckReruns.Possible;
 import dev.codespire.contract.port.CheckReruns.Run;
+import dev.codespire.contract.port.CheckReruns.Settlement;
 import dev.codespire.contract.port.CheckReruns.State;
 import dev.codespire.contract.port.PullRequestLander;
 import dev.codespire.contract.port.PullRequestLander.CheckScope;
@@ -84,6 +86,24 @@ class GitHubCheckRerunsTest {
         String jobs = Stream.of(conclusions).map(end -> "{\"conclusion\":\"" + end + "\"}").collect(Collectors.joining(","));
         api.stubFor(get(urlEqualTo(ACTIONS + "runs/" + run + "/jobs?filter=latest&per_page=100"))
                 .willReturn(okJson("{\"total_count\":" + total + ",\"jobs\":[" + jobs + "]}")));
+    }
+
+    @Test
+    void settlementChecksClaimedRunsAndRejectsOldJobsWithoutRequestingAnotherRerun() {
+        run("1", "in_progress");
+        assertEquals(Settlement.PENDING, reruns.settlement(repo, new Observation(HEAD, List.of("1"), List.of())));
+        run("1", "completed", "success", 3);
+        assertEquals(Settlement.SETTLED, reruns.settlement(repo, new Observation(HEAD, List.of("1"), List.of())));
+        job("11", "1", HEAD);
+        List<FailedCheck> red = List.of(failed("11", "failure"));
+        assertEquals(Settlement.PENDING, reruns.settlement(repo, new Observation(HEAD, List.of("1"), red)));
+        run("1", "completed");
+        assertEquals(Settlement.SETTLED, reruns.settlement(repo, new Observation(HEAD, List.of(), red)));
+        api.stubFor(get(urlEqualTo(ACTIONS + "runs/1")).willReturn(aResponse().withStatus(502)));
+        assertEquals(Settlement.PENDING, reruns.settlement(repo, new Observation(HEAD, List.of("1"), red)));
+        api.stubFor(get(urlEqualTo(ACTIONS + "runs/1")).willReturn(aResponse().withStatus(401)));
+        assertEquals(Settlement.REFUSED, reruns.settlement(repo, new Observation(HEAD, List.of("1"), red)));
+        api.verify(0, postRequestedFor(anyUrl()));
     }
 
     private void again(String run, int status) {

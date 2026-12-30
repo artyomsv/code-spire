@@ -64,4 +64,41 @@ abstract class WorkCheckRerunFixture extends WorkReviewChecksFixture {
         assertEquals("active", store.load(id).workflowStatus());
         assertEquals(WorkCheckReruns.RUNNING, store.load(id).reason());
     }
+
+    String rerunningPair() throws Exception {
+        String id = failedDownload("completed", "src/Main.ts:7 error TS9999: wrong type");
+        String actions = "/repos/" + scope + "/actions/";
+        checkRuns(HEAD, """
+                {"id":11,"name":"TEST-types","status":"completed","conclusion":"failure","app":{"slug":"github-actions"},
+                 "details_url":"https://example.invalid/actions/runs/1/job/11"},
+                {"id":12,"name":"TEST-unit","status":"completed","conclusion":"failure","app":{"slug":"github-actions"},
+                 "details_url":"https://example.invalid/actions/runs/1/job/12"}""");
+        forge.stubFor(get(urlEqualTo(actions + "jobs/12")).willReturn(okJson("""
+                {"id":12,"run_id":1,"run_attempt":1,"head_sha":"%s","status":"completed","conclusion":"failure"}
+                """.formatted(HEAD))));
+        forge.stubFor(get(urlEqualTo(actions + "jobs/12/logs")).willReturn(ok("OldTest > old FAILED")));
+        forge.stubFor(get(urlPathEqualTo(actions + "runs/1/jobs")).willReturn(okJson("""
+                {"total_count":2,"jobs":[{"id":11,"conclusion":"failure"},{"id":12,"conclusion":"failure"}]}""")));
+        observer.advance(id);
+        runsAgain(id);
+        theForgeHadTimeToAnswer(id);
+        forge.stubFor(get(urlEqualTo(actions + "runs/1")).willReturn(okJson("""
+                {"id":1,"run_attempt":2,"status":"in_progress"}""")));
+        return id;
+    }
+
+    void onlyUnitStillFails() {
+        String actions = "/repos/" + scope + "/actions/";
+        requires("TEST-types", "TEST-unit");
+        checkRuns(HEAD, """
+                {"id":21,"name":"TEST-types","status":"completed","conclusion":"success","app":{"slug":"github-actions"},
+                 "details_url":"https://example.invalid/actions/runs/1/job/21"},
+                {"id":22,"name":"TEST-unit","status":"completed","conclusion":"failure","app":{"slug":"github-actions"},
+                 "details_url":"https://example.invalid/actions/runs/1/job/22"},
+                {"id":23,"name":"TEST-optional","status":"completed","conclusion":"failure"}""");
+        forge.stubFor(get(urlEqualTo(actions + "jobs/22")).willReturn(okJson("""
+                {"id":22,"run_id":1,"run_attempt":2,"head_sha":"%s","status":"completed","conclusion":"failure"}
+                """.formatted(HEAD))));
+        forge.stubFor(get(urlEqualTo(actions + "jobs/22/logs")).willReturn(ok("PriceTest > roundsUp FAILED")));
+    }
 }

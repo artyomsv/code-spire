@@ -31,6 +31,7 @@ class WorkCheckRerunMigrationTest {
                         SELECT a,n,'one','old','asked' FROM (SELECT gen_random_uuid() a) attempt, generate_series(1,2) n
                         """);
                 sql.execute(migration("V205__work_check_rerun_head.sql"));
+                sql.execute(migration("V206__work_check_rerun_runs.sql"));
                 verifyRows(sql);
             } finally {
                 c.rollback();
@@ -40,7 +41,7 @@ class WorkCheckRerunMigrationTest {
     }
 
     private void verifyRows(Statement sql) throws Exception {
-        try (ResultSet rows = sql.executeQuery("SELECT count(*) FROM work_check_rerun WHERE repository_id IS NULL")) {
+        try (ResultSet rows = sql.executeQuery("SELECT count(*) FROM work_check_rerun WHERE repository_id IS NULL AND cardinality(run_ids)=0")) {
             assertTrue(rows.next());
             assertEquals(2, rows.getInt(1));
         }

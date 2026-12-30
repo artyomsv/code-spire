@@ -159,7 +159,7 @@ public record ChecksVerdict(Kind kind, List<String> failed, String reason, PullR
         if (checks.total() == 0) return new ChecksVerdict(Kind.NO_CHECKS, List.of());
         CheckCounts counts = new CheckCounts(checks.done(), checks.failed().size(), checks.total(), counted);
         if (checks.done() < checks.total()) return PENDING.withCounts(counts).withRed(checks.failed());
-        if (checks.state() == Checks.PASSED) return new ChecksVerdict(Kind.GREEN, List.of());
+        if (checks.state() == Checks.PASSED) return new ChecksVerdict(Kind.GREEN, List.of()).withCounts(counts);
         return red(checks.failed()).withCounts(counts);
     }
 

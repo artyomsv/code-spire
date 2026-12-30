@@ -2,6 +2,8 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.port.CheckReruns.Answer;
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
+import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.orchestrator.review.checks.ChecksReader;
@@ -23,6 +25,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -87,7 +91,7 @@ class WorkCheckRerunRaceIT extends WorkCheckRerunFixture {
         String id = failedDownload();
         WorkItemEvent item = store.load(id);
         try (Connection c = dataSource.getConnection()) {
-            assertTrue(reruns.claim(c, item, reruns.of(item)));
+            assertTrue(reruns.claim(c, item, new WorkCheckReruns.Request(reruns.of(item), List.of())));
         }
         theForgeHadTimeToAnswer(id);
         onRead(1, () -> reruns.record(item.progress().attemptId(), 1, Answer.REFUSED)).advance(id);
@@ -135,6 +139,35 @@ class WorkCheckRerunRaceIT extends WorkCheckRerunFixture {
         freshObserver().advance(id);
         handedAtReview(id, "review_fix_checks_unlocated", HEAD);
         sent(0);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"scope", "head", "pending", "unreadable"})
+    void aGateChangedDuringPostRerunDiagnosticsDiscardsTheBatch(String change) throws Exception {
+        String id = failedDownload("completed", "PriceTest > roundsUp FAILED");
+        observer.advance(id);
+        theForgeHadTimeToAnswer(id);
+        WorkReview late = freshObserver();
+        WorkReviewChecks provider = ClientProxy.unwrap(checkRepairs).checks;
+        late.checkRepairs = repairsReading(new WorkReviewChecks() {
+            @Override Evidence read(WorkItemEvent item, List<FailedCheck> red, CheckScope counted) {
+                Evidence evidence = provider.read(item, red, counted);
+                assertEquals(Outcome.READY, evidence.outcome());
+                switch (change) {
+                    case "scope" -> requires("TEST-types");
+                    case "head" -> gateReads(FIXED);
+                    case "pending" -> checkRuns(HEAD, """
+                            {"id":22,"name":"TEST-types","status":"in_progress","app":{"slug":"github-actions"}}""");
+                    case "unreadable" -> checkRunsAnswer(HEAD, 502);
+                }
+                return evidence;
+            }
+        });
+        late.advance(id);
+        runsAgain(id);
+        assertTrue(fixResource.get(id).rounds().isEmpty());
+        assertEquals(0, store.load(id).progress().repairs());
+        sent(1);
     }
 
     private void replaceAttempt(String id) {

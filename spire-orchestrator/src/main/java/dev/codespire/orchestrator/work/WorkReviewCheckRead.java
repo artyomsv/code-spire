@@ -38,6 +38,7 @@ final class WorkReviewCheckRead {
     private final long deadline;
     private final ExecutorService reads = Executors.newVirtualThreadPerTaskExecutor();
     private final CheckLogReads tails;
+    private volatile boolean retryable;
 
     private WorkReviewCheckRead(DiffSource source, Ask ask) {
         this.source = source;
@@ -49,10 +50,11 @@ final class WorkReviewCheckRead {
     static Evidence read(DiffSource source, Ask ask) {
         WorkReviewCheckRead read = new WorkReviewCheckRead(source, ask);
         try {
-            return read.evidence();
+            Evidence result = read.evidence();
+            return read.retryable || read.deadline - System.nanoTime() <= 0 ? result.retryLater() : result;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            return new Evidence(Outcome.INSUFFICIENT);
+            return new Evidence(Outcome.INSUFFICIENT).retryLater();
         } finally {
             // close() would wait past the deadline for an adapter ignoring interruption.
             read.reads.shutdownNow();
@@ -74,7 +76,6 @@ final class WorkReviewCheckRead {
         boolean absent() { return log == null && annotation == null; }
         String handle() { return log == null ? annotation : log; }
     }
-
     private record Job(String name, Identity id, boolean dependency) {}
     private record Diagnostics(CheckRead<List<String>> log, CheckRead<List<String>> annotations) {}
 
@@ -155,7 +156,13 @@ final class WorkReviewCheckRead {
     private <T> Callable<T> inTime(Callable<T> task) {
         return () -> {
             if (deadline - System.nanoTime() <= 0) throw new TimeoutException();
-            T answer = task.call();
+            T answer;
+            try {
+                answer = task.call();
+            } catch (Exception failure) {
+                if (WorkReviewChecks.transientFailure(failure)) retryable = true;
+                throw failure;
+            }
             if (deadline - System.nanoTime() <= 0) throw new TimeoutException();
             return answer;
         };
@@ -251,9 +258,7 @@ final class WorkReviewCheckRead {
 
     private synchronized void incomplete() { complete = false; }
 
-    private String message(Diagnostics read) throws InterruptedException {
-        return message(read, direct);
-    }
+    private String message(Diagnostics read) throws InterruptedException { return message(read, direct); }
 
     private String message(Diagnostics read, View view) throws InterruptedException {
         List<String> facts = read.log().await(deadline);

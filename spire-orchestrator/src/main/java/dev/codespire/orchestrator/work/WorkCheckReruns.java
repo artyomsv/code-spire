@@ -2,8 +2,10 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.port.CheckReruns.Answer;
+import dev.codespire.contract.port.CheckReruns.Observation;
 import dev.codespire.contract.port.CheckReruns.Possible;
 import dev.codespire.contract.port.CheckReruns.Run;
+import dev.codespire.contract.port.CheckReruns.Settlement;
 import dev.codespire.contract.port.CheckReruns.State;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.work.WorkItemEvent;
@@ -39,7 +41,7 @@ public class WorkCheckReruns {
     @Inject WorkLandTargets targets;
     @Inject WorkItemStore store;
 
-    record Claim(UUID attempt, int number, String state, boolean fresh) {}
+    record Claim(UUID attempt, int number, String state, boolean fresh, List<String> runIds) {}
 
     /** The number is for correlation within an attempt. Only matching claims consume this head's allowance. */
     record Tries(List<Claim> claims, int nextNumber, boolean restarts) {
@@ -49,8 +51,8 @@ public class WorkCheckReruns {
             return claims.stream().anyMatch(row -> "refused".equals(row.state()) || "partly_refused".equals(row.state()));
         }
 
-        Tries claimedBy(UUID attempt) {
-            return new Tries(List.of(new Claim(attempt, nextNumber, "asked", true)), nextNumber + 1, restarts);
+        Tries claimedBy(UUID attempt, List<Run> runs) {
+            return new Tries(List.of(new Claim(attempt, nextNumber, "asked", true, ids(runs))), nextNumber + 1, restarts);
         }
     }
 
@@ -61,7 +63,7 @@ public class WorkCheckReruns {
     }
 
     private static final String CLAIMS = """
-            SELECT attempt_id, try, state, state<>'refused' AND asked_at > now() - make_interval(secs => ?) AS fresh,
+            SELECT attempt_id, try, state, run_ids, state<>'refused' AND asked_at > now() - make_interval(secs => ?) AS fresh,
                    repository_id IS NULL AS legacy,
                    head_commit=? AND (repository_id IS NULL OR (repository_id=? AND pr_number=?)) AS matches_head
               FROM work_check_rerun WHERE work_item_id=? AND (head_commit=? OR attempt_id=?)
@@ -92,7 +94,8 @@ public class WorkCheckReruns {
                     if (history == null) history = store.history(c, item.workItemId());
                     if (!WorkCheckRerunHistory.counts(history, attempt, item)) continue;
                 }
-                claims.add(new Claim(attempt, number, rows.getString("state"), rows.getBoolean("fresh")));
+                claims.add(new Claim(attempt, number, rows.getString("state"), rows.getBoolean("fresh"),
+                        List.of((String[]) rows.getArray("run_ids").getArray())));
             }
         }
         return new Tries(List.copyOf(claims), next, AutomaticRestartSettings.restartsSkipped(c));
@@ -110,18 +113,35 @@ public class WorkCheckReruns {
                 : target.lander().checkReruns().possible(target.repo(), item.progress().execution().head(), red);
     }
 
+    private static List<String> ids(List<Run> runs) {
+        return runs.stream().map(Run::id).distinct().toList();
+    }
+
+    Settlement settlement(WorkItemEvent item, List<FailedCheck> failed, Tries tries) {
+        List<String> ids = tries.claims().stream().filter(row -> !"refused".equals(row.state()))
+                .flatMap(row -> row.runIds().stream()).distinct().toList();
+        if (ids.isEmpty() && (failed.isEmpty() || tries.refused())) return Settlement.SETTLED;
+        WorkLandTarget target = targets.of(item);
+        return target == null ? Settlement.REFUSED
+                : target.lander().checkReruns().settlement(target.repo(), new Observation(item.progress().execution().head(), ids, failed));
+    }
+
+    record Request(Tries seen, List<Run> runs) {}
+
     /** The try after {@code seen}, in the caller's transaction under the item lock, where {@code seen} was compared again. */
-    boolean claim(Connection c, WorkItemEvent item, Tries seen) throws SQLException {
+    boolean claim(Connection c, WorkItemEvent item, Request request) throws SQLException {
+        Tries seen = request.seen();
         if (!seen.claims().isEmpty() || !seen.restarts()) return false;
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO work_check_rerun(attempt_id,try,work_item_id,head_commit,repository_id,pr_number,state)"
-                + " VALUES (?,?,?,?,?,?,'asked') ON CONFLICT DO NOTHING")) {
+                "INSERT INTO work_check_rerun(attempt_id,try,work_item_id,head_commit,repository_id,pr_number,state,run_ids)"
+                + " VALUES (?,?,?,?,?,?,'asked',?) ON CONFLICT DO NOTHING")) {
             ps.setObject(1, item.progress().attemptId());
             ps.setInt(2, seen.nextNumber());
             ps.setString(3, item.workItemId());
             ps.setString(4, item.progress().execution().head());
             ps.setObject(5, item.repositoryId());
             ps.setLong(6, item.progress().execution().pullRequest().number());
+            ps.setArray(7, c.createArrayOf("text", ids(request.runs()).toArray()));
             return ps.executeUpdate() == 1;
         }
     }

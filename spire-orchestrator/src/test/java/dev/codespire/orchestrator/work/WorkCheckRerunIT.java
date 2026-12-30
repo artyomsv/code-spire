@@ -55,6 +55,21 @@ class WorkCheckRerunIT extends WorkCheckRerunFixture {
         sent(1);
     }
 
+    @Test void aTransientLogFailureAfterTheRerunWaitsForFreshEvidence() throws Exception {
+        String id = failedDownload();
+        observer.advance(id);
+        theForgeHadTimeToAnswer(id);
+        String log = "/repos/" + scope + "/actions/jobs/11/logs";
+        forge.stubFor(get(urlEqualTo(log)).willReturn(aResponse().withStatus(502)));
+        observer.advance(id);
+        runsAgain(id);
+        assertEquals(0, store.load(id).progress().repairs());
+        forge.stubFor(get(urlEqualTo(log)).willReturn(ok("PriceTest > roundsUp FAILED")));
+        observer.advance(id);
+        assertTrue(dispatchedFix().execution().prompt().contains("PriceTest FAILED"));
+        sent(1);
+    }
+
     @Test void aRefusalGoesToAPersonAtTheNextLook() throws Exception {
         String id = failedDownload();
         forge.stubFor(post(urlEqualTo(again())).willReturn(aResponse().withStatus(403)
@@ -71,7 +86,7 @@ class WorkCheckRerunIT extends WorkCheckRerunFixture {
         String id = failedDownload("completed", "PriceTest > roundsUp FAILED");
         WorkItemEvent item = store.load(id);
         try (Connection c = dataSource.getConnection()) {
-            assertTrue(reruns.claim(c, item, reruns.of(item)));
+            assertTrue(reruns.claim(c, item, new WorkCheckReruns.Request(reruns.of(item), List.of())));
         }
         reruns.record(item.progress().attemptId(), 1, CheckReruns.Answer.PARTLY_REFUSED);
         observer.advance(id);

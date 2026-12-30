@@ -53,10 +53,10 @@ class WorkCheckRerunHistoryIT extends WorkCheckRerunFixture {
         WorkItemEvent item = store.load(id);
         WorkItemEvent next = at(item, 901, FIXED);
         try (Connection c = dataSource.getConnection()) {
-            assertTrue(reruns.claim(c, item, reruns.of(item)));
-            assertTrue(reruns.claim(c, next, reruns.of(next)));
+            assertTrue(reruns.claim(c, item, new WorkCheckReruns.Request(reruns.of(item), List.of())));
+            assertTrue(reruns.claim(c, next, new WorkCheckReruns.Request(reruns.of(next), List.of())));
             WorkItemEvent other = at(item, 902, HEAD);
-            assertTrue(reruns.claim(c, other, reruns.of(other)));
+            assertTrue(reruns.claim(c, other, new WorkCheckReruns.Request(reruns.of(other), List.of())));
         }
         reruns.record(item.progress().attemptId(), 1, Answer.PARTLY_REFUSED);
         assertTrue(reruns.of(item).fresh());
