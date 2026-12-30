@@ -42,8 +42,10 @@ RUN echo "package refresh: ${APK_UPGRADE_BUST}" \
 # on 0.177.4 with no paid call: every flag and `-c` key the adapter passes is accepted, a key run's provider
 # posts to /v1/responses with the placeholder, a failed (401) run's --json event types and turn.failed
 # message match 0.174.0's (a real answer's events and usage buckets are not yet seen, UNVERIFIED section B),
-# and project_doc_max_bytes=0 still keeps a branch's AGENTS.md out of the request.
-RUN npm i -g @openai/codex@0.177.4 && npm cache clean --force
+# and project_doc_max_bytes=0 still keeps a branch's AGENTS.md out of the request. Raised to 0.180.0 on 2026-12-30 for
+# its bug fixes; its model list is the same as 0.177.4's. Checked the same way, with no paid call, on both versions
+# (docs/UNVERIFIED.md, "Codex CLI 0.180.0"): a seat run gained one call, which the adapter switches off.
+RUN npm i -g @openai/codex@0.180.0 && npm cache clean --force
 
 # The image is published (ghcr.io/artyomsv/spire-agent-codex), so it carries the licence of everything
 # Code Spire wrote into it (LICENSE: Apache-2.0) and the Codex CLI's notice (codex/NOTICE: Apache-2.0,

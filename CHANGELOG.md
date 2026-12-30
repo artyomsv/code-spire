@@ -6,6 +6,63 @@ not recorded here: their notes are on each GitHub Release.
 
 <!-- changelog:releases -->
 
+## [0.9.3] - 2026-12-30
+
+### Added
+
+- **Claude Opus 5.6, Claude Sonnet 5.6 and Gemini Helium are in the model catalog**
+  - The model catalog has three new models: Claude Opus 5.6, Claude Sonnet 5.6 and Gemini Helium. An
+    install that reads the public catalog gets them at its next refresh, without an upgrade.
+  - Claude Opus 5.6 needs an Anthropic organization with 30-day data retention, or one that is eligible
+    to use it without. Otherwise Anthropic refuses the call.
+
+### Changed
+
+- **Newer Codex and Claude Code in the agent images**
+  - The Codex agent images carry Codex 0.180.0 (was 0.177.4), for its bug fixes. The models it offers are the same.
+  - The Claude Code agent image carries Claude Code 2.1.358 (was 2.1.345), which knows Claude Opus 5.6 and
+    Claude Sonnet 5.6. On the older image a review on one of them without a chosen thinking level runs at
+    `high`, not at the `medium` that the screen shows.
+- **Every "you must act" message now has the same look**
+  - The work items list, the work item page, the repositories page, the factory setup and the prompt
+    editor show what waits for you in one kind of box: an amber border, a person icon and a bold title.
+- **Approve a plan on the work item page, or in a dialog on the list**
+  - The work item page shows Approve, Revise and Reject in its status box, beside the plan. No side panel opens
+    for a decision. With another step open, the box has a button that shows the text to decide on.
+  - The work items list has two buttons for a decision: one opens it in a dialog, the other opens the item page
+    on the step that waits. A phone or a narrow window opens the item page.
+  - A question that asks you to confirm keeps the keyboard inside until you answer it.
+  - The plan shows one step at a time beside the list of all steps, also while you approve it.
+
+### Fixed
+
+- **A new review never uses a late answer of the old one** (artyomsv/code-spire#783)
+  - When you ask for a new review of a commit while its old review still works, the new one never takes a late answer or a late post of
+    the old review as its own. A post of the old review that was already on its way can still appear beside the new one.
+- **A short outage of the tracker no longer stops a work item** (artyomsv/code-spire#825)
+  - When the ticket could not be read at the moment of a delivery or of the start of a build, the item stopped, and a finished build was not
+    pushed. Now the work waits, asks again each minute or when the rate limit ends, and goes on by itself. After 2 hours without an answer
+    it stops as before. A restart of the server begins the 2 hours again. A work item that stopped before this update does not go on by itself.
+- **A review that could not be posted is posted again, without paying for a new one** (artyomsv/code-spire#721)
+  - When posting stops for good, the finished review is kept, encrypted. An administrator can select **Retry posting** on the failed
+    review: it posts the kept review with the current account and costs no new review. **Re-run** still pays for a new one. A review that
+    failed before this update was not kept, so it has no such button.
+  - When GitHub refuses a review for its own limits, the review is not started again as a new paid one any more. Posting waits as long as
+    GitHub asks and tries smaller parts. If that does not help either, it stops, and the kept review waits for **Retry posting**.
+  - On GitHub a large review is posted in parts of up to 50 comments, the most severe findings first, with at least a minute between two
+    parts. Only the first part carries the verdict, and the review is complete when the last part is posted.
+  - When an answer of GitHub is lost, the next try first looks for what was already posted and does not post it a second time.
+  - A retry that finds no readable kept review stops and says so.
+  - The work item shows why the posting waits and when the next try is due. When the tries stopped, it says whether the review was kept.
+  - A cancel also ends a posting that waits for its next try. A late failure or cancel of an older review can no longer stop the review
+    that replaced it.
+  - A repeated notice about an older commit no longer disturbs the posting of the current review.
+  - The reviews list shows a pull request that is only watched, with its current commit.
+
+### Internal
+
+- Codex 0.180.0 reads feature switches from its vendor on a subscription seat. The run worker switches that call off.
+
 ## [0.9.2] - 2026-12-29
 
 ### Changed
