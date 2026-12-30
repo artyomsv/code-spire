@@ -123,16 +123,6 @@ class WorkDeliveryIT extends WorkDeliveryFixture {
         delivery.advance(attempt);assertEquals("publication_failed",store.load(id).reason());assertEquals("stopped",store.load(id).workflowStatus());
         assertEquals(1,permits.size());forge.verify(0,postRequestedFor(urlPathEqualTo(pulls())));
     }
-    void disableDelivery() {
-        var high=profiles.get("autonomous");UUID lower=UUID.randomUUID();extraProfiles.add(lower);
-        var modes=new EnumMap<WorkPolicy.Phase,String>(high.modes());modes.put(WorkPolicy.Phase.DELIVER,"off");
-        policies.createVersion(new WorkPolicy.Profile(lower,"TEST-no-delivery-"+lower,1,1_000_000_492,modes,high.limits()));
-        var policy=policies.get(repository);Map<String,WorkPolicyRegistry.Pin> mappings=new HashMap<>();
-        policy.mappings().forEach((key,p)->mappings.put(key,new WorkPolicyRegistry.Pin(p.id(),p.version())));
-        policies.save(repository,new WorkPolicyRegistry.Input(policy.revision(),new WorkPolicyRegistry.Pin(lower,1),mappings));
-        assertTrue(sources.get(source).orElseThrow().enabled());
-        assertTrue(sources.get(source).orElseThrow().allowedActors().contains("900123"));
-    }
     @Test void aChangedCeilingPreventsTheFirstPermit() throws Exception {
         String id=buildForVerification("autonomous");UUID attempt=verify(id);disableDelivery();
         delivery.advance(attempt);assertTrue(permits.isEmpty());assertEquals("policy_changed_before_delivery",store.load(id).reason());

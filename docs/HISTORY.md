@@ -6128,6 +6128,17 @@ two ways: a dialog over the list, or the item page on that step. A window up to 
 
 An address with `?decide=1` on the item page opens the step that waits. No setting, no migration, and no change of the server.
 
+## A short outage of the tracker costs only time (2026-12-30)
+
+On 2026-12-30 GitHub could not be read for about three minutes. At that moment a finished repair waited for its push, and the delivery took the
+missing answer as a refusal: `review_fix_publication_failed`, a person needed, the build not pushed. The start of a build had the same
+fault. A draft and a land waited already. Now all four wait (`WorkUnreadTicket`, artyomsv/code-spire#825).
+
+The wait is in memory and not in the row. A restart reads at once and counts the 2 hours again, which costs a read and never the work, and
+no migration is needed.
+
+**Upgrading.** No setting and no migration. An item that stopped before the upgrade does not go on by itself.
+
 ## Codex 0.180.0 and Claude Code 2.1.358 in the agent images (2026-12-30)
 
 The catalog gained Claude Opus 5.6, Claude Sonnet 5.6 and Gemini Helium. Claude Code went from 2.1.345 to 2.1.358, because the older
