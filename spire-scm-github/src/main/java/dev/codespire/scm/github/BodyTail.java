@@ -4,13 +4,14 @@ import dev.codespire.contract.scm.LogTail;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.OptionalLong;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -27,6 +28,14 @@ final class BodyTail {
     record Ask(int maxBytes, long endNanos, String path) {
     }
 
+    static final Duration BODY_LIMIT = Duration.ofSeconds(5);
+    private static final System.Logger LOG = System.getLogger(BodyTail.class.getName());
+
+    /** A local expiry is distinct from a server returning HTTP 408. */
+    static final class Expired extends Exception {}
+
+    private volatile long consumed;
+
     private BodyTail() {
     }
 
@@ -39,50 +48,75 @@ final class BodyTail {
     }
 
     /** The size is counted at the body's end; past the read cap it is what the host declared, or unknown. */
-    static LogTail read(HttpResponse<InputStream> response, Ask ask) {
-        LogTail tail = within(response.body(), ask);
-        OptionalLong declared = response.headers().firstValueAsLong("Content-Length");
+    static LogTail read(HttpResponse<InputStream> response, Ask ask) throws Expired {
+        BodyTail progress = new BodyTail();
+        LogTail tail;
+        try {
+            tail = progress.within(response.body(), ask);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted reading GitHub API GET " + ask.path(), interrupted);
+        } catch (Expired expired) {
+            progress.warn(response);
+            throw expired;
+        }
+        OptionalLong declared = declaredLength(response);
         return tail.totalBytes() != null || declared.isEmpty() ? tail
                 : new LogTail(tail.text(), tail.reachedEnd(), declared.getAsLong());
     }
 
-    /**
-     * Read on its own thread so the deadline holds while a read blocks: a request timeout bounds only the wait for the
-     * headers, and a host that sends them and then stalls would hold the diff-fetch for good (review of PR #493). At the
-     * deadline the stream is closed, which ends the blocked read.
-     */
-    private static LogTail within(InputStream body, Ask ask) {
-        CompletableFuture<LogTail> read = new CompletableFuture<>();
-        Thread reader = Thread.ofVirtual().start(() -> {
-            try (InputStream in = body) {
-                read.complete(of(in, ask.maxBytes(), MAX_READ_BYTES));
-            } catch (IOException | RuntimeException e) {
-                read.completeExceptionally(e);
-            }
-        });
+    private static OptionalLong declaredLength(HttpResponse<?> response) {
         try {
-            return read.get(Math.max(0, ask.endNanos() - System.nanoTime()), TimeUnit.NANOSECONDS);
+            OptionalLong length = response.headers().firstValueAsLong("Content-Length");
+            return length.orElse(-1) < 0 ? OptionalLong.empty() : length;
+        } catch (NumberFormatException invalid) {
+            return OptionalLong.empty();
+        }
+    }
+
+    /** The request timeout ends at headers. A separate reader lets the caller interrupt even a blocked read. */
+    private LogTail within(InputStream body, Ask ask) throws Expired, InterruptedException {
+        FutureTask<LogTail> read = new FutureTask<>(() -> consume(body, ask.maxBytes(), MAX_READ_BYTES));
+        try {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            if (ask.endNanos() - System.nanoTime() <= 0) throw new TimeoutException();
+            Thread.ofVirtual().start(read);
+            LogTail tail = read.get(ask.endNanos() - System.nanoTime(), TimeUnit.NANOSECONDS);
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            if (ask.endNanos() - System.nanoTime() <= 0) throw new TimeoutException();
+            return tail;
         } catch (TimeoutException e) {
-            closeQuietly(body);
-            reader.interrupt();
-            throw new GitHubApiException(408, "GET", ask.path(), "the body was not read within its deadline");
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            closeQuietly(body);
-            throw new IllegalStateException("Interrupted reading GitHub API GET " + ask.path(), e);
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            throw new Expired();
         } catch (ExecutionException e) {
             throw new UncheckedIOException("GitHub API GET " + ask.path() + " I/O failure",
                     e.getCause() instanceof IOException io ? io : new IOException(e.getCause()));
+        } finally {
+            read.cancel(true);
+            closeQuietly(body);
         }
+    }
+
+    private void warn(HttpResponse<?> response) {
+        OptionalLong length = declaredLength(response);
+        LOG.log(System.Logger.Level.WARNING, "GitHub job log body deadline expired: version=" + response.version()
+                + " status=" + response.statusCode() + " bytes=" + consumed
+                + " Content-Length=" + (length.isPresent() ? length.getAsLong() : "unknown"));
     }
 
     /** The last {@code maxBytes} of the first {@code maxRead} bytes of a stream, and whether that was its end. */
     static LogTail of(InputStream in, int maxBytes, long maxRead) throws IOException {
+        return new BodyTail().consume(in, maxBytes, maxRead);
+    }
+
+    private LogTail consume(InputStream in, int maxBytes, long maxRead) throws IOException {
         byte[] ring = new byte[Math.max(1, maxBytes)];
         byte[] chunk = new byte[8192];
         long total = 0;
         int n = 0;
         while (total < maxRead && (n = in.read(chunk, 0, (int) Math.min(chunk.length, maxRead - total))) != -1) {
+            consumed = total + n;
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
             for (int i = 0; i < n; i++) {
                 ring[(int) ((total + i) % ring.length)] = chunk[i];
             }
@@ -90,6 +124,7 @@ final class BodyTail {
         }
         // Exactly at the cap: one more byte says whether the body went on.
         boolean ended = n == -1 || in.read() == -1;
+        if (!ended) consumed++;
         return new LogTail(text(ring, total), ended, ended ? total : null);
     }
 

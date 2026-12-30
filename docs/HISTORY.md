@@ -6323,3 +6323,10 @@ earliest pending start. Operators can distinguish a validation retry from a tran
 failure and see when to re-admit or stop. V213 sends change notices for dispatch and
 attempt state so an open page follows the same snapshot without polling. Older results
 keep their recorded outcome even when the cause was never stored.
+
+- **GitHub job-log body deadline (2026-12-30).** A response that stalled after headers could use
+  the shared 20 seconds for check repair evidence. The adapter now allows five elapsed seconds
+  for the body, even when bytes keep arriving. An earlier deadline or cancellation still wins.
+  A body timeout discards the partial log and warns once with HTTP version, response status,
+  bytes consumed and declared length or `unknown`. Synthetic coverage only. Live verification
+  and the cause of the historical stalls remain open.

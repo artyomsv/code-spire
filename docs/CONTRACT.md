@@ -1173,6 +1173,15 @@ The size notice counts unique fetched logs across direct and related jobs. Once 
 are measured, an annotation failure does not prevent clearing an earlier size warning. The reader rejects an oversized
 set as a whole. Failure annotations come from the first 100 annotations on each check run.
 
+For a GitHub job log, each wait for headers is capped at the lesser of the request limit (normally
+10 seconds) and the time left for the download, including redirects. Successful headers start a fixed
+five-second body limit. More bytes do not extend it. An earlier download deadline or cancellation by
+the shared check read takes precedence. On expiry the adapter discards the partial log and reports
+408. It warns once per expired body with the negotiated HTTP version, actual response status, bytes
+consumed (including bytes outside the retained tail) and numeric `Content-Length` or `unknown`.
+The warning omits log text, credentials, URLs and exception details. Caller interruption alone produces
+no body warning. The orchestrator still reports an unanswered logical read separately.
+
 **CI log limit** (Settings → General, admin only). Each repair reads `factory.check-log-limit-kib` afresh.
 `PUT /api/settings/check-log-limit` accepts a whole `limitKib` from 16 through 4096 or `null` to clear it.
 The default is the last 4096 KiB per failed job. Saved limits, including 256, stay in effect until changed or cleared.

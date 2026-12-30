@@ -4055,8 +4055,14 @@ Vitest, not from collected CI logs: another tool's failure gives no fact and the
 The 4096 KiB default still needs live verification. With the CI log limit blank, confirm that a repair finds a Java
 failure deep in a failed step of a multi-MiB job. Record the pull request, head, workflow run and outcome without
 raw logs or reports. `WorkReviewCheckLogLimitIT` uses synthetic 792 KiB and 3261 KiB logs.
-Known gap: one stalled log read can use the whole 20 s budget of the check read (`WorkReviewChecks.BUDGET`), and a
-Recheck is then spent on a repair whose prompt lacks that log. The orchestrator's log names the read (`CheckRead`).
+
+Synthetic streams and WireMock cover the five-second GitHub job-log body limit with shortened test
+deadlines. A timeout discards the partial log. Slow headers and redirects can still consume the shared
+20 seconds. The cause of the historical stalls remains unknown. On a live forge, verify that a stall
+after successful headers ends within five seconds and produces one warning with HTTP version, actual
+status, bytes consumed and declared length or `unknown`. Check the separate `CheckRead` warning for
+an unanswered read. Record only timings and sanitized metadata, without log text, tokens or signed URLs.
+
 The failed-step and annotation rules from artyomsv/code-spire#663 were
 run by hand on the collected logs of artyomsv/code-spire#650 and artyomsv/code-spire#651; no repair has started from them
 live. Open: Recheck on the items of artyomsv/code-spire#646 and artyomsv/code-spire#642 after the release. A step that

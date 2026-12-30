@@ -10,9 +10,7 @@ import dev.codespire.http.usage.ForgeApiRequest;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.net.InetAddress;
 import java.net.URI;
-import java.net.UnknownHostException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -30,7 +28,7 @@ import java.util.Map;
 public class GitHubClient {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
-    private static final int MAX_REDIRECTS = 3;
+    static final int MAX_REDIRECTS = 3;
     private static final String JSON_MEDIA = "application/vnd.github+json";
     private static final String DIFF_MEDIA = "application/vnd.github.diff";
     /** File contents as bytes rather than the base64-in-JSON envelope the default media type returns. */
@@ -108,41 +106,22 @@ public class GitHubClient {
         return send("GET", path, RAW_MEDIA, null);
     }
 
-    /**
-     * The last {@code maxBytes} of a body that may be very large (a CI job's log), read as a stream (review quality
-     * increment 6a). It follows the same host-pinned redirects as every GET: the token goes to the API host only,
-     * never to the storage host a log redirects to. At most {@link BodyTail#MAX_READ_BYTES} are read, within
-     * {@link BodyTail#DEADLINE} for the whole read; a longer body gives the tail of what was read, marked as not the end.
-     * A non-2xx answer throws {@link GitHubApiException} with its status; a read past the deadline throws one with
-     * status 408.
-     */
+    /** Read a bounded job-log tail, allowing five seconds after successful headers. */
     public LogTail getTail(String path, int maxBytes) {
         return getTail(path, maxBytes, BodyTail.DEADLINE);
     }
 
-    /** {@link #getTail(String, int)} with another deadline, for tests. */
     LogTail getTail(String path, int maxBytes, Duration deadline) {
-        long end = System.nanoTime() + deadline.toNanos();
-        URI target = URI.create(baseUri + path);
-        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
-            HttpResponse<InputStream> response = execute("GET", path, target, JSON_MEDIA, null,
-                    HttpResponse.BodyHandlers.ofInputStream());
-            int status = response.statusCode();
-            if (status / 100 == 3) {
-                BodyTail.closeQuietly(response.body());
-                String location = response.headers().firstValue("Location")
-                        .orElseThrow(() -> new GitHubApiException(status, "GET", path));
-                target = redirectTarget(target, location, status, "GET", path);
-                requireSafeRedirectTarget(target, status, "GET", path);
-                continue;
-            }
-            if (status / 100 != 2) {
-                BodyTail.closeQuietly(response.body());
-                throw new GitHubApiException(status, "GET", path);
-            }
-            return BodyTail.read(response, new BodyTail.Ask(maxBytes, end, path));
-        }
-        throw new GitHubApiException(310, "GET", path); // too many redirects
+        return getTail(path, maxBytes, new GitHubLogDownload.Limits(deadline, BodyTail.BODY_LIMIT));
+    }
+
+    LogTail getTail(String path, int maxBytes, GitHubLogDownload.Limits limits) {
+        return new GitHubLogDownload(this, path, limits).read(maxBytes);
+    }
+
+    HttpResponse<InputStream> logResponse(GitHubLogDownload download, URI target, Duration left) {
+        GitHubClient bounded = left.compareTo(limit) < 0 ? withRequestLimit(left) : this;
+        return bounded.execute("GET", download.path(), target, JSON_MEDIA, null, download);
     }
 
     public JsonNode postJson(String path, Object body) {
@@ -240,11 +219,10 @@ public class GitHubClient {
                 if (!"GET".equals(method) && !"HEAD".equals(method)) {
                     throw new GitHubApiException(status, method, path, "redirect on " + method + " refused");
                 }
-                String location = response.headers().firstValue("Location")
-                        .orElseThrow(() -> new GitHubApiException(status, method, path));
-                target = redirectTarget(target, location, status, method, path);
+                GitHubRedirects redirects = new GitHubRedirects(baseUri, method, path);
+                target = redirects.resolveLocation(target, response);
                 if (originRequired && !sameOrigin(target)) throw new GitHubApiException(status, method, path, "identity redirect left configured origin");
-                requireSafeRedirectTarget(target, status, method, path);
+                redirects.requireSafeRedirectTarget(target, status);
                 continue;
             }
             if (status / 100 != 2) {
@@ -253,57 +231,6 @@ public class GitHubClient {
             return response.body();
         }
         throw new GitHubApiException(310, method, path); // too many redirects
-    }
-
-    /**
-     * SSRF guard on redirect hops (security review): a cross-host Location must
-     * not point into loopback/link-local/private/unique-local address space.
-     * Same-host targets skip the check — the base host is operator config, not
-     * attacker data, and dev/test legitimately run against WireMock on localhost.
-     */
-    /**
-     * A malformed {@code Location} ({@code http://}) makes {@link URI#resolve} throw an unchecked
-     * {@link IllegalArgumentException}, which would escape past every caller's
-     * {@code ScmApiException} handling — no retry classification, no 401/404 degradation, just an
-     * unhandled failure. Classify it as this adapter's own exception instead. The header value is
-     * deliberately not echoed into the message: it is attacker-influenced and messages get logged.
-     */
-    private URI redirectTarget(URI current, String location, int status, String method, String path) {
-        try {
-            return current.resolve(location);
-        } catch (IllegalArgumentException e) {
-            throw new GitHubApiException(status, method, path, "unparseable redirect target refused");
-        }
-    }
-
-    private void requireSafeRedirectTarget(URI target, int status, String method, String path) {
-        String host = target.getHost();
-        if (host == null) {
-            throw new GitHubApiException(status, method, path, "redirect without a host refused");
-        }
-        if (host.equalsIgnoreCase(baseUri.getHost())) {
-            return;
-        }
-        try {
-            for (InetAddress address : InetAddress.getAllByName(host)) {
-                if (isPrivateAddress(address)) {
-                    throw new GitHubApiException(status, method, path,
-                            "redirect to non-public address refused: " + host);
-                }
-            }
-        } catch (UnknownHostException e) {
-            throw new UncheckedIOException("GitHub API " + method + " " + path
-                    + " redirect target did not resolve", e);
-        }
-    }
-
-    private static boolean isPrivateAddress(InetAddress address) {
-        if (address.isLoopbackAddress() || address.isLinkLocalAddress()
-                || address.isSiteLocalAddress() || address.isAnyLocalAddress()) {
-            return true;
-        }
-        byte[] raw = address.getAddress();
-        return raw.length == 16 && (raw[0] & 0xFE) == 0xFC; // IPv6 unique-local fc00::/7
     }
 
     private HttpResponse<String> execute(String method, String path, URI target, String accept, String jsonBody) {
