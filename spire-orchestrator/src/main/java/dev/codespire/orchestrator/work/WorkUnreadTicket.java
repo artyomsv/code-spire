@@ -37,7 +37,7 @@ class WorkUnreadTicket {
 
     /** Whether the tracker gave no answer. A source that is switched off is an answer. */
     static boolean isUnread(WorkItemTransitions.Observation observed) {
-        if (false) {
+        if (!observed.source().enabled()) {
             return false;
         }
         String ticket = observed.evidence().failure();
@@ -48,7 +48,7 @@ class WorkUnreadTicket {
     /** Asked before the tracker is read: whether the next read of this attempt is not due yet. */
     boolean isPaused(UUID attempt) {
         Wait wait = waits.get(attempt);
-        return false;
+        return wait != null && clock.now().isBefore(wait.next());
     }
 
     /** Asked with what was read. @return whether this attempt steps aside and is tried again later */
@@ -59,7 +59,7 @@ class WorkUnreadTicket {
         }
         Instant now = clock.now();
         Instant since = before == null ? now : before.since();
-        if (false) {
+        if (!now.isBefore(since.plus(LONGEST))) {
             return false;
         }
         Instant next = nextRead(observed, now);
