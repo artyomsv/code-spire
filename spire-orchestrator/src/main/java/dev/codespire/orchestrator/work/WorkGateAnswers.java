@@ -148,8 +148,6 @@ public class WorkGateAnswers {
         String conflict = evaluated.conflict();
         WorkItemEvent checked = decision.waiting();
         if (answer.command().approve() && "land".equals(checked.phase()) && (conflict == null || WorkGateEvidence.freshness(conflict))) {
-            if (conflict != null && !WorkContinuedLand.authorized(checked.policy(), answer.history()))
-                return supersede(c, answer, conflict);
             Outcome refusedLand = landAnswers.refusal(c, answer, conflict);
             if (refusedLand != null) return refusedLand;
             if (conflict != null) return reopen(c, answer, evaluated);
@@ -195,17 +193,22 @@ public class WorkGateAnswers {
     private Outcome reopen(Connection c, Locked answer, Evaluated reopen) throws SQLException, IOException {
         Checked checked = reopen.checked();
         String reason = reopen.conflict();
-        // Stopping even briefly would queue a hold. Keep the reservation through both projections.
+        // Stopping even briefly would queue a hold. Keep the reservation until a hand-off releases it.
         WorkItemEvent previous = WorkItemLifecycle.state(answer.current(), "awaiting_input", reason,
                 "GATE_SUPERSEDED", superseded(answer), answer.current().progress());
         store.appendDecision(c, answer.history(), previous, answer.cause());
         List<EventEnvelope> history = store.history(previous.workItemId());
         WorkItemEvent item = checked.waiting();
-        WorkItemEvent fresh = "land".equals(item.phase())
-                ? WorkGateOpenings.approvalGate(item, previous,
-                        new WorkItemLifecycle.GateOpening(history.size(), checked.now(), UUID.randomUUID()))
-                : WorkItemLifecycle.verifyResultGate(item, previous, history.size(), checked.now(),
-                        UUID.randomUUID(), item.progress().execution().verification());
+        WorkItemEvent fresh;
+        if (!"land".equals(item.phase())) {
+            fresh = WorkItemLifecycle.verifyResultGate(item, previous, history.size(), checked.now(),
+                    UUID.randomUUID(), item.progress().execution().verification());
+        } else if (WorkContinuedLand.authorized(item.policy(), history)) {
+            fresh = WorkGateOpenings.approvalGate(item, previous,
+                    new WorkItemLifecycle.GateOpening(history.size(), checked.now(), UUID.randomUUID()));
+        } else {
+            fresh = WorkItemLifecycle.landHanded(item, WorkLandSweep.LAND_POLICY_CHANGED);
+        }
         store.appendDecision(c, history, fresh, "reopen:" + answer.cause());
         return new Outcome(409, reason, fresh);
     }

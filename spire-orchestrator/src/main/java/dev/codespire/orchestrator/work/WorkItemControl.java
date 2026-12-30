@@ -66,11 +66,18 @@ public class WorkItemControl {
      * any lock, as every forge read is; the transition compares it with the verified head under the lock.
      */
     public WorkItemTransitions.Outcome retryLand(LandRequest request) {
-        WorkItemEvent reference=landCommand(request);
+        validateOperator(request);
+        var history = store.history(request.id());
+        if (history.isEmpty()) throw new jakarta.ws.rs.NotFoundException();
+        WorkItemEvent reference = (WorkItemEvent) history.getLast().payload();
+        if (history.size() != request.expected()) return new WorkItemTransitions.Outcome(409, "work_item_changed", reference);
         WorkLandReads.Head head=landReads.pullRequestHead(reference);
         if(head.refused()!=null)return head.refused();
         WorkItemTransitions.Observation observed=transitions.observe(reference);
         if(observed.evidence().failure()!=null)return new WorkItemTransitions.Outcome(503,observed.evidence().failure(),reference);
+        if (observed.artifacts().failure() != null)
+            return new WorkItemTransitions.Outcome("artifacts_unavailable".equals(observed.artifacts().failure()) ? 503 : 409,
+                    observed.artifacts().failure(), observed.artifacts().detail(), reference);
         return landRetry.controlled(request,observed,head.sha());
     }
     /** Stop is independent of the external reads needed to retry land. */
@@ -88,12 +95,6 @@ public class WorkItemControl {
     private void validateOperator(LandRequest request) {
         if(request.subject()==null || request.subject().isBlank() || request.note()==null || request.note().isBlank())
             throw new jakarta.ws.rs.BadRequestException("A verified operator and a note are required");
-    }
-    private WorkItemEvent landCommand(LandRequest request) {
-        validateOperator(request);
-        WorkItemEvent reference=store.load(request.id());
-        if(reference==null)throw new jakarta.ws.rs.NotFoundException();
-        return reference;
     }
 
     void scmActivity(String id,RepositoryActivity activity,String delivery) {

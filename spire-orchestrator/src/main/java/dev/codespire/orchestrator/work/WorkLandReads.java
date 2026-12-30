@@ -207,7 +207,8 @@ public class WorkLandReads {
         PullRequestLander.LandState pullRequest=readPullRequest(item,execution.pullRequest().number());
         if(pullRequest!=null && (pullRequest.merged() || "closed".equals(pullRequest.state())))
             return new Head(new Outcome(409,"retry_land_unavailable",item),null);
-        if(pullRequest==null || pullRequest.headSha()==null)return new Head(new Outcome(503,"retry_land_head_unavailable",item),null);
+        if(pullRequest==null || !"open".equals(pullRequest.state()) || pullRequest.headSha()==null || pullRequest.headSha().isBlank())
+            return new Head(new Outcome(503,"retry_land_head_unavailable",item),null);
         return new Head(null,pullRequest.headSha());
     }
     /** The merger's observed handle; null when neither account can say. */
