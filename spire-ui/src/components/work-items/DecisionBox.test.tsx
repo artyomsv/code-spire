@@ -190,7 +190,8 @@ it('says once what the checks found, and offers a retry or an acceptance only be
   await waitFor(async () => expect(await answer('Retry build')).toBeEnabled());
   expect(box().getByRole('button', { name: 'Accept unverified' })).toBeInTheDocument();
   expect(box().getByRole('region', { name: 'What the checks found' })).toHaveTextContent('Not checked');
-  expect(screen.getAllByText('Not checked')).toHaveLength(1);
+  // The head of the step names the outcome too; the result itself, which has this label, is drawn once.
+  expect(screen.getAllByLabelText('Not checked')).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: /^Step 3: Plan/ }));
   expect(await answer('Show the Verify step')).toBeInTheDocument();
   expect(box().queryByRole('button', { name: /^(Retry build|Accept unverified)$/ })).toBeNull();
