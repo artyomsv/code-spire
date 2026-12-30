@@ -30,6 +30,7 @@ class WorkCheckExternalIT extends WorkCheckRerunFixture {
         assertTrue(WorkReviewRecheckHistory.candidate(store.load(id)));
         assertTrue(fixResource.get(id).stoppable());
         assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+        assertNull(fixResource.get(id).handoff());
         assertTrue(handoffs.find(store.load(id)).isEmpty(), "the earlier notice belongs to another attempt");
         handoff(id, HEAD, 0);
         sent(1);
@@ -121,6 +122,11 @@ class WorkCheckExternalIT extends WorkCheckRerunFixture {
         assertEquals("verify", store.load(id).phase());
         assertEquals(pushes, publications.size());
         assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", fix.runId()));
+        var verifying = fixResource.get(id).rounds().getFirst();
+        assertNull(verifying.waitingHead());
+        assertEquals(2, verifying.outstanding().getFirst().number());
+        assertEquals(CheckCause.DEPENDENCY_TRANSFER.explanation(), verifying.outstanding().getFirst().explanation());
+        assertFalse(verifying.toString().contains("TEST-private"));
         String encrypted = batchColumn(id, 1, "encode(left_targets,'hex')");
         assertNotNull(encrypted);
         var attempt = verifyPassed(id);
@@ -135,6 +141,10 @@ class WorkCheckExternalIT extends WorkCheckRerunFixture {
         assertEquals(before.calls() + 1, store.load(id).progress().calls());
         assertEquals(before.wallSeconds() + 9, store.load(id).progress().wallSeconds());
         assertEquals("review", store.load(id).phase());
+        var published = fixResource.get(id).rounds().getFirst();
+        assertEquals(HEAD, published.reviewedHead());
+        assertEquals(FIXED, published.waitingHead());
+        assertEquals(verifying.outstanding(), published.outstanding());
         observer.advance(id);
         failedDownloadOn(id, "completed", TIMEOUT);
         observer.advance(id);
@@ -144,6 +154,9 @@ class WorkCheckExternalIT extends WorkCheckRerunFixture {
         sent(2);
         assertEquals("ci_failed", batchColumn(id, 1, "state"));
         assertEquals(FIXED, batchColumn(id, 1, "fixed_head"));
+        var historical = fixResource.get(id).rounds().getFirst();
+        assertEquals(published.outstanding(), historical.outstanding());
+        assertNull(historical.waitingHead());
         assertEquals(encrypted, batchColumn(id, 1, "encode(left_targets,'hex')"));
         assertEquals(List.of(new WorkReviewFixPrompt.Left(2, "TEST-private")),
                 reviewFixes.list(id, store.load(id).generation()).getFirst().left());
@@ -236,7 +249,13 @@ class WorkCheckExternalIT extends WorkCheckRerunFixture {
         assertEquals(revision, store.history(id).size());
         assertEquals(before.finish(0, 0, 0), store.load(id).progress());
         assertEquals(repairs, store.load(id).progress().repairs());
-        assertEquals(repairs, fixResource.get(id).rounds().size());
+        var view = fixResource.get(id);
+        assertEquals(repairs, view.rounds().size());
+        assertEquals(store.history(id).getLast().sequence(), view.sequence());
+        assertEquals(head, view.handoff().head());
+        assertEquals(List.of(new WorkReviewFixResource.Outstanding(1, "TEST-types", CheckCause.DEPENDENCY_TRANSFER,
+                CheckCause.DEPENDENCY_TRANSFER.explanation())), view.handoff().checks());
+        assertFalse(view.toString().contains("TEST-private"));
         assertEquals(commands, heldCommands.size());
         assertEquals(pushes, publications.size());
         assertEquals(List.of(new WorkCheckHandoffs.Check(1, "TEST-types", CheckCause.DEPENDENCY_TRANSFER)),

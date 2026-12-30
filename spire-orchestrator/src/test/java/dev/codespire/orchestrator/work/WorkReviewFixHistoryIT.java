@@ -69,6 +69,16 @@ class WorkReviewFixHistoryIT extends WorkReviewFixFixture {
     }
 
     @Test
+    void hostileNamesNeverReachTheView() {
+        for (String name : List.of("TEST-private\njob", "<script>TEST-private", "Bearer TEST-private",
+                "ghp_TEST-private", "x".repeat(161), "TEST-private\u202e")) {
+            var check = WorkReviewFixResource.Outstanding.of(3, name, CheckCause.RUNNER_LOST);
+            assertEquals("Check 3", check.name());
+            assertEquals(CheckCause.RUNNER_LOST.explanation(), check.explanation());
+        }
+    }
+
+    @Test
     void checkHistoryShowsOnlyTargetNumbers() throws Exception {
         String id = delivered(61);
         WorkItemEvent item = store.load(id);
@@ -84,6 +94,8 @@ class WorkReviewFixHistoryIT extends WorkReviewFixFixture {
         assertEquals("checks", round.targetKind());
         assertEquals("Check 1", round.targets().getFirst().location());
         assertEquals(1, round.left().getFirst().number());
+        assertEquals(List.of(new WorkReviewFixResource.Outstanding(1, "Check 1", CheckCause.UNKNOWN,
+                "The cause is unknown.")), round.outstanding());
         assertFalse(round.toString().contains("TEST-private"));
         assertEquals(target, reviewFixes.list(id, item.generation()).getFirst().targets().getFirst());
     }
