@@ -80,9 +80,7 @@ class WorkTicketClosure {
                 || found.ticket() == null || found.ticket().state() != WorkTicket.State.CLOSED
                 || found.ticket().location() == null || !seen.issue().equals(found.ticket().location().ref())) return false;
         recordClose(seen);
-        if (!seen.preparing() && complete(seen, found.ticket(), origin)) return true;
-        remember(seen);
-        return false;
+        return seen.preparing() ? defer(seen, null) : complete(seen, found.ticket(), origin);
     }
 
     private void recordClose(Binding seen) {
@@ -120,20 +118,24 @@ class WorkTicketClosure {
 
     // A revision change during the read warrants another look within this generation.
     // Lock the row to serialize with terminal cleanup, after all remote calls.
-    private void remember(Binding seen) {
+    private boolean defer(Binding seen, WorkProposalBatch progress) {
         try (Connection c = dataSource.getConnection(); var ps = c.prepareStatement("""
-                INSERT INTO work_closure_recheck(source_id,work_item_id,generation,token)
-                SELECT source_id,id,generation,? FROM work_item
+                INSERT INTO work_closure_recheck(source_id,work_item_id,generation,token,proposal_basis,proposals_checked)
+                SELECT source_id,id,generation,?,?,? FROM work_item
                  WHERE source_id=? AND id=? AND generation=? AND NOT left_out
                    AND workflow_status NOT IN ('completed','retired','not_eligible','ignored')
                  FOR UPDATE
-                ON CONFLICT (source_id,work_item_id,generation) DO UPDATE SET token=excluded.token
+                ON CONFLICT (source_id,work_item_id,generation) DO UPDATE SET token=excluded.token,
+                    proposal_basis=excluded.proposal_basis, proposals_checked=excluded.proposals_checked
                 """)) {
             ps.setObject(1, UUID.randomUUID());
-            ps.setObject(2, seen.source().id());
-            ps.setString(3, seen.id());
-            ps.setLong(4, seen.generation());
+            ps.setString(2, progress == null ? null : progress.basis());
+            ps.setInt(3, progress == null ? 0 : progress.checked());
+            ps.setObject(4, seen.source().id());
+            ps.setString(5, seen.id());
+            ps.setLong(6, seen.generation());
             ps.executeUpdate();
+            return false;
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 
@@ -169,22 +171,29 @@ class WorkTicketClosure {
 
     private boolean complete(Binding seen, WorkTicket ticket, Origin origin) {
         var history = store.history(seen.id());
-        if (history.size() != seen.revision() || history.isEmpty()) return false;
+        if (history.size() != seen.revision() || history.isEmpty()) return defer(seen, null);
         var facts = WorkItemTransitions.facts(history);
-        if (WorkExternalClosure.decide(facts).isEmpty()) return false;
-        var pulls = confirmedDeliveries(seen.source(), facts, origin);
-        if (pulls == null) return false;
-        return QuarkusTransaction.joiningExisting().call(() -> commit(seen, pulls, ticket));
+        if (WorkExternalClosure.decide(facts).isEmpty()) return defer(seen, null);
+        var pulls = deliveries(facts);
+        if (pulls == null) return defer(seen, null);
+        if (origin == Origin.SCAN && pulls.size() > WorkProposalBatch.limit(seen.source())) {
+            // Let discovery advance. Only a targeted retry may start a multi-window check.
+            if (seen.recheck() == null) return defer(seen, null);
+            WorkProposalBatch batch;
+            try (Connection c = dataSource.getConnection()) {
+                batch = WorkProposalBatch.next(c, seen, pulls);
+            } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+            if (!closedUnmerged(seen.source(), batch.pulls(), origin)) return defer(seen, null);
+            if (!batch.last()) return defer(seen, batch);
+        } else if (!pulls.isEmpty() && !closedUnmerged(seen.source(), pulls, origin)) return defer(seen, null);
+        if (QuarkusTransaction.joiningExisting().call(() -> commit(seen, pulls, ticket))) return true;
+        return defer(seen, null);
     }
 
     /** Null when any delivery is open, merged or unconfirmed. Read before taking database locks. */
     Map<Long, String> confirmedDeliveries(WorkSourceRegistry.Source source, List<WorkItemEvent> facts) {
-        return confirmedDeliveries(source, facts, Origin.DIRECT);
-    }
-
-    private Map<Long, String> confirmedDeliveries(WorkSourceRegistry.Source source, List<WorkItemEvent> facts, Origin origin) {
         var pulls = deliveries(facts);
-        return pulls != null && (pulls.isEmpty() || closedUnmerged(source, pulls, origin)) ? pulls : null;
+        return pulls != null && (pulls.isEmpty() || closedUnmerged(source, pulls, Origin.DIRECT)) ? pulls : null;
     }
 
     // A new build can clear the execution. A stopped proposal can acquire its number after Stop.
