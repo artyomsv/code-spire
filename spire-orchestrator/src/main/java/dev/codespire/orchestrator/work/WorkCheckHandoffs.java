@@ -2,7 +2,10 @@ package dev.codespire.orchestrator.work;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.contract.work.WorkReviewFixLifecycle;
 import dev.codespire.encryption.EncryptionService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -17,6 +20,7 @@ import javax.sql.DataSource;
 /** V212. Keep only safe identities and cause codes, independently of log sizes and repair rounds. */
 @ApplicationScoped
 public class WorkCheckHandoffs {
+    @Inject WorkItemStore store;
     @Inject DataSource dataSource;
     @Inject EncryptionService encryption;
     @Inject ObjectMapper mapper;
@@ -24,7 +28,7 @@ public class WorkCheckHandoffs {
     public record Check(int number, String name, CheckCause cause) {}
 
     private static String bind(PreparedStatement ps, WorkItemEvent item) throws SQLException {
-        var execution = item.progress().execution();
+        WorkExecution execution = item.progress().execution();
         ps.setString(1, item.workItemId());
         ps.setLong(2, item.generation());
         ps.setObject(3, item.progress().attemptId());
@@ -33,6 +37,16 @@ public class WorkCheckHandoffs {
         ps.setString(6, execution.head());
         return "work-check-handoff:" + item.workItemId() + ":" + item.generation() + ":" + item.progress().attemptId()
                 + ":" + item.repositoryId() + ":" + execution.pullRequest().number() + ":" + execution.head();
+    }
+
+    WorkItemTransitions.Outcome handOver(Connection c, List<EventEnvelope> history, WorkReviewCheckRepair repair,
+                                         WorkReviewCheckRepair.Place place) throws SQLException, IOException {
+        WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
+        if (repair.base() == null && !repair.evidence().targets().isEmpty())
+            record(c, item, repair.evidence().targets());
+        WorkItemEvent next = WorkReviewFixLifecycle.handed(item, repair.reasonAt(place), item.progress().execution());
+        store.appendDecision(c, history, next, "review-fix-evidence:" + item.progress().attemptId());
+        return new WorkItemTransitions.Outcome(200, next.reason(), next);
     }
 
     void record(Connection c, WorkItemEvent item, List<WorkReviewFixPrompt.Target> targets) throws SQLException, IOException {

@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.UUID;
 
 /** The review fix rounds of a work item (artyomsv/code-spire#623), as the item's journey shows them. */
 @Path("/api/work-items/{id}/review-fixes")
@@ -100,12 +101,12 @@ public class WorkReviewFixResource {
         List<WorkItemEvent> facts = WorkItemTransitions.facts(events);
         WorkItemEvent item = facts.getLast();
         boolean inProgress = WorkReviewFixLifecycle.inProgress(facts);
-        var pending = inProgress && waitingForReview(item) && WorkReviewFixPush.holdsItsPush(facts)
+        UUID pending = inProgress && waitingForReview(item) && WorkReviewFixPush.holdsItsPush(facts)
                 ? WorkReviewFixLifecycle.request(facts).progress().attemptId() : null;
         List<Round> rounds = new ArrayList<>();
         for (WorkReviewFixRows.Batch batch : rows.list(id, item.generation())) {
             Span span = spanOf(facts, item.generation(), batch);
-            var outstanding = outstanding(batch);
+            List<Outstanding> outstanding = outstanding(batch);
             String waiting = batch.id().equals(pending) && !batch.superseded() && "fixing".equals(batch.state())
                     && !outstanding.isEmpty() ? item.progress().execution().head() : null;
             rounds.add(new Round(batch.id().toString(), batch.round(), batch.pullRequest(), batch.reviewedHead(), batch.fixedHead(),

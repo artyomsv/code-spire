@@ -97,13 +97,7 @@ public class WorkReviewFixes {
         if (repair.cause() == WorkReviewCheckRepair.Cause.CONFLICT_WAIT) WorkReviewFixPush.conflicted(c, facts, repair.reviewId());
         else WorkReviewFixPush.ciFailed(c, facts, repair.reviewId());
         CheckLogNotices.record(c, item, repair.evidence().logs());
-        if (!repair.startsAt(place)) {
-            if (repair.base() == null && !repair.evidence().targets().isEmpty())
-                handoffs.record(c, item, repair.evidence().targets());
-            WorkItemEvent next = WorkReviewFixLifecycle.handed(item, repair.reasonAt(place), item.progress().execution());
-            store.appendDecision(c, history, next, "review-fix-evidence:" + item.progress().attemptId());
-            return new WorkItemTransitions.Outcome(200, next.reason(), next);
-        }
+        if (!repair.startsAt(place)) return handoffs.handOver(c, history, repair, place);
         List<WorkReviewFixPrompt.Target> targets = new ArrayList<>(repair.checksLocated() ? repair.evidence().targets() : List.of());
         if (repair.base() != null) targets.add(WorkReviewFixPrompt.conflict(targets.size() + 1, repair.base().branch()));
         return start(c, history, new Batch(repair.reviewId(), List.copyOf(targets), repair.sameModel(),
