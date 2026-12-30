@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.command.RunCommand.ExecuteWorkDraftRun;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import java.util.List;
@@ -19,7 +20,7 @@ class WorkDraftRetryCancellationIT extends WorkDraftRetryFixture {
         String id = started("spec-approve", 155);
         saga.on(failure(dispatched().runId()));
         time = time.plusSeconds(60);
-        var stale = retries.due(100).stream().filter(row -> id.equals(row.id())).findFirst().orElseThrow();
+        WorkDraftRetries.Due stale = retries.due(100).stream().filter(row -> id.equals(row.id())).findFirst().orElseThrow();
         switch (change) {
             case "stop" -> assertEquals(200, control.stopLand(new WorkItemControl.LandRequest(id, store.history(id).size(),
                     "TEST-admin", "TEST-stop")).status());
@@ -45,7 +46,7 @@ class WorkDraftRetryCancellationIT extends WorkDraftRetryFixture {
         if ("regenerate".equals(change)) {
             assertState(store.load(id), "spec", "awaiting_input", "specification_to_write");
             draftSweep.sweep();
-            var fresh = dispatched();
+            ExecuteWorkDraftRun fresh = dispatched();
             assertEquals(stale.generation() + 1, fresh.draft().generation());
             assertEquals(0, count("SELECT count(*) FROM work_prepare_effect WHERE work_item_id=? AND transient_of IS NOT NULL", id));
         }
@@ -56,12 +57,12 @@ class WorkDraftRetryCancellationIT extends WorkDraftRetryFixture {
         String id = started("spec-approve", 161);
         saga.on(failure(dispatched().runId()));
         time = time.plusSeconds(60);
-        var due = retries.due(100).stream().filter(row -> id.equals(row.id())).findFirst().orElseThrow();
+        WorkDraftRetries.Due due = retries.due(100).stream().filter(row -> id.equals(row.id())).findFirst().orElseThrow();
         control.suspend(id, "tracker", "TEST-suspend-" + UUID.randomUUID(), "900123", null);
-        var preview = previews.preview(id);
-        var request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.START_OVER,
+        WorkResumePreview.Preview preview = previews.preview(id);
+        WorkItemControl.ResumeRequest request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.START_OVER,
                 preview.revision(), preview.binding(), "TEST-restart");
-        var outcome = control.resume(id, "TEST-admin", request);
+        WorkItemTransitions.Outcome outcome = control.resume(id, "TEST-admin", request);
         assertEquals(409, outcome.status());
         assertEquals("resume_choice_not_supported", outcome.reason());
         retries.start(due);

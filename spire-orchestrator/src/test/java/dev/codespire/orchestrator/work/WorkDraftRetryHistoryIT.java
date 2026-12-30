@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.command.RunCommand.ExecuteWorkDraftRun;
 import dev.codespire.contract.event.RunResult.RunFailed;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
@@ -16,12 +17,12 @@ class WorkDraftRetryHistoryIT extends WorkDraftRetryFixture {
     @Test
     void onlyAValidScheduleCountsAsPreparingInTheListAndDetail() throws Exception {
         String id = started("spec-approve", 163);
-        var command = dispatched();
+        ExecuteWorkDraftRun command = dispatched();
         saga.on(failure(command.runId()));
-        var params = new WorkItemListParams();
+        WorkItemListParams params = new WorkItemListParams();
         params.repo = repository.toString();
         params.status = "preparing";
-        var row = resource.list(params).items().stream().filter(item -> id.equals(item.id())).findFirst().orElseThrow();
+        WorkItemResource.View row = resource.list(params).items().stream().filter(item -> id.equals(item.id())).findFirst().orElseThrow();
         assertTrue(row.preparing());
         assertNull(row.draftRetries());
         assertNull(resource.get(id).automaticRetry());
@@ -42,14 +43,14 @@ class WorkDraftRetryHistoryIT extends WorkDraftRetryFixture {
     @Test
     void legacyFailuresKeepTheirOutcomeAndDispatchChangesNotifyThePage() throws Exception {
         String id = started("spec-approve", 162);
-        var command = dispatched();
+        ExecuteWorkDraftRun command = dispatched();
         saga.on(new RunFailed(command.runId(), "CREDENTIAL_REJECTED", "TEST", false, Map.of("INPUT", 10L), List.of()));
-        var terminal = shown(id, "spec");
+        WorkDraftHistory.Phase terminal = shown(id, "spec");
         assertEquals(0, terminal.used());
         assertNull(terminal.earliestStart());
         assertEquals("CREDENTIAL_REJECTED", terminal.attempts().getFirst().cause());
         executeWith("UPDATE work_prepare_effect SET failure_cause=NULL,failure_transient=NULL WHERE run_id=?", command.runId());
-        var legacy = shown(id, "spec").attempts().getFirst();
+        WorkDraftHistory.Attempt legacy = shown(id, "spec").attempts().getFirst();
         assertNull(legacy.cause());
         assertEquals("failed", legacy.outcome());
         try (NoticeTap tap = NoticeTap.listen()) {
@@ -62,7 +63,7 @@ class WorkDraftRetryHistoryIT extends WorkDraftRetryFixture {
     @Test
     void aHistoricalFailureWithNoScheduleStaysParked() throws Exception {
         String id = started("spec-approve", 158);
-        var command = dispatched();
+        ExecuteWorkDraftRun command = dispatched();
         saga.on(new RunFailed(command.runId(), "CREDENTIAL_REJECTED", "TEST", false, Map.of("INPUT", 10L), List.of()));
         executeWith("UPDATE work_prepare_effect SET failure_transient=true,failure_cause='IMAGE_UNAVAILABLE' WHERE run_id=?",
                 command.runId());
