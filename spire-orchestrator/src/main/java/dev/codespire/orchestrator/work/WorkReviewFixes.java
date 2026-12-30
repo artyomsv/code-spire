@@ -44,6 +44,7 @@ public class WorkReviewFixes {
     @Inject WorkItemStore store;
     @Inject WorkClock clock;
     @Inject WorkReviewFixRows rows;
+    @Inject WorkCheckHandoffs handoffs;
     @Inject WorkReviewRecheck recheck;
     @Inject ReviewFixFindings findings;
     @Inject WorkReviewFixModel models;
@@ -97,6 +98,8 @@ public class WorkReviewFixes {
         else WorkReviewFixPush.ciFailed(c, facts, repair.reviewId());
         CheckLogNotices.record(c, item, repair.evidence().logs());
         if (!repair.startsAt(place)) {
+            if (repair.base() == null && !repair.evidence().targets().isEmpty())
+                handoffs.record(c, item, repair.evidence().targets());
             WorkItemEvent next = WorkReviewFixLifecycle.handed(item, repair.reasonAt(place), item.progress().execution());
             store.appendDecision(c, history, next, "review-fix-evidence:" + item.progress().attemptId());
             return new WorkItemTransitions.Outcome(200, next.reason(), next);
@@ -125,6 +128,8 @@ public class WorkReviewFixes {
 
     /** Only a repair of the same checks asks {@code replace}: it protects against a second build for them, not for a conflict. */
     private WorkReviewCheckRepair.Place place(Connection c, List<EventEnvelope> history, WorkReviewCheckRepair repair) throws SQLException {
+        // An infrastructure failure alone must never release or replace a held build.
+        if (repair.externalOnly()) return WorkReviewCheckRepair.Place.HELD;
         if (repair.base() == null && !recheck.replace(c, history, repair)) return WorkReviewCheckRepair.Place.HELD;
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
         String head = item.progress().execution().head();

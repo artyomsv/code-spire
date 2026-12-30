@@ -10,3 +10,5 @@ headline: Automatic review reruns failed checks at most once per pull request he
   the review without spending a repair. Only remaining failures are considered for repair.
 - Repairs distinguish code failures from confirmed dependency download failures, runner
   disconnects and job time limits. An infrastructure failure alone spends no repair.
+- When only confirmed infrastructure failures remain, review waits for a person without
+  starting a repair or pushing a commit. This also applies when a failing test recovers.

@@ -13,7 +13,7 @@ final class WorkReviewRecheckHistory {
     private static final Set<String> KEEPS_HAND_OFF = Set.of("POLICY_OBSERVED", "POLICY_CLAMPED", "LIMITS_RAISED");
 
     /** The hand-offs of failed checks that started no batch. */
-    private static final Set<String> WITHOUT_BATCH = Set.of("review_fix_checks_insufficient", "review_fix_checks_unlocated",
+    private static final Set<String> WITHOUT_BATCH = Set.of("review_fix_checks_insufficient", "review_fix_checks_unlocated", "review_fix_checks_external",
             "review_fix_checks_rerun_refused", "review_fix_checks_not_restarted");
 
     private WorkReviewRecheckHistory() {}

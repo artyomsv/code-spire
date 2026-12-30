@@ -27,24 +27,29 @@ abstract class WorkCheckRerunFixture extends WorkReviewChecksFixture {
     /** One failed job of a run in {@code status}, whose log ends as a failed download does. */
     String failedDownload(String status, String log) throws Exception {
         String id = delivered(61);
+        failedDownloadOn(id, status, log);
+        return id;
+    }
+
+    void failedDownloadOn(String id, String status, String log) throws Exception {
+        String head = store.load(id).progress().execution().head();
         skipped(id, ChecksWaitStatus.CHECKS_FAILED);
-        gateReads(HEAD);
+        gateReads(head);
         String repo = "/repos/" + scope;
-        checkRuns(HEAD, """
+        checkRuns(head, """
                 {"id":11,"name":"TEST-types","status":"completed","conclusion":"failure","app":{"slug":"github-actions"},
                  "details_url":"https://example.invalid/actions/runs/1/job/11"}""");
-        forge.stubFor(get(urlPathEqualTo(repo + "/commits/" + HEAD + "/status")).willReturn(okJson("{\"statuses\":[]}")));
+        forge.stubFor(get(urlPathEqualTo(repo + "/commits/" + head + "/status")).willReturn(okJson("{\"statuses\":[]}")));
         forge.stubFor(get(urlEqualTo(repo + "/actions/jobs/11/logs")).willReturn(ok(log)));
         forge.stubFor(get(urlEqualTo(repo + "/actions/jobs/11")).willReturn(okJson("""
                 {"id":11,"run_id":1,"run_attempt":1,"head_sha":"%s","status":"completed","conclusion":"failure"}
-                """.formatted(HEAD))));
+                """.formatted(head))));
         forge.stubFor(get(urlEqualTo(repo + "/actions/runs/1")).willReturn(okJson("""
                 {"id":1,"run_attempt":1,"status":"%s","conclusion":"failure"}
                 """.formatted(status))));
         forge.stubFor(get(urlEqualTo(repo + "/actions/runs/1/jobs?filter=latest&per_page=100")).willReturn(okJson("""
                 {"total_count":1,"jobs":[{"id":11,"conclusion":"failure"}]}""")));
         forge.stubFor(post(urlEqualTo(again())).willReturn(aResponse().withStatus(201).withBody("{}")));
-        return id;
     }
 
     String failedDownload() throws Exception { return failedDownload("completed", "exit code 1"); }
@@ -66,7 +71,11 @@ abstract class WorkCheckRerunFixture extends WorkReviewChecksFixture {
     }
 
     String rerunningPair() throws Exception {
-        String id = failedDownload("completed", "src/Main.ts:7 error TS9999: wrong type");
+        return rerunningPair("src/Main.ts:7 error TS9999: wrong type");
+    }
+
+    String rerunningPair(String firstLog) throws Exception {
+        String id = failedDownload("completed", firstLog);
         String actions = "/repos/" + scope + "/actions/";
         checkRuns(HEAD, """
                 {"id":11,"name":"TEST-types","status":"completed","conclusion":"failure","app":{"slug":"github-actions"},

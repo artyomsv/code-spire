@@ -884,7 +884,7 @@ milestones, decided in `WorkReviewFixLifecycle` and appended under `WorkItemTran
 | Milestone | Item after it | When |
 |---|---|---|
 | `REVIEW_FIX_REQUESTED` | `build / awaiting_input / review_fix_requested`; `progress.attemptId` is the batch id | a blocking review or a checks-failed skip of the delivered head, Review `auto`, no batch that uses up this head (below), and no item limit reached; or an automatic try (below). The execution and its pull request are kept; a land fix in progress ends |
-| `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_already_made`, `review_fix_checks_insufficient` (a failed check could not be read), `review_fix_checks_unlocated` (every failed check was read and none names a place), `review_fix_checks_rerun_refused` (the forge refused at least one rerun), `review_fix_checks_not_restarted` (the checks pass now, and no review started), `review_fix_checks_left`, `review_fix_checks_unreported` (a check repair ended without its step summary, or its deviations were not read whole), `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations for a blocking target; nothing is verified or pushed. A left target that does not block is only recorded, and the build goes on), `review_fix_run_failed`, `review_fix_forge_refused`, `review_fix_publication_failed`, `review_fix_stopped`, `review_fix_item_limit_reached`, `review_fix_manual_fix_pushed` (a person's `/fix` pushed while the batch waited for it), `review_fix_head_moved` (a live check after an external bot push confirmed a different pull request head during review) |
+| `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_already_made`, `review_fix_checks_insufficient` (a failed check could not be read), `review_fix_checks_external` (only confirmed infrastructure failures remain), `review_fix_checks_unlocated` (no place to repair and at least one unknown cause), `review_fix_checks_rerun_refused` (the forge refused at least one rerun), `review_fix_checks_not_restarted` (the checks pass now, and no review started), `review_fix_checks_left`, `review_fix_checks_unreported` (a check repair ended without its step summary, or its deviations were not read whole), `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations for a blocking target; nothing is verified or pushed. A left target that does not block is only recorded, and the build goes on), `review_fix_run_failed`, `review_fix_forge_refused`, `review_fix_publication_failed`, `review_fix_stopped`, `review_fix_item_limit_reached`, `review_fix_manual_fix_pushed` (a person's `/fix` pushed while the batch waited for it), `review_fix_head_moved` (a live check after an external bot push confirmed a different pull request head during review) |
 | `REVIEW_FIX_STOPPED` | `stopped / review_fix_stopped_by_operator` | an operator's Stop (`POST …/stop-land`) on an item a batch handed over, or one a person took over while a batch ran. The pull request stays open |
 
 A batch is in progress from its request until the review phase completes, a land gate opens, or one of
@@ -1153,9 +1153,17 @@ build command. The instructions and `LEFT T<n>:` reporting format are outside. R
 provider exceptions stay out of events, notes, logs and hand-off reasons.
 
 **Blocked check repairs.** After validating a checks-failed skip, the locked decision closes
-the matching failed push before handing over or starting a new batch. Insufficient evidence
-produces `REVIEW_FIX_HANDED` with `review_fix_checks_insufficient`, or `review_fix_checks_unlocated` for `UNLOCATED`, and no batch. Recheck can
-read fresh evidence. With targets, the same cumulative limits apply as for findings. The
+the matching failed push before handing over or starting a new batch. On a non-conflicting head,
+a complete, settled read with no located work and a nonempty set of exclusively external targets
+hands the item to a person at `review / awaiting_input` with `review_fix_checks_external`. This includes
+a recovered test beside a continuing download failure. The reason describes the current evidence.
+The factory does not infer the earlier cause from a rerun request. Unknown causes without a location
+keep `review_fix_checks_unlocated`. Incomplete evidence keeps `review_fix_checks_insufficient`.
+
+The hand-off records available check numbers, safe names and causes encrypted with the review attempt.
+It creates no batch, incurs no repair charge and leaves any unpublished build held. Recheck reads fresh
+evidence under the same per-head rerun limit. Only a new head gets another allowance on this pull request.
+For a repair with located work, the same cumulative limits apply as for findings. The
 handed round names the exhausted policy limit in `note`. Recheck preserves the limit
 hand-off in history. Neither outcome dispatches a run or charges the skipped review.
 
@@ -1218,7 +1226,7 @@ actionable checks can start a replacement. The facts may be unchanged. Under loc
 the attempt, skipped round, head, scope, policy and publication evidence again. It supersedes the old
 round in the transaction that starts the new one. The item keeps both rounds, the original reason
 and LEFT numbers, and the cumulative usage. Duplicate commands and sweeps cannot buy another run.
-If diagnostics are insufficient or unlocated and no batch starts, a fresh explicit Recheck can
+If diagnostics are insufficient, unlocated or exclusively external and no batch starts, a fresh explicit Recheck can
 try again subject to the same proof and limits. Other check repair hand-offs with a batch remain ineligible for this retry.
 This proof guards a second build for the same checks. When the pull request conflicts with a base commit that no round merged into
 this head, the rule per base commit (above) decides instead, and the Recheck repairs the conflict together with the failed checks that are located. A
@@ -1238,7 +1246,7 @@ A new conflict is asked first. Which change may continue an item depends on its 
 
 | Hand-off | Goes on by itself for |
 |---|---|
-| `review_fix_checks_left`, `_checks_unreported`, `_checks_insufficient`, `_checks_unlocated`, `_checks_rerun_refused`, `_checks_not_restarted`, `_conflict_left`, `_merge_missing`, `_already_made`, `_conflict_already_tried` | a new conflict; a passed review |
+| `review_fix_checks_left`, `_checks_unreported`, `_checks_insufficient`, `_checks_unlocated`, `_checks_external`, `_checks_rerun_refused`, `_checks_not_restarted`, `_conflict_left`, `_merge_missing`, `_already_made`, `_conflict_already_tried` | a new conflict; a passed review |
 | `review_fix_run_failed`, `review_fix_conflict_run_failed`; `review_fix_stopped` with the note `publication_failed` | the same, unless a person cancelled the run |
 | `review_fix_findings_left` | a passed review only: a merge does not answer the finding |
 | `review / active / review_blockers_open` with Review `auto` (not a hand-off) | a new conflict |

@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @TestSecurity(user = "TEST-review-fix-admin", roles = "spire-admin")
 class WorkReviewCheckHandoffIT extends WorkReviewFixFixture {
     @Inject WorkItemRunBridge bridge;
+    @Inject WorkCheckHandoffs handoffs;
 
     private static final WorkReviewChecks.Evidence READY = new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.READY,
             List.of(new WorkReviewFixPrompt.Target(1, "check:1", "BLOCKER", "TEST-job", "TEST-private-error", null, true)));
@@ -29,6 +30,24 @@ class WorkReviewCheckHandoffIT extends WorkReviewFixFixture {
             return fixes.checks(c, history, new WorkReviewCheckRepair(reviewId, evidence, false, null,
                     WorkReviewCheckRepair.Cause.CHECKS_FAILED));
         });
+    }
+
+    @Test void anUnknownCheckPreventsAnExternalOnlyDecisionAndKeepsTheLogNotice() throws Exception {
+        String id = delivered(61);
+        var external = new WorkReviewFixPrompt.Target(1, "check:1", "BLOCKER", CheckDiagnostics.UNNAMED,
+                "TEST-private", null, true, CheckCause.RUNNER_LOST);
+        var unknown = new WorkReviewFixPrompt.Target(2, "check:2", "BLOCKER", "TEST-other", "TEST-private", null, true);
+        CheckLogNotice logs = new CheckLogNotice(HEAD, 256, 2, 1, null);
+        decide(id, new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.UNLOCATED, List.of(external, unknown), logs));
+        handedAtReview(id, "review_fix_checks_unlocated", HEAD);
+        assertEquals(logs, fixResource.get(id).logNotice());
+        assertEquals(List.of(new WorkCheckHandoffs.Check(1, "Check 1", CheckCause.RUNNER_LOST),
+                new WorkCheckHandoffs.Check(2, "TEST-other", CheckCause.UNKNOWN)), handoffs.find(store.load(id)));
+        assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+        decide(id, new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.INSUFFICIENT, List.of(external)));
+        handedAtReview(id, "review_fix_checks_insufficient", HEAD);
+        assertEquals(logs, fixResource.get(id).logNotice());
+        assertTrue(fixResource.get(id).rounds().isEmpty());
     }
 
     @Test void checksThatNameNoPlaceAreToldApartFromChecksThatCannotBeRead() throws Exception {

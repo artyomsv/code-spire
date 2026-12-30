@@ -86,6 +86,11 @@ targets when a verified summary repeats both failures. Check the runner disconne
 against real logs. Confirm that an unreadable log or a missing plugin version alone stays unknown, and that
 a conflicting test location wins. Check events and service logs for accidental disclosure of CI output.
 
+For V207, reproduce an external-only failure and a service test that recovers while a dependency
+download still times out. Confirm both items wait for input with encrypted check details, no new
+batch or push and unchanged repair usage. Repeat the sweep, pull request watch and Recheck on the
+same SHA. Push a new commit and confirm one fresh rerun and another hand-off if only CI fails.
+
 ## Large reviews and refused posts (2026-12-28)
 
 **Version 0.9.1** was partly live-proven (artyomsv/code-spire#721). On 2026-12-29 a deployment on 0.9.1 posted a review with 114 findings on GitHub

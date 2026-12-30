@@ -6214,3 +6214,10 @@ Automatic review now keeps a cause with each numbered check in the encrypted bat
 recognize a dependency transfer failure, a disconnected runner or a job time limit. Only located code
 work starts a checks repair. Confirmed external evidence can establish a summary dependency directly.
 A reported outstanding check still blocks publication.
+
+## Hand infrastructure failures to a person (2026-12-30)
+
+Automatic review now distinguishes confirmed infrastructure failures from checks whose cause is
+unknown. V207 stores safe check identities and causes encrypted with the hand-off attempt, even
+when a recovered test leaves no work to repair. The previous push keeps its failed CI outcome.
+Recheck preserves the rerun limit and the hold on an unpublished build.

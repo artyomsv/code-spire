@@ -136,6 +136,7 @@ describe('every land reason (M4 land)', () => {
     const contract = [...(declaration?.[1] ?? '').matchAll(/"([a-z_]+)"/g)].map(match => match[1]);
     expect(contract.length).toBeGreaterThan(0);
     expect(workReason('review_fix_checks_insufficient')).toContain('could not read');
+    expect(workReason('review_fix_checks_external')).toContain('Only CI infrastructure failures remain');
     expect(workReason('review_fix_checks_unlocated')).toContain('Access is not the problem');
     expect(workReason('review_fix_checks_rerun_refused')).toContain('Actions: Read and write');
     expect(workReason('review_fix_checks_not_restarted')).toContain('Automatic restart');
