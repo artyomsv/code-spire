@@ -71,7 +71,7 @@ final class WorkClosureSafety {
                     if (!Set.of("succeeded", "failed", "cancelled", "push_gate_refused", "delivered_nothing",
                             "delivered_unfinished", "awaiting_delivery").contains(status)
                             || "DISPATCH_UNCERTAIN".equals(rows.getString("failure_cause"))) return false;
-                    // Earlier plan checkpoints can remain parked indefinitely after the worker was held.
+                    // A ready checkpoint waits for a decision. Earlier checkpoints can already be held.
                     if ("awaiting_delivery".equals(status) && !rows.getBoolean("parked")
                             && !WorkRunHoldOutbox.isHeld(c, rows.getString("run_id")))
                         return false;
@@ -88,7 +88,8 @@ final class WorkClosureSafety {
     private static final String SETTLED = """
                 WITH target AS (SELECT CAST(? AS text) AS id, CAST(? AS bigint) AS generation),
                 builds AS (
-                    SELECT b.attempt_id,b.run_id,b.state,b.result_processed,b.ready_processed
+                    SELECT b.attempt_id,b.run_id,b.state,b.result_processed,
+                           b.ready_processed AND b.result_payload IS NULL AND b.preparation_binding IS NOT NULL AS parked
                     FROM work_run_effect b JOIN target t ON b.work_item_id=t.id AND b.generation=t.generation FOR SHARE OF b),
                 drafts AS (
                     SELECT p.attempt_id,p.state FROM work_prepare_effect p
@@ -104,7 +105,7 @@ final class WorkClosureSafety {
                     JOIN target t ON l.work_item_id=t.id AND l.generation=t.generation FOR SHARE OF l)
                 SELECT 1 FROM target t WHERE
                   NOT EXISTS (SELECT FROM builds b WHERE NOT (b.state='refused' OR b.state='sent'
-                    AND (b.result_processed OR b.ready_processed)))
+                    AND (b.result_processed OR b.parked)))
                   AND NOT EXISTS (SELECT FROM drafts WHERE state NOT IN ('done','refused'))
                   AND NOT EXISTS (SELECT FROM checks WHERE state NOT IN ('applied','refused'))
                   AND NOT EXISTS (SELECT FROM deliveries WHERE state NOT IN ('delivered','refused')

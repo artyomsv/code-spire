@@ -147,8 +147,7 @@ class WorkTicketClosureLandIT extends WorkLandFixture {
         String id = approved();
         var item = store.load(id);
         execute("UPDATE work_land_effect SET state='fixing' WHERE work_item_id=?", id);
-        append(id, WorkItemLifecycle.state(item, "awaiting_input", "land_fix_requested",
-                "LAND_FIX_REQUESTED", null, item.progress().finish(0, 0, 0)));
+        append(id, WorkItemLifecycle.landFixRequested(item, "land_checks_failed"));
         proposal("closed", false);
         assertTrue(externalClose(id));
         assertEquals("closed", effect(id, "state"));

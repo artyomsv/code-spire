@@ -31,10 +31,10 @@ class WorkTicketClosure {
     @Inject WorkSourceRegistry sources;
     @Inject MachineAccounts accounts;
     @Inject WorkScanWaits waits;
-
-    enum Origin { DIRECT, SCAN }
     @Inject ProviderClients clients;
     @Inject WorkItemTransitions transitions;
+
+    enum Origin { DIRECT, SCAN }
 
     record Binding(WorkSourceRegistry.Source source, long policyRevision, WorkIssueRef issue,
                    String id, long revision, long generation, boolean preparing, UUID recheck, UUID lastOpen) {}
@@ -116,13 +116,13 @@ class WorkTicketClosure {
                 ps.setString(2, seen.id());
                 ps.setLong(3, seen.generation());
                 ps.setObject(4, seen.source().id());
-                if (ps.executeUpdate() != 0 && seen.recheck() != null) forget(seen);
+                if (ps.executeUpdate() != 0 && seen.recheck() != null) forget(c, seen);
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         });
     }
 
-    private void forget(Binding seen) {
-        try (Connection c = dataSource.getConnection(); var ps = c.prepareStatement("""
+    private static void forget(Connection c, Binding seen) throws SQLException {
+        try (var ps = c.prepareStatement("""
                 DELETE FROM work_closure_recheck WHERE source_id=? AND work_item_id=? AND generation=? AND token=?
                 """)) {
             ps.setObject(1, seen.source().id());
@@ -130,7 +130,7 @@ class WorkTicketClosure {
             ps.setLong(3, seen.generation());
             ps.setObject(4, seen.recheck());
             ps.executeUpdate();
-        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+        }
     }
 
     private boolean complete(Binding seen, WorkTicket ticket, Origin origin) {

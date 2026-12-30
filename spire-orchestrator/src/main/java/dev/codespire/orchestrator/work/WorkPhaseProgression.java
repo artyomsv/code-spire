@@ -205,7 +205,7 @@ class WorkPhaseProgression {
         if(stepped!=null){store.appendDecision(c,history,stepped,"step-completed:"+result.attemptId());history=store.history(id);next=stepped;
             if(WorkStepLifecycle.NO_CHANGE.equals(stepped.reason()))return new Outcome(200,stepped.reason(),stepped);}
         else next=next.decision(next.policyRevision(),next.authority(),next.policy(),nextPhase(item.phase()),next.workflowStatus(),next.reason(),next.milestone(),next.gate(),next.progress());
-        return enter(c, new Step(history, next, step.command(), step.unchanged()), entryMode(history));
+        return enter(c, new Step(history, next, step.command(), step.unchanged()), stepped == null ? entered : entryMode(history));
     }
 
     private Outcome failedRepair(Connection c, Step step, WorkProgress progress) throws SQLException, IOException {
