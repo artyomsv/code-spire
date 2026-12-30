@@ -25,7 +25,7 @@ dependencies {
     implementation(project(":spire-secrets"))
     // A finished build in the build store is encrypted here, before it leaves the container.
     implementation(project(":spire-encryption"))
-    implementation("com.fasterxml.jackson.core:jackson-databind:2.23.0")
+    implementation("com.fasterxml.jackson.core:jackson-databind:2.23.1")
     // JGit logs through SLF4J 1.7. With no binding it prints a three-line warning to stderr at
     // every start, which the worker's log stream then carries for every run. The publisher's
     // reporting channel is its stdout JSON lines by design (ADR-039); a logger adds nothing.
