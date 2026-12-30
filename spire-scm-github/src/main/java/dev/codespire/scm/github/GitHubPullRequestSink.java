@@ -9,6 +9,7 @@ import dev.codespire.contract.scm.RepoRef;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -87,6 +88,28 @@ public class GitHubPullRequestSink implements PullRequestSink, PullRequestCloser
         } catch (GitHubApiException e) {
             return recover(repo, request, e);
         }
+    }
+
+    @Override
+    public Map<Long, String> closedProposals(RepoRef repo, List<Long> numbers) {
+        if (numbers.isEmpty() || numbers.size() > MAX_PROPOSALS_PER_READ) return Map.of();
+        var query = new StringBuilder("query($owner:String!,$name:String!){repository(owner:$owner,name:$name){");
+        for (long number : numbers) {
+            query.append("p").append(number).append(":pullRequest(number:").append(number)
+                    .append("){number url state merged} ");
+        }
+        JsonNode rows = client.postGraphQl(query.append("}}").toString(),
+                Map.of("owner", repo.workspace(), "name", repo.slug())).path("repository");
+        Map<Long, String> closed = new HashMap<>();
+        for (long number : numbers) {
+            JsonNode row = rows.path("p" + number);
+            if (!row.path("number").isIntegralNumber() || row.path("number").longValue() != number
+                    || !"CLOSED".equals(row.path("state").textValue())
+                    || !row.path("merged").isBoolean() || row.path("merged").booleanValue()
+                    || !row.path("url").isTextual()) return Map.of();
+            closed.put(number, row.path("url").textValue());
+        }
+        return closed;
     }
 
     @Override

@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.event.WorkItemIds;
 import dev.codespire.worksource.WorkIssueLocation;
 import dev.codespire.worksource.WorkIssueRef;
 import io.quarkus.narayana.jta.QuarkusTransaction;
@@ -10,9 +11,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.jboss.logging.Logger;
@@ -27,12 +26,16 @@ class WorkScanBatch {
     @Inject DataSource dataSource;
     @Inject WorkSourceRegistry sources;
     @Inject WorkPolicyRegistry policies;
+    @Inject WorkItemTitles titles;
 
-    /** A ticket to read, and whether it is here only for its stopped item. */
-    record Staged(WorkIssueLocation issue, boolean stopped) {}
+    enum Purpose { LISTED, RECOVERY, CLOSURE }
 
-    /** A staged ticket. {@code stopped}: no list named it; it is here because a failed read stopped its item. */
-    record Candidate(UUID batch, int position, WorkIssueLocation issue, boolean stopped) {}
+    /** Only unlisted tickets outside recovery can skip the label audit. */
+    record Candidate(UUID batch, int position, WorkIssueLocation issue, Purpose purpose, UUID recheck) {
+        boolean stopped() { return purpose == Purpose.RECOVERY; }
+        boolean closureOnly() { return purpose == Purpose.CLOSURE; }
+        String deliveryId() { return "scan-" + batch + "-" + position; }
+    }
 
     Candidate next(WorkSourceRegistry.Source source) {
         try (Connection c = dataSource.getConnection()) { return next(c, source); }
@@ -40,12 +43,14 @@ class WorkScanBatch {
     }
 
     Candidate next(Connection c, WorkSourceRegistry.Source source) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT batch_id,position,issue_id,issue_key,tracker_url,stopped"
-                + " FROM work_scan_candidate WHERE source_id=? ORDER BY position LIMIT 1")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT batch_id,position,issue_id,issue_key,tracker_url,stopped,closure_only,recheck_token"
+                + " FROM work_scan_candidate WHERE source_id=? ORDER BY title_due DESC,position LIMIT 1")) {
             ps.setObject(1, source.id());
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? new Candidate(rs.getObject(1, UUID.class), rs.getInt(2),
-                        location(source, rs.getString(3), rs.getString(4), rs.getString(5)), rs.getBoolean(6)) : null;
+                        location(source, rs.getString(3), rs.getString(4), rs.getString(5)),
+                        rs.getBoolean(6) ? Purpose.RECOVERY : rs.getBoolean(7) ? Purpose.CLOSURE : Purpose.LISTED,
+                        rs.getObject(8, UUID.class)) : null;
             }
         }
     }
@@ -54,44 +59,80 @@ class WorkScanBatch {
         return new WorkIssueLocation(new WorkIssueRef(source.type(), source.origin(), source.projectId(), row[0]), row[1], URI.create(row[2]));
     }
 
-    /**
-     * Adds every item that a failed tracker read stopped. Their tickets did not change, so a list of changes does not
-     * name them, and the next good read is what moves such an item on; a full list leaves out a ticket that is closed.
-     * They come back on each pass until a read recovers them, whatever their reads answer, so they need not hold the
-     * pass's time; the request budget paces them.
-     */
-    static void addStopped(Connection c, WorkSourceRegistry.Source source, List<Staged> pending) throws SQLException {
-        Set<String> listed = new HashSet<>();
-        pending.forEach(staged -> listed.add(staged.issue().ref().issueId()));
+    record Page(UUID source, String nextCursor, List<WorkIssueLocation> listed, WorkScanPass pass) {}
+
+    /** Listed tickets take precedence on every page, including over recovery for the same identity. */
+    boolean write(Connection c, Page page) throws SQLException {
+        UUID source = page.source();
+        UUID batch = UUID.randomUUID();
+        int position = 0;
         try (PreparedStatement ps = c.prepareStatement("""
-                SELECT issue_id,issue_key,tracker_url FROM work_item
-                 WHERE source_id=? AND workflow_status='awaiting_input' AND reason=ANY(?) ORDER BY updated_at,id
+                INSERT INTO work_scan_candidate(source_id,batch_id,position,issue_id,issue_key,tracker_url)
+                SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM work_scan_seen WHERE source_id=? AND issue_id=?)
                 """)) {
-            ps.setObject(1, source.id());
-            ps.setArray(2, c.createArrayOf("text", WorkEvidence.TRANSIENT.toArray(String[]::new)));
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) if (listed.add(rs.getString(1)))
-                    pending.add(new Staged(location(source, rs.getString(1), rs.getString(2), rs.getString(3)), true));
+            for (WorkIssueLocation issue : page.listed()) {
+                ps.setObject(1, source);
+                ps.setObject(2, batch);
+                ps.setInt(3, position);
+                ps.setString(4, issue.ref().issueId());
+                ps.setString(5, issue.issueKey());
+                ps.setString(6, issue.link().toString());
+                ps.setObject(7, source);
+                ps.setString(8, issue.ref().issueId());
+                position += ps.executeUpdate();
             }
         }
+        if (page.nextCursor() == null) position += remaining(c, new Batch(page, batch), position);
+        if (position == 0) return false;
+        try (PreparedStatement ps = c.prepareStatement("UPDATE work_source SET scan_batch=?,scan_next_cursor=?,scan_requested=true WHERE id=?")) {
+            ps.setObject(1, batch);
+            ps.setString(2, page.nextCursor());
+            ps.setObject(3, source);
+            ps.executeUpdate();
+        }
+        return true;
     }
 
-    /** One page's tickets, and the cursor of the page after it. */
-    record Page(UUID sourceId, String nextCursor, List<Staged> tickets) {}
+    private record Batch(Page page, UUID id) {}
 
-    void write(Connection c, Page page) throws SQLException {
-        UUID batch = UUID.randomUUID();
-        try (PreparedStatement ps = c.prepareStatement("UPDATE work_source SET scan_batch=?,scan_next_cursor=?,scan_requested=true WHERE id=?")) {
-            ps.setObject(1, batch); ps.setString(2, page.nextCursor()); ps.setObject(3, page.sourceId()); ps.executeUpdate();
-        }
-        int position = 0;
-        for (Staged staged : page.tickets()) {
-            WorkIssueLocation issue = staged.issue();
-            try (PreparedStatement ps = c.prepareStatement("INSERT INTO work_scan_candidate(source_id,batch_id,position,issue_id,issue_key,tracker_url,stopped)"
-                    + " VALUES (?,?,?,?,?,?,?)")) {
-                ps.setObject(1, page.sourceId()); ps.setObject(2, batch); ps.setInt(3, position++); ps.setString(4, issue.ref().issueId());
-                ps.setString(5, issue.issueKey()); ps.setString(6, issue.link().toString()); ps.setBoolean(7, staged.stopped()); ps.executeUpdate();
-            }
+    private static final String BACKLOG = """
+                WITH candidates AS (
+                    SELECT id,source_id,issue_id,issue_key,tracker_url,updated_at,NULL::uuid AS token,
+                           (workflow_status='awaiting_input' AND coalesce(reason=ANY(?),false)) AS recovery
+                      FROM work_item
+                     WHERE source_id=? AND NOT left_out
+                       AND workflow_status NOT IN ('completed','retired','not_eligible')
+                       AND (? OR (workflow_status='awaiting_input' AND reason=ANY(?)))
+                    UNION ALL
+                    SELECT w.id,w.source_id,w.issue_id,w.issue_key,w.tracker_url,w.updated_at,r.token,false
+                      FROM work_closure_recheck r JOIN work_item w
+                        ON w.id=r.work_item_id AND w.source_id=r.source_id AND w.generation=r.generation
+                     WHERE r.source_id=? AND ? AND NOT w.left_out
+                       AND w.workflow_status NOT IN ('completed','retired','not_eligible','ignored')
+                ), items AS (
+                    SELECT DISTINCT ON (w.issue_id) w.* FROM candidates w
+                     WHERE NOT EXISTS (SELECT 1 FROM work_scan_seen s WHERE s.source_id=w.source_id AND s.issue_id=w.issue_id)
+                       AND NOT EXISTS (SELECT 1 FROM work_scan_candidate p WHERE p.source_id=w.source_id AND p.issue_id=w.issue_id)
+                     ORDER BY w.issue_id,recovery DESC,w.id
+                )
+                INSERT INTO work_scan_candidate(source_id,batch_id,position,issue_id,issue_key,tracker_url,stopped,closure_only,recheck_token)
+                SELECT source_id,?,? + row_number() OVER (ORDER BY recovery DESC,updated_at,id) - 1,
+                       issue_id,issue_key,tracker_url,recovery,NOT recovery,token FROM items
+                """;
+
+    /** Stage the backlog in one statement after the last list, even when every page was empty. */
+    private static int remaining(Connection c, Batch batch, int start) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(BACKLOG)) {
+            java.sql.Array reasons = c.createArrayOf("text", WorkEvidence.TRANSIENT.toArray(String[]::new));
+            ps.setArray(1, reasons);
+            ps.setObject(2, batch.page().source());
+            ps.setBoolean(3, batch.page().pass().since() == null);
+            ps.setArray(4, reasons);
+            ps.setObject(5, batch.page().source());
+            ps.setBoolean(6, batch.page().pass().since() != null);
+            ps.setObject(7, batch.id());
+            ps.setInt(8, start);
+            return ps.executeUpdate();
         }
     }
 
@@ -105,12 +146,19 @@ class WorkScanBatch {
         QuarkusTransaction.requiringNew().run(() -> {
             try (Connection c = dataSource.getConnection()) {
                 WorkSourceRegistry.Source current = sources.get(c, source.id(), true).orElseThrow();
+                if (!current.enabled() || !source.version().equals(current.version())
+                        || !source.accountId().equals(current.accountId())) return;
                 Integer failures = countFailure(c, source.id(), candidate);
                 if (failures == null) return;
                 if (!candidate.stopped() && failures < MAX_CANDIDATE_FAILURES) { moveBehind(c, source.id(), candidate); return; }
                 if (!candidate.stopped()) WorkScanPass.incomplete(c, source.id());
                 LOG.warnf("Work source %s goes on without one ticket that could not be read (%d); the next pass asks for it again",
                         source.id(), failures);
+                // A timeout is a try too. Do not immediately repeat it in the title round.
+                if (candidate.stopped() || candidate.closureOnly()) {
+                    titles.checked(c, List.of(WorkItemIds.of(source.scm(), source.forgeOrigin(),
+                            source.repository(), candidate.issue().ref())));
+                }
                 done(c, current, candidate);
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         });
@@ -128,9 +176,9 @@ class WorkScanBatch {
     /** A position is never used twice in a batch, because a receipt names it. A candidate that is alone keeps its own. */
     private static void moveBehind(Connection c, UUID source, Candidate candidate) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
-                UPDATE work_scan_candidate SET position=last.position+1
+                UPDATE work_scan_candidate SET title_due=false,position=last.position+1
                   FROM (SELECT max(position) AS position FROM work_scan_candidate WHERE source_id=? AND batch_id=?) last
-                 WHERE source_id=? AND batch_id=? AND work_scan_candidate.position=? AND last.position>?
+                 WHERE source_id=? AND batch_id=? AND work_scan_candidate.position=? AND (last.position>? OR title_due)
                 """)) {
             ps.setObject(1, source); ps.setObject(2, candidate.batch());
             ps.setObject(3, source); ps.setObject(4, candidate.batch());
@@ -144,6 +192,11 @@ class WorkScanBatch {
         try (PreparedStatement ps = c.prepareStatement("DELETE FROM work_scan_candidate WHERE source_id=? AND batch_id=? AND position=?")) {
             ps.setObject(1, source.id()); ps.setObject(2, candidate.batch()); ps.setInt(3, candidate.position());
             if (ps.executeUpdate() != 1) throw new IllegalStateException("Scan checkpoint changed");
+        }
+        try (PreparedStatement ps = c.prepareStatement("INSERT INTO work_scan_seen(source_id,issue_id) VALUES (?,?) ON CONFLICT DO NOTHING")) {
+            ps.setObject(1, source.id());
+            ps.setString(2, candidate.issue().ref().issueId());
+            ps.executeUpdate();
         }
         if (next(c, source) != null) return;
         try (PreparedStatement ps = c.prepareStatement("SELECT scan_next_cursor FROM work_source WHERE id=?")) {

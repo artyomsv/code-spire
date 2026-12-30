@@ -6,6 +6,11 @@ it('binds resume to the displayed revision and explicit readmission choice', asy
   await resumeWorkItem({ id: 'TEST-item', revision: 11 } as WorkItemSummary, true);
   expect(JSON.parse(String(vi.mocked(auth.apiFetch).mock.calls[0][1]?.body))).toEqual({ expectedRevision: 11, readmit: true });
 });
+it('explains why a closed ticket cannot be re-admitted', async () => {
+  vi.mocked(auth.apiFetch).mockResolvedValueOnce(Response.json({ reason: 'readmission_requires_open_ticket' }, { status: 409 }));
+  await expect(resumeWorkItem({ id: 'TEST-item', revision: 12 } as WorkItemSummary, true))
+    .rejects.toThrow('The tracker must confirm that the ticket is open before you can re-admit it.');
+});
 it('passes the workflow filter to the server that calculates page totals', async () => {
   await getWorkItems({ offset: 50, limit: 25, statuses: ['waiting_approval'] });
   expect(auth.apiFetch).toHaveBeenCalledWith('/api/work-items?offset=50&limit=25&status=waiting_approval');

@@ -1,7 +1,6 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
-import dev.codespire.contract.event.WorkItemIds;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkPreparation;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -42,15 +41,20 @@ class WorkScanRecovery {
      * Moves the ticket's item on when a failed read stopped it and this read answered. When it cannot, the item stays
      * stopped and the next pass reads its ticket again; only a rate limit concerns the rest of the scan.
      */
-    Tried resume(WorkSourceRegistry.Source source, WorkEvidence evidence) {
-        String id = WorkItemIds.of(source.scm(), source.forgeOrigin(), source.repository(), evidence.issue().ref());
+    Tried afterCheckpoint(WorkTicketClosure.Binding seen, WorkEvidence evidence, String deliveryId) {
+        String id = seen.id();
+        WorkSourceRegistry.Source source = seen.source();
         int sent = 0;
         try {
             List<EventEnvelope> history = store.history(id);
-            if (history.isEmpty()) return Tried.NOTHING;
+            // Only this candidate's own policy observation may have advanced the revision since the read began.
+            if (history.isEmpty() || history.size() < seen.revision() || history.stream().skip(seen.revision())
+                    .anyMatch(event -> !deliveryId.equals(event.correlationId()))) return Tried.NOTHING;
             WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
             WorkEvidence decided = evidence.orUnanswered();
             if (!isStopped(item) || decided.failure() != null && WorkEvidence.TRANSIENT.contains(decided.failure())) return Tried.NOTHING;
+            WorkPolicyRegistry.Policy policy = policies.get(source.repositoryId());
+            if (policy.revision() != seen.policyRevision() || item.generation() != seen.generation()) return Tried.NOTHING;
             WorkPreparation preparation = item.preparation();
             WorkArtifacts.Evidence texts = WorkArtifacts.Evidence.absent();
             if (decided.failure() == null) {
@@ -59,7 +63,7 @@ class WorkScanRecovery {
             }
             if ("artifacts_unavailable".equals(texts.failure())) return new Tried(sent, texts.retryAt());
             transitions.advance(id, history.size(), new WorkItemTransitions.Observation(source,
-                    policies.get(source.repositoryId()), decided, texts, preparation), false, null);
+                    policy, decided, texts, preparation), false, null);
         } catch (RuntimeException failure) {
             LOG.warnf("Work item %s stays stopped after a good read of its ticket (%s); the next pass tries again", id,
                     failure.getClass().getSimpleName());

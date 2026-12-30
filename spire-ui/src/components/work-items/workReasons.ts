@@ -176,6 +176,8 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   phase_started: 'This phase has started.',
   phase_completed: 'This phase completed.',
   phase_failed: 'This phase failed.',
+  ticket_closed_externally: 'The ticket was closed outside the factory.',
+  readmission_requires_open_ticket: 'The tracker must confirm that the ticket is open before you can re-admit it.',
   all_phases_completed: 'All workflow phases completed.',
   approval_required: 'An operator decision is required before this phase can start.',
   gate_rejected: 'An operator rejected this phase.',
