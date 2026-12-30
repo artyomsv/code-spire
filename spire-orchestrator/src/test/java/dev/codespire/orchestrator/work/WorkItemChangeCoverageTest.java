@@ -52,7 +52,7 @@ class WorkItemChangeCoverageTest {
 
     /** The title on work_item (V172) is shown and its labels (V180) are searched, so a change of either sends a notice; the times beside them are bookkeeping, until one of them shows or hides the title. */
     private static final Set<String> ITEM = Set.of("work_item", "work_item_gate", "work_run_effect", "work_land_effect",
-            "work_item_preparation_attempt", "work_tracker_outbox", "work_step_summary", "work_item_artifact", "work_review_fix",
+            "work_item_preparation_attempt", "work_prepare_effect", "work_tracker_outbox", "work_step_summary", "work_item_artifact", "work_review_fix",
             "review_status", "review_checks_wait", "review_post_pending",
             "work_check_log_notice", "work_restart_close", "factory_run", "llm_charge", "work_delivery_effect", "work_pull_request_state");
     private static final Set<String> SHARED = Set.of("repository_land_settings", "repository_agent_internet", "repository", "work_source", "work_source_actor",
@@ -181,7 +181,7 @@ class WorkItemChangeCoverageTest {
         // The uncached resume preview is a snapshot. The command and queue claim reread parked evidence.
         exempt.put("work_land_observation", "uncached resume preview rechecks pending merge observations on submit");
         exempt.put("work_phase_attempt", "attempt changes accompany a work_item event");
-        List.of("work_verify_effect", "work_prepare_effect", "run_worker", "run_worker_hold").forEach(table -> exempt.put(table, QUEUE));
+        List.of("work_verify_effect", "run_worker", "run_worker_hold").forEach(table -> exempt.put(table, QUEUE));
         exempt.put("operator_seen", "accepted staleness: only the display name beside a past decision");
         exempt.put("llm_catalog_state", "not a work-item read: the model catalog is held in memory and swapped on"
                 + " llm_catalog_changed; no work-item screen shows the row");

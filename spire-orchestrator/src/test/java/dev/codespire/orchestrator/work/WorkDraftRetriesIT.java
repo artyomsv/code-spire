@@ -71,6 +71,7 @@ class WorkDraftRetriesIT extends WorkPlanRunFixture {
             var finished = store.load(id).progress();
             assertEquals(before.finish(wall, run.cost().millicents(), 1), finished);
             assertFalse(finished.reserved());
+            assertEquals(1, count("SELECT count(*) FROM work_item WHERE id=? AND NOT slot_reserved", id));
             assertEquals(1, count("SELECT count(*) FROM work_phase_attempt WHERE id=? AND state='completed'", attempt));
             if (ordinal == 3) break;
             long delay = ordinal == 1 ? 60 : 300;
@@ -195,6 +196,40 @@ class WorkDraftRetriesIT extends WorkPlanRunFixture {
         if (!"regenerate".equals(change)) draftSweep.sweep();
         assertNotEquals("draft_retry_pending", store.load(id).reason());
         assertEquals(0, count("SELECT count(*) FROM work_prepare_effect WHERE work_item_id=? AND retry_at IS NOT NULL", id));
+        assertEquals(1, count("SELECT count(*) FROM work_prepare_effect WHERE work_item_id=?", id));
+    }
+
+    @Test
+    void exhaustedWallLimitFinishesAndChargesOnlyOnce() throws Exception {
+        String id = started("spec-approve", 157);
+        var command = dispatched();
+        var failed = failure(command.runId());
+        long wall = store.load(id).policy().limits().maxWallClockSeconds();
+        assertTrue(results.store(failed));
+        var result = new WorkDraftTransitions.DraftResult(command.draft().attemptId(), command.draft().kind(), failed,
+                new WorkDraftLifecycle.RunUsage(wall, 137, 1, true),
+                new WorkDraftTransitions.Origin(HEAD, defaults.get(repository).revision(), false));
+        draftsUnderLock.apply(id, result);
+        draftsUnderLock.apply(id, result);
+        advance(3600);
+        var stopped = store.load(id);
+        assertState(stopped, "spec", "stopped", "policy_cap_reached");
+        assertEquals(wall, stopped.progress().wallSeconds());
+        assertEquals(137, stopped.progress().costMillicents());
+        assertEquals(1, stopped.progress().calls());
+        assertEquals(1, count("SELECT count(*) FROM work_item WHERE id=? AND NOT slot_reserved", id));
+    }
+
+    @Test
+    void aHistoricalFailureWithNoScheduleStaysParked() throws Exception {
+        String id = started("spec-approve", 158);
+        var command = dispatched();
+        saga.on(new RunFailed(command.runId(), "CREDENTIAL_REJECTED", "TEST", false, Map.of("INPUT", 10L), List.of()));
+        executeWith("UPDATE work_prepare_effect SET failure_transient=true,failure_cause='IMAGE_UNAVAILABLE' WHERE run_id=?",
+                command.runId());
+        results.recover();
+        advance(3600);
+        assertState(store.load(id), "spec", "awaiting_input", "draft_run_failed");
         assertEquals(1, count("SELECT count(*) FROM work_prepare_effect WHERE work_item_id=?", id));
     }
 

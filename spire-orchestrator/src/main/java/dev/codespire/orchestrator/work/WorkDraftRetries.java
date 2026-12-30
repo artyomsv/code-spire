@@ -50,7 +50,10 @@ class WorkDraftRetries {
                    AND e.kind=upper(i.phase) AND e.attempt_id=? AND i.reason='draft_retry_pending'
                 """)) {
             ps.setInt(1, ordinal);
-            ps.setTimestamp(2, Timestamp.from(now.plusSeconds(ordinal == 1 ? 60 : 300)));
+            // PostgreSQL timestamps have microsecond precision. Round up to avoid an early start.
+            Instant at = now.plusSeconds(ordinal == 1 ? 60 : 300).plusNanos(999)
+                    .truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+            ps.setTimestamp(2, Timestamp.from(at));
             ps.setString(3, item.workItemId());
             ps.setObject(4, item.progress().attemptId());
             if (ps.executeUpdate() != 1) throw new IllegalStateException("Missing failed draft attempt");
@@ -107,10 +110,10 @@ class WorkDraftRetries {
             if (now.isBefore(due.at()) || !scheduled(c, due)) return null;
             if (!matches || !due.matches(item, history.size()) || starts(c, item) + 1 != due.ordinal()
                     || !eligible(c, due, item, observed, remote)) {
-                clear(c, due.id());
                 if (WorkDraftLifecycle.RETRY_PENDING.equals(item.reason()))
                     store.appendDecision(c, history, WorkDraftLifecycle.cancelWait(item).withMilestone("DRAFT_RETRY_CANCELLED"),
                             "draft-cancel:" + due.attempt());
+                else clear(c, due.id());
                 return null;
             }
             WorkItemEvent next = transitions.enterPrepared(c, history, item, false, now,
@@ -148,8 +151,11 @@ class WorkDraftRetries {
                 || due.kind() == WorkDraftBinding.Kind.PLAN && item.draft().setupRevision() != setup) return false;
         try (PreparedStatement ps = c.prepareStatement("""
                 SELECT 1 FROM work_prepare_effect e JOIN work_phase_attempt a ON a.id=e.attempt_id
+                  JOIN work_item i ON i.id=e.work_item_id AND i.generation=e.generation AND i.revision=e.retry_revision
                  WHERE e.attempt_id=? AND e.state='done' AND e.result_processed AND e.failure_transient
                    AND a.work_item_id=e.work_item_id AND a.generation=e.generation AND upper(a.phase)=e.kind
+                   AND NOT i.left_out AND i.phase=a.phase AND i.preparation_mode='generated'
+                   AND i.workflow_status='awaiting_input' AND i.reason='draft_retry_pending'
                    AND a.state='completed' AND e.setup_revision=? AND e.provisional_digest=?
                 """)) {
             ps.setObject(1, due.attempt());
