@@ -30,16 +30,29 @@ public interface PullRequestLander {
     int MAX_FAILED_CHECKS = 20;
 
     /**
-     * One failed or not-code check. {@code annotations} are read for failed check runs only. {@code logRef} is the
-     * forge's handle on this very check's log ({@code DiffSource.fetchCheckLogTail}), so no reader has to find the check
-     * again by its name, which another app's check may share; null when it has no log to read. {@code runRef} is the
-     * handle on its annotations ({@code DiffSource.fetchCheckAnnotations}); null for a commit status, which has none.
+     * A commit status carries its bounded description in title and has no log or annotations. A run's
+     * logRef and runRef identify its own log and annotations even when names overlap. Missing handles
+     * alone never identify a status. Older evidence defaults to commitStatus=false.
      */
     record FailedCheck(String name, String conclusion, String title, String summary, List<String> annotations,
-                       String logRef, String runRef) {
-        public FailedCheck {
-            annotations = List.copyOf(annotations);
+                       String logRef, String runRef, boolean commitStatus) {
+        public FailedCheck { annotations = List.copyOf(annotations); }
+
+        public FailedCheck(String name, String conclusion, String title, String summary, List<String> annotations,
+                           String logRef, String runRef) {
+            this(name, conclusion, title, summary, annotations, logRef, runRef, false);
         }
+
+        /** Only meaningful among the failures counted in this read's scope. */
+        public boolean describedStatus() {
+            return commitStatus && title != null && !title.isBlank();
+        }
+
+        public FailedCheck asCommitStatus() {
+            return new FailedCheck(name, conclusion, title, summary, annotations, logRef, runRef, true);
+        }
+
+        @Override public String toString() { return "FailedCheck[commitStatus=" + commitStatus + "]"; }
 
         public FailedCheck(String name, String conclusion, String title, String summary, List<String> annotations) {
             this(name, conclusion, title, summary, annotations, null, null);
@@ -57,9 +70,7 @@ public interface PullRequestLander {
      * hold nothing back, and they prove nothing.
      */
     record CheckSummary(Checks state, int done, int total, List<FailedCheck> failed, int inconclusive) {
-        public CheckSummary {
-            failed = List.copyOf(failed);
-        }
+        public CheckSummary { failed = List.copyOf(failed); }
 
         /** Every check that ended without a failure succeeded. */
         public CheckSummary(Checks state, int done, int total, List<FailedCheck> failed) {
@@ -103,9 +114,7 @@ public interface PullRequestLander {
 
     /** {@code checked} is false when the repository did not report its merge settings. */
     record AllowedMethods(boolean checked, Set<MergeMethod> allowed) {
-        public AllowedMethods {
-            allowed = Set.copyOf(allowed);
-        }
+        public AllowedMethods { allowed = Set.copyOf(allowed); }
     }
 
     /** A merge of {@code pullRequest} only while its head is {@code expectedHead}, with {@code method}. */
@@ -136,9 +145,6 @@ public interface PullRequestLander {
         /** Another rule of the target branch; the forge does not say whether the pull request meets it. */
         BRANCH_RULES
     }
-
-    /** What a block names: a thread, a person, a check or a rule. {@code url} is null when there is nothing to open. */
-    record BlockItem(String name, String url) {}
 
     /** The most items a {@link Block} names; {@code have} still counts every thread. */
     int MAX_BLOCK_ITEMS = 20;
@@ -203,9 +209,7 @@ public interface PullRequestLander {
             UNSUPPORTED
         }
 
-        public OpenPullRequests {
-            numbers = Set.copyOf(numbers);
-        }
+        public OpenPullRequests { numbers = Set.copyOf(numbers); }
 
         public static OpenPullRequests complete(Set<Long> numbers) {
             return new OpenPullRequests(Answer.COMPLETE, numbers);
@@ -256,14 +260,11 @@ public interface PullRequestLander {
      * {@code pullRequest.checks()}: in its total, never in done or failed.
      */
     record ReviewChecks(LandState pullRequest, CheckScope counted, List<String> missing) {
-        public ReviewChecks {
-            missing = List.copyOf(missing);
-        }
+        public ReviewChecks { missing = List.copyOf(missing); }
     }
 
     /** What a review wait asks for: the checks of {@code head} on one pull request, in {@code scope}. */
-    record ReviewRead(RepoRef repo, long pullRequest, String head, CheckScope scope) {
-    }
+    record ReviewRead(RepoRef repo, long pullRequest, String head, CheckScope scope) {}
 
     /**
      * The pull request with the checks a review waits for. The merge fields may be null. Only the review wait reads

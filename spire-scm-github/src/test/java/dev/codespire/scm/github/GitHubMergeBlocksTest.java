@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import dev.codespire.contract.port.PullRequestLander.Block;
-import dev.codespire.contract.port.PullRequestLander.BlockItem;
+import dev.codespire.contract.port.BlockItem;
 import dev.codespire.contract.port.PullRequestLander.BlockRule;
 import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.port.PullRequestLander.CheckSummary;

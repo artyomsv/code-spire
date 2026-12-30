@@ -52,9 +52,9 @@ final class WorkReviewFixHeads {
     static boolean made(Connection c, WorkItemEvent item, String head) throws SQLException {
         if (occupied(c, item, head)) return true;
         try (PreparedStatement ps = c.prepareStatement("SELECT 1" + OF_HEAD
-                + " AND f.superseded AND f.base_tip IS NULL AND NOT " + STOPPED_AT_LIMIT + " " + """
+                + " AND f.superseded AND NOT f.repairs_conflict AND NOT " + STOPPED_AT_LIMIT + " " + """
                 AND EXISTS (SELECT 1 FROM work_review_fix n WHERE n.work_item_id=f.work_item_id AND n.generation=f.generation
-                      AND n.reviewed_head=f.reviewed_head AND n.base_tip IS NOT NULL AND n.created_at>f.created_at)""")) {
+                      AND n.reviewed_head=f.reviewed_head AND n.repairs_conflict AND n.created_at>f.created_at)""")) {
             bind(ps, item, head);
             ps.setArray(4, fixStops(c));
             try (ResultSet rs = ps.executeQuery()) { return rs.next(); }
@@ -74,12 +74,12 @@ final class WorkReviewFixHeads {
      * round for something else keeps it from its repair only while that round may still push. One that a round for another
      * base replaced still answers for its own: the base can come back.
      *
-     * @param base what the pull request conflicts with, or null without a conflict
+     * @param base the requested pin, or null for an unpinned repair
      */
     static boolean usedFor(Connection c, WorkItemEvent item, String head, WorkReviewFixRows.Base base) throws SQLException {
-        if (base == null) return made(c, item, head);
+        if (base == null || !base.conflict()) return made(c, item, head);
         try (PreparedStatement ps = c.prepareStatement("SELECT 1" + OF_HEAD
-                + " AND (COALESCE(f.base_tip,'')=? AND (NOT f.superseded OR NOT " + REPEATABLE + ") OR NOT " + SETTLED + ")")) {
+                + " AND (f.repairs_conflict AND f.base_tip=? AND (NOT f.superseded OR NOT " + REPEATABLE + ") OR NOT " + SETTLED + ")")) {
             bind(ps, item, head);
             ps.setString(4, base.tip());
             ps.setArray(5, fixStops(c));
@@ -87,15 +87,15 @@ final class WorkReviewFixHeads {
         }
     }
 
-    /** Whether a round that ran merged this base commit into the head, superseded or not. */
+    /** Whether a conflict round that ran merged this base commit into the head, superseded or not. */
     static boolean merged(Connection c, WorkItemEvent item, String head, String tip) throws SQLException {
         return mergedBases(c, item, head).contains(tip);
     }
 
-    /** The base commits that the head's rounds merged. A round that a limit stopped never ran, so it merged none. */
+    /** The base commits that the head's conflict rounds merged. A round that a limit stopped never ran, so it merged none. */
     static Set<String> mergedBases(Connection c, WorkItemEvent item, String head) throws SQLException {
         Set<String> bases = new HashSet<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT f.base_tip" + OF_HEAD + " AND f.base_tip IS NOT NULL AND NOT " + STOPPED_AT_LIMIT
+        try (PreparedStatement ps = c.prepareStatement("SELECT f.base_tip" + OF_HEAD + " AND f.repairs_conflict AND NOT " + STOPPED_AT_LIMIT
                 + " AND COALESCE(f.reason,'') NOT IN ('review_fix_item_limit_reached','review_fix_conflict_limit_reached')")) {
             bind(ps, item, head);
             ps.setArray(4, fixStops(c));
@@ -123,7 +123,7 @@ final class WorkReviewFixHeads {
                    AND reason IN ('review_fix_item_limit_reached','review_fix_conflict_limit_reached')""", item, head);
         update(c, """
                 UPDATE work_review_fix f SET superseded=true,updated_at=now()
-                 WHERE work_item_id=? AND generation=? AND reviewed_head=? AND state='handed' AND NOT superseded AND base_tip IS NOT NULL
+                 WHERE work_item_id=? AND generation=? AND reviewed_head=? AND state='handed' AND NOT superseded AND repairs_conflict
                    AND reason IN ('review_fix_conflict_run_failed','review_fix_merge_missing','review_fix_protected_paths')
                 """ + " AND " + ITEM_SETTLED, item, head);
         try (PreparedStatement ps = c.prepareStatement("""

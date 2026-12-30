@@ -5,7 +5,7 @@ package dev.codespire.orchestrator.work;
  *
  * @param evidence why the checks failed; without targets when that is not known
  * @param sameModel whether the fix shares the review's model
- * @param base what to merge when the pull request conflicts, or null
+ * @param base what to merge before fixing the head, or null
  */
 record WorkReviewCheckRepair(String reviewId, WorkReviewChecks.Evidence evidence, boolean sameModel, WorkReviewFixRows.Base base,
                              Cause cause) {
@@ -15,13 +15,17 @@ record WorkReviewCheckRepair(String reviewId, WorkReviewChecks.Evidence evidence
     /** Whether the head has room: yes; no, a Recheck may not replace its round; no, it had its round; no, one merged this base commit. */
     enum Place { FREE, HELD, MADE, TRIED }
 
+    boolean conflicts() {
+        return WorkReviewFixRows.conflicts(base);
+    }
+
     boolean checksLocated() {
         return evidence.outcome() == WorkReviewChecks.Outcome.READY && !evidence.targets().isEmpty();
     }
 
     /** Whether a batch can start: the head is free, and there is something to repair. */
     boolean startsAt(Place place) {
-        return place == Place.FREE && (base != null || checksLocated());
+        return place == Place.FREE && (conflicts() || checksLocated());
     }
 
     /** Why the item is handed over when {@link #startsAt} says no. */
