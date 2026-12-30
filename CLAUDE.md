@@ -540,10 +540,10 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   the interval and the window also govern the re-check of a skipped review. Design
   docs/superpowers/specs/2026-12-12-automatic-review-restart-design.md; docs/UNVERIFIED.md, "Automatic restart".
 
-- **Large reviews and refused posts** (artyomsv/code-spire#721, ADR-016 amended 2026-12-28; built, not live-proven). One review takes at most 50 comments
-  (`CommentLimit`, the most severe first); the others follow one by one (`SingleComments`, 4 minutes). `ReviewForm` says what a review was sent with: read it before you wait for a
-  thread or post a comment alone. A review the forge refuses for a limit ends as `ReviewFailurePhase.POST_REFUSED` and restarts by itself. Never put `post-comments` on that
-  allowlist: such a failure may have left the review on the forge. `RefusedPostUpgrade` is for one release: remove it in the next.
+- **Large reviews and refused posts** (artyomsv/code-spire#721, ADR-016 amended 2026-12-28; built, not live-proven). On GitHub one review takes at most 50 comments,
+  the most severe first, and the others follow in parts, a minute apart (V202, `PostProgress`). `CommentLimit` and `SingleComments` serve a review begun before V202. `ReviewForm` says what a review was sent with: read it before you wait for a
+  thread or post a comment alone. A review the forge refuses for a limit ends as `ReviewFailurePhase.POST_REFUSED`; it is kept and posted again (**Retry posting**), never restarted as a new round. Never put `post-comments` on that
+  allowlist: such a failure may have left the review on the forge. `RefusedPostUpgrade` does nothing any more: remove it.
 
 - **Changelog and What's new** (PR artyomsv/code-spire#570; built, not live-proven). Every pull request that changes shipped
   code adds a fragment under `changelog.d/`, checked by the CI job `changelog`. The `release-pr` workflow
