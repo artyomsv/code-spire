@@ -46,6 +46,11 @@ to `cs.dlq`, each followed by a valid record. Check that each rejection produces
 consumer diagnostic without test values or an exception, and that only the valid records appear
 in the dashboard. The database tests supply the messages directly to the consumer.
 
+In a controlled deployment, interrupt database access for several minutes with a known dead
+letter pending. Check readiness, liveness and restart counts before and after 60 seconds.
+Confirm the datasource reports the outage and the messaging checks report no failure due to
+record age. Restore access and verify one replayable entry and continued consumption.
+
 ## The order of database migrations (2026-12-28)
 
 The check in `fast tests` runs on every pull request (artyomsv/code-spire#732), and the first run of `migration-order.yml` put the

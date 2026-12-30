@@ -469,13 +469,20 @@ mp:
           id: spire-orchestrator-dlq
         value:
           deserializer: org.apache.kafka.common.serialization.StringDeserializer
-        # DLQ viewer (Step 2): persists every dead-lettered record for inspection +
-        # manual replay/discard. A storage hiccup here must never re-loop into the
-        # DLQ, so failures are ignored (never dead-letter-queue) — the consumer
-        # itself never throws (DlqConsumer).
+        # Waiting for PostgreSQL can take longer than 60 seconds. Only dlq-in disables
+        # the pending-record age check. Kafka and datasource health checks stay active.
+        # Track acknowledgements so commits cannot pass a pending record.
+        commit-strategy: throttled
+        enable:
+          auto:
+            commit: false
+        throttled:
+          unprocessed-record-max-age:
+            ms: 0
         auto:
           offset:
             reset: earliest
+        # Never route a connector failure back to cs.dlq and create a loop.
         failure-strategy: ignore
 
 # Global review mode (see ReviewPolicy). observe = register SCM-originated triggers

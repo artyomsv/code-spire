@@ -1697,6 +1697,13 @@ a NOT NULL violation (23502) with a null payload. The consumer acknowledges that
 and moves on without retrying or republishing it. A connection error or acquisition timeout
 alone cannot trigger this diagnostic. Consumer logs omit record fields and database error details.
 
+Waiting for PostgreSQL can leave a dead letter unacknowledged past SmallRye's default 60 seconds.
+Only `dlq-in` sets `throttled.unprocessed-record-max-age.ms` to zero. Age alone cannot fail
+readiness or liveness. Kafka connectivity checks and datasource readiness still report failures.
+With Kafka auto-commit disabled, the throttled strategy commits only through consecutive
+acknowledged offsets in each partition. The connector uses `failure-strategy: ignore` to prevent
+a failed delivery from looping back to `cs.dlq`.
+
 ## 10. Bitbucket **Cloud** mapping
 
 Webhook subscriptions on the bot's repo/workspace hook: `pullrequest:created`, `pullrequest:updated`,

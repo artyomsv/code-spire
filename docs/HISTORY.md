@@ -6201,3 +6201,7 @@ only a fixed category and omits the exception. It checks wrapped JDBC causes and
 for data exceptions and null payload violations. It acknowledges a rejected record once and
 continues with the next record. Connection failures and acquisition timeouts have a separate
 storage failure diagnostic.
+
+A dead letter waiting for PostgreSQL can exceed SmallRye's 60-second health threshold.
+The orchestrator disables that age check only on `dlq-in`. Throttled offset tracking,
+Kafka connectivity checks and datasource readiness remain active.
