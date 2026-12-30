@@ -4181,6 +4181,10 @@ answer again in a thread of an older finding that stays open. One review takes a
 one by one, so the refusal by size does not come back. Not chosen: to name the others in the body only, which gives them no
 thread; and to send the held post again for hours, which would keep the review in progress.
 
+**Changed 2026-12-30 — a refused post is posted again, not reviewed again.** The finished review is kept, so a new paid round is not needed.
+Posting waits as the forge asks and tries smaller parts; after the last try the review ends as failed, and an administrator can use
+**Retry posting**. `post-refused` no longer reaches the automatic restart.
+
 **Amended 2026-12-24 — a person's Re-run starts with every try (artyomsv/code-spire#727).** A Re-run on the same commit kept
 the counter of the round before it, so after a review that had used every try, the first temporary fault ended the
 Re-run. `markRerunStarted` now sets `attempt` to 1, as a new commit, a revived skip and an automatic restart already

@@ -56,7 +56,7 @@ class CodexAdapterModelProxyTest {
                 " -c 'model_providers.spire.base_url=\"http://spire-model:8080/backend-api/codex\"'"), script);
         assertTrue(script.contains(" -c model_providers.spire.requires_openai_auth=true"), script);
         assertTrue(script.contains(" -c 'model_providers.spire.wire_api=\"responses\"'"), script);
-        assertTrue(script.contains(" -c features.apps=false"), script);
+        assertTrue(script.contains(" -c features.apps=false -c features.statsig_gates=false"), script);
         assertTrue(script.contains("umask 077 && printenv CODEX_SIGN_IN_FILE > \"$HOME/.codex/auth.json\""), script);
         assertTrue(script.contains("unset CODEX_SIGN_IN_FILE; exec codex exec"), script);
         assertFalse(script.contains("env_key"), script);
@@ -114,7 +114,7 @@ class CodexAdapterModelProxyTest {
         for (HarnessInvocation plain : List.of(seat, seat.direct())) {
             assertEquals(List.of("sh", "-c", "mkdir -p \"$HOME/.codex\" && (umask 077 && printenv CODEX_SIGN_IN_FILE"
                     + " > \"$HOME/.codex/auth.json\") || exit 120; unset CODEX_SIGN_IN_FILE; " + tail
-                    + " -c features.apps=false -C '/workspace' -"), adapter.command(plain));
+                    + " -c features.apps=false -c features.statsig_gates=false -C '/workspace' -"), adapter.command(plain));
             assertEquals(Map.of("CODEX_SIGN_IN_FILE", "TEST-sign-in", "CODEX_QUIET_MODE", "1"),
                     adapter.environment(plain));
         }

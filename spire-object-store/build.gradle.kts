@@ -18,7 +18,7 @@ repositories {
     mavenCentral()
 }
 
-val awsSdkVersion = "2.61.1"
+val awsSdkVersion = "2.61.6"
 
 dependencies {
     // Which addresses a store may have: the rule that the publisher follows too. The JDK and nothing else.

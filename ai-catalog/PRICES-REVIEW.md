@@ -295,3 +295,63 @@ per 1M tokens ($1.00 = 100000).
 | gpt-5.6-sol | cacheRead | $0.50 (was $0.40) | 50000 | https://developers.openai.com/api/docs/pricing |
 | gpt-5.6-sol | cacheWrite | $6.25 (was $5.00) | 625000 | https://developers.openai.com/api/docs/pricing |
 | gpt-5.6-sol | reasoning | $30.00 (was $20.00) | 3000000 | https://developers.openai.com/api/docs/pricing |
+
+## Checked 2026-12-30
+
+Read on 2026-12-30 from the pages named in each row. Prices are Standard tier, short context; converted to millicents
+per 1M tokens ($1.00 = 100000). Every price already in the catalog still matches its page.
+
+### Read from
+
+- Claude Opus 5.6 and Claude Sonnet 5.6: https://platform.claude.com/docs/en/models/overview. "Latest models", 1M
+  context, 128K max output; "All current models support text and image input, text output, multilingual capabilities,
+  and tool use". Active, retirement "Not sooner than December 21, 2027"
+  (https://platform.claude.com/docs/en/about-claude/model-deprecations). Both are in the `supportedModels` of
+  https://platform.claude.com/docs/en/build-with-claude/structured-outputs.
+- Their request settings: https://platform.claude.com/docs/en/models/opus-5-6/migration-guide ("Omit `temperature`,
+  `top_p`, and `top_k`") and https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide (the same words), so
+  `temperature` is false.
+- Their efforts: https://platform.claude.com/docs/en/build-with-claude/effort, each "supports all five effort levels".
+- Gemini Helium: https://aistudio.google.com/docs/models/gemini-helium. 1,048,576 "unified input and output token
+  limit", max output 65,536 by default, image input, function calling and structured outputs supported, caching
+  "Supported (Implicit only)", "Stable". Released 2026-12-18, no shutdown date
+  (https://aistudio.google.com/docs/deprecations). "Remove `temperature`, `top_p`, and `top_k` from requests"
+  (https://aistudio.google.com/docs/whats-new-gemini-helium), so `temperature` is false.
+- OpenAI: https://developers.openai.com/api/docs/pricing, https://developers.openai.com/api/docs/deprecations and
+  https://developers.openai.com/api/docs/models. No new chat model, and no catalog model is on the deprecations page.
+
+### Decisions to confirm
+
+1. **`harness.defaultEffort` is `medium` for the two new Claude models.** Measured 2026-12-30 against a local fake API
+   with the adapter's flags: Claude Code 2.1.358, which the image now pins, sends `medium` for all six Claude models.
+   2.1.345 and 2.1.352 log `claude-code:unrecognized_model` for the two new ones and send `high`, so an install still
+   on the 2.1.345 image shows `medium` for them while its CLI sends `high`.
+2. **No status changed.** claude-opus-5-5, claude-sonnet-5-5 and gemini-4-hydrogen have a successor, but their vendors
+   list them as active. gpt-6-sol stays DEPRECATED (the operator's decision; OpenAI's page does not list it).
+3. **Claude Opus 5.6 requires 30-day data retention** unless the organization is eligible for zero data retention with
+   it; otherwise the API answers 400. The catalog has no field for this.
+4. **Gemini Helium's cache writes** follow the other Gemini 4 models: listed under Gemini 4 on the models page, free
+   today, 1.25x input from 2027-01-12. So `notBilled: [CACHE_WRITE]` until then.
+5. **Left out:** `claude-mythos-5-2` (limited availability), the Gemini Live and Decision models (not chat models), and
+   the models left out before.
+
+### Every price
+
+| Model | Field | As quoted | Millicents / 1M | Page |
+|---|---|---|---|---|
+| claude-opus-5-6 | input | $4 | 400000 | https://platform.claude.com/docs/en/about-claude/pricing |
+| claude-opus-5-6 | output | $20 | 2000000 | https://platform.claude.com/docs/en/about-claude/pricing |
+| claude-opus-5-6 | cacheRead | $0.20 | 20000 | https://platform.claude.com/docs/en/about-claude/pricing |
+| claude-opus-5-6 | cacheWrite | $5 | 500000 | https://platform.claude.com/docs/en/about-claude/pricing |
+| claude-opus-5-6 | cacheWrite1h | $8 | 800000 | https://platform.claude.com/docs/en/about-claude/pricing |
+| claude-opus-5-6 | reasoning | $20 | 2000000 | https://platform.claude.com/docs/en/about-claude/pricing |
+| claude-sonnet-5-6 | input | $2 | 200000 | https://platform.claude.com/docs/en/about-claude/pricing |
+| claude-sonnet-5-6 | output | $10 | 1000000 | https://platform.claude.com/docs/en/about-claude/pricing |
+| claude-sonnet-5-6 | cacheRead | $0.10 | 10000 | https://platform.claude.com/docs/en/about-claude/pricing |
+| claude-sonnet-5-6 | cacheWrite | $2.50 | 250000 | https://platform.claude.com/docs/en/about-claude/pricing |
+| claude-sonnet-5-6 | cacheWrite1h | $4 | 400000 | https://platform.claude.com/docs/en/about-claude/pricing |
+| claude-sonnet-5-6 | reasoning | $10 | 1000000 | https://platform.claude.com/docs/en/about-claude/pricing |
+| gemini-helium | input | $1.50 | 150000 | https://aistudio.google.com/docs/pricing |
+| gemini-helium | output | $7.50 | 750000 | https://aistudio.google.com/docs/pricing |
+| gemini-helium | cacheRead | $0.075 | 7500 | https://aistudio.google.com/docs/pricing |
+| gemini-helium | reasoning | $7.50 | 750000 | https://aistudio.google.com/docs/pricing |

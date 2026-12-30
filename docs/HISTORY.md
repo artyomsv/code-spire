@@ -5438,11 +5438,36 @@ If you come from an older version, follow the sections above too.
 
 If you come from an older version, follow the sections above too.
 
-- **Review posting adds orchestrator migrations V201 through V204 and review worker migration V7.** No new setting is needed. Drain old review traffic and update all orchestrators before enabling the new review workers. The gateway and the run worker have no change that needs an order.
-- **Let running reviews end before the update.** A message of v0.9.1 does not name its round, so it is taken as the current one.
+- **There is no migration and no new setting.** Update the orchestrator first, then the review worker. The gateway and the run worker have no change that needs an order.
+- **It is better to let running reviews end before the update.** A message of v0.9.1 does not name its round, so it is taken as the current one.
 - **Scripts that read `GET /api/work-items` or the search:** `events`, `people` and `operators` of a row are empty now, and `land`, `pullRequest`, `refusalDecision` and `pushes` are null. Read them from the item itself.
 - **Reload an open dashboard once.** A browser that kept the page before this update can need it too.
-- **To go back to v0.9.1,** let running reviews end, then update the review worker first and the orchestrator after it. The older services do not know the new posting migrations. Rollback with these migrations has not been verified.
+- **To go back to v0.9.1,** let running reviews end, then update the review worker first and the orchestrator after it. No setting and no query is needed. This comes from reading the code and was not tried.
+
+## Upgrading from v0.9.2
+
+If you come from an older version, follow the sections above too.
+
+- **Stop the old orchestrator and the old review worker before a new one starts.** A plain rolling update runs an old and a new orchestrator side by side for a moment. A post that the old one holds then is unknown to the new one, and its review can stay at "reviewing" until a person asks for a paid Re-run. An old orchestrator also drops the report of a posted part, so a large review stops after its first part.
+- **Let running reviews end first.** This must print 0. A review that waits for its checks may stay.
+
+  ```sql
+  SELECT count(*) FROM orchestrator.review_status WHERE lower(status) IN ('received', 'reviewing') AND archived_at IS NULL;
+  ```
+
+  A row of `review_post_pending` may stay when this is 0: it belongs to a review that ended, and the new version removes it.
+  Then scale the orchestrator and the review worker to 0, and start both in the new version. The gateway may stay up: its messages wait in the broker. The gateway and the run worker have no change that needs an order.
+- **Migrations:** V201 to V204 of the orchestrator and V7 of the review worker. The run worker has none. Make a backup of the database first. There is no new setting.
+- **A post that was still open gets its next try after 2 minutes.** It never pays for a new review. A review that already failed stays failed and has no **Retry posting**, because v0.9.2 did not keep it.
+- **A review that GitHub refuses for its limits is not restarted by itself any more.** It ends as failed, keeps its text and waits for **Retry posting**.
+- **The new agent images are part of the update.** If you name the agent images yourself (`SPIRE_FACTORY_AGENT_IMAGE_CLAUDE_CODE`, the chart's `factory.agentImages`), name the new version there too. The model catalog reaches an install before the images do: until then choose a thinking level for Claude Opus 5.6 and Claude Sonnet 5.6 on Claude Code, or the review runs at `high` while the screen shows `medium`.
+- **To go back to v0.9.2,** let running reviews end, until the query above prints 0. The kept reviews of failed posts stay in `review_post_pending`; v0.9.2 has no **Retry posting** for them. Stop the orchestrator and the review worker, put the agent images back, and start both in v0.9.2 with `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true` (chart: `orchestrator.extraEnv` and `worker.extraEnv`). v0.9.2 cannot read a review on which somebody used **Retry posting**, so its pull request is not reviewed any more. This query counts them:
+
+  ```sql
+  SELECT count(DISTINCT stream_id) FROM orchestrator.event_log WHERE event_type = 'ReviewPostingResumed';
+  ```
+
+  The way back comes from reading the code and was not tried.
 
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 
@@ -6016,6 +6041,8 @@ used up its tries on such a refusal in the last 7 days and has no restart yet. I
 archived review. Each restart is a paid review. If you set `SPIRE_KAFKA_ACK_MAX_AGE_MS` of the review worker yourself, it must be above 1020000 now (780000 before), or the review worker refuses
 to start. That is new only when `SPIRE_LLM_TIMEOUT_SECONDS` is below 360; the defaults are fine. `RefusedPostUpgrade` is for one release.
 
+Changed after 0.9.2: a refused post is kept and posted again, and the automatic restart no longer covers it (see "Recovery after an interrupted review post").
+
 ## Migrations in order (2026-12-28)
 
 A pull request could add a migration with a free number below master's highest; CI was green and Flyway stopped the next release
@@ -6103,6 +6130,12 @@ commit together. V204 preserves the original outcome note across retries. Worker
 writes against the saved plan, respect read and write throttles, and recognize earlier posting receipts.
 Drain old traffic and upgrade all orchestrators before enabling multipart workers.
 
+A post that is refused for a limit (`post-refused`) goes to this recovery and is not restarted as a new round any more
+(`ResultSaga.onReviewFailed`). `RefusedPostUpgrade` does nothing since then: `scheduleEndedRound` refuses the only phase it selects. Remove it.
+
+**Continue and Re-run need no wait any more.** The two notes above that say to wait for the end of a running review hold for v0.9.2 and older,
+and for a review that was asked for before the update.
+
 ## The browser asks for the dashboard page again (2026-12-29)
 
 After 0.9.1 went live, a browser showed the dashboard of 0.9.0 with the version 0.9.1 in its footer. nginx sent `index.html` with
@@ -6127,3 +6160,30 @@ two ways: a dialog over the list, or the item page on that step. A window up to 
   itself. One that is replaced while a person reads it still asks for a separate review.
 
 An address with `?decide=1` on the item page opens the step that waits. No setting, no migration, and no change of the server.
+
+## A short outage of the tracker costs only time (2026-12-30)
+
+On 2026-12-30 GitHub could not be read for about three minutes. At that moment a finished repair waited for its push, and the delivery took the
+missing answer as a refusal: `review_fix_publication_failed`, a person needed, the build not pushed. The start of a build had the same
+fault. A draft and a land waited already. Now all four wait (`WorkUnreadTicket`, artyomsv/code-spire#825).
+
+The wait is in memory and not in the row. A restart reads at once and counts the 2 hours again, which costs a read and never the work, and
+no migration is needed.
+
+**Upgrading.** No setting and no migration. An item that stopped before the upgrade does not go on by itself.
+
+## Codex 0.180.0 and Claude Code 2.1.358 in the agent images (2026-12-30)
+
+The catalog gained Claude Opus 5.6, Claude Sonnet 5.6 and Gemini Helium. Claude Code went from 2.1.345 to 2.1.358, because the older
+one does not know the two Claude models. Codex went from 0.177.4 to 0.180.0 for its bug fixes. Both were compared with the old
+version against a local fake API, with no paid call (docs/UNVERIFIED.md).
+
+- **A Codex seat run sends one more switch, `features.statsig_gates=false`.** 0.180.0 added a call to
+  `/backend-api/wham/statsig/bootstrap`, under a path that the model proxy lets through. `CodexExtraCalls` holds the switches, and
+  `tools/review-eval/lib.mjs` sets the same ones: change both together.
+- **A CLI upgrade can add a call on a host that is already allowed.** The egress record does not show it. Compare the paths of the
+  old and the new version for each payment kind.
+
+**Upgrading.** No setting and no migration. The run worker and the agent images can go in any order: the older Codex versions accept the switch.
+The catalog reaches an install before the new image does. Until then the Claude Code default for the two new models shows as `medium`,
+and the CLI sends `high`: choose a thinking level for them, or update the image first.
