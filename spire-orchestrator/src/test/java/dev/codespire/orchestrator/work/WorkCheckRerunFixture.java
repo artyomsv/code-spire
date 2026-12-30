@@ -4,6 +4,7 @@ import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
 import dev.codespire.orchestrator.settings.AutomaticRestart;
 import dev.codespire.orchestrator.settings.AutomaticRestartSettings;
 import jakarta.inject.Inject;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -50,6 +51,13 @@ abstract class WorkCheckRerunFixture extends WorkReviewChecksFixture {
 
     void theForgeHadTimeToAnswer(String id) throws Exception {
         execute("UPDATE work_check_rerun SET asked_at=now()-interval '10 minutes' WHERE work_item_id=?", id);
+    }
+
+    void legacy(UUID attempt, String id) throws Exception {
+        executeWith("""
+                INSERT INTO work_check_rerun(attempt_id,try,work_item_id,head_commit,state)
+                SELECT ?,n,?,?,'asked' FROM generate_series(1,2) n
+                """, attempt, id, HEAD);
     }
 
     void runsAgain(String id) {

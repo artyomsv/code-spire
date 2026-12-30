@@ -126,6 +126,11 @@ recovered merge records what was sent; a merge the factory did not make records 
 
 ## Specification, plan and steps (M4 slice 3, orchestrator V96–V103)
 
+V201 adds `repository_id` and `pr_number` to `work_check_rerun`. A partial unique index allows one new claim per
+work item, repository, PR number and head SHA. The attempt and try still identify the row that receives the answer.
+Both new columns stay null on V200 rows, including second tries. The reader recovers their PR from encrypted item
+history for that attempt and SHA. Missing or contradictory identities count against every PR for that item and SHA.
+
 V200 adds `work_check_rerun`, one row for each time the factory asked the forge to run the failed checks of an item's head again
 (review attempt, try, head, `asked` / `started` / `refused` / `partly_refused`). It holds no text of a check.
 

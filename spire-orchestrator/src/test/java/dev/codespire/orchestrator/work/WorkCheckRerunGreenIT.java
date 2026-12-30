@@ -73,7 +73,7 @@ class WorkCheckRerunGreenIT extends WorkCheckRerunFixture {
         reviewerAccount(Optional.of("TEST-packed"));
         assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
         observer.advance(id);
-        assertEquals(List.of(HEAD), commands, "a Recheck after the repair starts it, in a new attempt without a try");
+        assertEquals(List.of(HEAD), commands, "a Recheck after the repair starts it, in a new attempt on the same head");
         assertEquals("active", store.load(id).workflowStatus());
     }
 

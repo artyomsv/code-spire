@@ -6187,3 +6187,10 @@ version against a local fake API, with no paid call (docs/UNVERIFIED.md).
 **Upgrading.** No setting and no migration. The run worker and the agent images can go in any order: the older Codex versions accept the switch.
 The catalog reaches an install before the new image does. Until then the Claude Code default for the two new models shows as `medium`,
 and the CLI sends `high`: choose a thinking level for them, or update the image first.
+
+## One automatic rerun round per pull request head (2026-12-30)
+
+V201 keeps an item's automatic rerun limit across review attempts, including Recheck. V200 rows survive the upgrade.
+Only a recorded attempt that identifies a different pull request excludes an old try on the same item and SHA.
+The winning sweep commits the claim with the wait, checks the live gate and locked state again, then sends.
+A crash in that gap can cost the item its round. Replaying the request could run the same jobs twice.

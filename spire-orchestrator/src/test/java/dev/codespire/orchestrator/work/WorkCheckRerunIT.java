@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user = "TEST-review-fix-admin", roles = "spire-admin")
 class WorkCheckRerunIT extends WorkCheckRerunFixture {
-    @Test void theChecksRunAgainTwiceBeforeAPersonIsAsked() throws Exception {
+    @Test void theChecksRunAgainOnceEvenAfterRestartAndRecheck() throws Exception {
         String id = failedDownload();
         observer.advance(id);
         runsAgain(id);
@@ -27,14 +27,14 @@ class WorkCheckRerunIT extends WorkCheckRerunFixture {
         sent(1);
 
         theForgeHadTimeToAnswer(id);
-        observer.advance(id);
-        runsAgain(id);
-        sent(2);
-
-        theForgeHadTimeToAnswer(id);
-        observer.advance(id);
+        freshObserver().advance(id);
         handedAtReview(id, "review_fix_checks_unlocated", HEAD);
-        sent(2);
+        WorkItemEvent before = store.load(id);
+        assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+        assertNotEquals(before.progress().attemptId(), store.load(id).progress().attemptId());
+        freshObserver().advance(id);
+        handedAtReview(id, "review_fix_checks_unlocated", HEAD);
+        sent(1);
         dispatcher.drain();
         assertEquals(1, heldCommands.size(), "a check that ran again starts no build");
         assertEquals(0, store.load(id).progress().repairs());
@@ -118,11 +118,9 @@ class WorkCheckRerunIT extends WorkCheckRerunFixture {
     @Test void aLateAnswerBelongsToItsOwnTry() throws Exception {
         String id = failedDownload();
         WorkItemEvent item = store.load(id);
-        for (int number = 1; number <= 2; number++) {
-            executeWith("INSERT INTO work_check_rerun(attempt_id,try,work_item_id,head_commit,state) VALUES (?,?,?,?,'asked')",
-                    item.progress().attemptId(), number, id, HEAD);
-        }
-        reruns.start(item, List.of(new CheckReruns.Run("1", 1)), 1);
+        legacy(item.progress().attemptId(), id);
+        reruns.record(item.progress().attemptId(), 1, CheckReruns.Answer.STARTED);
+        reruns.record(item.progress().attemptId(), 1, CheckReruns.Answer.REFUSED);
         assertEquals(1, count("SELECT count(*) FROM work_check_rerun WHERE work_item_id=? AND try=1 AND state='started'", id));
         assertEquals(1, count("SELECT count(*) FROM work_check_rerun WHERE work_item_id=? AND try=2 AND state='asked'", id));
     }
@@ -133,6 +131,10 @@ class WorkCheckRerunIT extends WorkCheckRerunFixture {
         observer.advance(id);
         runsAgain(id);
         assertEquals(1, count("SELECT count(*) FROM work_check_rerun WHERE work_item_id=? AND state='asked'", id));
+        theForgeHadTimeToAnswer(id);
+        freshObserver().advance(id);
+        handedAtReview(id, "review_fix_checks_unlocated", HEAD);
+        sent(1);
     }
 
     @Test void aRunWithOtherJobsAtWorkIsStartedAgainAfterThem() throws Exception {

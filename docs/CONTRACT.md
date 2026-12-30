@@ -1151,17 +1151,21 @@ whether it can: every failed check is known, each is a job of the forge's own CI
 same way (never cancelled) with that job in its newest attempt. No job of the run may be cancelled, also one that the review does not
 wait for, because the forge starts what depends on a failed job too. A run with jobs at work is waited for. Each try is a row of
 `work_check_rerun`, written under the item lock; the item then waits at `review_checks_run_again` (one `REVIEW_WAITING` event, and no
-second one while the reason stays the same). The request goes out after the commit, with the FACTORY account. At most 2 tries for each
-review attempt, and a lost answer counts. After a try that started or got no answer the checks are not looked at for 2 minutes, because
-the forge can still show the old result; a full refusal is handled at the next look. Two workers that read the same tries make one: the
-other one decides nothing. A run is read once more just before its request; one with a newer attempt or another end is left alone.
+second one while the reason stays the same). Each item gets at most one round per repository, pull request number and head SHA, across
+review attempts and restarts. Earlier tries count on upgrade. The claim and wait commit together. Only the winner may send
+with the FACTORY account. It reads the live gate again and checks the waiting item, review, claim, policy, settings and manual
+fix under the locks before sending. A changed head or attempt stops dispatch. A committed claim stays spent even if interrupted
+or unanswered. A late answer updates only its own unanswered claim.
+
+After a start, partial refusal or missing answer, the factory waits two minutes before acting on checks because the forge may
+still show the old result. A full refusal is handled at the next look. A run is read once more just before its request.
+One with a newer attempt or another end is left alone.
 
 Green checks start the skipped review as they always do. For a work item the factory starts it too, also after the window of
 "Automatic restart": it claims the skip under the locks and starts the review after the commit. When no review starts (that setting is
 off for skipped reviews, Observe mode, no reviewer account), green checks hand the item over with `review_fix_checks_not_restarted`,
 on a head that conflicts too. With the setting off nothing runs again. The setting is read again under the locks, and a change of it
-decides nothing. A refusal, of one run too, hands over with `review_fix_checks_rerun_refused`: on GitHub the token needs **Actions: Read and write**. A Recheck starts a new review attempt and so
-new tries.
+decides nothing. A refusal, of one run too, hands over with `review_fix_checks_rerun_refused`: on GitHub the token needs **Actions: Read and write**. Recheck starts a new review attempt and keeps the same rerun limit for that head.
 
 Every check blocks publication. A check repair that ends without a step summary, or with
 `deviationsIncomplete` or an unclear `LEFT` (one that names no check of the batch) and no `LEFT` that could be read, did not say what it repaired, so it is handed over with
