@@ -95,31 +95,34 @@ public final class GitLabWorkSource implements WorkSource {
     @Override public Fetch fetch(WorkIssueLocation issue) {
         try {
             requireIssue(issue);
-            JsonNode node = ticketEvidence(read, issuePath(issue)).body();
-            if (node.has("source_branch") || node.has("target_branch") || node.has("merge_status"))
-                return new Fetch.Unavailable("The selected coordinate is a merge request.");
-            WorkIssueLocation found = location(node);
-            if (!found.ref().equals(issue.ref()) || !found.issueKey().equals(issue.issueKey()))
-                return new Fetch.Unavailable("The issue identity changed.");
-            requireArray(node.path("labels"));
-            Set<String> labels = new HashSet<>();
-            for (JsonNode label : node.path("labels")) {
-                if (!label.isTextual() || label.asText().isBlank()) throw failure("Malformed current labels.");
-                labels.add(label.asText());
-            }
-            String status = node.path("state").asText("");
-            WorkTicket.State state = switch (status) {
-                case "opened" -> WorkTicket.State.OPEN;
-                case "closed" -> WorkTicket.State.CLOSED;
-                default -> WorkTicket.State.UNKNOWN;
-            };
-            return new Fetch.Found(new WorkTicket(found, node.path("title").asText(""), node.path("description").asText(""),
-                    status, labels, TrackerTime.parse(node.path("updated_at").asText("")), null, state));
-        } catch (RuntimeException unavailable) {
-            // Private/confidential issues can be hidden by 404; token failures never prove deletion.
+            return parseTicket(issue, read.getEvidence(issuePath(issue)).body());
+        } catch (RuntimeException failure) {
             return new Fetch.Unavailable("GitLab ticket unavailable; check the account and project scope.",
-                    unavailable instanceof WorkSourceException safe && safe.accessLost(), WorkSourceException.retryAtOf(unavailable));
+                    AccessLost.ofTickets(failure), HttpRateLimit.until(failure).orElse(null))
+                    .withTicketStatus(AccessLost.ticketRefusalStatus(failure));
         }
+    }
+
+    private Fetch parseTicket(WorkIssueLocation issue, JsonNode node) {
+        if (node.has("source_branch") || node.has("target_branch") || node.has("merge_status"))
+            return new Fetch.Unavailable("The selected coordinate is a merge request.");
+        WorkIssueLocation found = location(node);
+        if (!found.ref().equals(issue.ref()) || !found.issueKey().equals(issue.issueKey()))
+            return new Fetch.Unavailable("The issue identity changed.");
+        requireArray(node.path("labels"));
+        Set<String> labels = new HashSet<>();
+        for (JsonNode label : node.path("labels")) {
+            if (!label.isTextual() || label.asText().isBlank()) throw failure("Malformed current labels.");
+            labels.add(label.asText());
+        }
+        String status = node.path("state").asText("");
+        WorkTicket.State state = switch (status) {
+            case "opened" -> WorkTicket.State.OPEN;
+            case "closed" -> WorkTicket.State.CLOSED;
+            default -> WorkTicket.State.UNKNOWN;
+        };
+        return new Fetch.Found(new WorkTicket(found, node.path("title").asText(""), node.path("description").asText(""),
+                status, labels, TrackerTime.parse(node.path("updated_at").asText("")), null, state));
     }
     @Override public WorkPage<LabelEvent> labelEvents(WorkIssueLocation issue, String cursor) {
         requireIssue(issue);

@@ -42,7 +42,7 @@ class AccessLostTest {
     void aRefusalIsMarked(int status) {
         RuntimeException failure = failureOf(aResponse().withStatus(status));
 
-        assertEquals(status, AccessLost.ticketRefusalStatus(failure).orElseThrow());
+        assertEquals(status == 404, AccessLost.ticketRefusalStatus(failure).isPresent());
         assertTrue(AccessLost.causedBy(failure));
         assertTrue(AccessLost.ofTickets(failure));
     }
@@ -64,6 +64,16 @@ class AccessLostTest {
 
         assertFalse(AccessLost.causedBy(failure));
         assertFalse(AccessLost.ofTickets(failure));
+        assertTrue(AccessLost.ticketRefusalStatus(failure).isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {404, 410})
+    void redirectTargetCannotSupplyTheTicketStatus(int status) {
+        api.stubFor(get(urlEqualTo("/TEST-other")).willReturn(aResponse().withStatus(status)));
+        RuntimeException failure = failureOf(aResponse().withStatus(302).withHeader("Location", "/TEST-other"));
+
+        assertTrue(AccessLost.ofTickets(failure));
         assertTrue(AccessLost.ticketRefusalStatus(failure).isEmpty());
     }
 

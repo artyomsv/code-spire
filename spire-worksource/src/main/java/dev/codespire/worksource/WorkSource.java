@@ -107,14 +107,14 @@ public interface WorkSource {
                 if (retryAt != null) refusal = Refusal.NONE;
             }
 
-            public static Unavailable fromTicketRead(String reason, OptionalInt refusalStatus, Instant retryAt) {
-                Refusal refusal = switch (refusalStatus.orElse(0)) {
-                    case 401, 403 -> Refusal.ACCESS_DENIED;
-                    case 404 -> Refusal.NOT_FOUND;
-                    case 410 -> Refusal.GONE;
-                    default -> Refusal.NONE;
+            /** Only a refused direct ticket GET may narrow a general access failure. */
+            public Unavailable withTicketStatus(OptionalInt status) {
+                if (refusal != Refusal.ACCESS_DENIED) return this;
+                return switch (status.orElse(0)) {
+                    case 404 -> new Unavailable(reason, Refusal.NOT_FOUND, retryAt);
+                    case 410 -> new Unavailable(reason, Refusal.GONE, retryAt);
+                    default -> this;
                 };
-                return new Unavailable(reason, refusal, retryAt);
             }
 
             @Override public boolean accessLost() { return refusal != Refusal.NONE; }

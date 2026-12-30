@@ -16,11 +16,14 @@ class UnavailableTest {
         Unavailable denied = new Unavailable("TEST-404", true, null);
         assertTrue(denied.accessLost());
         assertEquals(Refusal.ACCESS_DENIED, denied.refusal());
+        assertEquals(denied, denied.withTicketStatus(OptionalInt.of(403)));
+        Unavailable outage = new Unavailable("TEST-outage");
+        assertEquals(outage, outage.withTicketStatus(OptionalInt.of(404)));
     }
 
     @Test
     void aRateLimitTakesPrecedenceOverARefusal() {
-        Unavailable limited = Unavailable.fromTicketRead("TEST-limit", OptionalInt.of(410), Instant.EPOCH);
+        Unavailable limited = new Unavailable("TEST-limit", true, Instant.EPOCH).withTicketStatus(OptionalInt.of(410));
         assertEquals(Instant.EPOCH, limited.retryAt());
         assertFalse(limited.accessLost());
         assertEquals(Refusal.NONE, limited.refusal());

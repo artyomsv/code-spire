@@ -15,10 +15,12 @@ public final class AccessLost extends RuntimeException {
 
     private static final int GONE = 410;
     private final int status;
+    private final int redirects;
 
-    private AccessLost(int status) {
+    private AccessLost(int status, int redirects) {
         super("The API refused access with HTTP " + status, null, false, false);
         this.status = status;
+        this.redirects = redirects;
     }
 
     /** Whether {@code failure}, as a client of this module threw it, is a refusal of access. A 410 is none here. */
@@ -35,10 +37,13 @@ public final class AccessLost extends RuntimeException {
         return markOf(failure) != null;
     }
 
-    /** Only the status marked on this response, for callers handling a direct ticket read. */
+    /** Only 404 or 410 on the original ticket request. A redirect target can refuse access for its own reasons. */
     public static OptionalInt ticketRefusalStatus(Throwable failure) {
         AccessLost mark = markOf(failure);
-        return mark == null ? OptionalInt.empty() : OptionalInt.of(mark.status);
+        if (mark == null || mark.redirects != 0 || (mark.status != 404 && mark.status != GONE)) {
+            return OptionalInt.empty();
+        }
+        return OptionalInt.of(mark.status);
     }
 
     private static AccessLost markOf(Throwable failure) {
@@ -50,11 +55,11 @@ public final class AccessLost extends RuntimeException {
         return null;
     }
 
-    static RuntimeException marked(RuntimeException failure, HttpResponse<String> response) {
+    static RuntimeException marked(RuntimeException failure, HttpResponse<String> response, int redirects) {
         int status = response.statusCode();
         boolean refused = status == 401 || status == 403 || status == 404 || status == GONE;
         if (refused && !GitHubLimitHeaders.limited(status, response.headers(), response.body())) {
-            failure.addSuppressed(new AccessLost(status));
+            failure.addSuppressed(new AccessLost(status, redirects));
         }
         return failure;
     }
