@@ -6324,16 +6324,6 @@ failure and see when to re-admit or stop. V213 sends change notices for dispatch
 attempt state so an open page follows the same snapshot without polling. Older results
 keep their recorded outcome even when the cause was never stored.
 
-<<<<<<< HEAD
-- **GitHub job-log body deadline (2026-12-30).** A response that stalled after headers could use
-  the shared 20 seconds for check repair evidence. The adapter now allows five elapsed seconds
-  for the body, even when bytes keep arriving. An earlier deadline or cancellation still wins.
-  A body timeout discards the partial log and warns once with HTTP version, response status,
-  bytes consumed and declared length or `unknown`. If time remains, the same read can recover
-  with one fresh GET from the API. Only the successful download contributes evidence. Two body
-  timeouts return 408. The loopback tests simulate stalls. Live recovery and the historical
-  cause remain unverified, including the HTTP/2 upgrade hypothesis.
-=======
 ## Automatic review repairs migration collisions reported by commit status (2026-12-30)
 
 The GitHub review rollup used to discard the explanation that REST returned for a failed commit status.
@@ -6361,4 +6351,14 @@ The repaired commit goes through checks and review on the same pull request. A c
 arrive before checks finish, so a worker checks the live head and counted results again before
 opening a fresh land gate. A late failure returns to repair or hand-off. The old gate cannot approve that commit. Live verification is pending
 under “The order of database migrations” in `UNVERIFIED.md`.
->>>>>>> spire-base-2860d2292b24430562032cbee1fee33d33801590
+
+## GitHub job-log body deadline (2026-12-30)
+
+A response that stalled after headers could use
+the shared 20 seconds for check repair evidence. The adapter now allows five elapsed seconds
+for the body, even when bytes keep arriving. An earlier deadline or cancellation still wins.
+A body timeout discards the partial log and warns once with HTTP version, response status,
+bytes consumed and declared length or `unknown`. If time remains, the same read can recover
+with one fresh GET from the API. Only the successful download contributes evidence. Two body
+timeouts return 408. The loopback tests simulate stalls. Live recovery and the historical
+cause remain unverified, including the HTTP/2 upgrade hypothesis.
