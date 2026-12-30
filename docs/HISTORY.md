@@ -5449,19 +5449,19 @@ If you come from an older version, follow the sections above too.
 If you come from an older version, follow the sections above too.
 
 - **Stop the old orchestrator and the old review worker before a new one starts.** A plain rolling update runs an old and a new orchestrator side by side for a moment. A post that the old one holds then is unknown to the new one, and its review can stay at "reviewing" until a person asks for a paid Re-run. An old orchestrator also drops the report of a posted part, so a large review stops after its first part.
-- **Let running reviews end first.** Each of these must print 0. A review that waits for its checks may stay.
+- **Let running reviews end first.** This must print 0. A review that waits for its checks may stay.
 
   ```sql
   SELECT count(*) FROM orchestrator.review_status WHERE lower(status) IN ('received', 'reviewing') AND archived_at IS NULL;
-  SELECT count(*) FROM orchestrator.review_post_pending;
   ```
 
+  A row of `review_post_pending` may stay when this is 0: it belongs to a review that ended, and the new version removes it.
   Then scale the orchestrator and the review worker to 0, and start both in the new version. The gateway may stay up: its messages wait in the broker. The gateway and the run worker have no change that needs an order.
 - **Migrations:** V201 to V204 of the orchestrator and V7 of the review worker. The run worker has none. Make a backup of the database first. There is no new setting.
 - **A post that was still open gets its next try after 2 minutes.** It never pays for a new review. A review that already failed stays failed and has no **Retry posting**, because v0.9.2 did not keep it.
 - **A review that GitHub refuses for its limits is not restarted by itself any more.** It ends as failed, keeps its text and waits for **Retry posting**.
 - **The new agent images are part of the update.** If you name the agent images yourself (`SPIRE_FACTORY_AGENT_IMAGE_CLAUDE_CODE`, the chart's `factory.agentImages`), name the new version there too. The model catalog reaches an install before the images do: until then choose a thinking level for Claude Opus 5.6 and Claude Sonnet 5.6 on Claude Code, or the review runs at `high` while the screen shows `medium`.
-- **To go back to v0.9.2,** let running reviews end as above. Stop the orchestrator and the review worker, put the agent images back, and start both in v0.9.2 with `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true` (chart: `orchestrator.extraEnv` and `worker.extraEnv`). v0.9.2 cannot read a review on which somebody used **Retry posting**, so its pull request is not reviewed any more. This query counts them:
+- **To go back to v0.9.2,** let running reviews end, until the query above prints 0. The kept reviews of failed posts stay in `review_post_pending`; v0.9.2 has no **Retry posting** for them. Stop the orchestrator and the review worker, put the agent images back, and start both in v0.9.2 with `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true` (chart: `orchestrator.extraEnv` and `worker.extraEnv`). v0.9.2 cannot read a review on which somebody used **Retry posting**, so its pull request is not reviewed any more. This query counts them:
 
   ```sql
   SELECT count(DISTINCT stream_id) FROM orchestrator.event_log WHERE event_type = 'ReviewPostingResumed';
