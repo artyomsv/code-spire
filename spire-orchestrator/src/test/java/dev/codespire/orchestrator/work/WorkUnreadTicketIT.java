@@ -38,11 +38,11 @@ class WorkUnreadTicketIT extends WorkDeliveryFixture {
         return unanswered(TICKET, aResponse().withStatus(503));
     }
 
-    private int deliveries(UUID attempt, String condition) throws Exception {
+    private long deliveries(UUID attempt, String condition) throws Exception {
         return count("SELECT count(*) FROM work_delivery_effect WHERE attempt_id=? AND " + condition, attempt);
     }
 
-    private int waitingBuilds(String id) throws Exception {
+    private long waitingBuilds(String id) throws Exception {
         return count("SELECT count(*) FROM work_run_effect WHERE work_item_id=? AND state='pending'", id);
     }
 
