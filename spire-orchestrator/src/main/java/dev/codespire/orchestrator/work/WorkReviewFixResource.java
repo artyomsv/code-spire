@@ -140,7 +140,7 @@ public class WorkReviewFixResource {
                         target.cause())).toList();
     }
 
-    /** Only the target number is public for a check: CI wrote the job's name, and it can hold what a viewer may not read. */
+    /** Keep the legacy target list numeric. The outstanding list supplies safe display names. */
     private static List<WorkReviewFixPrompt.Target> targets(WorkReviewFixRows.Batch batch) {
         if ("findings".equals(batch.targetKind())) return batch.targets();
         return batch.targets().stream().map(target -> WorkReviewFixPrompt.isConflict(target) ? target

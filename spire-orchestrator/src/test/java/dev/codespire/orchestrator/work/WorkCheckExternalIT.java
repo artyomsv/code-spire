@@ -126,7 +126,7 @@ class WorkCheckExternalIT extends WorkCheckRerunFixture {
         assertNull(verifying.waitingHead());
         assertEquals(2, verifying.outstanding().getFirst().number());
         assertEquals(CheckCause.DEPENDENCY_TRANSFER.explanation(), verifying.outstanding().getFirst().explanation());
-        assertFalse(verifying.toString().contains("TEST-private"));
+        assertFalse(mapper.writeValueAsString(verifying).contains("TEST-private"));
         String encrypted = batchColumn(id, 1, "encode(left_targets,'hex')");
         assertNotNull(encrypted);
         var attempt = verifyPassed(id);
@@ -255,7 +255,7 @@ class WorkCheckExternalIT extends WorkCheckRerunFixture {
         assertEquals(head, view.handoff().head());
         assertEquals(List.of(new WorkReviewFixResource.Outstanding(1, "TEST-types", CheckCause.DEPENDENCY_TRANSFER,
                 CheckCause.DEPENDENCY_TRANSFER.explanation())), view.handoff().checks());
-        assertFalse(view.toString().contains("TEST-private"));
+        assertFalse(mapper.writeValueAsString(view).contains("TEST-private"));
         assertEquals(commands, heldCommands.size());
         assertEquals(pushes, publications.size());
         assertEquals(List.of(new WorkCheckHandoffs.Check(1, "TEST-types", CheckCause.DEPENDENCY_TRANSFER)),
