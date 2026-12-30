@@ -50,6 +50,13 @@ export interface ResumePreview {
   choices: ResumeOption[];
 }
 
+/** Leave other error bodies intact for the standard API error handler. */
+export async function checkReadmission(response: Response): Promise<void> {
+  if (response.status !== 409) return;
+  const refusal = await response.clone().json().catch(() => null);
+  if (refusal?.reason === 'readmission_requires_open_ticket') throw new Error(workReason(refusal.reason));
+}
+
 async function read<T>(response: Response): Promise<T> {
   if (response.ok) return response.json();
   const body = await response.json().catch(() => null) as { reason?: string } | null;

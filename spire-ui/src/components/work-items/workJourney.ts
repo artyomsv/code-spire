@@ -1,3 +1,4 @@
+import { closedCells, externallyClosed } from './externalClosure';
 import type { WorkItemDetail, WorkItemSummary } from '../../api';
 import { actorLabel } from '../actorsApi';
 import { queueHint, queuePlace } from './workQueue';
@@ -28,7 +29,7 @@ export type StatusStanding = 'waiting' | 'blocked' | 'running' | 'stopped' | 'fa
 /** `queued` is an active item whose work waits in the line for a build slot (`queuePlace`). */
 export type Standing = StatusStanding | 'queued';
 
-export type Cell = 'done' | `now-${Standing}` | 'later-auto' | 'later-ask' | 'later-off' | 'later-unknown';
+export type Cell = 'visited' | 'done' | `now-${Standing}` | 'later-auto' | 'later-ask' | 'later-off' | 'later-unknown';
 
 export interface Filter {
   id: string;
@@ -117,21 +118,15 @@ function later(mode: string | undefined): Cell {
   return mode === 'approve' ? 'later-ask' : 'later-auto';
 }
 
-export function externallyClosed(item: { workflowStatus: string; reason?: string }): boolean {
-  return item.workflowStatus === 'completed' && item.reason === 'ticket_closed_externally';
-}
-
 export type JourneyItem = Pick<WorkItemRow, 'phase' | 'workflowStatus' | 'effectiveModes' | 'queue' | 'preparing'>
-  & Partial<Pick<WorkItemRow, 'reason'>>;
+  & Partial<Pick<WorkItemDetail, 'reason' | 'generation' | 'events'>>;
 
 /** One cell per phase: done before the current one, the current one with its standing, then who decides the rest. */
 export function journeyCells(item: JourneyItem): Cell[] {
   const current = phaseIndex(item.phase);
   const state = itemStanding(item);
-  // An external close interrupts this phase and leaves later phases unstarted.
-  const ended = externallyClosed(item);
+  if (externallyClosed(item)) return closedCells(item, JOURNEY, current);
   return JOURNEY.map((phase, index): Cell => {
-    if (ended && index >= current) return index === current ? 'now-stopped' : 'later-unknown';
     if (index < current || state === 'done' && item.workflowStatus === 'completed') return 'done';
     if (index === current) return `now-${state}`;
     return later(item.effectiveModes?.[phase.toUpperCase()]);

@@ -1,5 +1,6 @@
 import type { ReviewStatus } from '../../api';
-import { externallyClosed, itemStanding, type WorkItemRow } from './workJourney';
+import { externallyClosed } from './externalClosure';
+import { itemStanding, type WorkItemRow } from './workJourney';
 
 type Standing = Pick<WorkItemRow, 'phase' | 'reason' | 'workflowStatus' | 'queue' | 'preparing'>;
 
