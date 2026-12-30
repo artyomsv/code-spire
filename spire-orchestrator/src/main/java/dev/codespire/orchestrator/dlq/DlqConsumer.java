@@ -31,18 +31,20 @@ public class DlqConsumer {
     @Incoming("dlq-in")
     @Blocking
     public CompletionStage<Void> on(Message<String> record) {
+        IncomingKafkaRecordMetadata<String, String> metadata = null;
         try {
-            persist(record);
+            metadata = record.getMetadata(IncomingKafkaRecordMetadata.class).orElse(null);
+            persist(record.getPayload(), metadata);
         } catch (RuntimeException e) {
-            LOG.error("Failed to persist a dead-lettered record — dropping it (never re-DLQ)");
+            String position = metadata == null ? "unknown position"
+                    : "partition " + metadata.getPartition() + " offset " + metadata.getOffset();
+            LOG.error("Dropping cs.dlq record at " + position + " after persistence failure",
+                    new IllegalStateException(DlqStorageFailure.describe(e)));
         }
         return record.ack();
     }
 
-    private void persist(Message<String> record) {
-        String payload = record.getPayload();
-        IncomingKafkaRecordMetadata<String, String> metadata =
-                record.getMetadata(IncomingKafkaRecordMetadata.class).orElse(null);
+    private void persist(String payload, IncomingKafkaRecordMetadata<String, String> metadata) {
         repository.record(new DlqRepository.Input(UUID.randomUUID(), keyOf(metadata), reasonOf(metadata), payload));
     }
 

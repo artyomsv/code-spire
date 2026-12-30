@@ -119,6 +119,8 @@ class DeadLetterTurnUpgradeTest {
                     """);
             IllegalStateException failure = assertThrows(IllegalStateException.class, () -> migration().migrate(2));
             assertNull(failure.getCause());
+            assertTrue(failure.getMessage().contains(new UUID(0, 4).toString()));
+            assertTrue(failure.getMessage().contains("PSQLException SQLState 23514"));
             assertFalse(failure.getMessage().contains("TEST-private"));
             sql.execute("ALTER TABLE dlq_entry DROP CONSTRAINT test_interrupt");
         }

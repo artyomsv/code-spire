@@ -49,7 +49,7 @@ class DlqPayloads {
             return new Sealed(encryption.encryptString(payload, aad(id)), metadata.type(),
                     metadata.review(), metadata.thread(), metadata.comment());
         } catch (RuntimeException failure) {
-            throw new IllegalStateException("Failed to encrypt dead-letter payload");
+            throw new DlqStorageFailure("Failed to encrypt dead-letter payload", id, failure);
         }
     }
 

@@ -51,7 +51,7 @@ public class DlqRepository {
             ps.executeUpdate();
         } catch (SQLException e) {
             // PostgreSQL can include the failing row in its diagnostic.
-            throw new IllegalStateException("Failed to record dead-letter entry " + input.id());
+            throw new DlqStorageFailure("Failed to record dead-letter entry", input.id(), e);
         }
     }
 

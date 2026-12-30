@@ -6236,7 +6236,8 @@ root lookup possible without searching message bodies. V15 and V112 are unchange
    and skips invalid JSON. V210 then marks all retained rows as legacy. Flyway alone leaves them in plaintext.
 3. Allow startup to finish before serving traffic. Before scheduling and messaging start, the sweep
    encrypts pending, replayed and discarded values in batches of up to 100 and checks for zero legacy rows.
-   A failed batch rolls back and stops startup. After a failure or interruption, check the database and
+   A failed batch rolls back and stops startup. Errors identify the exception type, SQLState for
+   database failures and UUID for row failures. After a failure or interruption, check the database and
    Tink configuration, correct the cause and restart with the same keyset. Committed batches are skipped.
 4. The orchestrator repeats the sweep every minute to catch late inserts. Once all old writers have
    stopped, wait for a successful sweep and verify completion without displaying payloads. The following count must be zero.

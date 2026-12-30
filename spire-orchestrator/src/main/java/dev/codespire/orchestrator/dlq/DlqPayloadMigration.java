@@ -41,8 +41,8 @@ class DlqPayloadMigration {
             migrate(connection, batchSize);
         } catch (SQLException | RuntimeException failure) {
             // Even a database diagnostic can contain a complete failing row.
-            throw new IllegalStateException("Dead-letter encryption incomplete."
-                    + " Check the database and Tink configuration, then restart.");
+            throw new IllegalStateException("Dead-letter encryption incomplete. "
+                    + DlqStorageFailure.describe(failure));
         }
     }
 
@@ -80,14 +80,18 @@ class DlqPayloadMigration {
     private int replaceRows(ResultSet rows, PreparedStatement update) throws SQLException {
         int count = 0;
         while (rows.next()) {
-            replace(rows, update);
+            UUID id = rows.getObject("id", UUID.class);
+            try {
+                replace(id, rows, update);
+            } catch (SQLException | RuntimeException failure) {
+                throw new DlqStorageFailure("Failed to migrate dead-letter entry", id, failure);
+            }
             count++;
         }
         return count;
     }
 
-    private void replace(ResultSet row, PreparedStatement update) throws SQLException {
-        UUID id = row.getObject("id", UUID.class);
+    private void replace(UUID id, ResultSet row, PreparedStatement update) throws SQLException {
         DlqPayloads.Sealed sealed = payloads.sealLegacy(id, row.getString("message_type"), row.getString("payload"));
         update.setString(1, sealed.ciphertext());
         update.setString(2, sealed.reviewId());

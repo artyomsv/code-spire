@@ -3,7 +3,10 @@ package dev.codespire.orchestrator.dlq;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.encryption.EncryptionService;
 import io.quarkus.test.junit.QuarkusTest;
+import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.eclipse.microprofile.reactive.messaging.Message;
+import org.eclipse.microprofile.reactive.messaging.Metadata;
 import org.junit.jupiter.api.Test;
 
 import javax.sql.DataSource;
@@ -21,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @QuarkusTest
 class DlqConsumerFailureTest {
@@ -61,7 +65,9 @@ class DlqConsumerFailureTest {
     void acknowledgesOnceWithoutSendingBackToTheDeadLetterQueue() {
         DlqConsumer consumer = new DlqConsumer();
         consumer.repository = failingRepository();
-        Message<String> message = Message.of(MARKER, () -> {
+        var record = new ConsumerRecord<>("cs.dlq", 3, 71L, MARKER, MARKER);
+        var metadata = Metadata.of(new IncomingKafkaRecordMetadata<>(record, "dlq-in"));
+        Message<String> message = Message.of(MARKER, metadata, () -> {
             acks.incrementAndGet();
             return CompletableFuture.completedFuture(null);
         }, failure -> {
@@ -74,7 +80,12 @@ class DlqConsumerFailureTest {
         assertEquals(0, nacks.get());
         assertEquals(1, lines.size());
         assertFalse(lines.getFirst().getMessage().contains(MARKER));
-        assertNull(lines.getFirst().getThrown());
+        assertTrue(lines.getFirst().getMessage().contains("partition 3 offset 71"));
+        Throwable diagnostic = lines.getFirst().getThrown();
+        assertTrue(diagnostic.getMessage().contains("Failed to encrypt dead-letter payload"));
+        assertTrue(diagnostic.getMessage().contains("IllegalStateException"));
+        assertFalse(diagnostic.toString().contains(MARKER));
+        assertNull(diagnostic.getCause());
     }
 
     private static List<LogRecord> capture(Runnable action) {

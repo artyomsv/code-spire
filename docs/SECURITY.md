@@ -298,7 +298,8 @@ A second Docker host (deploy/README.md, "A second Docker host") moves the bounda
   original UTF-8 value with Tink AES-256-GCM, including unknown types and malformed JSON. Associated data
   is `dlq-entry:<canonical UUID>:payload`, using the row's lowercase, hyphenated UUID. The UUID, Kafka key,
   message type, original topic, reason header, follow-up identifiers, status and timestamps remain readable.
-  If encryption or storage fails, the consumer logs a generic error and acknowledges the record. The message
+  If encryption or storage fails, the consumer logs the Kafka partition and offset when available,
+  the exception type and any SQLState, then acknowledges the record. The message
   is lost from the database queue. There is no plaintext fallback or return to `cs.dlq`.
 - **Administrator access.** Only `spire-admin` can list, replay or discard entries. `GET /api/dlq` returns
   decrypted pending messages newest first. Use `?pending=false` for all statuses. If Tink cannot authenticate a
