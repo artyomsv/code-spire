@@ -13,6 +13,7 @@ import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.contract.work.WorkProgress;
 import dev.codespire.encryption.EncryptionService;
+import dev.codespire.orchestrator.policy.RunFailurePolicy;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.nio.charset.StandardCharsets;
@@ -85,14 +86,36 @@ public class WorkDraftTransitions {
      */
     WorkItemTransitions.Outcome apply(String id, DraftResult result) {
         return transitions.underLock(id, (c, history, item) -> {
-            String phase = result.kind() == WorkDraftBinding.Kind.SPEC ? "spec" : "plan";
+            // A second consumer may have read the inbox before the first acquired the item lock.
+            if (WorkDraftInbox.processed(c, result.attempt()))
+                return new WorkItemTransitions.Outcome(200, "result_already_processed", item);
             Locked locked = new Locked(c, history, item);
-            if (item.draft() == null || !result.attempt().equals(item.progress().attemptId()) || !"active".equals(item.workflowStatus())
-                    || !phase.equals(item.phase()))
-                return late(locked, result);
-            if (result.result() instanceof RunWorkArtifact artifact) return artifact(locked, result, artifact.text());
-            return decided(locked, WorkDraftLifecycle.runFailed(item, result.usage()), "draft-failed:" + result.attempt());
+            WorkItemTransitions.Outcome outcome = decideResult(locked, result);
+            WorkDraftInbox.acknowledge(c, result, outcome);
+            return outcome;
         });
+    }
+
+    private WorkItemTransitions.Outcome decideResult(Locked locked, DraftResult result) throws SQLException, java.io.IOException {
+        WorkItemEvent item = locked.item();
+        UUID attempt = result.attempt();
+        if (WorkDraftInbox.previouslyApplied(locked.history(), attempt))
+            return new WorkItemTransitions.Outcome(200, item.reason(), item);
+
+        String phase = result.kind() == WorkDraftBinding.Kind.SPEC ? "spec" : "plan";
+        if (item.draft() == null || !attempt.equals(item.progress().attemptId()) || !"active".equals(item.workflowStatus())
+                || !phase.equals(item.phase()))
+            return late(locked, result);
+        if (result.result() instanceof RunWorkArtifact artifact) return artifact(locked, result, artifact.text());
+        boolean transientFailure = result.result() instanceof RunResult.RunFailed failed
+                && RunFailurePolicy.classify(failed.cause()).transientFailure();
+        int starts = transientFailure ? WorkDraftRetries.starts(locked.c(), item) : 0;
+        WorkItemEvent next = transientFailure ? WorkDraftLifecycle.transientFailure(item, result.usage(), starts)
+                : WorkDraftLifecycle.runFailed(item, result.usage());
+        WorkItemTransitions.Outcome outcome = decided(locked, next, "draft-failed:" + attempt);
+        if (WorkDraftLifecycle.RETRY_PENDING.equals(outcome.reason()))
+            WorkDraftRetries.schedule(locked.c(), item, new WorkDraftRetries.Schedule(starts + 1, clock.now()));
+        return outcome;
     }
 
     /**

@@ -116,6 +116,28 @@ public final class WorkDraftLifecycle {
         return WorkItemLifecycle.state(item, "awaiting_input", "draft_run_failed", "DRAFT_RUN_FAILED", item.gate(), usage.finish(item.progress()));
     }
 
+    public static final String RETRY_PENDING = "draft_retry_pending";
+    public static final int MAX_TRANSIENT_RETRIES = 2;
+
+    /** Count starts in this generation and phase, including those before a revision. */
+    public static WorkItemEvent transientFailure(WorkItemEvent item, RunUsage usage, int starts) {
+        WorkItemEvent failed = runFailed(item, usage);
+        if (starts >= MAX_TRANSIENT_RETRIES) return failed;
+        WorkProgress finished = failed.progress();
+        if (finished.usageUnknown())
+            return WorkItemLifecycle.state(failed, "awaiting_input", "run_usage_unknown", "DRAFT_RUN_FAILED", item.gate(), finished);
+        if (item.policy().selected() == null) return failed;
+        if (!finished.within(item.policy().limits(), item.phase()))
+            return WorkItemLifecycle.state(failed, "stopped", "policy_cap_reached", "DRAFT_RUN_FAILED", item.gate(), finished);
+        return WorkItemLifecycle.state(failed, "awaiting_input", RETRY_PENDING, "DRAFT_RUN_FAILED", item.gate(), finished);
+    }
+
+    /** An intervening decision may retain the phase, but cannot inherit a scheduled start. */
+    public static WorkItemEvent cancelWait(WorkItemEvent item) {
+        if (!RETRY_PENDING.equals(item.reason())) return item;
+        return WorkItemLifecycle.state(item, item.workflowStatus(), "draft_run_failed", item.milestone(), item.gate(), item.progress());
+    }
+
     /** Who asked for a revision, under which answer identity, and what they wrote (decision 8). */
     public record Revision(String resolver, String key, String note) {}
 

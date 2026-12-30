@@ -12,6 +12,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.runtime.ImageDescription;
+import dev.codespire.runtime.ImageReadFailure;
+import dev.codespire.runtime.ImageReadFailure.Category;
 import dev.codespire.runtime.RegistryCredential;
 import java.io.IOException;
 import java.net.http.HttpClient;
@@ -105,11 +107,11 @@ class RegistryImageReaderTest {
     void aCredentialIsNeverSentToAPlainHttpRealmThatIsNotLoopback() {
         registry.realmBase = "http://127.0.0.1.attacker.example:1";
 
-        IllegalStateException refused = assertThrows(IllegalStateException.class,
+        ImageReadFailure refused = assertThrows(ImageReadFailure.class,
                 () -> registry.reader(new RegistryCredential(registry.host, "test-user", "TEST-secret"))
                         .describe(registry.image()));
 
-        assertTrue(refused.getMessage().contains(REPOSITORY), refused.getMessage());
+        assertFault(refused, Category.ACCESS, 401);
         assertFalse(refused.getMessage().contains("TEST-secret"), refused.getMessage());
         synchronized (registry.seen) {
             assertTrue(registry.seen.stream().noneMatch(request -> request.contains("Basic")), registry.seen.toString());
@@ -117,13 +119,13 @@ class RegistryImageReaderTest {
     }
 
     @Test
-    void aMissingTagThrowsAndNamesTheImageNotTheReply() {
+    void aMissingTagConfirmsAbsence() {
         String missing = registry.host + "/" + REPOSITORY + ":9.9.9";
 
-        IllegalStateException refused = assertThrows(IllegalStateException.class,
+        ImageReadFailure refused = assertThrows(ImageReadFailure.class,
                 () -> registry.reader(null).describe(missing));
 
-        assertTrue(refused.getMessage().contains(REPOSITORY + ":9.9.9"), refused.getMessage());
+        assertFault(refused, Category.NOT_FOUND, 404);
         assertFalse(refused.getMessage().contains("SECRET-BODY-TEXT"), refused.getMessage());
     }
 
@@ -152,26 +154,26 @@ class RegistryImageReaderTest {
     }
 
     @Test
-    void aManifestOverTheLimitFailsNamingTheImageNotTheBody() {
+    void anOversizedManifestReportsSizeWithoutTheBody() {
         registry.routes.put(BASE + "/manifests/" + TAG, new Object[] {200, "SECRET-BODY-TEXT".repeat(300_000), null});
 
-        IllegalStateException refused = assertThrows(IllegalStateException.class,
+        ImageReadFailure refused = assertThrows(ImageReadFailure.class,
                 () -> registry.reader(null).describe(registry.image()));
 
-        assertTrue(refused.getMessage().contains(REPOSITORY + ":" + TAG), refused.getMessage());
+        assertFault(refused, Category.SIZE, 200);
         assertFalse(refused.getMessage().contains("SECRET-BODY-TEXT"), refused.getMessage());
     }
 
     @Test
-    void aTokenReplyOverTheLimitFailsNamingTheImage() {
+    void anOversizedTokenReportsSizeWithoutTheBody() {
         // 64 KiB is the cap of a token reply; this one is a valid JSON document a little over it.
         String huge = "{\"token\":\"" + "A".repeat(70 * 1024) + "\"}";
         registry.override("/token", exchange -> reply(exchange, 200, huge, null));
 
-        IllegalStateException refused = assertThrows(IllegalStateException.class,
+        ImageReadFailure refused = assertThrows(ImageReadFailure.class,
                 () -> registry.reader(null).describe(registry.image()));
 
-        assertTrue(refused.getMessage().contains(REPOSITORY + ":" + TAG), refused.getMessage());
+        assertFault(refused, Category.SIZE, 200);
         assertFalse(refused.getMessage().contains("AAAA"), refused.getMessage());
     }
 
@@ -180,10 +182,10 @@ class RegistryImageReaderTest {
         // Jackson's message quotes the input ("Unrecognized token ..."), so a cause carrying it leaks the reply.
         registry.override("/token", exchange -> reply(exchange, 200, "SECRETTOKENTEXT not json", null));
 
-        IllegalStateException refused = assertThrows(IllegalStateException.class,
+        ImageReadFailure refused = assertThrows(ImageReadFailure.class,
                 () -> registry.reader(null).describe(registry.image()));
 
-        assertTrue(refused.getMessage().contains(REPOSITORY), refused.getMessage());
+        assertFault(refused, Category.INVALID_DATA, 200);
         for (Throwable link = refused; link != null; link = link.getCause()) {
             String text = String.valueOf(link.getMessage());
             assertFalse(text.contains("SECRETTOKENTEXT"), link.getClass().getName() + ": " + text);
@@ -191,13 +193,81 @@ class RegistryImageReaderTest {
     }
 
     @Test
-    void aSlowRegistryHitsTheDeadlineAndTheMessageNamesTheImage() {
+    void aSlowRegistryHitsTheDeadlineWithoutAStatus() {
         registry.manifestDelayMillis = 3000;
         RegistryImageReader impatient = new RegistryImageReader(HttpClient.newHttpClient(), null, Duration.ofMillis(500));
 
-        IllegalStateException refused = assertThrows(IllegalStateException.class,
+        ImageReadFailure refused = assertThrows(ImageReadFailure.class,
                 () -> impatient.describe(registry.image()));
 
-        assertTrue(refused.getMessage().contains(REPOSITORY + ":" + TAG), refused.getMessage());
+        assertFault(refused, Category.TIMEOUT, null);
+    }
+
+    @Test
+    void anUnavailableRegistryReportsTheStatusWithoutItsReply() {
+        registry.routes.put(BASE + "/manifests/" + TAG, new Object[] {503, "TEST-secret HTTP 404", null});
+        assertFault(failure(), Category.HTTP, 503);
+    }
+
+    @Test
+    void aSecondUnauthorizedResponseEndsTheChallenge() {
+        registry.routes.put(BASE + "/manifests/" + TAG, new Object[] {401, "TEST-secret", null});
+        assertFault(failure(), Category.ACCESS, 401);
+        synchronized (registry.seen) {
+            assertEquals(3, registry.seen.size());
+        }
+    }
+
+    @Test
+    void aMissingTokenEndpointDoesNotEstablishAbsence() {
+        registry.override("/token", exchange -> reply(exchange, 404, "TEST-secret", null));
+        assertFault(failure(), Category.HTTP, 404);
+    }
+
+    @Test
+    void aMissingPlatformManifestDoesNotEstablishAbsence() {
+        registry.routes.remove(BASE + "/manifests/" + registry.amd64Digest);
+        assertFault(failure(), Category.HTTP, 404);
+    }
+
+    @Test
+    void aRedirectTargetCannotEstablishAbsence() {
+        registry.routes.put(BASE + "/manifests/" + TAG, new Object[] {302, "", null, "/missing?TEST-secret"});
+        registry.override("/missing", exchange -> reply(exchange, 404, "TEST-secret", null));
+        assertFault(failure(), Category.HTTP, 404);
+    }
+
+    @Test
+    void aMalformedManifestDoesNotExposeTheParserMessage() {
+        registry.routes.put(BASE + "/manifests/" + TAG, new Object[] {200, "TEST-secret", null});
+        assertFault(failure(), Category.INVALID_DATA, 200);
+    }
+
+    @Test
+    void aMalformedDigestCannotBecomeARequestAddress() {
+        String manifest = resource("amd64-manifest.json").replace(RecordedRegistry.CONFIG_DIGEST,
+                "sha256:bad?TEST-secret");
+        registry.routes.put(BASE + "/manifests/" + TAG, new Object[] {200, manifest, null});
+        assertFault(failure(), Category.DIGEST, 200);
+        synchronized (registry.seen) {
+            assertEquals(3, registry.seen.size());
+        }
+    }
+
+    @Test
+    void aConnectionClosedBeforeHeadersHasNoStatus() {
+        registry.override(BASE + "/manifests/" + TAG, exchange -> exchange.close());
+        assertFault(failure(), Category.TRANSPORT, null);
+    }
+
+    private ImageReadFailure failure() {
+        return assertThrows(ImageReadFailure.class, () -> registry.reader(null).describe(registry.image()));
+    }
+
+    private static void assertFault(ImageReadFailure failure, Category category, Integer status) {
+        assertEquals(category, failure.category());
+        assertEquals(status, failure.status());
+        assertEquals(category.name(), failure.getMessage());
+        assertNull(failure.getCause());
     }
 }

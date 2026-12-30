@@ -3,6 +3,8 @@ package dev.codespire.runtime.k8s;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.runtime.ImageDescription;
+import dev.codespire.runtime.ImageReadFailure;
+import dev.codespire.runtime.ImageReadFailure.Category;
 import dev.codespire.runtime.RegistryCredential;
 import java.io.IOException;
 import java.net.http.HttpClient;
@@ -24,11 +26,11 @@ import java.util.Objects;
  * so a hop that alters a document cannot change the labels read for a pin.
  *
  * <p>The credential is sent to the token realm only, never to the registry, and only when it is for this
- * image's registry ({@link RegistryToken}). A failure names the image and the status, never the reply body.
+ * image's registry ({@link RegistryToken}). Failures carry only a category and any HTTP status.
  */
 public final class RegistryImageReader {
 
-    /** One describe makes up to six requests; this bounds all of them together, bodies included. */
+    /** One deadline covers every request, redirect, body and retry wait in a describe. */
     static final Duration DESCRIBE_DEADLINE = Duration.ofSeconds(90);
 
     private static final String ACCEPT_MANIFESTS = "application/vnd.oci.image.index.v1+json, "
@@ -53,30 +55,32 @@ public final class RegistryImageReader {
     }
 
     RegistryImageReader(HttpClient http, RegistryCredential credentialOrNull, Duration deadline) {
-        this.target = new RegistrySession.Target(Objects.requireNonNull(http, "http"), credentialOrNull,
-                Objects.requireNonNull(deadline, "deadline"));
+        this(new RegistrySession.Target(Objects.requireNonNull(http, "http")::sendAsync, credentialOrNull,
+                Objects.requireNonNull(deadline, "deadline"), RegistryExchange.Time.SYSTEM));
+    }
+
+    RegistryImageReader(RegistrySession.Target target) {
+        this.target = target;
     }
 
     public ImageDescription describe(String image) {
         ImageReference reference = ImageReference.parse(image);
         RegistrySession session = new RegistrySession(target, reference);
         try {
-            RegistrySession.Reply first = session.get(MANIFESTS + reference.reference(), ACCEPT_MANIFESTS);
+            RegistrySession.Reply first = session.get(MANIFESTS + reference.reference(), ACCEPT_MANIFESTS,
+                    RegistrySession.Document.REQUESTED_MANIFEST);
             String digest = firstDigest(first, reference);
             String pinned = reference.digestPinned() ? image : reference.repositoryAsWritten() + "@" + digest;
-            JsonNode manifest = platformManifest(session, parse(first, image), image);
+            JsonNode manifest = platformManifest(session, parse(first));
             String configDigest = manifest.path("config").path("digest").asText("");
             if (configDigest.isEmpty()) {
-                throw new IllegalStateException("The registry's manifest for " + image + " names no config");
+                throw new ImageReadFailure(Category.INVALID_DATA, 200);
             }
-            JsonNode config = parse(fetchByDigest(session, BLOBS + configDigest, image), image);
+            JsonNode config = parse(fetchByDigest(session, BLOBS + configDigest));
             return new ImageDescription(pinned, labelsOf(config.path("config").path("Labels")));
-        } catch (IOException e) {
-            throw new IllegalStateException("Cannot read image " + image + " from its registry ("
-                    + e.getClass().getSimpleName() + ")", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("Reading image " + image + " from its registry was interrupted", e);
+            throw new ImageReadFailure(Category.INTERRUPTED, null);
         }
     }
 
@@ -87,41 +91,39 @@ public final class RegistryImageReader {
     private static String firstDigest(RegistrySession.Reply first, ImageReference reference) {
         String actual = sha256(first.body());
         if (first.digestHeader() != null && !first.digestHeader().equals(actual)) {
-            throw new IllegalStateException("The registry's digest for " + reference.named()
-                    + " does not match the manifest it sent");
+            throw new ImageReadFailure(Category.DIGEST, 200);
         }
         if (reference.digestPinned() && !reference.reference().equals(actual)) {
-            throw new IllegalStateException("The registry's manifest for " + reference.named()
-                    + " does not match the digest asked for");
+            throw new ImageReadFailure(Category.DIGEST, 200);
         }
         return actual;
     }
 
     /** An index leads to its linux/amd64 manifest, fetched by digest; a single manifest is its own. */
-    private static JsonNode platformManifest(RegistrySession session, JsonNode top, String image)
-            throws IOException, InterruptedException {
+    private static JsonNode platformManifest(RegistrySession session, JsonNode top)
+            throws InterruptedException {
         if (!top.has("manifests")) {
             return top;
         }
-        return parse(fetchByDigest(session, MANIFESTS + platformManifestDigest(top, image), image), image);
+        return parse(fetchByDigest(session, MANIFESTS + platformManifestDigest(top)));
     }
 
     /** Fetches {@code manifests/<digest>} or {@code blobs/<digest>} and refuses a body whose sha256 is not that digest. */
-    private static RegistrySession.Reply fetchByDigest(RegistrySession session, String path, String image)
-            throws IOException, InterruptedException {
+    private static RegistrySession.Reply fetchByDigest(RegistrySession session, String path)
+            throws InterruptedException {
         String digest = path.substring(path.indexOf('/') + 1);
-        if (!digest.startsWith(SHA256)) {
-            throw new IllegalStateException("The registry's documents for " + image + " name a digest that is not sha256");
+        if (!digest.matches("sha256:[0-9a-f]{64}")) {
+            throw new ImageReadFailure(Category.DIGEST, 200);
         }
         String accept = path.startsWith(BLOBS) ? ACCEPT_CONFIG : ACCEPT_MANIFESTS;
-        RegistrySession.Reply reply = session.get(path, accept);
+        RegistrySession.Reply reply = session.get(path, accept, RegistrySession.Document.DEPENDENCY);
         if (!sha256(reply.body()).equals(digest)) {
-            throw new IllegalStateException("A registry answer for " + image + " does not match its digest " + digest);
+            throw new ImageReadFailure(Category.DIGEST, 200);
         }
         return reply;
     }
 
-    private static String platformManifestDigest(JsonNode index, String image) {
+    private static String platformManifestDigest(JsonNode index) {
         JsonNode first = null;
         for (JsonNode entry : index.path("manifests")) {
             if (first == null) {
@@ -133,7 +135,7 @@ public final class RegistryImageReader {
             }
         }
         if (first == null || first.path("digest").asText("").isEmpty()) {
-            throw new IllegalStateException("The registry's index for " + image + " lists no manifest");
+            throw new ImageReadFailure(Category.INVALID_DATA, 200);
         }
         return first.path("digest").asText();
     }
@@ -146,12 +148,16 @@ public final class RegistryImageReader {
         return out;
     }
 
-    private static JsonNode parse(RegistrySession.Reply reply, String image) throws IOException {
+    private static JsonNode parse(RegistrySession.Reply reply) {
         try {
-            return JSON.readTree(reply.body());
+            JsonNode document = JSON.readTree(reply.body());
+            if (!document.isObject()) {
+                throw new ImageReadFailure(Category.INVALID_DATA, 200);
+            }
+            return document;
         } catch (IOException e) {
             // The parser's message can quote the reply, so it is not carried.
-            throw new IOException("The registry's answer for " + image + " is not JSON");
+            throw new ImageReadFailure(Category.INVALID_DATA, 200);
         }
     }
 

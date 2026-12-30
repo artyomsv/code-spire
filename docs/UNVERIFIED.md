@@ -33,6 +33,32 @@ evidence would settle it**.
 
 ---
 
+## Dead-letter storage during an outage and after a restart (2026-12-30)
+
+The PostgreSQL tests supply Kafka metadata directly. They do not force a broker redelivery during
+a restart. In a controlled deployment, stop the orchestrator after an entry commits but before its
+offset commits. Restart it and confirm Kafka redelivers the record and the dashboard still shows
+one entry with the original fields and timestamps. Repeat with a replayed and a discarded entry
+and confirm neither returns to pending. In an isolated test broker, recreate the topic and verify
+that a later record at the same partition and offset gets a separate pending entry.
+
+In a controlled deployment, send a test tombstone and a record with a zero byte in
+its `dead-letter-reason` header to `cs.dlq`, each followed by a valid record. Check that each rejection produces one diagnostic
+with the Kafka coordinates, exception class and SQLSTATE. Confirm the log omits test values and
+exception messages and only the valid records appear in the dashboard. The database tests
+supply the messages directly to the consumer.
+
+**Outstanding live outage check.** The consumer tests control the wait and simulate storage
+failures. The configuration test reads the shipped YAML. Neither observes live probes or commits.
+In a controlled deployment, record baseline readiness, liveness and restart counts. Interrupt
+database access for several minutes and send a known result to `cs.dlq`. Confirm its offset
+stays pending and the consumer logs one warning for the delivery with no row contents.
+Record probe results and restart counts on both sides of 60 seconds. Expect
+datasource readiness to report the outage, with no messaging failure or restart due to record
+age. Restore access, check probe recovery and confirm exactly one pending, manually replayable
+entry with the original fields in Settings → Dead-letter. Send another record and verify that
+consumption and offset commits continue.
+
 ## The order of database migrations (2026-12-28)
 
 The check in `fast tests` runs on every pull request (artyomsv/code-spire#732), and the first run of `migration-order.yml` put the
@@ -4419,6 +4445,44 @@ messages, including a `ReviewGenerated` with distinctive whitespace and non-ASCI
 - Race two replays of one pending entry. Expect one confirmed send and one HTTP 409. Separately, force
   a send failure and verify the entry remains pending. Check downstream delivery before retrying if the
   acknowledgement or commit was uncertain. Confirm a successful retry removes it from pending attention.
+
+## Model proxy image diagnostics (2026-12-30)
+
+On a deployed Kubernetes worker, sustain a registry 503 and then a connection loss before headers through all attempts.
+Compare each stored `IMAGE_UNAVAILABLE` detail with the single WARN for that run ID in collected
+logs. Check for HTTP 503 only in the first case and verify that neither output contains test
+credentials, signed addresses, reply text or a stack trace. Check the startup log separately.
+
+Repeat with a single 503, a truncated config body and a 429 with `Retry-After` in seconds
+and as an HTTP date. Verify the original pin and labels, one unit start and no terminal
+WARN. Check the registry logs for credential-free redirect retries and at most three sends
+per request. Confirm 250 ms then 750 ms fallback waits, two seconds of total sleep and
+immediate failure on an excessive hint. Stall bodies across stages and verify the slot stays
+occupied during the check, with 30 seconds per attempt and 90 seconds overall.
+
+On a live orchestrator, verify that generated specification and plan failures retain the
+first cause and classification across a restart and redelivery. Check for one usage charge,
+including a failure received after suspension, and confirm that a rejected credential leaves
+the item waiting for manual recovery without another dispatch.
+
+For each generated phase, keep a registry outage through three runs. Confirm another item
+can use the slot between runs. Restart during the first wait and run two orchestrators at
+the second deadline. Compare timestamps and run IDs for one start per deadline, after one
+minute and five minutes plus sweep and queue latency. Verify the third failure leaves
+`draft_run_failed`, Regenerate works and older parked items stay put. Repeat with recovery,
+revision and validation feedback, then stop or suspend during a wait and confirm the old
+schedule never runs after resume. Interrupt a tracker read at a due start and check that
+the new earliest start survives a restart without a new attempt or slot reservation.
+
+The integration and dashboard test cases cover stored outcomes, notices and the page
+with simulated failures. Live verification remains outstanding. Keep the page open through
+a specification retry and a plan retry. Check the earliest local time against the stored
+schedule, the absence of a request for intervention during the wait, and the new run link
+after dispatch without a refresh. Verify that success and cancellation remove the time.
+Compare a rejected credential at zero of two with exhaustion at two of two. Follow each
+run link, match its ID to the worker log, and verify that an administrator can stop or
+re-admit with **Regenerate specification and plan**. Confirm the validation retry does
+not change the transient count and the list agrees with the detail after reconnecting.
 
 ## External ticket closure (2026-12-29)
 

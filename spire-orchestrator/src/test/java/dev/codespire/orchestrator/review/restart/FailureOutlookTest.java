@@ -27,14 +27,14 @@ class FailureOutlookTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"MODEL_UNAVAILABLE", "ARTIFACT_MISSING", "SALVAGE_FAILED", "SANDBOX_LOST",
-            "RUNTIME_UNAVAILABLE", "IMAGE_UNAVAILABLE", "CLONE_FAILED", "WORKER_FAILED"})
+            "RUNTIME_UNAVAILABLE", "IMAGE_UNAVAILABLE", "CLONE_FAILED", "WORKER_FAILED", " provider_error ", "EVICTED", "PUBLISHER_FAILED"})
     void theseRunCausesCanGoAway(String cause) {
         assertEquals(FailureOutlook.CAN_GO_AWAY, FailureOutlook.ofRunCause(cause));
     }
 
     /** OUT_OF_MEMORY reads as SANDBOX_LOST, but the same change needs the same memory again. */
     @ParameterizedTest
-    @ValueSource(strings = {"OUT_OF_MEMORY", "out_of_memory ", "CREDENTIAL_REJECTED", "CREDENTIAL_RATE_LIMITED",
+    @ValueSource(strings = {"OUT_OF_MEMORY", "  Out_Of_Memory  ", " ", "HARNESS_EXIT_NONZERO", "CREDENTIAL_REJECTED", "CREDENTIAL_RATE_LIMITED",
             "BLOCKED_EGRESS", "CANCELLED", "WALL_CLOCK", "BAD_COMMAND", "AGENT_FAILED", "TEST-unknown"})
     void theseRunCausesStay(String cause) {
         assertEquals(FailureOutlook.STAYS, FailureOutlook.ofRunCause(cause));
