@@ -48,10 +48,9 @@ class GitHubPullRequestSinkTest {
         String answer = """
                 {"data":{"repository":{"p7":{"number":7,"url":"https://test/7","state":"CLOSED","merged":false}}}}
                 """;
-        var request = post(urlEqualTo("/graphql"));
-        wireMock.stubFor(request.willReturn(aResponse().withBody(answer)));
+        wireMock.stubFor(post(urlEqualTo("/graphql")).willReturn(json(answer)));
         assertEquals(Map.of(7L, "https://test/7"), sink.closedProposals(REPO, List.of(7L)));
-        wireMock.stubFor(request.willReturn(aResponse().withBody(answer.replace("CLOSED", "MERGED"))));
+        wireMock.stubFor(post(urlEqualTo("/graphql")).willReturn(json(answer.replace("CLOSED", "MERGED"))));
         assertTrue(sink.closedProposals(REPO, List.of(7L)).isEmpty());
     }
 

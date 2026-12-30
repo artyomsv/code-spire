@@ -48,10 +48,10 @@ class GitLabPullRequestSinkTest {
         String answer = """
                 [{"iid":7,"web_url":"https://test/7","state":"closed"}]
                 """;
-        var request = get(urlEqualTo(MRS + "?scope=all&state=all&per_page=50&iids%5B%5D=7"));
-        wireMock.stubFor(request.willReturn(aResponse().withBody(answer)));
+        String path = MRS + "?scope=all&state=all&per_page=50&iids%5B%5D=7";
+        wireMock.stubFor(get(urlEqualTo(path)).willReturn(json(answer)));
         assertEquals(Map.of(7L, "https://test/7"), sink.closedProposals(REPO, List.of(7L)));
-        wireMock.stubFor(request.willReturn(aResponse().withBody(answer.replace("closed", "merged"))));
+        wireMock.stubFor(get(urlEqualTo(path)).willReturn(json(answer.replace("closed", "merged"))));
         assertTrue(sink.closedProposals(REPO, List.of(7L)).isEmpty());
     }
 
