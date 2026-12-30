@@ -2105,13 +2105,15 @@
   .decision-box { display: flex; flex-direction: column; gap: 12px; align-self: stretch; }
   .decision-terms { display: flex; flex-direction: column; gap: 6px; }
   :is(.decision-box, .decision-foot, .decision-terms) p { margin: 0; font-size: 13px; line-height: 1.6; }
+  :is(.decision-box, .decision-foot, .decision-sec, .decision-dialog > .modal-body) .prov-note { padding: 0; }
+  .decision-terms .chip { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: 12px; line-height: 20px; }
   :is(.decision-box, .decision-foot) textarea { min-height: 56px; }
   .decision-plan { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
   .decision-tracker[open] { display: flex; flex-direction: column; gap: 8px; }
   .next-links { display: inline-flex; flex-wrap: wrap; gap: 6px; }
   .next-links a { text-decoration: none; }
   .decision-sec { display: flex; flex-direction: column; gap: 8px; }
-  .decision-sec h4 {
+  .decision-sec > h4 {
     margin: 0; font-family: var(--font-mono); font-size: 10px; font-weight: 600;
     text-transform: uppercase; letter-spacing: 0.09em; color: var(--text-3);
   }
