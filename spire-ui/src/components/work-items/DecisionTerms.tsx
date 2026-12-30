@@ -3,7 +3,7 @@ import type { WorkItemDetail } from '../../api';
 import { formatEventTime } from '../../format';
 import { formatCost } from '../../money';
 import CopyField from '../CopyField';
-import type { DecisionProps } from './useDecision';
+import type { Decision, DecisionProps } from './useDecision';
 import { REVIEW_FIX_EVENTS } from './useReviewFixes';
 import { isVerifyResultGate, noChecksOutcome, resultReason, retryCannotChangeResult } from './VerifyResult';
 import { STEPS_BINDING, workReviewFixes } from './workPreparationApi';
@@ -62,9 +62,12 @@ function retryText(item: WorkItemDetail, isRepair: boolean | undefined): string 
   return "A new build starts from the pull request's last commit, with the failure in its prompt. It counts as a repair of this item, not as a build of the plan.";
 }
 
-/** What approving starts, and within which limits. */
-function Consequence({ item, phase }: { item: WorkItemDetail; phase: string }) {
+/** What approving starts, and within which limits. A text made for an older build setup starts nothing. */
+function Consequence({ item, phase, texts }: { item: WorkItemDetail; phase: string; texts: Decision['texts'] }) {
   const isRepair = useIsRepair(item);
+  if (texts.written && texts.view?.setupChanged) return <section aria-label="If you approve">
+    <p>Approving starts no build, because the build setup changed after this {texts.draftName} was begun. Answer this decision, then readmit the item.</p>
+  </section>;
   const isResult = isVerifyResultGate(item);
   const limits = item.effectiveLimits;
   const hasNoChecks = !isResult && (phase === 'plan' || phase === 'build') && item.preparation && !item.preparation.verifyCommands?.length;
@@ -77,11 +80,11 @@ function Consequence({ item, phase }: { item: WorkItemDetail; phase: string }) {
 }
 
 /** What an answer starts and how long the question stays open. A refused push has no deadline and says its own terms. */
-export default function DecisionTerms({ decision: { item, gate } }: DecisionProps) {
+export default function DecisionTerms({ decision: { item, gate, texts } }: DecisionProps) {
   if (!item || !gate?.expiresAt || gate.refusal) return null;
   const expiry = expiresIn(gate.expiresAt, Date.now());
   return <div className="decision-terms">
-    <Consequence item={item} phase={gate.phase} />
+    <Consequence item={item} phase={gate.phase} texts={texts} />
     <p>Opened {formatEventTime(gate.openedAt)} · <span className={expiry === 'expired' || expiry.endsWith('min') ? 'chip warn' : 'chip'}>{expiry === 'expired' ? 'expired' : `expires ${expiry}`}</span></p>
   </div>;
 }

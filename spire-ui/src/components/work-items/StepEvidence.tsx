@@ -180,7 +180,7 @@ interface Props {
  * reader's form of them: nobody may approve one text and read another.
  */
 export default function StepEvidence({ item, phase, decision }: Props) {
-  if (!decision || decision.texts.phase !== phase || !decision.texts.hasTexts) return <StepProof item={item} phase={phase} />;
+  if (decision?.texts.shownIn !== phase) return <StepProof item={item} phase={phase} />;
   // The status box above shows what the checks found, beside the answers to it.
   if (phase === 'verify') return <><DecisionTexts decision={decision} /><AcceptedUnverified item={item} /></>;
   if (phase !== 'spec' && phase !== 'plan') return <><DecisionTexts decision={decision} /><StepProof item={item} phase={phase} /></>;

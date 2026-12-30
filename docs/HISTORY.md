@@ -6101,8 +6101,10 @@ Three places opened one side panel for an open decision, also on the item page, 
 plan in a second form, narrow and long. Now the item page has the answers in the status box and the texts in their step, and the list offers
 two ways: a dialog over the list, or the item page on that step. A window up to 900 px gets the page only.
 
-- **`useDecision` holds every check.** The page and the dialog draw it. A new screen that answers a decision must use it, or it can offer
-  Approve for a text it does not show.
+- **`useDecision` checks the gate and the binding of its texts.** `DecisionBox` checks which step is open, and `DecisionAnswers` asks for the
+  notes that are required. A new screen that answers a decision needs all three, or it can offer Approve for a text it does not show.
+- **A failed read of a draft is not a lost draft.** The page says that it could not be read and reads it again on request.
+- **One request at a time.** "Prepare again from the ticket" and Stop wait for an answer that is on its way, and the answers wait for them.
 - **Approve needs the bound text on screen.** With another step open, the box shows a button to that step in its place. Reject stays.
 - **The plan is no longer shown in full at once.** It shows every title and one step, each text as it is stored. The warnings, the protected
   paths and what a person must do are always on screen. The operator chose this on 2026-12-30.

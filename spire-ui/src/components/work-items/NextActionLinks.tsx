@@ -1,6 +1,6 @@
 import { Link } from 'react-router';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
-import type { NextAction } from './workJourney';
+import type { NextAction } from './workNavigation';
 
 /** Wide enough for a decision beside the list it came from. A narrower window answers it on the item page. */
 export const HAS_ROOM_FOR_DIALOG = '(min-width: 901px)';

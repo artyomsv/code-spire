@@ -55,13 +55,15 @@ export default function DecisionFindings({ decision }: DecisionProps) {
 
 /** Why Approve is not offered for the texts on screen. */
 export function DecisionProblems({ decision: { isAdmin, gate, texts } }: DecisionProps) {
-  const { isChanged, isMismatched, isOrphaned, isUnreported, isReading } = texts.problems;
+  const { isChanged, isMismatched, isOrphaned, isUnreported, reading, draftError } = texts.problems;
   if (!gate) return null;
   return <>
     {isChanged && <p className="prov-error" role="alert">The {texts.draftName} changed after this decision was opened, so it is not what this decision binds. Approve is not offered; answering only closes this decision.</p>}
     {isMismatched && <p className="prov-error" role="alert">The prepared task changed after this decision was opened, so these tickets are not what it binds. Approve is not offered; answering only closes this decision.</p>}
     {isOrphaned && <p className="prov-error" role="alert">This decision binds a prepared task the item no longer has. Approve is not offered; answering only closes this decision.</p>}
     {isUnreported && <p className="prov-error" role="alert">The server does not say which prepared version these tickets belong to, so Approve is not offered. Update the orchestrator to the version this dashboard expects.</p>}
-    {isAdmin && isReading && <p className="prov-note" role="status">Reading the tickets. Approve is offered once they are on screen.</p>}
+    {draftError && <p className="prov-error" role="alert">The {texts.draftName} could not be read, so Approve is not offered yet: {draftError}{' '}
+      <button className="text-btn" type="button" onClick={texts.rereadDraft}>Read it again</button></p>}
+    {isAdmin && reading && <p className="prov-note" role="status">Reading the {reading}. Approve is offered once the text is on screen.</p>}
   </>;
 }

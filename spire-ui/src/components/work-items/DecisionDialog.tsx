@@ -1,13 +1,14 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Link } from 'react-router';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 import DecisionAnswers, { DecisionNote } from './DecisionAnswers';
 import DecisionFindings, { DecisionProblems } from './DecisionFindings';
 import DecisionReplaced, { isDecisionOver } from './DecisionReplaced';
 import DecisionTerms, { DecisionTracker } from './DecisionTerms';
 import DecisionTexts from './DecisionTexts';
 import { useDecision, type Decision, type DecisionProps } from './useDecision';
-import { decisionPage } from './workJourney';
+import { decisionPage } from './workNavigation';
 
 function headingOf({ closed, replacement, isRefusal, isResult, gate }: Decision): string {
   if (closed) return 'Decision closed';
@@ -28,12 +29,12 @@ interface FrameProps extends DecisionProps {
 function Frame({ decision, title, onClose, footer, children }: FrameProps) {
   const { item, gate, answering, texts } = decision;
   const heading = headingOf(decision);
-  const close = useRef<HTMLButtonElement>(null);
-  useEffect(() => { close.current?.focus(); }, []);
-  const isSmall = gate !== null && texts.phase === null;
+  const dialog = useRef<HTMLDivElement>(null), close = useRef<HTMLButtonElement>(null);
+  useDialogFocus(dialog, close);
+  const isSmall = gate !== null && texts.phase === null && texts.shownIn === null;
   const page = item && gate ? decisionPage(item.id, gate.phase) : null;
   return <div className="modal-overlay">
-    <div className={isSmall ? 'modal decision-dialog small' : 'modal decision-dialog'} role="dialog" aria-modal="true" aria-label={heading}>
+    <div ref={dialog} className={isSmall ? 'modal decision-dialog small' : 'modal decision-dialog'} role="dialog" aria-modal="true" aria-label={heading}>
       <div className="modal-head">
         <div className="grow">
           <h3>{heading}</h3>
@@ -50,12 +51,14 @@ function Frame({ decision, title, onClose, footer, children }: FrameProps) {
 
 /** Nothing to answer yet, or nothing any more. */
 function Waiting({ decision, itemId }: DecisionProps & { itemId: string }) {
-  const { apart, reading, error, isLoaded } = decision;
+  const { apart, reading, error, isLoaded, answering } = decision;
   return <>
     {!isLoaded && !error && !apart && <p className="prov-note" role="status" aria-busy="true">Loading the decision…</p>}
     {apart && <p className="prov-note" role="status" aria-busy={reading}>The decision and the item were read at different moments and name
       different gates, so no answer is offered. {reading ? 'Reading both again…' : 'Close the dialog and open it again.'}</p>}
-    {isLoaded && <p className="prov-note">This item has no open decision. <Link to={`/work-items/${encodeURIComponent(itemId)}`}>View the item and its available actions</Link>.</p>}
+    {/* Leaving now would hide what the server says about the answer. */}
+    {answering !== null && <p className="prov-note" role="status">Recording your decision. The dialog unlocks when the server answers.</p>}
+    {isLoaded && answering === null && <p className="prov-note">This item has no open decision. <Link to={`/work-items/${encodeURIComponent(itemId)}`}>View the item and its available actions</Link>.</p>}
   </>;
 }
 

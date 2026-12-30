@@ -35,7 +35,10 @@ function useWrittenDraft({ itemId, isAdmin, loaded, gateKey }: DecisionSource) {
   // Keyed as the detail page keys its draft, so both share one read; 'current' when the events show no write yet.
   const read = useQuery({ queryKey: workKeys.draft(itemId, (loaded ? draftVersion(loaded.item) : null) ?? 'current'),
     queryFn: () => workDraft(itemId), enabled: isWanted });
-  return { isDraftGate, isRead: isWanted && (read.isSuccess || read.isError), view: isWanted ? read.data ?? null : null };
+  const view = isWanted ? read.data ?? null : null;
+  return { isDraftGate, view, isReading: isWanted && !view && read.isFetching,
+    // A failed read says nothing about the text: only an answer without it means that the item lost it.
+    error: isWanted && !view && read.error ? read.error.message : '', reread: () => { void read.refetch(); } };
 }
 
 /** What is wrong with the texts on screen. Any of them takes Approve away; Reject needs no text and stays. */
@@ -44,7 +47,10 @@ export interface TextProblems {
   isMismatched: boolean;
   isOrphaned: boolean;
   isUnreported: boolean;
-  isReading: boolean;
+  /** What is being read; null when nothing is. */
+  reading: string | null;
+  /** Why the text that the factory wrote could not be read; empty when it was. */
+  draftError: string;
 }
 
 export interface DecisionTextsState {
@@ -54,45 +60,54 @@ export interface DecisionTextsState {
   written: WrittenArtifact | null;
   draftName: string;
   revisionsUsed: number;
-  /** The step that shows the bound texts; null when approving needs no text on screen. */
+  /** The step that must be open to approve; null when approving needs no text on screen. */
   phase: JourneyPhase | null;
-  /** There is something to draw in place of the step's own text. */
-  hasTexts: boolean;
+  /** The step that draws the texts in place of its own; null when there is nothing to draw. A merge has some and needs none. */
+  shownIn: JourneyPhase | null;
   problems: TextProblems;
   isBound: boolean;
+  rereadDraft: () => void;
+}
+
+/** How the ticket texts that were read stand to the binding that the decision stores. */
+function ticketMatch(value: PreparationEvidence | null, artifact: string | null) {
+  const isReadable = !!value && !value.reason;
+  const isReported = isReadable && value.binding !== undefined;
+  return { isUnreported: isReadable && !isReported, isMismatched: isReported && value.binding !== artifact, isMatched: isReported && value.binding === artifact };
 }
 
 /**
  * Approving is a promise to build what the screen shows, so Approve waits until the texts on screen were read against the
- * very binding the decision stores. A land decision binds a commit, not these texts, so it does not wait for them.
+ * very binding the decision stores. A land decision binds a commit, not these texts, so it shows them and does not wait.
  */
 export function useDecisionTexts(source: DecisionSource): DecisionTextsState {
   const evidence = useEvidence(source);
-  const { isDraftGate, isRead, view } = useWrittenDraft(source);
+  const draft = useWrittenDraft(source);
+  const { isDraftGate, view } = draft;
   const gate = source.loaded?.approval?.gate;
   const preparation = source.loaded?.item.preparation;
-  const needsTexts = !!gate && !gate.refusal && !!preparation && gate.phase !== 'land';
+  const isPrepared = !!gate && !gate.refusal && !!preparation;
+  const needsTexts = isPrepared && gate.phase !== 'land';
+  const step = JOURNEY.find(phase => phase === gate?.phase) ?? null;
   const isPlan = gate?.phase === 'plan';
   const text = !isDraftGate ? null : (isPlan ? view?.plan : view?.specification) ?? null;
   const written = text && text.sha256 === gate?.artifact ? text : null;
   // The decision and the item are read separately. A decision that binds a preparation the item no longer has cannot be
   // matched to any texts, so it is not approvable either.
   const isOrphaned = !!gate && !gate.refusal && !preparation && gate.phase !== 'land' && gate.artifact !== null
-    && (!isDraftGate || isRead && !text);
-  const isReadable = !!evidence.value && !evidence.value.reason;
-  const reported = evidence.value?.binding;
-  const isUnreported = needsTexts && isReadable && reported === undefined;
-  const isMismatched = needsTexts && isReadable && reported !== undefined && reported !== gate?.artifact;
-  const isBound = !isOrphaned && (!isDraftGate || !!written)
-    && (!needsTexts || isReadable && reported !== undefined && reported === gate?.artifact);
+    && (!isDraftGate || !!view && !text);
+  const { isUnreported, isMismatched, isMatched } = ticketMatch(needsTexts ? evidence.value : null, gate?.artifact ?? null);
+  const draftName = DRAFT_NAMES[gate?.phase ?? ''] ?? 'specification';
+  const isReadingTickets = source.isAdmin && needsTexts && !evidence.value && !evidence.error;
+  const readingDraft = draft.isReading ? draftName : null;
   return {
     evidence: isMismatched || isUnreported ? { value: null, error: evidence.error } : evidence,
-    view, written, isBound,
-    draftName: DRAFT_NAMES[gate?.phase ?? ''] ?? 'specification',
+    view, written, draftName, rereadDraft: draft.reread,
+    isBound: !isOrphaned && (!isDraftGate || !!written) && (!needsTexts || isMatched),
     revisionsUsed: (isPlan ? view?.revisions.plan : view?.revisions.specification) ?? 0,
-    phase: needsTexts || isDraftGate ? JOURNEY.find(phase => phase === gate?.phase) ?? null : null,
-    hasTexts: needsTexts || !!written,
-    problems: { isOrphaned, isUnreported, isMismatched, isChanged: !!text && !written,
-      isReading: source.isAdmin && needsTexts && !evidence.value && !evidence.error },
+    phase: needsTexts || isDraftGate ? step : null,
+    shownIn: isPrepared || written ? step : null,
+    problems: { isOrphaned, isUnreported, isMismatched, isChanged: !!text && !written, draftError: draft.error,
+      reading: isReadingTickets ? 'tickets' : readingDraft },
   };
 }

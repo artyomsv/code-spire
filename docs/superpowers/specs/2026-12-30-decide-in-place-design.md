@@ -54,15 +54,15 @@ Decision note [____________________________________________]
 - "Review the plan decision" opens the dialog.
 - "Open the plan" opens the page on that step (`/work-items/<id>?step=plan`).
 
-**Dialog.** It is centered, up to 1100 px wide. The plan scrolls. The limits, the note and the buttons stay in sight at
-the bottom. "Open the plan" is in its head too. A small decision, for example a failed check, gets a smaller dialog.
+**Dialog.** It is centered, up to 1100 px wide. The plan scrolls. The limits, the note and the buttons stay below
+it, and scroll apart from it in a window that is not high enough for them. "Open the plan" is in its head too. A small decision, for example a failed check, gets a smaller dialog.
 
 **List, 900 px or less.** There is one button, "Review the plan decision", and it opens the page. A saved address with
 `?decide=<id>` opens the page there too. A saved address of the page with `?decide=1` opens the decision's step.
 
 **The stored text.** An approval binds the stored text, and Markdown can drop marks such as `**`. While a decision is
-open, "Done when", "Instructions", "You must do this" and the specification open on the stored text, with
-"Show formatted" beside it. This is so on the page and in the dialog.
+open, "Done when", "Instructions" and the specification open on the stored text, with "Show formatted" beside it.
+"You must do this" stays in plain text. This is so on the page and in the dialog.
 
 **What changes in the old rule.** The old panel showed each plan step in full, so that no text was folded away. The new
 view shows one step at a time. A person can approve and not open each step. The step list names every step, and the

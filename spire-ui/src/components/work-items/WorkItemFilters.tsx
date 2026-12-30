@@ -5,7 +5,8 @@ import AttentionBox from '../AttentionBox';
 import RepositoryFilter from '../RepositoryFilter';
 import SearchField from '../SearchField';
 import NextActionLinks from './NextActionLinks';
-import { FILTERS, filterById, nextAction, type NextAction } from './workJourney';
+import { FILTERS, filterById, nextAction } from './workJourney';
+import type { NextAction } from './workNavigation';
 import { workKeys } from './workQueries';
 
 interface Props {

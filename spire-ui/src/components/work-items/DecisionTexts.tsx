@@ -39,6 +39,8 @@ function PreparedTexts({ decision, preparation }: { decision: Decision; preparat
   const { value: evidence, error } = decision.texts.evidence;
   const isPlan = decision.gate?.phase === 'plan';
   const steps = isPlan && evidence?.steps?.length ? evidence.steps : null;
+  // The server gives the first instruction only, which is the whole plan of a one-step task and nothing else.
+  const isStepped = !isPlan && preparation.bindingVersion === STEPS_BINDING;
   return <>
     {error && <p className="prov-error" role="alert">The tickets could not be read: {error}</p>}
     {!decision.isAdmin && <p className="factory-note">Only an administrator can read the texts of the tickets here.</p>}
@@ -49,7 +51,8 @@ function PreparedTexts({ decision, preparation }: { decision: Decision; preparat
       <SourceToggle text={evidence.specification} label="Specification text" isDecision><FactoryDocument text={evidence.specification} isDecision /></SourceToggle></>}
     {steps && <PlanView plan={{ sha256: preparation.plan.sha256, steps, operatorActions: evidence?.operatorActions, review: evidence?.review }} />}
     {!steps && isPlan && evidence?.review && <PlanWarnings review={evidence.review} />}
-    {!steps && evidence?.instruction && <>
+    {isStepped && <p className="prov-note">This build is a step of the plan. The Plan step of the item page shows every step and where the build is.</p>}
+    {!steps && !isStepped && evidence?.instruction && <>
       <p className="prov-sub">Plan — the one step the build runs</p>
       <blockquote className="decision-quote step" aria-label="The step the build runs">{evidence.instruction}</blockquote></>}
   </>;
@@ -65,14 +68,14 @@ function WrittenTexts({ decision, item }: { decision: Decision; item: WorkItemDe
     {view.setupChanged && <p className="prov-error" role="alert">The build setup of this repository was saved after the factory began to write this {draftName}. Approving it starts no build: answer this decision, then readmit the item to have it written again.</p>}
     {decision.gate?.phase === 'plan' && view.plan
       ? <PlanView plan={view.plan} cost={<WritingCost item={item} kind="PLAN" />} {...setup} />
-      : <SpecificationView specification={written} ticketLink={view.ticketLink ?? item.trackerUrl} isDecision />}
+      : <SpecificationView specification={written} ticketLink={view.ticketLink ?? item.trackerUrl} isDecision cost={<WritingCost item={item} kind="SPEC" />} />}
   </>;
 }
 
 /** The texts an open decision binds, as they are stored: the ones {@link useDecision} checked, so no others can be approved. */
 export default function DecisionTexts({ decision }: DecisionProps) {
   const { item, texts } = decision;
-  if (!item || !texts.hasTexts) return null;
+  if (!item || texts.shownIn === null) return null;
   return <section className="decision-sec" aria-label="What you approve">
     {item.preparation ? <PreparedTexts decision={decision} preparation={item.preparation} /> : <WrittenTexts decision={decision} item={item} />}
   </section>;

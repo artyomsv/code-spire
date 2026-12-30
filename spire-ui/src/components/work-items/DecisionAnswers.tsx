@@ -23,7 +23,7 @@ function ForwardAnswers({ decision, isBusy }: { decision: Decision; isBusy: bool
   const { note, answering, words, texts, isApproveOffered, isAcceptOffered, isReviseOffered } = decision;
   const hasNote = note.trim() !== '';
   return <>
-    {isApproveOffered && <button className="btn" type="button" disabled={isBusy || !texts.isBound} onClick={() => decision.decide(true)}>{answering === true ? words.yesBusy : words.yes}</button>}
+    {isApproveOffered && <button className="btn" type="button" disabled={isBusy || !texts.isBound} onClick={decision.approve}>{answering === true ? words.yesBusy : words.yes}</button>}
     {isAcceptOffered && <button className={isApproveOffered ? 'btn-ghost' : 'btn'} type="button" disabled={isBusy || !hasNote} onClick={decision.acceptUnverified}>{answering === 'accept' ? 'Accepting…' : 'Accept unverified'}</button>}
     {isReviseOffered && <button className="btn-ghost" type="button" disabled={isBusy || !hasNote} onClick={decision.revise}>{answering === 'revise' ? 'Revising…' : 'Revise with a note'}</button>}
   </>;
@@ -44,6 +44,6 @@ export default function DecisionAnswers({ decision, isLocked = false, toTexts = 
   if (isRefusal) return <RefusalActions gate={gate} item={item} note={note} answering={answering} isLocked={isLocked} send={send} />;
   return <>
     {toTexts ?? <ForwardAnswers decision={decision} isBusy={isBusy} />}
-    <button className="btn-ghost danger" type="button" disabled={isBusy} onClick={() => decision.decide(false)}>{answering === false ? words.noBusy : words.no}</button>
+    <button className="btn-ghost danger" type="button" disabled={isBusy} onClick={decision.reject}>{answering === false ? words.noBusy : words.no}</button>
   </>;
 }

@@ -19,18 +19,23 @@ interface Props {
   started: () => number;
   /** The item changed. `notice` names the rule that stopped a recheck; `started` is the number this action was given. */
   changed: (notice: string | undefined, started: number) => void;
+  /** An answer to the open decision is on its way, so nothing else may change the item. */
+  isLocked?: boolean;
+  /** Preparing again replaces the open decision, so the page locks its answers. A new revision may remount this meanwhile. */
+  onComposing?: (isComposing: boolean) => void;
 }
 
 /**
  * Administrator actions for the displayed revision. A suspended item needs a note, because resuming
  * after a human took over is a decision someone has to be able to read back.
  */
-export default function WorkItemActions({ item, started, changed }: Props) {
+export default function WorkItemActions({ item, started, changed, isLocked = false, onComposing }: Props) {
   const { me } = useMe();
   const active = useRef(true);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const [action, setAction] = useState<'resume' | 'readmit' | 'compose' | 'retry' | 'push' | null>(null), [error, setError] = useState('');
-  const busy = useStoppingWorkItem(item.id) ? 'stop' : action;
+  const held = isLocked ? 'answer' : action;
+  const busy = useStoppingWorkItem(item.id) ? 'stop' : held;
   const [dialog, setDialog] = useState(false), [landNote, setLandNote] = useState(''), [regenerate, setRegenerate] = useState(false);
   const landHintId = useId();
   // Whether a review fix holds the pull request is the server's to say (artyomsv/code-spire#623); asked only after one began.
@@ -76,13 +81,13 @@ export default function WorkItemActions({ item, started, changed }: Props) {
    * decision because the texts a new decision binds are new.
    */
   async function compose() {
-    const number = started(); setAction('compose'); setError('');
+    const number = started(); setAction('compose'); onComposing?.(true); setError('');
     try {
       const outcome = await composePreparation(item.id, item.revision);
       if (active.current) changed(workReason(outcome.reason), number);
     }
     catch (failure) { if (active.current) setError(String(failure instanceof Error ? failure.message : failure)); }
-    finally { if (active.current) setAction(null); }
+    finally { onComposing?.(false); if (active.current) setAction(null); }
   }
   if (!canAdminister(me)) return null;
   // A suspended item is resumed by re-observing a branch: the pull request's, or the prepared base.
@@ -157,7 +162,7 @@ export default function WorkItemActions({ item, started, changed }: Props) {
     </div>
     {stoppable && <StopWorkItem key={`${item.id}:${item.revision}`} item={item} disabled={busy !== null}
       started={() => { setError(''); return started(); }} changed={changed} />}
-    {busy && <p className="factory-note" role="status">Working. The buttons unlock when the server answers.</p>}
+    {busy && busy !== 'answer' && <p className="factory-note" role="status">Working. The buttons unlock when the server answers.</p>}
     {error && <p className="prov-error" role="alert">{error}</p>}
   </div>;
 }

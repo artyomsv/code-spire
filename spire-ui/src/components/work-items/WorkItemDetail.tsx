@@ -121,8 +121,14 @@ function TakeoverNotice({ item }: { item: Detail }) {
   </p>;
 }
 
+interface CurrentActionsProps {
+  view: DetailView;
+  isAnswering: boolean;
+  onComposing: (isComposing: boolean) => void;
+}
+
 /** What a person can do now. */
-function CurrentActions({ item, open, start, action, setNotice }: DetailView) {
+function CurrentActions({ view: { item, open, start, action, setNotice }, isAnswering, onComposing }: CurrentActionsProps) {
   const client = useQueryClient();
   const stopping = useStoppingWorkItem(item.id);
   // The list asks nobody while the factory prepares the task; here a person may still prepare it by hand first.
@@ -136,7 +142,7 @@ function CurrentActions({ item, open, start, action, setNotice }: DetailView) {
     {item.reason === 'run_usage_unknown' && <Link className="btn-ghost sm" to="/settings/ai-providers?tab=models">Model prices</Link>}
     {!retiredSource(item) && !stoppedByOperator(item) && next?.label === 'Prepare the task' && <button className="btn sm" type="button" disabled={stopping} onClick={() => open('prepare')}>Prepare the task</button>}
     {takenOver(item) && <TakeoverNotice item={item} />}
-    <WorkItemActions key={`${item.id}:${item.revision}`} item={item} started={start} changed={changed} />
+    <WorkItemActions key={`${item.id}:${item.revision}`} item={item} started={start} changed={changed} isLocked={isAnswering} onComposing={onComposing} />
     {/* Not keyed by the revision: a live update must not close the panel under a note that is being written. */}
     <RaiseLimits key={item.id} item={item} started={start} changed={changed} />
   </>;
@@ -147,6 +153,7 @@ function Workflow(view: DetailView) {
   const { item, tracker, notice, start, setNotice } = view;
   const step = useOpenStep(item);
   const isStopping = useStoppingWorkItem(item.id);
+  const [isComposing, setComposing] = useState(false);
   const isDeciding = item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN';
   const decision = useDecision(item.id, { isEnabled: isDeciding, onDecided: message => { start(); setNotice(message); } });
   return <>
@@ -161,11 +168,11 @@ function Workflow(view: DetailView) {
     {notice && <p className="prov-note work-notice" role="status">{notice}</p>}
     <StepNav item={item} open={step.open} choose={step.choose} />
     <ItemStatusBox item={item} actions={<>
-      {isDeciding ? <DecisionBox decision={decision} item={item} step={step} isLocked={isStopping} /> : <RefusalEvidence item={item} />}
+      {isDeciding ? <DecisionBox decision={decision} item={item} step={step} isLocked={isStopping || isComposing} /> : <RefusalEvidence item={item} />}
       {/* The answer that was refused ended its decision, so the reason has no box to stand in. */}
       {!isDeciding && decision.answerError && <p className="prov-error" role="alert">{decision.answerError}{' '}
         <button className="text-btn" type="button" onClick={decision.reviewReplacement}>Dismiss</button></p>}
-      <CurrentActions {...view} />
+      <CurrentActions view={view} isAnswering={decision.answering !== null} onComposing={setComposing} />
     </>} />
     <WorkItemSteps item={item} open={step.open} decision={isDeciding ? decision : undefined} />
   </>;

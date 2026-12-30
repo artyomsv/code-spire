@@ -15,7 +15,7 @@ const showWords = (phase: JourneyPhase) =>
 interface Props extends DecisionProps {
   item: WorkItemDetail;
   step: Pick<OpenStep, 'open' | 'choose'>;
-  /** Stop is on its way, so no answer may start. */
+  /** Stop or a new preparation is on its way, so no answer may start. */
   isLocked: boolean;
 }
 
@@ -31,6 +31,12 @@ function Waiting({ decision, item }: Pick<Props, 'decision' | 'item'>) {
   </>;
 }
 
+/** The gate has its answer and the item still names it: locked, and never a wait that nothing ends. */
+function Settled({ decision: { reading, readError } }: DecisionProps) {
+  if (!reading && readError) return <p className="prov-error" role="alert">Your decision is recorded, but the item could not be read again: {readError}. Press Refresh workflow.</p>;
+  return <p className="prov-note" role="status">Your decision is recorded. {reading ? 'Reading the item again…' : 'The page changes when the item goes on.'}</p>;
+}
+
 /**
  * The open decision on the item page. Its texts are in their own step below, so an answer that goes on with them is
  * offered only while that step is open.
@@ -38,7 +44,7 @@ function Waiting({ decision, item }: Pick<Props, 'decision' | 'item'>) {
 export default function DecisionBox({ decision, item, step, isLocked }: Props) {
   const { gate, texts, settled, error, answering } = decision;
   if (isDecisionOver(decision)) return <div className="decision-box"><DecisionReplaced decision={decision} /></div>;
-  if (settled) return <p className="prov-note" role="status">Your decision is recorded. Reading the item again…</p>;
+  if (settled) return <Settled decision={decision} />;
   if (!gate) return <div className="decision-box"><Waiting decision={decision} item={item} /></div>;
   const { phase } = texts;
   const isHidden = phase !== null && phase !== step.open;

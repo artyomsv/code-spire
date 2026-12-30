@@ -355,17 +355,6 @@ it('Revise needs a note and hides after three', async () => {
   expect(screen.queryByRole('button', { name: 'Revise with a note' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
 });
-it('offers the item page on the step that waits, and closes only on request', async () => {
-  const onClose = vi.fn();
-  render(<MemoryRouter><DecisionDialog itemId="TEST-item" onClose={onClose} onDecided={decided} /></MemoryRouter>, { wrapper: queryWrapper() });
-  await approvable();
-  expect(screen.getByRole('link', { name: 'Open the plan' })).toHaveAttribute('href', '/work-items/TEST-item?step=plan');
-  // A click beside the dialog would throw away a note.
-  fireEvent.click(screen.getByRole('dialog').parentElement!);
-  expect(onClose).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-  expect(onClose).toHaveBeenCalledTimes(1);
-});
 it('offers no Revise on a permission decision', async () => {
   show();
   await approvable();

@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router';
 import { expect, it } from 'vitest';
 import { openWideWindow } from '../../test/wideWindow';
 import NextActionLinks from './NextActionLinks';
-import type { NextAction } from './workJourney';
+import type { NextAction } from './workNavigation';
 
 const decision: NextAction = { label: 'Review the plan decision', to: '/TEST-dialog', page: { label: 'Open the plan', to: '/TEST-page' } };
 function hrefs(action: NextAction, ticket?: string) {

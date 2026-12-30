@@ -1,3 +1,4 @@
+import { decisionPage, type NextAction } from './workNavigation';
 import type { WorkItemDetail, WorkItemSummary } from '../../api';
 import { actorLabel } from '../actorsApi';
 import { queueHint, queuePlace } from './workQueue';
@@ -125,25 +126,6 @@ export function journeyCells(item: Pick<WorkItemRow, 'phase' | 'workflowStatus' 
     if (index === current) return `now-${state}`;
     return later(item.effectiveModes?.[phase.toUpperCase()]);
   });
-}
-
-export interface ActionLink {
-  label: string;
-  to: string;
-}
-
-export interface NextAction {
-  label: string;
-  /** A route inside the dashboard. */
-  to: string;
-  /** The same decision on the item page, for a person who wants the whole item beside it. */
-  page?: ActionLink;
-}
-
-/** An item's page, open on the step whose decision waits. */
-export function decisionPage(id: string, phase: string): ActionLink {
-  const label = phase === 'plan' ? 'Open the plan' : phase === 'spec' ? 'Open the specification' : 'Open the item';
-  return { label, to: `/work-items/${encodeURIComponent(id)}?step=${encodeURIComponent(phase)}` };
 }
 
 /** The factory writes these drafts itself (M4 slice 3), so they ask a person for nothing until a try has failed. */

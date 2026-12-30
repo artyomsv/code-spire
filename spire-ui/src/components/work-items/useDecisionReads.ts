@@ -8,7 +8,7 @@ import { workKeys } from './workQueries';
 interface Loaded { approval: approvalsApi.Approval | null; item: WorkItemDetail }
 
 /** An item's open decision and the item itself, offered together only when both name the same gate. Off, it reads and answers nothing. */
-export function useDecisionReads(itemId: string, isEnabled = true) {
+export function useDecisionReads(itemId: string, { isEnabled }: { isEnabled: boolean }) {
   // The open decisions and the item are read apart, and the item under the key the detail page keeps it under. On the
   // list the change feed re-reads both while the dialog is open; Approve follows the binding checks below, so a newer
   // read can only take Approve away, never offer it for something the operator did not see.

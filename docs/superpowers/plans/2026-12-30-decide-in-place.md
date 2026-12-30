@@ -100,7 +100,7 @@ In `DecisionPanel.test.tsx`, change "a plan gate shows the steps as evidence" to
 - When `step.open !== decision.textsPhase`, `DecisionAnswers` gets `hiddenTexts`: "Show the plan", "Show the specification", or "Show the <step name> step". It replaces Approve, Retry build, Accept unverified and Revise. Reject and Stop stay.
 - `locked` is `useStoppingWorkItem(item.id)`.
 - A closed or replaced decision shows its message in the box. A refused answer's error stays when the gate is gone.
-- `ItemPanel` loses `'decide'`. The address `?decide=1` is replaced by `?step=<gate phase>`.
+- `ItemPanel` loses `'decide'`. The page removes `decide` and `step` from the address `?decide=1`, and so follows the active step.
 
 - [ ] **Step 1: Write the tests** in `DecisionBox.test.tsx`, with `waitingItem`, `openGate`, `showDetail` and a generated plan draft:
 
@@ -146,7 +146,7 @@ export default function DecisionDialog(props: { itemId: string; title: string | 
 **Decisions:**
 - Desktop: `label → to` and `page.label → page.to`. Narrow, with `page`: one link, `label → page.to`.
 - `ticket` is added to each accessible name, as the banner does today.
-- The dialog uses `modal-overlay` and `modal tall decision-dialog`, `role="dialog"`, the heading as its name. 1100 px for a decision with texts, 640 px for others. Header: title, ticket line, "Open the plan", close. The body scrolls. The footer holds terms, note and answers and does not scroll. Focus moves into the dialog on open. An overlay click does not close it.
+- The dialog uses `modal-overlay` and `modal tall decision-dialog`, `role="dialog"`, the heading as its name. 1100 px for a decision with texts, 640 px for others. Header: title, ticket line, "Open the plan", close. The body scrolls. The footer holds terms, note and answers. It stays below the body and scrolls by itself when it is higher than half of the window. Focus moves into the dialog on open. An overlay click does not close it.
 - `WorkItems` reads the width once when `?decide=` appears. Narrow: `<Navigate replace>` to the page of the item. A later resize changes nothing.
 
 - [ ] **Step 1: Write the tests** (stub `matchMedia` as `ResumeLayouts.test.tsx` does, for `(min-width: 901px)`):
