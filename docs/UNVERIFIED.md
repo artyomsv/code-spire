@@ -86,6 +86,11 @@ targets when a verified summary repeats both failures. Check the runner disconne
 against real logs. Confirm that an unreadable log or a missing plugin version alone stays unknown, and that
 a conflicting test location wins. Check events and service logs for accidental disclosure of CI output.
 
+Keep both failures after the rerun. Correct the service test, report only the timeout and confirm one
+verification, one charge and one push despite redelivery. Keep the new head red and confirm it waits
+for its own checks. Repeat with a changed branch tip and with failed verification. Neither should push.
+Confirm a previously held repair stays unpublished during rollout.
+
 For V207, reproduce an external-only failure and a service test that recovers while a dependency
 download still times out. Confirm both items wait for input with encrypted check details, no new
 batch or push and unchanged repair usage. Repeat the sweep, pull request watch and Recheck on the

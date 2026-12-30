@@ -884,7 +884,7 @@ milestones, decided in `WorkReviewFixLifecycle` and appended under `WorkItemTran
 | Milestone | Item after it | When |
 |---|---|---|
 | `REVIEW_FIX_REQUESTED` | `build / awaiting_input / review_fix_requested`; `progress.attemptId` is the batch id | a blocking review or a checks-failed skip of the delivered head, Review `auto`, no batch that uses up this head (below), and no item limit reached; or an automatic try (below). The execution and its pull request are kept; a land fix in progress ends |
-| `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_already_made`, `review_fix_checks_insufficient` (a failed check could not be read), `review_fix_checks_external` (only confirmed infrastructure failures remain), `review_fix_checks_unlocated` (no place to repair and at least one unknown cause), `review_fix_checks_rerun_refused` (the forge refused at least one rerun), `review_fix_checks_not_restarted` (the checks pass now, and no review started), `review_fix_checks_left`, `review_fix_checks_unreported` (a check repair ended without its step summary, or its deviations were not read whole), `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations for a blocking target; nothing is verified or pushed. A left target that does not block is only recorded, and the build goes on), `review_fix_run_failed`, `review_fix_forge_refused`, `review_fix_publication_failed`, `review_fix_stopped`, `review_fix_item_limit_reached`, `review_fix_manual_fix_pushed` (a person's `/fix` pushed while the batch waited for it), `review_fix_head_moved` (a live check after an external bot push confirmed a different pull request head during review) |
+| `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_already_made`, `review_fix_checks_insufficient` (a failed check could not be read), `review_fix_checks_external` (only confirmed infrastructure failures remain), `review_fix_checks_unlocated` (no place to repair and at least one unknown cause), `review_fix_checks_rerun_refused` (the forge refused at least one rerun), `review_fix_checks_not_restarted` (the checks pass now, and no review started), `review_fix_checks_left`, `review_fix_checks_unreported` (a check repair ended without its step summary, or its deviations were incomplete or ambiguous), `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations for a blocking target; nothing is verified or pushed. A left target that does not block is only recorded, and the build goes on), `review_fix_run_failed`, `review_fix_forge_refused`, `review_fix_publication_failed`, `review_fix_stopped`, `review_fix_item_limit_reached`, `review_fix_manual_fix_pushed` (a person's `/fix` pushed while the batch waited for it), `review_fix_head_moved` (a live check after an external bot push confirmed a different pull request head during review) |
 | `REVIEW_FIX_STOPPED` | `stopped / review_fix_stopped_by_operator` | an operator's Stop (`POST …/stop-land`) on an item a batch handed over, or one a person took over while a batch ran. The pull request stays open |
 
 A batch is in progress from its request until the review phase completes, a land gate opens, or one of
@@ -1200,11 +1200,22 @@ off for skipped reviews, Observe mode, no reviewer account), green checks hand t
 on a head that conflicts too. With the setting off nothing runs again. The setting is read again under the locks, and a change of it
 decides nothing. A refusal, of one run too, hands over with `review_fix_checks_rerun_refused`: on GitHub the token needs **Actions: Read and write**. Recheck starts a new review attempt and keeps the same rerun limit for that head.
 
-Every check blocks publication. A check repair that ends without a step summary, or with
-`deviationsIncomplete` or an unclear `LEFT` (one that names no check of the batch) and no `LEFT` that could be read, did not say what it repaired, so it is handed over with
-`review_fix_checks_unreported`. A deviation beginning with a valid `LEFT T<n>` counts even
-without a reason or a commit. The round records `review_fix_checks_left` and keeps the
-explanation encrypted. The dashboard shows only the unresolved numbers.
+A checks repair must report all outstanding checks in the step summary's deviations. Each entry names
+one target once, in the form `LEFT T<n>: reason`. A bare `LEFT T<n>` also counts. A missing summary,
+incomplete deviations, an ambiguous or malformed entry, a duplicate or an invalid number results in
+`review_fix_checks_unreported` even alongside readable entries. The round keeps readable entries encrypted.
+
+A complete report with no outstanding checks follows ordinary verification. With outstanding checks,
+only a successful checks-only checkpoint with changed files and a different commit can proceed. The
+lease must still match the diagnosed head. The report must leave no stored `CODE` target unresolved
+and the batch must contain at least one such target. Every outstanding number must identify a check
+with a confirmed external cause in the encrypted batch. Fixer text cannot establish a cause. A conflict
+batch never qualifies. Other unresolved checks, including those with missing or unknown causes, hold
+the build with `review_fix_checks_left`. Existing held builds stay held.
+
+A qualifying correction goes through ordinary verification, publication authorization and the push lease.
+Its outstanding checks stay with the original round. The new head must satisfy its own CI gate before
+review and landing. The dashboard shows only the unresolved numbers.
 A failed run uses `review_fix_run_failed` and a cancelled check repair uses `review_fix_stopped`.
 These outcomes hold the unpublished build, account for its usage once (including unknown cost)
 and return to `review / awaiting_input` on the delivered execution. Stop ends the item and leaves the pull request open.

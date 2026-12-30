@@ -6221,3 +6221,10 @@ Automatic review now distinguishes confirmed infrastructure failures from checks
 unknown. V207 stores safe check identities and causes encrypted with the hand-off attempt, even
 when a recovered test leaves no work to repair. The previous push keeps its failed CI outcome.
 Recheck preserves the rerun limit and the hold on an unpublished build.
+
+## Publish code corrections with confirmed CI failures outstanding (2026-12-30)
+
+Automatic review now validates the whole checks report before allowing a changed checkpoint through
+verification with an external check outstanding. The encrypted round retains that check. A resumed
+build on a different commit cannot use the earlier diagnosis. The push still requires the expected
+branch head and the new commit gets its own CI decision.

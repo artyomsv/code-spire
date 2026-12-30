@@ -12,3 +12,5 @@ headline: Automatic review reruns failed checks at most once per pull request he
   disconnects and job time limits. An infrastructure failure alone spends no repair.
 - When only confirmed infrastructure failures remain, review waits for a person without
   starting a repair or pushing a commit. This also applies when a failing test recovers.
+- Automatic review can now push a verified code correction when only confirmed infrastructure
+  failures remain. The new commit must pass its own checks. Previously held builds stay held.
