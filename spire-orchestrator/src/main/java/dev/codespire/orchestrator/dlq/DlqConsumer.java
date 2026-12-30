@@ -1,7 +1,5 @@
 package dev.codespire.orchestrator.dlq;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.smallrye.reactive.messaging.annotations.Blocking;
 import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -30,27 +28,24 @@ public class DlqConsumer {
     @Inject
     DlqRepository repository;
 
-    @Inject
-    ObjectMapper mapper;
-
     @Incoming("dlq-in")
     @Blocking
     public CompletionStage<Void> on(Message<String> record) {
+        IncomingKafkaRecordMetadata<String, String> metadata = null;
         try {
-            persist(record);
+            metadata = record.getMetadata(IncomingKafkaRecordMetadata.class).orElse(null);
+            persist(record.getPayload(), metadata);
         } catch (RuntimeException e) {
-            LOG.errorf(e, "Failed to persist a dead-lettered record — dropping it (never re-DLQ)");
+            String position = metadata == null ? "unknown position"
+                    : "partition " + metadata.getPartition() + " offset " + metadata.getOffset();
+            LOG.error("Dropping cs.dlq record at " + position + " after persistence failure",
+                    new IllegalStateException(DlqStorageFailure.describe(e)));
         }
         return record.ack();
     }
 
-    private void persist(Message<String> record) {
-        String payload = record.getPayload();
-        IncomingKafkaRecordMetadata<String, String> metadata =
-                record.getMetadata(IncomingKafkaRecordMetadata.class).orElse(null);
-        String type = messageType(payload);
-        repository.record(UUID.randomUUID(), keyOf(metadata), type, DlqTopics.forType(type),
-                reasonOf(metadata), payload);
+    private void persist(String payload, IncomingKafkaRecordMetadata<String, String> metadata) {
+        repository.record(new DlqRepository.Input(UUID.randomUUID(), keyOf(metadata), reasonOf(metadata), payload));
     }
 
     private static String keyOf(IncomingKafkaRecordMetadata<String, String> metadata) {
@@ -63,16 +58,5 @@ public class DlqConsumer {
         }
         Header header = metadata.getHeaders().lastHeader(REASON_HEADER);
         return header == null || header.value() == null ? null : new String(header.value(), StandardCharsets.UTF_8);
-    }
-
-    private String messageType(String payload) {
-        if (payload == null) {
-            return "";
-        }
-        try {
-            return mapper.readTree(payload).path("type").asText("");
-        } catch (JsonProcessingException e) {
-            return "";
-        }
     }
 }

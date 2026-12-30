@@ -9,11 +9,11 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
 /**
- * Wraps the two credentials a run command carries, so what rides {@code cs.run-commands} — and
- * what a failed delivery leaves in {@code dlq_entry.payload}, unencrypted and served by
- * {@code GET /api/dlq} — is Tink ciphertext rather than a machine account's push token and a model
- * key in the clear. The same keyset and the same shape as {@code WorkerCredentials.pack} on the
- * review path (ADR-015); the AAD binds each ciphertext to its run and its purpose, so a value cannot
+ * Wraps the machine account's push token and model key in their own Tink envelopes on
+ * {@code cs.run-commands}. The orchestrator encrypts {@code dlq_entry.payload} at rest, but
+ * {@code GET /api/dlq} returns the decrypted message to administrators. The inner envelopes
+ * keep both credentials encrypted during inspection. They use the same keyset and shape as
+ * {@code WorkerCredentials.pack} on the review path (ADR-015). The AAD binds each ciphertext to its run and its purpose, so a value cannot
  * be replayed under another run id or swapped between the two slots.
  */
 @ApplicationScoped

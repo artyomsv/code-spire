@@ -81,6 +81,12 @@ Built, not live-proven (artyomsv/code-spire#825). Tests on a real database and a
 and after its push, and of a permit that is out. A ticket that was deleted looks like an outage, so its work also waits 2 hours before it
 stops. The item page does not say that the work waits; the orchestrator logs each read without an answer.
 
+The three-hour gap still needs a deployment check for a pending build and a verified delivery (artyomsv/code-spire#826).
+Keep the same orchestrator running, fail a ticket read, and check again during the first minute without another
+tracker request. Leave three hours between actual failed reads. Confirm the second failure leaves the item active
+without dispatch or a publication permit, then keep failing each minute and confirm refusal with
+`tracker_unavailable` exactly two hours after that second failure.
+
 ## Continue after a restart (2026-12-29)
 
 Built, not live-proven (artyomsv/code-spire#783). Tests on a real database stop the orchestrator between the round and its wait, let a
@@ -2833,9 +2839,10 @@ thread in under a minute, charged once per turn under `…|<thread>:<comment>|FO
   the author makes the answer name them twice.
 - **Paths not proven live.** A refused seat on a reply, an over-cap answer, a summary-thread reply (unless the proof
   runs one), Bitbucket and GitLab replies on a harness, and a dead-lettered `PostHarnessReply` replayed.
-- **Thread text rests in plain text when dead-lettered.** `PrepareHarnessReply`, `HarnessReplyPrepared` and
-  `PostHarnessReply` carry finding and thread text, and the answer, as `AnswerFollowUp` already does; a dead-lettered
-  copy lands in `dlq_entry.payload` until it is discarded.
+- **Retained harness replies.** Kafka carries thread text and answers inline. V210 and the startup sweep
+  protect new and retained PostgreSQL payloads for `PrepareHarnessReply`, `HarnessReplyPrepared` and
+  `PostHarnessReply` with Tink. Replay and discard retain the ciphertext. Live verification is pending
+  [below](#dead-letter-encryption-v210).
 
 **What evidence would settle it.** The step 7 live proof settled the main path (above). The rest needs: a push while a
 reply run works, a reply on a refused seat and on an API key, an over-cap answer, a reply on the summary thread, a
@@ -2873,13 +2880,12 @@ with no duplicate. Egress was `chatgpt.com` only.
   tail's findings carry no verdict). Each is proven against fakes, or not at all. Forks are step 8's entry. Replies are step 7's entry.
 - **Only the Docker arm copies inputs.** Another runtime arm would have to copy them into its init container too;
   `RunUnitSpec` checks the wiring, not that an arm wrote anything.
-- **The context text rests in plain text in two places.** `HarnessReviewPrepared` (on `cs.results`) and
+- **Harness review context travels inline.** `HarnessReviewPrepared` (on `cs.results`) and
   `ExecuteReviewRun` (on `cs.review-runs`) carry the context text (issue bodies, Confluence pages) that the blob store
   keeps encrypted, and `FinishHarnessReview` (on `cs.commands`) carries the agent's answer. On the bus that is
-  ADR-014's posture. A dead-lettered copy, though, lands in `dlq_entry.payload` as plain text, in the orchestrator's
-  Postgres, until it is discarded. No mechanism in this step (docs/SECURITY.md, encryption at rest). The stored
-  numbering and the finish's outcome sit in `comment_idempotency` in plain text, as the API path's stored review
-  result already does.
+  ADR-014's posture. The orchestrator encrypts new PostgreSQL dead letters with Tink and sweeps older
+  copies at startup, including replayed and discarded messages. The [live upgrade check](#dead-letter-encryption-v210)
+  remains outstanding.
 - **Redelivery funds twice.** A redelivered `HarnessReviewPrepared`, or a redelivered `ContextAssembled` (which now
   sends a second `PrepareHarnessReview`, answered from the stored numbering), funds the run again before admission
   answers `AlreadyQueued`, so a seat token can be handed over for nothing. Step 5's note, unchanged; no test drives it.
@@ -4390,6 +4396,26 @@ Not proven live:
 - **A cancel that is shown late.** The status of a review follows `cs.events`, a second line. A cancel of a round that was closed can be shown after a reopening started the next round. This is so for each close, a webhook's too, and was so before.
 - **A partial GraphQL answer.** That GitHub gives the pull request beside an error of its checks is assumed from the GraphQL rules, not seen.
 - **A real rate limit during the check.** Tests show it with fakes: the account is asked nothing more, its next pass begins with the review that was refused, and other accounts go on.
+
+## Dead-letter encryption (V210)
+
+The following checks remain unverified on a live stack. Use a controlled environment and safe synthetic
+messages, including a `ReviewGenerated` with distinctive whitespace and non-ASCII text.
+
+- Follow the [upgrade procedure](HISTORY.md#encrypt-new-and-retained-dead-letters-v210) with legacy rows
+  in all three statuses. Interrupt the sweep after a committed batch and restart with the same keyset.
+  Confirm committed ciphertext stays unchanged and messaging waits for completion. Expect zero from
+  `SELECT count(*) FROM dlq_entry WHERE payload_encrypted IS FALSE`.
+- Simulate a late previous-release insert after startup. Verify the next scheduled sweep encrypts it
+  and the legacy count stays zero after old writers stop.
+- As `spire-admin`, inspect the pending review with `GET /api/dlq` and replay it with
+  `POST /api/dlq/{id}/replay`. Compare the Kafka key and exact UTF-8 bytes on `cs.results` with the input.
+  Verify the retained PostgreSQL row contains ciphertext and no synthetic finding before and after replay.
+- Corrupt a synthetic ciphertext. Confirm the administrator can still inspect healthy rows, see the
+  unreadable marker and discard the damaged UUID. Verify replay never publishes the marker.
+- Race two replays of one pending entry. Expect one confirmed send and one HTTP 409. Separately, force
+  a send failure and verify the entry remains pending. Check downstream delivery before retrying if the
+  acknowledgement or commit was uncertain. Confirm a successful retry removes it from pending attention.
 
 ## External ticket closure (2026-12-29)
 

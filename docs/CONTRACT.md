@@ -18,8 +18,12 @@ reset (`WorkSourceException.retryAt`, `Fetch.Unavailable.retryAt`): preparation,
 draft dispatch wait for it, at most six times in a row and 65 minutes each, before it counts as a failure. A draft
 dispatch then stops the item with `tracker_rate_limit_persisted`; the other two back off, and never try again before the reset.
 A build that waits to be sent and a delivery wait too when the ticket or its bound texts cannot be read (`WorkUnreadTicket`,
-artyomsv/code-spire#825): the row stays as it is, is read again after a minute or at the reset, and after 2 hours without a good read
-the build or the delivery is refused with the reason of the read. The item then stops with it, or is handed over as after every refusal
+artyomsv/code-spire#825). The next read is due after a minute or at the bounded rate-limit reset.
+For each attempt the first transient failure starts a two-hour wait. The latest failed read measures the gap to the next one.
+If that gap is at least three hours, the new failure starts a fresh two-hour wait. A cached check changes neither time.
+During continuous failures the deadline stays fixed even if the reason changes or the reset falls later. A conclusive
+read clears the wait. At expiry the build or delivery is refused with the latest failure reason.
+The item then stops with it, or is handed over as after every refusal
 (`review_fix_publication_failed` for a review fix). A permit that is out is not taken back for a missing answer. What is known refuses at
 once, also during an outage: a changed policy, a source that is off, a removed label, and a bound text that the tracker gave and that is not
 the approved one.

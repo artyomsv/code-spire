@@ -526,9 +526,9 @@ class AttentionQueriesTest extends AttentionQueriesFixture {
     }
 
     private void insertDlqEntry(String status) {
-        sql("INSERT INTO dlq_entry (id, kafka_key, message_type, original_topic, reason, payload, status) "
+        sql("INSERT INTO dlq_entry (id, kafka_key, message_type, original_topic, reason, payload, payload_encrypted, status) "
                 + "VALUES ('" + UUID.randomUUID() + "', 'TEST-KEY', 'TEST-TYPE', 'cs.commands', "
-                + "'TEST-REASON', '{}', '" + status + "')");
+                + "'TEST-REASON', '{}', FALSE, '" + status + "')");
     }
 
     /**
