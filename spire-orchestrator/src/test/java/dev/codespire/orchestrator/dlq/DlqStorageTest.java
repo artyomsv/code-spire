@@ -89,12 +89,13 @@ class DlqStorageTest {
     }
 
     @Test
-    void explicitLegacyRowsAreReadableEvenWhenTheyLookLikeBase64() throws SQLException {
+    void unexpectedLegacyRowsCannotBeRead() throws SQLException {
         execute("""
                 INSERT INTO dlq_entry (id, original_topic, payload, payload_encrypted)
                 VALUES (?, 'cs.commands', 'VEVTVC1vbGQ=', FALSE)
                 """, id);
-        assertEquals("VEVTVC1vbGQ=", repository.get(id).orElseThrow().payload());
+        assertThrows(IllegalStateException.class, () -> repository.get(id));
+        assertThrows(IllegalStateException.class, () -> repository.list(false));
     }
 
     private void execute(String sql, Object parameter) throws SQLException {

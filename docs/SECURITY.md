@@ -302,6 +302,9 @@ A second Docker host (deploy/README.md, "A second Docker host") moves the bounda
   or sending it back to the queue. Kafka retention and broker protection are unchanged.
   **Stop all old orchestrators before V205.** Old writers omit the required format flag and would drop
   messages on insert failure. Rows marked `payload_encrypted = false` still hold legacy plaintext.
+  After Flyway, startup encrypts those rows in batches before messaging starts. If a batch fails,
+  correct the cause and restart with the same keyset. Check that
+  `SELECT count(*) FROM dlq_entry WHERE payload_encrypted IS FALSE` returns zero.
   Replay and discard change status only and leave the stored value intact.
 - **Harness reviews put the assembled context on the bus, and a dead letter keeps it (ADR-050, step 6).** The API
   path keeps context text (issue bodies, Confluence pages, code definitions) in the object store, encrypted, and

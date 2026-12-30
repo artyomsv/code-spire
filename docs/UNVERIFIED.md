@@ -4360,4 +4360,6 @@ Not proven live:
 A live upgrade and administrator inspection and replay remain unverified. In a controlled environment,
 use a safe synthetic message to check that the stored row hides its body and replay preserves the original
 value, topic and key. Count legacy rows without displaying content with
-`SELECT count(*) FROM dlq_entry WHERE payload_encrypted IS FALSE`. V205 alone leaves those rows in plaintext.
+`SELECT count(*) FROM dlq_entry WHERE payload_encrypted IS FALSE`. Expect zero after startup.
+A live interruption and restart with the same keyset still need verification. Confirm that committed
+ciphertext stays unchanged and the remaining rows migrate before messaging starts.

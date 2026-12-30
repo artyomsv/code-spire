@@ -131,14 +131,16 @@ public class DlqRepository {
 
     private DlqEntry toEntry(ResultSet rs) throws SQLException {
         UUID id = rs.getObject("id", UUID.class);
-        String stored = rs.getString("payload");
+        if (!rs.getBoolean("payload_encrypted")) {
+            throw new IllegalStateException("Dead-letter payload migration required");
+        }
         return new DlqEntry(
                 id.toString(),
                 rs.getString("kafka_key"),
                 rs.getString("message_type"),
                 rs.getString("original_topic"),
                 rs.getString("reason"),
-                rs.getBoolean("payload_encrypted") ? payloads.open(id, stored) : stored,
+                payloads.open(id, rs.getString("payload")),
                 rs.getString("status"),
                 rs.getTimestamp("created_at").toInstant());
     }

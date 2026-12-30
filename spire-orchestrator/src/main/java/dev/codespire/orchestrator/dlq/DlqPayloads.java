@@ -28,12 +28,26 @@ class DlqPayloads {
         JsonNode document = parse(payload);
         String type = document.path("type").asText("");
         if (!storable(type)) type = "";
+        return seal(id, payload, metadata(type, document));
+    }
+
+    /** V112 used the stored discriminator, even when the document omitted it. */
+    Sealed sealLegacy(UUID id, String type, String payload) {
+        return seal(id, payload, metadata(type, parse(payload)));
+    }
+
+    private record Metadata(String type, String review, String thread, String comment) {}
+
+    private static Metadata metadata(String type, JsonNode document) {
         JsonNode followUp = "FollowUpPosted".equals(type) ? document : MissingNode.getInstance();
-        String review = identifier(followUp.path("reviewId"));
-        String thread = identifier(followUp.path("threadRef").path("value"));
-        String comment = identifier(followUp.path("commentId"));
+        return new Metadata(type, identifier(followUp.path("reviewId")),
+                identifier(followUp.path("threadRef").path("value")), identifier(followUp.path("commentId")));
+    }
+
+    private Sealed seal(UUID id, String payload, Metadata metadata) {
         try {
-            return new Sealed(encryption.encryptString(payload, aad(id)), type, review, thread, comment);
+            return new Sealed(encryption.encryptString(payload, aad(id)), metadata.type(),
+                    metadata.review(), metadata.thread(), metadata.comment());
         } catch (RuntimeException failure) {
             throw new IllegalStateException("Failed to encrypt dead-letter payload");
         }

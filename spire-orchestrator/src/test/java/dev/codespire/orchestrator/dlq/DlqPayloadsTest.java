@@ -39,6 +39,18 @@ class DlqPayloadsTest {
     }
 
     @Test
+    void legacyIdentifiersFollowTheStoredTypeEvenWhenTheBodyDisagrees() {
+        String value = """
+                {"type":"FollowUpPosted","reviewId":"TEST-review","commentId":"TEST-comment"}
+                """;
+        DlqPayloads.Sealed sealed = payloads.sealLegacy(id, "ReviewGenerated", value);
+        assertEquals("ReviewGenerated", sealed.type());
+        assertNull(sealed.reviewId());
+        assertNull(sealed.commentId());
+        assertEquals(value, payloads.open(id, sealed.ciphertext()));
+    }
+
+    @Test
     void ciphertextIsBoundToThisFieldAndUuid() {
         String value = "  {\"type\":\"ReviewGenerated\",\"text\":\"TEST-雪\"}\n";
         DlqPayloads.Sealed sealed = payloads.seal(id, value);

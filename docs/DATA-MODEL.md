@@ -837,9 +837,12 @@ greatest-answer-id cutoff, which the greatest surviving id could not establish; 
 
 `dlq_entry` (**V15**, **V205**) retains the Kafka value in `payload TEXT NOT NULL`. New rows store base64
 Tink ciphertext bound to `dlq-entry:<canonical UUID>:payload` and set `payload_encrypted BOOLEAN NOT NULL`
-to true. V205 marks existing rows false, then drops the default. Only false permits a plaintext read.
+to true. V205 marks existing rows false, then drops the default. Only the startup migration reads
+false rows as plaintext. In UUID order it locks up to 100 rows per transaction across all statuses and
+replaces each payload, identifiers and flag together, preserving both timestamps. Inspection and replay
+reject any remaining false row.
 The UUID, Kafka key, message type, original topic, reason, status and timestamps remain readable.
-For new `FollowUpPosted` messages, nullable TEXT columns `review_id`, `thread_ref` and `comment_id` hold
+For new and migrated `FollowUpPosted` messages, nullable TEXT columns `review_id`, `thread_ref` and `comment_id` hold
 usable strings from `reviewId`, `threadRef.value` and `commentId` independently. Legacy rows start with nulls.
 For pending follow-ups, left join `review_thread` on review and thread and use `COALESCE(t.root_ref, d.thread_ref)`
 for the receipt thread. V112 still runs on plaintext before V205. No new lookup needs to parse the payload.

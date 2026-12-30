@@ -6188,12 +6188,18 @@ version against a local fake API, with no paid call (docs/UNVERIFIED.md).
 The catalog reaches an install before the new image does. Until then the Claude Code default for the two new models shows as `medium`,
 and the CLI sends `high`: choose a thinking level for them, or update the image first.
 
-## Encrypt new dead letters (V205)
+## Encrypt new and retained dead letters (V205)
 
 The orchestrator now encrypts the original Kafka value with Tink before inserting it. A UUID binding
 prevents swapping ciphertext between rows. Separate follow-up identifiers keep the V112 conversation
 root lookup possible without searching message bodies. V15 and V112 are unchanged.
 
 Stop every old orchestrator before upgrading. V205 requires an explicit format on insert, and old
-consumers acknowledge failed inserts. The new reader accepts plaintext only for rows marked legacy.
-This schema change leaves previously retained values in place regardless of status.
+consumers acknowledge failed inserts. After Flyway, the orchestrator encrypts pending, replayed and
+discarded values before messaging starts. Each batch commits independently. A failure rolls back the
+current batch and stops startup. Correct the problem and restart with the same Tink keyset. Completed
+rows are skipped. Verify that the following query returns zero without displaying any payloads.
+
+```sql
+SELECT count(*) FROM dlq_entry WHERE payload_encrypted IS FALSE;
+```
