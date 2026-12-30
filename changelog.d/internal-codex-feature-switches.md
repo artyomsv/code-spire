@@ -1,1 +1,0 @@
-- Codex 0.180.0 reads feature switches from its vendor on a subscription seat. The run worker switches that call off.
