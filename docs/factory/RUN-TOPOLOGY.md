@@ -1268,7 +1268,8 @@ declares (`HarnessAdapter.egressHosts`). Codex's hosts were measured live in rep
 
 Some of these calls are features a run never needs. Every `codex exec` now carries
 `-c features.plugins=false -c analytics.enabled=false`: plugins call `github.com`, `api.github.com` and
-`chatgpt.com`, and analytics calls `ab.chatgpt.com`. A seat run also carries `-c features.apps=false`.
+`chatgpt.com`, and analytics calls `ab.chatgpt.com`. A seat run also carries `-c features.apps=false` and, since
+2026-12-30, `-c features.statsig_gates=false`: Codex 0.180.0 added a call to `/backend-api/wham/statsig/bootstrap`.
 With them off, Codex declares:
 
 - **API key:** `api.openai.com`.

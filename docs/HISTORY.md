@@ -6138,3 +6138,19 @@ The wait is in memory and not in the row. A restart reads at once and counts the
 no migration is needed.
 
 **Upgrading.** No setting and no migration. An item that stopped before the upgrade does not go on by itself.
+
+## Codex 0.180.0 and Claude Code 2.1.358 in the agent images (2026-12-30)
+
+The catalog gained Claude Opus 5.6, Claude Sonnet 5.6 and Gemini Helium. Claude Code went from 2.1.345 to 2.1.358, because the older
+one does not know the two Claude models. Codex went from 0.177.4 to 0.180.0 for its bug fixes. Both were compared with the old
+version against a local fake API, with no paid call (docs/UNVERIFIED.md).
+
+- **A Codex seat run sends one more switch, `features.statsig_gates=false`.** 0.180.0 added a call to
+  `/backend-api/wham/statsig/bootstrap`, under a path that the model proxy lets through. `CodexExtraCalls` holds the switches, and
+  `tools/review-eval/lib.mjs` sets the same ones: change both together.
+- **A CLI upgrade can add a call on a host that is already allowed.** The egress record does not show it. Compare the paths of the
+  old and the new version for each payment kind.
+
+**Upgrading.** No setting and no migration. The run worker and the agent images can go in any order: the older Codex versions accept the switch.
+The catalog reaches an install before the new image does. Until then the Claude Code default for the two new models shows as `medium`,
+and the CLI sends `high`: choose a thinking level for them, or update the image first.

@@ -215,7 +215,7 @@ test('the replay runs Codex with the switches the product uses for a review', ()
   const args = containerArguments(CONTAINER);
   const config = valueAfter(args, '-c');
   for (const setting of ['features.plugins=false', 'analytics.enabled=false', 'features.apps=false',
-    'project_doc_max_bytes=0', 'model_reasoning_effort="high"']) {
+    'features.statsig_gates=false', 'project_doc_max_bytes=0', 'model_reasoning_effort="high"']) {
     assert.equal(config.includes(setting), true, setting);
   }
 });

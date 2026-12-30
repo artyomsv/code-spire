@@ -28,7 +28,7 @@ import java.util.Set;
  * reason; this is the second lock, placed where the command is built.
  *
  * <p>Every flag and every event shape was measured against Claude Code 2.1.319 on 2026-11-11 (Task 3's record), and
- * re-measured on 2.1.345 on 2026-12-15 (docs/UNVERIFIED.md, "Claude Code CLI 2.1.345").
+ * re-measured on 2.1.345 on 2026-12-15 and on 2.1.358 on 2026-12-30 (docs/UNVERIFIED.md, "Claude Code CLI 2.1.358").
  */
 public final class ClaudeCodeAdapter implements HarnessAdapter {
 
