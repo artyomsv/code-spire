@@ -4056,12 +4056,17 @@ The 4096 KiB default still needs live verification. With the CI log limit blank,
 failure deep in a failed step of a multi-MiB job. Record the pull request, head, workflow run and outcome without
 raw logs or reports. `WorkReviewCheckLogLimitIT` uses synthetic 792 KiB and 3261 KiB logs.
 
-Synthetic streams and WireMock cover the five-second GitHub job-log body limit with shortened test
-deadlines. A timeout discards the partial log. Slow headers and redirects can still consume the shared
-20 seconds. The cause of the historical stalls remains unknown. On a live forge, verify that a stall
-after successful headers ends within five seconds and produces one warning with HTTP version, actual
-status, bytes consumed and declared length or `unknown`. Check the separate `CheckRead` warning for
-an unanswered read. Record only timings and sanitized metadata, without log text, tokens or signed URLs.
+Synthetic streams, WireMock and a loopback socket fixture use shortened GitHub job-log deadlines.
+The socket tests simulate recovery on one fresh GET and two consecutive stalls ending in 408.
+Live recovery remains unverified. The historical cause is unknown and the HTTP/2 upgrade hypothesis
+is unproven. Slow headers and redirects can still consume the shared 20 seconds.
+
+On a live forge, verify that a stalled body ends within five seconds of successful headers and that
+the same logical read retries once if time remains and the caller has not cancelled. Check that only
+the successful response supplies the tail and size. Expect one warning per expired body, even on
+recovery, with HTTP version, actual status, bytes consumed and declared length or `unknown`. Check the
+separate `CheckRead` warning for an unanswered read. Record only timings and sanitized metadata,
+without log text, tokens or signed URLs.
 
 The failed-step and annotation rules from artyomsv/code-spire#663 were
 run by hand on the collected logs of artyomsv/code-spire#650 and artyomsv/code-spire#651; no repair has started from them

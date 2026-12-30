@@ -6328,5 +6328,7 @@ keep their recorded outcome even when the cause was never stored.
   the shared 20 seconds for check repair evidence. The adapter now allows five elapsed seconds
   for the body, even when bytes keep arriving. An earlier deadline or cancellation still wins.
   A body timeout discards the partial log and warns once with HTTP version, response status,
-  bytes consumed and declared length or `unknown`. Synthetic coverage only. Live verification
-  and the cause of the historical stalls remain open.
+  bytes consumed and declared length or `unknown`. If time remains, the same read can recover
+  with one fresh GET from the API. Only the successful download contributes evidence. Two body
+  timeouts return 408. The loopback tests simulate stalls. Live recovery and the historical
+  cause remain unverified, including the HTTP/2 upgrade hypothesis.

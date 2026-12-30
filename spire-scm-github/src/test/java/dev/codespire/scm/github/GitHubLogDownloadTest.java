@@ -57,6 +57,7 @@ class GitHubLogDownloadTest {
     void aShorterRequestLimitStillBoundsHeaders() {
         server.stubFor(get(urlEqualTo(PATH)).willReturn(aResponse().withFixedDelay(4000)));
         expectTimeout(client.withRequestLimit(SHORT), new GitHubLogDownload.Limits(BodyTail.DEADLINE, BodyTail.BODY_LIMIT));
+        server.verify(1, getRequestedFor(urlEqualTo(PATH)));
     }
 
     @Test

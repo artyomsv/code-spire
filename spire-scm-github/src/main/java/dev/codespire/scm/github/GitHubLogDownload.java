@@ -38,11 +38,15 @@ final class GitHubLogDownload implements HttpResponse.BodyHandler<InputStream> {
     }
 
     LogTail read(int maxBytes) {
-        try {
-            return download(maxBytes);
-        } catch (BodyTail.Expired expired) {
-            throw new GitHubApiException(408, "GET", path, "the body was not read within its deadline");
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            try {
+                return download(maxBytes);
+            } catch (BodyTail.Expired expired) {
+                // Only a local body expiry can restart the original GET. Keep the same absolute end.
+                if (Thread.currentThread().isInterrupted() || end - System.nanoTime() <= 0) break;
+            }
         }
+        throw new GitHubApiException(408, "GET", path, "the body was not read within its deadline");
     }
 
     private LogTail download(int maxBytes) throws BodyTail.Expired {

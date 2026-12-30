@@ -1176,8 +1176,14 @@ set as a whole. Failure annotations come from the first 100 annotations on each 
 For a GitHub job log, each wait for headers is capped at the lesser of the request limit (normally
 10 seconds) and the time left for the download, including redirects. Successful headers start a fixed
 five-second body limit. More bytes do not extend it. An earlier download deadline or cancellation by
-the shared check read takes precedence. On expiry the adapter discards the partial log and reports
-408. It warns once per expired body with the negotiated HTTP version, actual response status, bytes
+the shared check read takes precedence. On body expiry the adapter discards the partial log.
+If time remains and the caller has not cancelled, it retries the original authenticated GET once
+within the same logical read and deadline. It validates redirects afresh and sends credentials only
+to the API origin. Only the successful response determines the tail and size. A second expiry or
+exhausted deadline returns 408. Header failures, HTTP refusals (including 408), other I/O failures
+and ordinary truncation never trigger this retry.
+
+Each body expiry warns, even if the retry succeeds, with negotiated HTTP version, response status, bytes
 consumed (including bytes outside the retained tail) and numeric `Content-Length` or `unknown`.
 The warning omits log text, credentials, URLs and exception details. Caller interruption alone produces
 no body warning. The orchestrator still reports an unanswered logical read separately.
