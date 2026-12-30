@@ -4357,7 +4357,6 @@ Not proven live:
 - **A partial GraphQL answer.** That GitHub gives the pull request beside an error of its checks is assumed from the GraphQL rules, not seen.
 - **A real rate limit during the check.** Tests show it with fakes: the account is asked nothing more, its next pass begins with the review that was refused, and other accounts go on.
 
-<<<<<<< HEAD
 ## Model proxy image diagnostics (2026-12-30)
 
 On a deployed Kubernetes worker, sustain a registry 503 and then a connection loss before headers through all attempts.
@@ -4394,7 +4393,7 @@ Compare a rejected credential at zero of two with exhaustion at two of two. Foll
 run link, match its ID to the worker log, and verify that an administrator can stop or
 re-admit with **Regenerate specification and plan**. Confirm the validation retry does
 not change the transient count and the list agrees with the detail after reconnecting.
-=======
+
 ## External ticket closure (2026-12-29)
 
 **Pending operator check after deployment.** The automated fixtures use synthetic tickets.
@@ -4464,4 +4463,3 @@ On each forge, use a test item with 100 closed, unmerged pull requests. Verify t
 tickets advance. Pause the retry after its first bulk request and reopen an early pull
 request. Check that the next attempt reads it again and leaves the item unchanged.
 Close it without merging and confirm that a fresh check of both batches completes the item.
->>>>>>> spire-base-04035f7ab7bc33c7cebe54ec70ab4b119638c213
