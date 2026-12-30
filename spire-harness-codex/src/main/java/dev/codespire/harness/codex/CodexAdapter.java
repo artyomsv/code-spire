@@ -44,20 +44,6 @@ public final class CodexAdapter implements HarnessAdapter {
     static final Map<String, String> OWN_SETTINGS = Map.of("CODEX_QUIET_MODE", "1");
 
     /**
-     * Codex's calls a run never needs, switched off for every run. Measured live on the dev stack on 2026-11-01 (design
-     * "After step 2"): plugins call {@code github.com}, {@code api.github.com} and {@code chatgpt.com}, and analytics
-     * calls {@code ab.chatgpt.com}. Off, the hosts a run declares are only the ones its model needs.
-     */
-    private static final String NO_EXTRA_CALLS = " -c features.plugins=false -c analytics.enabled=false";
-
-    /**
-     * A seat also calls the apps endpoints (measured the same day), and since codex-cli 0.180.0 its feature gates
-     * ({@code POST /backend-api/wham/statsig/bootstrap}, measured 2026-12-30); a key run was never seen to call either.
-     * 0.174.0 and 0.177.4 accept both keys, so an older agent image runs with them too.
-     */
-    private static final String NO_SEAT_CALLS = " -c features.apps=false -c features.statsig_gates=false";
-
-    /**
      * Codex reads {@code AGENTS.md} and {@code AGENTS.override.md} from its working directory at startup, before the
      * prompt. A review's working directory is the pull request's head, so a budget of zero bytes loads none of them
      * (review of PR #368, security/H-1). codex-cli 0.156.1 has the key, default 32768; that zero turns the loading off
@@ -138,16 +124,11 @@ public final class CodexAdapter implements HarnessAdapter {
                 + " --model " + quoted(invocation.model(), "model")
                 + effort(invocation.reasoningEffort())
                 + CodexModelProxy.settings(invocation)
-                + extraCallsOff(invocation)
+                + CodexExtraCalls.off(invocation)
                 + projectGuidance(invocation)
                 + " -C " + quoted(invocation.workspacePath(), "workspace path")
                 + " -";
         return List.of("sh", "-c", script);
-    }
-
-    /** The flags that switch off what a run never needs; a seat run also switches off apps and feature gates. */
-    private static String extraCallsOff(HarnessInvocation invocation) {
-        return CodexLogin.isSeat(invocation) ? NO_EXTRA_CALLS + NO_SEAT_CALLS : NO_EXTRA_CALLS;
     }
 
     /** Nothing for a run that follows the repository's guidance; the zero budget for one that must not. */

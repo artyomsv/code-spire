@@ -80,30 +80,6 @@ class CodexAdapterTest {
         assertTrue(script(adapter.command(invocation())).startsWith("printenv OPENAI_API_KEY | codex login --with-api-key"));
     }
 
-    /**
-     * Plugins call github.com, api.github.com and chatgpt.com, and analytics calls ab.chatgpt.com: measured on the dev
-     * stack on 2026-11-01 (spec "After step 2"). A run needs neither, so both are off before the workspace flag.
-     */
-    @Test
-    void aKeyRunSwitchesOffPluginsAndAnalytics() {
-        String script = script(adapter.command(invocation()));
-
-        assertTrue(script.contains(" -c features.plugins=false -c analytics.enabled=false"), script);
-        assertTrue(script.indexOf("features.plugins=false") < script.indexOf(" -C "), script);
-        assertFalse(script.contains("features.apps"), script);
-        assertFalse(script.contains("features.statsig_gates"), script);
-    }
-
-    /** A seat also calls the apps endpoints and, since codex-cli 0.180.0, its feature gates; a key run never did. */
-    @Test
-    void aSeatRunAlsoSwitchesOffAppsAndFeatureGates() {
-        String script = script(adapter.command(signedIn()));
-
-        assertTrue(script.contains(" -c features.plugins=false -c analytics.enabled=false"), script);
-        assertTrue(script.contains(" -c features.apps=false -c features.statsig_gates=false"), script);
-        assertTrue(script.indexOf("features.apps=false") < script.indexOf(" -C "), script);
-    }
-
     // ---- egress ----------------------------------------------------------------------------
 
     /**

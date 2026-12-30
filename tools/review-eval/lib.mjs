@@ -304,10 +304,10 @@ export function egressProxyConfig(hosts) {
   return { conf, filter };
 }
 
-// The switches the product's Codex adapter sets for a review run on a seat (CodexAdapter): no plugins, analytics or
-// apps, and no project guidance files loaded from the reviewed head.
+// The switches the product's Codex adapter sets for a review run on a seat (CodexAdapter): no plugins, analytics,
+// apps or feature gates, and no project guidance files loaded from the reviewed head.
 const PRODUCT_REVIEW_SWITCHES = ['features.plugins=false', 'analytics.enabled=false', 'features.apps=false',
-  'project_doc_max_bytes=0'];
+  'features.statsig_gates=false', 'project_doc_max_bytes=0'];
 
 /**
  * The `docker run` arguments of one replay. The container is the filesystem boundary: it sees only the head's
