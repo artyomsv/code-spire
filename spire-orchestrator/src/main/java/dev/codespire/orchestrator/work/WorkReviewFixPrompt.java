@@ -76,7 +76,7 @@ public final class WorkReviewFixPrompt {
         return new Target(number, "status:" + number, "BLOCKER", null, description, null, true);
     }
 
-    private static boolean isStatus(Target target) {
+    static boolean isStatus(Target target) {
         return target.key().startsWith("status:");
     }
 

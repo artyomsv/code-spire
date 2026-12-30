@@ -1230,15 +1230,22 @@ review that waits on a conflict takes the ordinary Recheck and is refused only w
 
 **Automatic try (artyomsv/code-spire#754; built, not live-proven).** An item that a review fix or a land fix handed over goes on by itself, once,
 when something that matters has changed. `WorkPullRequestWatch` reads the pull requests of a batch of at most 20 items every 2 minutes, so with more items one waits for a later pass, and
-`WorkAutomaticRetries` decides on that read. The rule is `WorkAutomaticRetry` (`spire-contract`). Three changes count:
+`WorkAutomaticRetries` decides on that read. The rule is `WorkAutomaticRetry` (`spire-contract`). Four changes count.
 
 | Change | Reason of the mark | The test | What starts |
 |---|---|---|---|
+| Status failed after review | `retry_land_status` | the current head still has a clear posted review and an open, unexpired land gate. A failing status with usable text is counted in the repository's review scope | supersede the gate and start one pinned checks batch, including any simultaneous conflict |
 | New conflict | `retry_new_conflict`, `retry_land_conflict` | the pull request is `dirty` at a base commit that no round or land fix merged into this head. When one merged an older base commit, the base must since have changed a file that the pull request changes too; a list that is not whole counts as such a change | one `conflict` batch on the held head |
 | Review passed | `retry_review_passed` | at review only: the review of the held head is posted, complete, not degraded and nothing blocks, and the execution has no `reviewId` yet. The pull request does not conflict, and its merge state is known | the review phase completes and a land gate opens; no build |
 | Land is clear | `retry_land_cause_gone` | at land only: merge state `clean`, `unstable` or `has_hooks`, checks passed, and the review of the head does not block | a new land gate; no build |
 
-A new conflict is asked first. Which change may continue an item depends on its hand-off:
+At an open land gate the watch checks the live head, base branch, tip and failure again after gathering evidence.
+The decision rechecks the opening snapshot, review, policy, authority and scope under the decision locks.
+A previous repair of this head in this generation, a busy item or an exhausted limit leaves the gate alone.
+Withdrawal, the mark and the repair start commit together. No approval, land attempt or comparison of changed
+files is required. An answer to the withdrawn gate cannot start land.
+
+After a hand-off the watch considers a new conflict first. The hand-off determines which changes count.
 
 | Hand-off | Goes on by itself for |
 |---|---|
@@ -1248,7 +1255,8 @@ A new conflict is asked first. Which change may continue an item depends on its 
 | `review / active / review_blockers_open` with Review `auto` (not a hand-off) | a new conflict |
 | `land_fix_run_failed`; `land_fix_stopped` with the note `publication_failed` | a new conflict; a clear land. Not when a person cancelled the run |
 | `review_fix_stopped` and `land_fix_stopped` otherwise, `review_fix_protected_paths`, `review_fix_head_moved`, `review_fix_manual_fix_pushed`, every limit reason, `land_fix_review_blocked`, `land_fix_attempts_exhausted`, and each land hand-off that follows no fix | nothing: a person decides |
-| `suspended`, `stopped`, an open gate, unknown usage | nothing |
+| Open land gate after passed review | a described failing status only |
+| `suspended`, `stopped`, any other open gate, unknown usage | nothing |
 
 *A person ended the round* when a run of it has a `run_cancel` row, when a run is `cancelled` and has no `work_ready_at` (it was stopped
 while it worked), or when the round is `review_fix_stopped` with no note. A `cancelled` run alone proves nothing: every hand-off holds the runs of
@@ -1258,7 +1266,7 @@ the item, and the run worker then ends them. Nor does a hold row. A person's own
 *All of these must hold too.* Review is `auto`, and land is `approve` for the two that open a gate and for a conflict at land. The pull request is open,
 not a draft, and its live head is the head that the item holds. Everything is settled: no run of the item and no `/fix` of the pull request is
 queued, running or uncertain, no run since the round began waits for delivery without a hold or has a `pushed_ref`, and every delivery is `delivered` or
-`refused`. No review of the head runs. At land a repair needs a fix attempt that is left.
+`refused`. No review of the head runs. A conflict retry after a land hand-off needs a remaining land fix attempt.
 
 *Once.* `AUTOMATIC_RETRY` is a milestone of the item: phase `review`, or `land` for a clear land; the reason names the change, the correlation is
 `auto-retry:<head>:<repair or continue>`, and no person is named. It is written under the item lock, in the transaction that starts the build or opens the
@@ -1268,7 +1276,7 @@ the history, never from the correlation, and a Recheck does not renew it. The ev
 or `GATE_OPENED` land. A try never merges and never uses an earlier approval. A repair that started from land is a review fix: when it fails, the item
 waits at review.
 
-*The limits stay.* The limits of the stored policy are asked first, before anything is read from the tracker. The try itself is decided on the policy of now, its limits included. When a limit is used up and a change is there, the item is handed over once more with
+*The limits stay.* The limits of the stored policy are asked first, before anything is read from the tracker. The try itself is decided on the policy of now, its limits included. After a hand-off, when a limit is used up and a change is there, the item is handed over once more with
 `review_fix_conflict_limit_reached`, `review_fix_item_limit_reached` or `land_item_limit_reached`, with no mark and no round, and "Raise limits" is offered. A try that
 could not start for another cause (the ticket or a file list cannot be read, a label is gone) is looked at again after 15 minutes, or at once when
 the item, the head, the base commit, the merge state or the policy differs. That is kept in memory only.
@@ -1279,7 +1287,7 @@ computed from the same functions as the watch, with no remote call:
 | Component | Values |
 |---|---|
 | `state` | `waiting`; `used` (a repair mark exists for this head); `limit` (a limit stops every start that is left, or the item was handed over for one; it comes before `used`); `person` (nothing starts by itself) |
-| `waitsFor` | what can still start now, of `conflict`, `base_files`, `review`, `land`; empty unless `waiting` or `used`. `base_files` stands in place of `conflict` when an older base commit was merged already |
+| `waitsFor` | what can still start now, of `status`, `conflict`, `base_files`, `review`, `land`; empty unless `waiting` or `used`. `base_files` stands in place of `conflict` when an older base commit was merged already |
 | `change`, `at` | the reason and the time of the repair mark; null unless `used` |
 | `busy` | a run, a delivery, a fix or a review is at work, and nothing starts before it ends; false when nothing is waited for |
 

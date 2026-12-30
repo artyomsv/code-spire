@@ -1,11 +1,14 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.port.PullRequestLander.Checks;
+import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.port.PullRequestLander.LandState;
+import dev.codespire.contract.work.WorkAutomaticRetry;
 import dev.codespire.contract.work.WorkAutomaticRetry.Change;
 import dev.codespire.contract.work.WorkAutomaticRetry.Kind;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
+import dev.codespire.orchestrator.review.checks.ChecksVerdict;
 import java.util.Optional;
 
 /**
@@ -28,6 +31,12 @@ record WorkAutomaticRetryLook(LandState pullRequest, WorkReviewStatusReader.Obse
      */
     Optional<Change> change(WorkItemEvent item, WorkAutomaticRetryFacts.Facts facts) {
         if (facts.busy() || !holds(item.progress().execution().head())) return Optional.empty();
+        if (WorkAutomaticRetry.landGate(item)) {
+            ChecksVerdict verdict = ChecksVerdict.of(pullRequest, item.progress().execution().head());
+            return facts.kinds().contains(Kind.REPAIR) && reviewClear() && (verdict.conflicting() || mergeStateKnown())
+                    && verdict.merge() != null && verdict.merge().repairable() && verdict.red().stream().anyMatch(FailedCheck::describedStatus)
+                    ? Optional.of(Change.LAND_STATUS) : Optional.empty();
+        }
         boolean atLand = WorkItemLifecycle.landHandedOver(item);
         if (CONFLICTS.equals(pullRequest.mergeableState()))
             return facts.kinds().contains(Kind.REPAIR) && baseIsNew(facts)
@@ -38,7 +47,7 @@ record WorkAutomaticRetryLook(LandState pullRequest, WorkReviewStatusReader.Obse
     }
 
     /** Another head is a person's push, and a draft is a person's wish to wait: neither is Spire's to go on with. */
-    private boolean holds(String head) {
+    boolean holds(String head) {
         return "open".equals(pullRequest.state()) && !pullRequest.merged() && head.equals(pullRequest.headSha())
                 && !Boolean.TRUE.equals(pullRequest.draft()) && !DRAFT.equals(pullRequest.mergeableState());
     }

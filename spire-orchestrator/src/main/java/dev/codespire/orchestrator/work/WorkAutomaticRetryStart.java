@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.port.PullRequestLander.LandState;
 import dev.codespire.contract.work.WorkAutomaticRetry;
 import dev.codespire.contract.work.WorkAutomaticRetry.Change;
@@ -18,6 +19,7 @@ import jakarta.inject.Inject;
 import java.io.IOException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
@@ -57,8 +59,11 @@ class WorkAutomaticRetryStart {
         String reviewId() { return look.review().review(); }
     }
 
+    /** Evidence of a counted failure at an open land gate, collected before locking. */
+    record Status(WorkReviewChecks.Evidence evidence, CheckScope scope) {}
+
     /** @param authority the ticket and the policy of now @param sameModel whether the repair shares the review's model */
-    record Try(Seen seen, WorkItemTransitions.Observation authority, boolean sameModel) {}
+    record Try(Seen seen, WorkItemTransitions.Observation authority, boolean sameModel, Status status) {}
 
     /** The try qualifies and cannot start now. Thrown under the locks, it takes back what the try wrote. */
     static final class NotStarted extends RuntimeException {
@@ -91,19 +96,33 @@ class WorkAutomaticRetryStart {
             WorkItemEvent checked = item.decision(now.policy().revision(), WorkItemTransitions.authority(now.source()),
                     transitions.select(now, item), item.phase(), item.workflowStatus(), item.reason(), "POLICY_CHECKED",
                     item.gate(), item.progress());
+            if (seen.change() == Change.LAND_STATUS) {
+                if (checked.policy().selected() == null || !now.source().enabled() || !WorkLandReads.owned(item, now.source())
+                        || !item.policy().equals(checked.policy()) || limitReached(seen) != null
+                        || new WorkGateEvidence(history, now, checked.policy()).conflict(WorkGateEvidence.Decision.CONTINUE) != null
+                        || WorkLandReads.pendingMerge(c, item) || !sameScope(c, item, attempt.status())) return null;
+                return marked(c, history, attempt);
+            }
             List<WorkItemEvent> facts = new ArrayList<>(WorkItemTransitions.facts(history));
             facts.add(checked);
             if (checked.policy().selected() == null || !stands(c, facts, seen)) throw new NotStarted("policy_does_not_allow_it");
             Outcome limited = limited(c, history, seen.decidedOn(checked));
-            return limited != null ? limited : marked(c, history, new Try(seen.decidedOn(checked), now, attempt.sameModel()));
+            return limited != null ? limited : marked(c, history, new Try(seen.decidedOn(checked), now, attempt.sameModel(), null));
         });
+    }
+
+    private static boolean sameScope(Connection c, WorkItemEvent item, Status status) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT checks_scope FROM repository WHERE id=? FOR SHARE")) {
+            ps.setObject(1, item.repositoryId());
+            try (ResultSet rows = ps.executeQuery()) { return rows.next() && status.scope().name().equals(rows.getString(1)); }
+        }
     }
 
     /** The locks in the order every review fix takes them, and what was seen read again under them. */
     private Outcome underLocks(Seen seen, WorkItemTransitions.Locked body) {
         String review = seen.reviewId();
         return rounds.holding(review, () -> transitions.underLock(seen.item().workItemId(), (c, history, item) -> {
-            if (history.size() != seen.revision()) return null;
+            if (history.size() != seen.revision() || !seen.item().equals(item)) return null;
             WorkReviewFixRows.lock(c, review);
             return !WorkReviewFixRows.manualFixHolds(c, review) && sameReview(c, item, seen) ? body.apply(c, history, item) : null;
         }));
@@ -112,8 +131,11 @@ class WorkAutomaticRetryStart {
     private boolean sameReview(Connection c, WorkItemEvent item, Seen seen) throws SQLException {
         WorkReviewStatusReader.Observation review = seen.look().review();
         // A re-run can already be admitted while its header is still being projected.
-        if (!review.equals(statuses.locked(c, item)) || lifecycle.currentState(review.review()).round() > review.round()) return false;
+        if (!review.equals(statuses.locked(c, item))) return false;
         WorkReview.Posted posted = seen.look().posted();
+        if (seen.change() == Change.LAND_STATUS) {
+            if (posted == null || statuses.superseded(review) || !statuses.ruleOf(item, review.review()).equals(posted.rule())) return false;
+        } else if (lifecycle.currentState(review.review()).round() > review.round()) return false;
         return posted == null || findings.read(c, review.review(), posted.rule()).equals(posted.open());
     }
 
@@ -156,7 +178,7 @@ class WorkAutomaticRetryStart {
         store.appendDecision(c, history, marked, "auto-retry:" + marked.progress().execution().head() + ":"
                 + seen.change().kind().name().toLowerCase(Locale.ROOT));
         WorkItemEvent next = switch (seen.change()) {
-            case NEW_CONFLICT, LAND_CONFLICT -> repairing(c, marked, attempt);
+            case NEW_CONFLICT, LAND_CONFLICT, LAND_STATUS -> repairing(c, marked, attempt);
             case REVIEW_PASSED -> reviewPassed(c, marked, seen.reviewId());
             case LAND_CLEAR -> landAsked(c, marked, seen.item());
         };
@@ -171,6 +193,11 @@ class WorkAutomaticRetryStart {
         // A review that blocks is active already. Else the batch needs a review attempt, whose id is its own.
         if (!"active".equals(marked.workflowStatus())) reviewStarted(c, marked);
         LandState pullRequest = attempt.seen().look().pullRequest();
+        if (attempt.seen().change() == Change.LAND_STATUS) {
+            WorkReviewFixRows.Base base = new WorkReviewFixRows.Base(pullRequest.baseBranch(), pullRequest.baseSha(), "dirty".equals(pullRequest.mergeableState()));
+            return reviewFixes.checks(c, store.history(marked.workItemId()), new WorkReviewCheckRepair(attempt.seen().reviewId(),
+                    attempt.status().evidence(), attempt.sameModel(), base, WorkReviewCheckRepair.Cause.CHECKS_FAILED)).item();
+        }
         Outcome repair = reviewFixes.startConflict(c, store.history(marked.workItemId()), new WorkReviewFixes.ConflictStart(
                 attempt.seen().reviewId(), new WorkReviewFixRows.Base(pullRequest.baseBranch(), pullRequest.baseSha(), true), attempt.sameModel()));
         if (repair.status() != 200) throw new NotStarted(repair.reason());

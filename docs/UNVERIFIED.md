@@ -47,6 +47,10 @@ the destination advances. The skipped-review tests in `WorkReviewStatusRepairIT`
 `WorkReviewConflictGuardIT` cover a status-only repair, missing-base recovery and a mixed conflict batch.
 `WorkReviewStatusEvidenceTest` covers diagnostic isolation and evidence bounds. These are automated cases.
 
+`WorkAutomaticRetryStatusIT` exercises the periodic watch after review with an unanswered land gate,
+including rejection of a late answer, a missing base tip and a simultaneous conflict. Live evidence of
+the withdrawal, one pinned repair and a fresh approval request on the repaired head is still outstanding.
+
 `MergedBasePromptTest` covers the instructions for clean and conflicting merges. In a temporary Git
 repository, `tools/migrations/test/repair.test.mjs` reproduces a V43 suggestion before the base reaches
 V43. The real order check rejects the clean merge. A deterministic stand-in follows the new diagnostics

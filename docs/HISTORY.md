@@ -6202,3 +6202,7 @@ conflict and failing jobs share the same repair.
 Clean and conflicting merges now give the fixer the same migration instructions. A temporary Git
 fixture reproduces a stale V43 suggestion. A deterministic stand-in uses the check against the pinned
 base to move two branch migrations to V44 and V45 and update their references.
+
+The periodic watch can now withdraw an unanswered land gate when a counted status fails after review.
+It verifies the head, base and failure again and starts the same pinned repair in the transaction that
+supersedes the gate. The item page explains what can trigger this repair.
