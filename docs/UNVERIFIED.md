@@ -33,7 +33,7 @@ evidence would settle it**.
 
 ---
 
-## Dead-letter redelivery after a restart (2026-12-30)
+## Dead-letter storage during an outage and after a restart (2026-12-30)
 
 The PostgreSQL tests supply Kafka metadata directly. They do not force a broker redelivery during
 a restart. In a controlled deployment, stop the orchestrator after an entry commits but before its
@@ -46,10 +46,15 @@ to `cs.dlq`, each followed by a valid record. Check that each rejection produces
 consumer diagnostic without test values or an exception, and that only the valid records appear
 in the dashboard. The database tests supply the messages directly to the consumer.
 
-In a controlled deployment, interrupt database access for several minutes with a known dead
-letter pending. Check readiness, liveness and restart counts before and after 60 seconds.
-Confirm the datasource reports the outage and the messaging checks report no failure due to
-record age. Restore access and verify one replayable entry and continued consumption.
+**Outstanding live outage check.** The consumer tests control the wait and simulate storage
+failures. The configuration test reads the shipped YAML. Neither observes live probes or commits.
+In a controlled deployment, record baseline readiness, liveness and restart counts. Interrupt
+database access for several minutes and send a known result to `cs.dlq`. Confirm its offset
+stays pending. Record probe results and restart counts on both sides of 60 seconds. Expect
+datasource readiness to report the outage, with no messaging failure or restart due to record
+age. Restore access, check probe recovery and confirm exactly one pending, manually replayable
+entry with the original fields in Settings → Dead-letter. Send another record and verify that
+consumption and offset commits continue.
 
 ## The order of database migrations (2026-12-28)
 

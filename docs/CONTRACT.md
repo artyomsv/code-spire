@@ -1691,6 +1691,17 @@ It keeps the raw payload, Kafka key, message type, replay topic inferred from th
 timestamps or the pending, replayed or discarded status. Identical content at different coordinates
 creates separate entries. Without Kafka metadata each message receives a fresh ID.
 
+On a connection failure, a pool acquisition timeout or any other storage failure without a
+confirmed content rejection, the ordered consumer logs one warning per delivery. It releases
+the database connection and waits five seconds between attempts with no retry limit. Later
+deliveries wait behind that record. The consumer neither settles nor republishes it while
+waiting. If the wait is interrupted, Kafka can redeliver the record after restart.
+
+After storage succeeds, including a duplicate insert after an uncertain commit, the consumer
+acknowledges once. To recover a result, restore database access, then inspect the pending entry
+under **Settings → Dead-letter** and replay it manually. Recovery does not restart the review
+automatically.
+
 If the orchestrator logs `Dropping dead letter because PostgreSQL rejected its content`, there
 is no dashboard entry to replay. PostgreSQL reported a data exception (SQLSTATE class 22) or
 a NOT NULL violation (23502) with a null payload. The consumer acknowledges that record once

@@ -469,7 +469,9 @@ mp:
           id: spire-orchestrator-dlq
         value:
           deserializer: org.apache.kafka.common.serialization.StringDeserializer
-        # Waiting for PostgreSQL can take longer than 60 seconds. Only dlq-in disables
+        # Retry storage locally every five seconds until the entry is available for manual replay.
+        # Only confirmed content rejections are dropped with a fixed diagnostic and acknowledged.
+        # The ordered wait can exceed 60 seconds. Only dlq-in disables
         # the pending-record age check. Kafka and datasource health checks stay active.
         # Track acknowledgements so commits cannot pass a pending record.
         commit-strategy: throttled
