@@ -18,6 +18,7 @@ class FailedCheckTest {
                 {"name":"ci","conclusion":"failure","title":"report","summary":"","annotations":[]}
                 """, FailedCheck.class);
         assertFalse(old.commitStatus());
+        assertFalse(old.describedStatus());
         assertEquals(new FailedCheck("ci", "failure", "report", "", List.of()), old);
         assertEquals(new FailedCheck("ci", "failure", "report", "", List.of(), null), old);
         assertEquals(new FailedCheck("ci", "failure", "report", "", List.of(), null, null), old);
@@ -27,6 +28,9 @@ class FailedCheckTest {
     void statusEvidenceRoundTripsWithoutAppearingInDiagnostics() throws Exception {
         FailedCheck status = new FailedCheck("ci", "failure", "private report", "", List.of()).asCommitStatus();
         assertEquals(status, mapper.readValue(mapper.writeValueAsBytes(status), FailedCheck.class));
+        assertEquals(true, status.describedStatus());
+        assertFalse(new FailedCheck("ci", "failure", "  ", "", List.of()).asCommitStatus().describedStatus());
+        assertFalse(new FailedCheck("ci", "failure", null, "", List.of()).asCommitStatus().describedStatus());
         assertFalse(status.toString().contains("private report"));
     }
 }

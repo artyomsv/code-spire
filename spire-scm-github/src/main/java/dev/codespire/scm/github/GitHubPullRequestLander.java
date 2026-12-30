@@ -72,7 +72,8 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     public LandState read(RepoRef repo, long pullRequest) {
         JsonNode pull = pulls.read(repo, pullRequest);
         CheckSummary checks = checks(repo, headOf(pull));
-        return landState(MERGES_BASE.contains(pull.path("mergeable_state").asText("")) ? onCurrentBase(repo, pull) : pull, checks);
+        if (MERGES_BASE.contains(pull.path("mergeable_state").asText(""))) return landState(onCurrentBase(repo, pull), checks);
+        return landState(atBaseTip(repo, pull, checks), checks);
     }
 
     /** One request. */
@@ -124,33 +125,38 @@ public final class GitHubPullRequestLander implements PullRequestLander {
      * more is asked of a merged or closed pull request either, as {@link GitHubRollupChecks} says.
      */
     private ReviewChecks readByRest(ReviewRead read) {
-        JsonNode found = pulls.readWithPhase(read.repo(), read.pullRequest());
-        if (GitHubOnePullRequest.phaseIn(found).ended()) {
-            return new ReviewChecks(landState(found, GitHubCheckReduction.incomplete(GitHubRollupChecks.NONE_COUNTED)),
+        JsonNode pull = pulls.readWithPhase(read.repo(), read.pullRequest());
+        if (GitHubOnePullRequest.phaseIn(pull).ended()) {
+            return new ReviewChecks(landState(pull, GitHubCheckReduction.incomplete(GitHubRollupChecks.NONE_COUNTED)),
                     read.scope(), List.of());
         }
-        JsonNode pull = atBaseTip(read.repo(), found);
         GitHubHeadChecks.Read checks = GitHubHeadChecks.read(client, read.repo(), headOf(pull));
         if (!checks.complete()) {
             CheckSummary all = GitHubCheckReduction.reduce(checks.statuses(), checks.runs());
-            return new ReviewChecks(landState(pull, GitHubCheckReduction.incomplete(all)), read.scope(), List.of());
+            return new ReviewChecks(landState(atBaseTip(read.repo(), pull, null), GitHubCheckReduction.incomplete(all)), read.scope(), List.of());
         }
         String branch = pull.path("base").path("ref").asText("");
         GitHubReviewFallback.Counted counted = GitHubReviewFallback.count(client,
                 new GitHubReviewFallback.Ask(read.repo(), branch, read.scope()), checks);
         CheckSummary reduced = GitHubCheckReduction.reduce(counted.statuses(), counted.runs(),
                 run -> annotations(read.repo(), run));
-        return new ReviewChecks(landState(pull, reduced), counted.set(), counted.missing());
+        return new ReviewChecks(landState(atBaseTip(read.repo(), pull, reduced), reduced), counted.set(), counted.missing());
     }
 
-    /**
-     * A conflicting pull request with its base branch's commit of now. GitHub keeps {@code base.sha} where it was when the
-     * pull request was last pushed to, and the conflict comes from what was merged after that. Blank when the branch is
-     * not there to ask: the kept commit is not what a repair may merge.
-     */
-    private JsonNode atBaseTip(RepoRef repo, JsonNode pull) {
-        if (!DIRTY.equals(text(pull.path("mergeable_state"))) || !(pull.path("base") instanceof ObjectNode base)) return pull;
-        String tip = refSha(repo, encodeBranch(base.path("ref").asText("")));
+    /** A repair needs the live branch even for a clean merge. Never keep the last push's sha on a missing ref. */
+    private JsonNode atBaseTip(RepoRef repo, JsonNode pull, CheckSummary counted) {
+        boolean dirty = DIRTY.equals(text(pull.path("mergeable_state")));
+        if (!"open".equals(text(pull.path("state"))) || !(pull.path("base") instanceof ObjectNode base)
+                || !dirty && (counted == null || counted.failed().stream().noneMatch(FailedCheck::describedStatus))) return pull;
+        String branch = base.path("ref").asText("");
+        String tip = null;
+        if (!branch.isBlank()) {
+            try {
+                tip = refSha(repo, encodeBranch(branch));
+            } catch (GitHubApiException unavailable) {
+                // The check verdict is still valid. Leave the repair unpinned so its next sweep reads again.
+            }
+        }
         base.put("sha", tip == null ? "" : tip);
         return pull;
     }

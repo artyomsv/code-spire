@@ -43,6 +43,11 @@ public interface PullRequestLander {
             this(name, conclusion, title, summary, annotations, logRef, runRef, false);
         }
 
+        /** Only meaningful among the failures counted in this read's scope. */
+        public boolean describedStatus() {
+            return commitStatus && title != null && !title.isBlank();
+        }
+
         public FailedCheck asCommitStatus() {
             return new FailedCheck(name, conclusion, title, summary, annotations, logRef, runRef, true);
         }

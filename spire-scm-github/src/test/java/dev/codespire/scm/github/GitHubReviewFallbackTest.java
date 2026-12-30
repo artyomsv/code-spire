@@ -95,6 +95,8 @@ class GitHubReviewFallbackTest {
                 {"total_count":1,"statuses":[{"context":"lint","state":"failure","description":"Check the release notes"}]}
                 """)));
         RequirementsJson.rule(api, "main", "lint");
+        api.stubFor(get(urlPathEqualTo(BASE + "/git/ref/heads/main"))
+                .willReturn(okJson("{\"object\":{\"sha\":\"" + "d".repeat(40) + "\"}}")));
         CheckSummary land = lander.read(repo, 42).checks();
         assertEquals(Checks.FAILED, land.state());
         assertEquals(2, land.total());
