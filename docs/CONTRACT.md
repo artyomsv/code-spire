@@ -148,6 +148,20 @@ a daemon fault. Fetch checks again, pulls only a missing image with the usual re
 timeout, then checks the exact reference on the same daemon. Both operations take only the image reference and
 return fixed outcomes. Neither creates a container or authorizes publication.
 
+The run worker's `PublisherPulls` coordinator reserves a deadline in the same transaction as the image decline.
+Only after commit can it join or start a background fetch. Concurrent deliveries on one worker share a fetch
+for the same runtime and exact image. The fetch has no permit and cannot publish. The permit handler has yet
+to enable this path.
+
+While the image stays absent, one failed fetch is the limit for that run, delivery attempt and image.
+The worker database keeps a fingerprint of the reference, a pull ID, a deadline and a fixed failure code.
+A new permit, restart or change of host cannot reset the deadline. Rejected scheduling or interruption counts
+as the failure. If the worker disappears or loses the result, the next lookup at or after eleven minutes from
+reservation counts it as a timeout. This allows one minute beyond Docker's ten-minute pull timeout. A late
+completion cannot change that decision. Local inspection always comes first. A present image clears the decision,
+and a daemon fault is distinct from absence. Only a successful claim for the affected delivery can act on a saved
+failure. A replacement claim retires other attempts, and finishing or parking clears the run's pull state.
+
 Only a delivery in `publishing` with the same run ID, attempt UUID and exact permit `issuedAt` returns to `pending`.
 Duplicate or late reports cannot postpone the retry, withdraw a newer permit or reopen a completed delivery.
 After one minute the same attempt can receive a fresh permit. An image pull uses the existing `publisher_not_ready`
