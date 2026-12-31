@@ -37,17 +37,17 @@ class CodexOutcomesTest {
         }
         RunEventSummary seen = RunEventSummary.of(events);
         assertTrue(seen.sawAnyOutput());
-        assertEquals(FailureCause.HARNESS_EXIT_NONZERO, adapter.classify(1, seen).cause().orElseThrow());
-        TerminalOutcome outcome = adapter.classify(1, seen, DIGEST);
+        assertEquals(FailureCause.HARNESS_EXIT_NONZERO, adapter.classifyReview(1, seen, "").cause().orElseThrow());
+        TerminalOutcome outcome = adapter.classifyReview(1, seen, DIGEST);
         assertEquals(FailureCause.PROMPT_SAFETY_REFUSED, outcome.cause().orElseThrow());
         assertEquals(new ReportedFailure("", REFUSAL, "TEST-session"), outcome.reported());
         assertEquals("exit 1; codex reported: " + REFUSAL + "; codex session: TEST-session", outcome.detail());
-        assertTrue(adapter.classify(0, seen).succeeded());
-        assertEquals("codex_login_failed", adapter.classify(CodexLogin.LOGIN_FAILED, seen).reported().code());
+        assertTrue(adapter.classifyReview(0, seen, DIGEST).succeeded());
+        assertEquals("codex_login_failed", adapter.classifyReview(CodexLogin.LOGIN_FAILED, seen, DIGEST).reported().code());
 
         events.addAll(adapter.parseAll(error("TEST stream closed")));
         assertEquals(FailureCause.HARNESS_EXIT_NONZERO,
-                adapter.classify(1, RunEventSummary.of(events)).cause().orElseThrow());
+                adapter.classifyReview(1, RunEventSummary.of(events), DIGEST).cause().orElseThrow());
     }
 
     @Test
@@ -80,7 +80,7 @@ class CodexOutcomesTest {
         for (String line : lines) {
             adapter.parse(line).ifPresent(events::add);
         }
-        return adapter.classify(1, RunEventSummary.of(events), DIGEST);
+        return adapter.classifyReview(1, RunEventSummary.of(events), DIGEST);
     }
 
     /** The shape measured live on 2026-12-14: the vendor's JSON body is the message of the error line. */

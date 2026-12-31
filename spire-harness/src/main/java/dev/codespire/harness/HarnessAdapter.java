@@ -55,7 +55,7 @@ public interface HarnessAdapter {
     TerminalOutcome classify(int exitCode, RunEventSummary seen);
 
     /** SHA-256 of the final model error from the independent proxy, or empty when unconfirmed. */
-    default TerminalOutcome classify(int exitCode, RunEventSummary seen, String vendorErrorDigest) {
+    default TerminalOutcome classifyReview(int exitCode, RunEventSummary seen, String vendorErrorDigest) {
         return classify(exitCode, seen);
     }
 

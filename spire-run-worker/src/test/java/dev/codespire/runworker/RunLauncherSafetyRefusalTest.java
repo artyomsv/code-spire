@@ -41,8 +41,8 @@ class RunLauncherSafetyRefusalTest {
             + "185745dea98dbd14b503f9565dd9c1207127019cd4801191daaa24b35888cac8";
     private ModelProxyReport proxy = ModelProxyLogParser.parse(List.of(CONFIRMED));
 
-    enum Trust {{ TRUSTED, FORK }}
-    enum Output {{ SPOKE, SILENT }}
+    enum Trust { TRUSTED, FORK }
+    enum Output { SPOKE, SILENT }
     private final HeldRunLauncherTest.HeldRuntime runtime = new HeldRunLauncherTest.HeldRuntime() {
         @Override public ModelProxyReport modelProxyOf(RunHandle handle) {
             return proxy;
@@ -116,6 +116,17 @@ class RunLauncherSafetyRefusalTest {
         ordinaryFailure(review(ReviewRunBinding.Kind.RECONCILE, Trust.TRUSTED), Output.SPOKE);
         proxy = ModelProxyLogParser.parse(List.of(CONFIRMED.replace("185745", "aaaaaa")));
         ordinaryFailure(review(ReviewRunBinding.Kind.RECONCILE, Trust.FORK), Output.SPOKE);
+    }
+
+    @Test
+    void anUnconfirmedRefusalCannotRestartAsANoResponseFailure() {
+        proxy = ModelProxyReport.NONE;
+        runtime.agentLines = List.of(ERROR);
+        RunResult.RunFailed failed = review(ReviewRunBinding.Kind.REVIEW, Trust.TRUSTED);
+        assertEquals("HARNESS_EXIT_NONZERO", failed.cause());
+        assertFalse(failed.retryable());
+        runtime.agentLines = List.of(ERROR.replace(REFUSAL, "TEST unrelated"));
+        ordinaryFailure(review(ReviewRunBinding.Kind.REVIEW, Trust.TRUSTED), Output.SILENT);
     }
 
     @Test

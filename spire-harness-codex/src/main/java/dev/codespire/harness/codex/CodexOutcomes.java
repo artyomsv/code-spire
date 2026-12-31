@@ -69,7 +69,7 @@ final class CodexOutcomes {
         }
     }
 
-    static TerminalOutcome of(int exitCode, RunEventSummary seen, String vendorErrorDigest) {
+    static TerminalOutcome of(int exitCode, RunEventSummary seen) {
         if (exitCode == 0) {
             return TerminalOutcome.success("codex exec completed");
         }
@@ -83,11 +83,16 @@ final class CodexOutcomes {
         }
         ReportedFailure reported = reported(seen);
         FailureCause cause = seen.sawAnyOutput() ? FailureCause.HARNESS_EXIT_NONZERO : FailureCause.NO_MODEL_RESPONSE;
-        if (SAFETY_REFUSAL.equals(reported.message().strip()) && confirmed(vendorErrorDigest)) {
-            cause = FailureCause.PROMPT_SAFETY_REFUSED;
-        }
         String detail = "exit " + exitCode + (seen.sawAnyOutput() ? "" : ", no output") + joined(reported);
         return TerminalOutcome.failure(cause, detail, reported);
+    }
+
+    /** A forged refusal must not buy a restart through the no-response rule either. */
+    static TerminalOutcome review(TerminalOutcome exit, String vendorErrorDigest) {
+        if (exit.succeeded() || !SAFETY_REFUSAL.equals(exit.reported().message().strip())) return exit;
+        FailureCause cause = confirmed(vendorErrorDigest)
+                ? FailureCause.PROMPT_SAFETY_REFUSED : FailureCause.HARNESS_EXIT_NONZERO;
+        return TerminalOutcome.failure(cause, exit.detail(), exit.reported());
     }
 
     private static boolean confirmed(String vendorErrorDigest) {

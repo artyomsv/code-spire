@@ -63,8 +63,7 @@ final class RunOutcomes {
         logDropped(launch.command(), observed.seen());
         warnOmittedPaths(launch.command(), outcome);
         RunEventSummary summary = observed.seen().summary();
-        TerminalOutcome terminal = launch.adapter().classify(finalization.exitCode(), summary,
-                observed.modelProxy().errorDigestOn(launch.modelCallPaths()));
+        TerminalOutcome terminal = classify(launch, observed, summary);
         if (!terminal.succeeded() && outcome.pushedRef().isEmpty() && !outcome.refused()) {
             // The agent failed and nothing reached the remote. A run that DID push before failing
             // is reported as finished, because the work is on the branch either way.
@@ -72,7 +71,7 @@ final class RunOutcomes {
             // Its usage rides along regardless: an agent that ran and then failed spent exactly
             // as much as one that ran and succeeded, and this failure is the only record of it
             // the orchestrator will ever see.
-            FailureCause cause = scopedCause(launch.wrapper(), terminal.cause().orElseThrow(), summary);
+            FailureCause cause = terminal.cause().orElseThrow();
             return agentFailure(launch, new Blame(cause.name(),
                     failures.vendorText(launch.command(), terminal.detail()) + finalization.beyondTheExit(),
                     terminal.reported()), observed)
@@ -83,14 +82,15 @@ final class RunOutcomes {
     }
 
     /** Only review rounds distinguish a safety refusal. Other runs keep their original exit and retry semantics. */
-    private static FailureCause scopedCause(RunCommand wrapper, FailureCause cause, RunEventSummary summary) {
-        if (cause != FailureCause.PROMPT_SAFETY_REFUSED) return cause;
-        RunCommand.ExecuteReviewRun review = ReviewWrappers.reviewOf(wrapper);
+    private static TerminalOutcome classify(RunLauncher.Launch launch, Observed observed, RunEventSummary summary) {
+        RunCommand.ExecuteReviewRun review = ReviewWrappers.reviewOf(launch.wrapper());
+        int exit = observed.finalization().exitCode();
         if (review != null && (review.review().kind() == ReviewRunBinding.Kind.REVIEW
                 || review.review().kind() == ReviewRunBinding.Kind.RECONCILE)) {
-            return cause;
+            return launch.adapter().classifyReview(exit, summary,
+                    observed.modelProxy().errorDigestOn(launch.modelCallPaths()));
         }
-        return summary.sawAnyOutput() ? FailureCause.HARNESS_EXIT_NONZERO : FailureCause.NO_MODEL_RESPONSE;
+        return launch.adapter().classify(exit, summary);
     }
 
     /**
