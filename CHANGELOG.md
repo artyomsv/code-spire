@@ -22,25 +22,26 @@ not recorded here: their notes are on each GitHub Release.
 
 ### Fixed
 
-- **A new outage of the tracker gets its own two hours** (artyomsv/code-spire#827)
-  - Work that waits for a tracker without an answer stops after two hours. When three hours or more lie between two failed reads, the two
-    hours start again.
-- **A specification or a plan tries again after a short fault** (artyomsv/code-spire#829)
+- **A new outage of the tracker gets its own two hours** (artyomsv/code-spire#829)
+  - A build or a delivery waits up to two hours for a tracker without an answer. The two hours start again when three hours or more lie
+    between two failed reads, and after a restart of the app.
+- **A specification or a plan tries again after a short fault** (artyomsv/code-spire#832)
   - When a run that writes a specification or a plan ends with a fault that can go away, the app tries again by itself: the first time
     after about one minute, the second time after about five minutes. Each phase has two such tries. The item holds no slot while it waits.
     Each try can cost money. There is no try when a limit of the item is reached, when the cost of the run is not known, or when the run
     had too little memory.
   - On Kubernetes the app asks the image registry up to two times more after a short fault. The waits between these tries are two seconds in total at most.
   - When an image cannot be read, the run page says what kind of fault it was. It says "missing" only when the registry said so.
-  - The work item page links each run of the specification and the plan, with its result, the tries used and the time of the next one.
+  - The work item page links the runs that wrote the specification and the plan since the item last started, with the result, the tries
+    used and the earliest time of the next one.
   - An item that already waits after such a fault does not start again by itself.
-- **Each run worker stops using the secrets of a finished build in its log filter** (artyomsv/code-spire#677)
+- **Each run worker stops using the secrets of a finished build in its log filter** (artyomsv/code-spire#739)
   - A run worker keeps the secrets of a build in memory to hide them in its log. With several run workers, the others now drop them too,
     when they next see in the database that the build was released. Before, they kept them until a restart.
 - **A job log that stops half way is read a second time** (artyomsv/code-spire#747)
   - When the text of a job log takes more than five seconds after GitHub started to answer, the app asks once more, if there is time.
     Before, a repair could wait for a person because of it. A very large log on a slow connection can fail both times.
-- **A failed status with a description can start an automatic repair** (artyomsv/code-spire#739)
+- **A failed status with a description can start an automatic repair** (artyomsv/code-spire#827)
   - Some tools report a check as a commit status with a short text, for example the check for the order of database migrations. With
     automatic review, such a failed status can now start a repair, also when no job failed. Failed jobs beside it can still run again first.
   - This holds for each failed status with a text that counts for the review, also a coverage report. A repair costs a paid run. To leave
@@ -54,13 +55,13 @@ not recorded here: their notes are on each GitHub Release.
 - **A failed message is kept when the database is away** (artyomsv/code-spire#812)
   - A message that could not be processed is shown in Settings → Dead-letter. When the database is away at that moment, the app now tries
     every five seconds to store the message. Before, it was lost. Replay it there when the database is back.
-  - The same failed message no longer appears twice after a restart.
-- **A work item ends when its ticket is closed outside the factory** (artyomsv/code-spire#810, artyomsv/code-spire#832)
+  - The same failed message no longer appears twice after a restart. One that an older version stored can still appear a second time.
+- **A work item ends when its ticket is closed outside the factory** (artyomsv/code-spire#810)
   - An item that waits, is suspended or is stopped ends as **Completed** when its ticket is closed on GitHub, GitLab or Jira. Its open
     decisions leave the list and stay in the history. This also happens to old items, on one of the first scans after the update.
   - Nothing ends while a run works, a pull request of the item is open or was merged by hand, or the result of a push or a merge is not
     known. The app looks again on each scan.
-  - A finished build of such an item that was not published is removed later.
+  - A finished build of such an item that was not published is removed after `SPIRE_RUN_HELD_RETENTION` (7 days when not set; 0 keeps it).
   - An administrator can start the item again after the ticket was opened again. Opening the ticket alone starts nothing. A ticket that is
     closed again in that moment stops the start.
   - Jira uses the category of a status, so a renamed or translated status works too.

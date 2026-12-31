@@ -15,21 +15,21 @@
           "type": "fixed",
           "headline": "A new outage of the tracker gets its own two hours",
           "refs": [
-            "artyomsv/code-spire#827"
+            "artyomsv/code-spire#829"
           ]
         },
         {
           "type": "fixed",
           "headline": "A specification or a plan tries again after a short fault",
           "refs": [
-            "artyomsv/code-spire#829"
+            "artyomsv/code-spire#832"
           ]
         },
         {
           "type": "fixed",
           "headline": "Each run worker stops using the secrets of a finished build in its log filter",
           "refs": [
-            "artyomsv/code-spire#677"
+            "artyomsv/code-spire#739"
           ]
         },
         {
@@ -43,7 +43,7 @@
           "type": "fixed",
           "headline": "A failed status with a description can start an automatic repair",
           "refs": [
-            "artyomsv/code-spire#739"
+            "artyomsv/code-spire#827"
           ]
         },
         {
@@ -57,8 +57,7 @@
           "type": "fixed",
           "headline": "A work item ends when its ticket is closed outside the factory",
           "refs": [
-            "artyomsv/code-spire#810",
-            "artyomsv/code-spire#832"
+            "artyomsv/code-spire#810"
           ]
         },
         {
