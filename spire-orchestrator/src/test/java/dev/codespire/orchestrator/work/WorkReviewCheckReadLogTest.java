@@ -55,7 +55,7 @@ class WorkReviewCheckReadLogTest {
         assertEquals(List.of(LOG_KIB * 1024), source.limits);
     }
 
-    @Test void anExhaustedSharedLogWarnsOnceAndLeavesNoSizeOrLocation() {
+    @Test void anExhaustedSharedLogWarnsOnceAndLeavesBothTargetsWithoutDiagnostics() {
         SharedLog source = new SharedLog(null);
         assertEquals(List.of(ended("log 1", IllegalStateException.class)),
                 warningsOf(() -> assertExhausted(source)));

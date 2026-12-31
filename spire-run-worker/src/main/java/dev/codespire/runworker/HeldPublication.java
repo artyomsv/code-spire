@@ -10,6 +10,7 @@ import dev.codespire.runtime.HeldPublish;
 import dev.codespire.runtime.HeldStart;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
+import dev.codespire.runtime.PublisherImages;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.UnitNotStartedException;
@@ -37,12 +38,14 @@ final class HeldPublication {
     private final PublicationRuntime publication;
     private final PublicationResults results;
     private final RepairPublication repairs;
+    final StoredWork stored;
 
     /** The arm was about to start a publisher, or found one: from here on it may push. */
     private boolean isAsked;
 
     HeldPublication(WorkRunWorker worker, PublicationRuntime publication) {
         this.worker = worker;
+        stored = new StoredWork(worker);
         this.publication = publication;
         this.results = new PublicationResults(worker.failures);
         this.repairs = new RepairPublication(worker, publication);
@@ -58,11 +61,6 @@ final class HeldPublication {
         worker.handBacks.ends(this);
     }
 
-    /**
-     * What to publish with.
-     *
-     * @param mayStart false when it has no way to its build: it is only good to find a publisher that is there
-     */
     private record Publisher(RunUnitSpec unit, boolean mayStart) {}
 
     /** What an earlier call left of this permit's publication, on an arm that keeps no mark of its own. */
@@ -79,12 +77,7 @@ final class HeldPublication {
         NOT_KNOWN
     }
 
-    /**
-     * Before a permit is claimed: earlier ones may have been given back while their publisher could not be removed. When it
-     * still cannot, this permit is not taken either, and the orchestrator sends another.
-     *
-     * @return whether this permit may be claimed
-     */
+    /** Remove earlier returned publishers before the next claim. */
     boolean clearsTheLastPermit(RunCommand.PublishWorkRun request, RunHandle handle) {
         if (!publication.takesBackPermits()) {
             return true;
@@ -127,7 +120,7 @@ final class HeldPublication {
                 observeRepair(held, handle, operation);
                 return;
             }
-            Optional<RunResult> result = observed(held, handle);
+            Optional<RunResult> result = observed(held, handle, operation);
             result.ifPresent(end -> worker.store.terminal(finalOf(held, end)));
         } catch (WorkerStopped stopped) {
             // The row stays 'publishing' and its lease ages: the next worker observes the same publisher, if there can be one.
@@ -235,21 +228,26 @@ final class HeldPublication {
      * @param giveBack changes the row, or says that this permit may not go back; then its claim stays
      */
     private Optional<RunResult> givenBack(WorkRunStore.Held held, String reason, Predicate<RunCommand.PublishWorkRun> giveBack) {
-        String id = held.execution().runId();
         if (isStopped(held)) {
             return Optional.of(worker.cancelledResult(held.execution(), held.ready()));
         }
-        if (!giveBack.test(held.permit())) {
-            return Optional.empty();
-        }
-        // Before the secrets are forgotten: the reason is the publisher's text.
-        LOG.warnf("run %s: the publisher could not get the build (%s); nothing was pushed, and the build waits", id, reason);
-        LiveSecrets.forget(id + WorkRunWorker.PUBLICATION_SECRETS); // The next permit brings its own.
+        if (giveBack.test(held.permit())) returned(held.permit(), reason);
         return Optional.empty();
     }
 
+    static void returnUnstarted(WorkRunWorker worker, RunCommand.PublishWorkRun request) {
+        if (worker.declined.giveBackUnstarted(request)) returned(request, "publisher image unavailable");
+    }
+
+    private static void returned(RunCommand.PublishWorkRun request, String reason) {
+        String id = request.runId();
+        // Before the secrets are forgotten: the reason is the publisher's text.
+        LOG.warnf("run %s: the publisher could not get the build (%s); nothing was pushed, and the build waits", id, reason);
+        LiveSecrets.forget(id + WorkRunWorker.PUBLICATION_SECRETS); // The next permit brings its own.
+    }
+
     /** What the publisher did, or empty while nobody can say: its claim then stays recoverable. */
-    private Optional<RunResult> observed(WorkRunStore.Held held, RunHandle handle) {
+    private Optional<RunResult> observed(WorkRunStore.Held held, RunHandle handle, Operation operation) {
         String id = held.execution().runId();
         Earlier earlier = earlierOf(held, handle);
         if (earlier == Earlier.NOT_KNOWN) {
@@ -259,14 +257,20 @@ final class HeldPublication {
             // A thread of the last worker may start it right now: then its mark is there, and the next recovery reads that.
             return givenBack(held, NOT_MADE, worker.declined::giveBackUnstarted);
         }
+        if (earlier == Earlier.NOTHING && stored.endsBeforeStart(held, handle, operation)) return Optional.empty();
         // With no link the store is to blame. A publisher that is only read was there a moment ago, and needs no link.
         Publisher publisher = earlier == Earlier.A_PUBLISHER ? onlyToRead(held) : publisherOf(held);
         PublisherOutcome outcome = new PublisherOutcome();
         HeldPublish publish = new HeldPublish(keyOf(held), held.permit().permit().deliveryAttemptId(), publisher.unit(),
-                outcome::accept, startOf(held, publisher, earlier));
+                outcome::accept, startOf(held, publisher, earlier), stored.imagePolicy());
         WorkerStopped.check(worker.registry::isStopping);
-        Finalization end = WorkerStopped.after(() -> worker.registry.isAbandoned(id), () -> publication.publishHeld(handle, publish));
-        return observedResult(held, new Report(handle, earlier, publisher, outcome, end));
+        try {
+            Finalization end = WorkerStopped.after(() -> worker.registry.isAbandoned(id), () -> publication.publishHeld(handle, publish));
+            return observedResult(held, new Report(handle, earlier, publisher, outcome, end));
+        } catch (PublisherImages.Missing pruned) {
+            returnUnstarted(worker, held.permit());
+            return Optional.empty();
+        }
     }
 
     private record Report(RunHandle handle, Earlier earlier, Publisher publisher, PublisherOutcome outcome, Finalization end) {}
@@ -346,7 +350,7 @@ final class HeldPublication {
                     .filter(row -> "publishing".equals(row.state()) && permit.equals(row.permit())).isPresent(),
                     start.marked(), start.mayBeMade(), start.found());
             end = publication.publishHeld(handle, new HeldPublish(keyOf(held), permit.permit().deliveryAttemptId(),
-                    spec, log::accept, guarded));
+                    spec, log::accept, guarded, HeldPublish.StoredImage.ALLOW_PULL));
         }
         WorkerStopped.check(() -> worker.registry.isAbandoned(id));
         var observation = new Observation(held, handle, spec, log);
