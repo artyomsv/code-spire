@@ -106,6 +106,7 @@ public class GitHubPullRequestSink implements PullRequestSink, PullRequestCloser
             return Optional.of(new Proposal(ref, ProposalState.MERGED, row.path("merge_commit_sha").asText(null),
                     row.path("merged_by").path("id").asText(null)));
         }
+        if (row.hasNonNull("merged_at")) return Optional.empty();
         return switch (row.path("state").asText()) {
             case "open" -> Optional.of(Proposal.open(ref));
             case "closed" -> Optional.of(new Proposal(ref, ProposalState.CLOSED, null, null));

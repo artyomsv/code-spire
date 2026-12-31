@@ -79,6 +79,15 @@ class GitHubProposalReadTest extends GitHubPullRequestFixture {
     }
 
     @Test
+    void aMergeTimestampContradictsAnUnmergedFlag() {
+        wireMock.stubFor(get(urlEqualTo(PULLS + "/42")).willReturn(json("""
+                {"number":42,"html_url":"https://example.test/42","state":"closed",
+                 "merged":false,"merged_at":"2026-12-21T12:00:00Z"}
+                """)));
+        assertTrue(sink.readProposal(REPO, 42).isEmpty());
+    }
+
+    @Test
     void contradictoryMergeEvidenceCannotConfirmAnIndividualRead() {
         String merged = """
                 {"number":42,"html_url":"https://test/42","state":"closed","merged":true}
