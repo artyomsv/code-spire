@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkReviewFixLifecycle;
+import dev.codespire.secrets.SecretScrub;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.GET;
@@ -15,6 +16,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.UUID;
 
 /** The review fix rounds of a work item (artyomsv/code-spire#623), as the item's journey shows them. */
 @Path("/api/work-items/{id}/review-fixes")
@@ -26,6 +28,7 @@ public class WorkReviewFixResource {
     @Inject WorkItemStore store;
     @Inject WorkReviewFixRows rows;
     @Inject CheckLogNotices logNotices;
+    @Inject WorkCheckHandoffs handoffs;
 
     /**
      * One batch: the round, the head the review held, what the batch was asked to fix, the last run that fixed it and the
@@ -38,7 +41,26 @@ public class WorkReviewFixResource {
     public record Round(String id, int round, long pullRequest, String reviewedHead, String fixedHead, String state, String reason,
                         String note, List<WorkReviewFixPrompt.Target> targets, List<WorkReviewFixPrompt.Left> left, Integer stillOpen,
                         boolean sameModel, Instant createdAt, String runId, String verification, String targetKind,
-                        boolean superseded, List<String> runIds) {}
+                        boolean superseded, List<String> runIds, List<Outstanding> outstanding, String waitingHead) {}
+
+    public record Handoff(String head, List<Outstanding> checks) {}
+
+    /** Only CI-definition names from diagnosis. Neither diagnostics nor LEFT text are display data. */
+    public record Outstanding(int number, String name, CheckCause cause, String explanation) {
+        static Outstanding of(int number, String name, CheckCause cause) {
+            if (cause == null) cause = CheckCause.UNKNOWN;
+            if (name == null || name.length() > 160 || !name.matches("[A-Za-z0-9][A-Za-z0-9 ._()+/,-]*")
+                    || !name.equals(CheckDiagnostics.clean(SecretScrub.none(), name))
+                    || name.matches("(?i).*(bearer |password|token|secret|gh[pousr]_|_pat_|[a-z0-9_]{32}).*"))
+                name = "Check " + number;
+            String explanation = switch (cause) {
+                case UNKNOWN -> "The cause is unknown.";
+                case CODE -> "A test or source check failed.";
+                default -> cause.explanation();
+            };
+            return new Outstanding(number, name, cause, explanation);
+        }
+    }
 
     /**
      * The item's review fix state and its rounds.
@@ -51,7 +73,7 @@ public class WorkReviewFixResource {
      * @param generation the attempt of the item that the rounds are of
      */
     public record View(boolean inProgress, boolean handedOver, boolean stoppable, boolean publishedReview, List<Round> rounds,
-                       CheckLogNotice logNotice, WorkPushAgain.Opportunity pushAgain, long generation) {}
+                       CheckLogNotice logNotice, WorkPushAgain.Opportunity pushAgain, long generation, long sequence, Handoff handoff) {}
 
     @jakarta.ws.rs.POST
     @Path("/push-again")
@@ -78,20 +100,48 @@ public class WorkReviewFixResource {
         if (events.isEmpty()) throw new NotFoundException();
         List<WorkItemEvent> facts = WorkItemTransitions.facts(events);
         WorkItemEvent item = facts.getLast();
+        boolean inProgress = WorkReviewFixLifecycle.inProgress(facts);
+        UUID pending = inProgress && waitingForReview(item) && WorkReviewFixPush.holdsItsPush(facts)
+                ? WorkReviewFixLifecycle.request(facts).progress().attemptId() : null;
         List<Round> rounds = new ArrayList<>();
         for (WorkReviewFixRows.Batch batch : rows.list(id, item.generation())) {
             Span span = spanOf(facts, item.generation(), batch);
+            List<Outstanding> outstanding = outstanding(batch);
+            String waiting = batch.id().equals(pending) && !batch.superseded() && "fixing".equals(batch.state())
+                    && !outstanding.isEmpty() ? item.progress().execution().head() : null;
             rounds.add(new Round(batch.id().toString(), batch.round(), batch.pullRequest(), batch.reviewedHead(), batch.fixedHead(),
                     batch.state(), batch.reason(), batch.note(), targets(batch), left(batch), batch.stillOpen(), batch.sameModel(),
-                    batch.createdAt(), span.lastRun(), span.verification(), batch.targetKind(), batch.superseded(), span.runIds()));
+                    batch.createdAt(), span.lastRun(), span.verification(), batch.targetKind(), batch.superseded(), span.runIds(), outstanding, waiting));
         }
-        boolean inProgress = WorkReviewFixLifecycle.inProgress(facts);
-        return new View(inProgress, !inProgress && WorkReviewFixLifecycle.holdsPullRequest(facts),
+        boolean handed = !inProgress && WorkReviewFixLifecycle.holdsPullRequest(facts);
+        List<WorkCheckHandoffs.Check> checks = handed && WorkReviewFixLifecycle.handedOver(item) ? handoffs.find(item) : List.of();
+        Handoff handoff = checks.isEmpty() ? null : new Handoff(item.progress().execution().head(),
+                checks.stream().map(check -> Outstanding.of(check.number(), check.name(), check.cause())).toList());
+        return new View(inProgress, handed,
                 WorkReviewFixLifecycle.stoppable(item, facts), WorkReviewFixLifecycle.publishedReview(facts),
-                rounds, logNotices.find(id, item.generation()), identity.hasRole("spire-admin") ? pushes.offer(facts) : null, item.generation());
+                rounds, logNotices.find(id, item.generation()), identity.hasRole("spire-admin") ? pushes.offer(facts) : null,
+                item.generation(), events.getLast().sequence(), handoff);
     }
 
-    /** Only the target number is public for a check: CI wrote the job's name, and it can hold what a viewer may not read. */
+    private static boolean waitingForReview(WorkItemEvent item) {
+        if (!"active".equals(item.workflowStatus()) || !"review".equals(item.phase())) return false;
+        return switch (item.reason()) {
+            case "phase_started", "review_request_pending", "review_result_pending", "review_head_not_observed",
+                    "review_in_progress", WorkCheckReruns.RUNNING -> true;
+            case null, default -> false;
+        };
+    }
+
+    private static List<Outstanding> outstanding(WorkReviewFixRows.Batch batch) {
+        if (!"checks".equals(batch.targetKind())) return List.of();
+        return batch.targets().stream().filter(target -> !WorkReviewFixPrompt.isConflict(target))
+                .filter(target -> batch.left().stream().anyMatch(left -> left.number() == target.number()))
+                // Unknown includes older rows with no assurance about the stored location.
+                .map(target -> Outstanding.of(target.number(), target.cause() == CheckCause.UNKNOWN ? null : target.checkName(),
+                        target.cause())).toList();
+    }
+
+    /** Keep the legacy target list numeric. The outstanding list supplies safe display names. */
     private static List<WorkReviewFixPrompt.Target> targets(WorkReviewFixRows.Batch batch) {
         if ("findings".equals(batch.targetKind())) return batch.targets();
         return batch.targets().stream().map(target -> WorkReviewFixPrompt.isConflict(target) ? target

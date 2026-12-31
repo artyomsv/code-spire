@@ -45,6 +45,46 @@ final class GitHubCheckReruns implements CheckReruns {
         }
     }
 
+    @Override
+    public Settlement settlement(RepoRef repo, Observation observation) {
+        String head = observation.head();
+        Map<String, JsonNode> runs = new LinkedHashMap<>();
+        try {
+            for (String id : observation.runIds()) {
+                if (!ID.matcher(id).matches()) return Settlement.REFUSED;
+                JsonNode run = client.getIdentityJson(actions(repo) + "runs/" + id);
+                Settlement state = status(run, head);
+                if (state != Settlement.SETTLED) return state;
+                runs.put(id, run);
+            }
+            // A new attempt can finish before the check list replaces the old job.
+            for (FailedCheck check : observation.failed()) {
+                if (check.logRef() == null || !ID.matcher(check.logRef()).matches()) continue;
+                JsonNode job = client.getIdentityJson(actions(repo) + "jobs/" + check.logRef());
+                if (GOES_ON.contains(job.path("status").asText())) return Settlement.PENDING;
+                String id = job.path("run_id").asText("");
+                if (!ID.matcher(id).matches() || !head.equals(job.path("head_sha").asText())) return Settlement.PENDING;
+                JsonNode run = runs.computeIfAbsent(id, key -> client.getIdentityJson(actions(repo) + "runs/" + key));
+                Settlement state = status(run, head);
+                if (state != Settlement.SETTLED) return state;
+                if (attemptOf(job) != attemptOf(run)) return Settlement.PENDING;
+            }
+            return Settlement.SETTLED;
+        } catch (GitHubApiException failure) {
+            return failure.isLastingRefusal() ? Settlement.REFUSED : Settlement.PENDING;
+        } catch (UncheckedIOException unavailable) {
+            return Settlement.PENDING;
+        }
+    }
+
+    private static Settlement status(JsonNode run, String head) {
+        String status = run.path("status").asText();
+        if (GOES_ON.contains(status)) return Settlement.PENDING;
+        if (!ENDED.equals(status)) return Settlement.REFUSED;
+        return attemptOf(run) > 0 && head.equals(run.path("head_sha").asText(head))
+                ? Settlement.SETTLED : Settlement.PENDING;
+    }
+
     private static boolean mayRunAgain(FailedCheck check) {
         return check.logRef() != null && ID.matcher(check.logRef()).matches() && CAN_PASS_LATER.contains(check.conclusion());
     }

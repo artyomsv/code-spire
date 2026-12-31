@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -83,6 +84,23 @@ class WorkReviewChecksTest {
         }
         WorkReviewChecks.Evidence read(Duration budget) {
             return WorkReviewCheckRead.read(this, new WorkReviewCheckRead.Ask(REPO, HEAD, held, SecretScrub.none(), budget, LOG_KIB, scope));
+        }
+    }
+
+    /** Two distinct checks share one download. Only the final answer crosses the adapter boundary. */
+    static final class SharedLog extends Fake {
+        final List<Integer> limits = new CopyOnWriteArrayList<>();
+
+        SharedLog(LogTail recovered) {
+            held = List.of(FAIL, annotated("other", "1", "5"));
+            tail = recovered;
+        }
+
+        @Override public LogTail fetchCheckLogTail(RepoRef repo, CheckRun job, int bytes) {
+            limits.add(bytes);
+            LogTail answer = super.fetchCheckLogTail(repo, job, bytes);
+            if (answer == null) throw new IllegalStateException("408 after two body timeouts: src/Partial.ts:9 error TS1000");
+            return answer;
         }
     }
 
@@ -191,6 +209,7 @@ class WorkReviewChecksTest {
         source.tail = new LogTail(tooLong.repeat(40_000), true, 6_000_000L);
         WorkReviewChecks.Evidence evidence = source.read(Duration.ofMillis(200));
         assertEquals(INSUFFICIENT, evidence.outcome());
+        assertTrue(evidence.retryable());
         assertEquals(new CheckLogNotice(HEAD, LOG_KIB, 1, 1, 6_000_000L), evidence.logs());
     }
 

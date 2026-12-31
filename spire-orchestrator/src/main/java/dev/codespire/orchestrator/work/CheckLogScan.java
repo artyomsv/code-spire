@@ -36,6 +36,9 @@ final class CheckLogScan {
     private final List<String> kept = new ArrayList<>();
     /** Facts inside a group whose first line is not reached yet, so whose group it is, is not known. */
     private final List<String> grouped = new ArrayList<>();
+    private final CheckSignals signals = new CheckSignals();
+    private final CheckSignals groupSignals = new CheckSignals();
+    private boolean classify;
     private boolean inGroup;
     private boolean shellNamed;
     private boolean failureMarked;
@@ -58,6 +61,11 @@ final class CheckLogScan {
         return cut.substring(end);
     }
 
+    CheckDiagnostics.Log direct() {
+        classify = true;
+        return new CheckDiagnostics.Log(facts(), signals.result());
+    }
+
     /** Oldest first. A marked failure without a fact is no fact: the steps around it did not fail. */
     List<String> facts() {
         walk();
@@ -71,12 +79,13 @@ final class CheckLogScan {
 
     /** A group the text starts in has no first line to tell whose it is, so what it holds is left out. */
     private void walk() {
-        closeGroup(List.of());
+        discardGroup();
         int end = text.length();
         while (end >= 0 && kept.size() < CheckDiagnostics.MAX_LINES && !Thread.currentThread().isInterrupted()) {
             int start = lineStart(end);
             line(start, end);
             end = start - 1;
+            if (end > 0 && text.charAt(end) == '\n' && text.charAt(end - 1) == '\r') end--;
         }
     }
 
@@ -89,6 +98,7 @@ final class CheckLogScan {
     private void line(int start, int end) {
         String mark = text.substring(start, Math.min(end, start + MARK));
         if (STEP_FAILED.matcher(mark).find()) {
+            signals.boundary();
             failureMarked = true;
             reading = true;
             return;
@@ -97,7 +107,7 @@ final class CheckLogScan {
         if (group.find()) {
             groupStart(group, start, end);
         } else if (GROUP_END.matcher(mark).find()) {
-            closeGroup(List.copyOf(grouped)); // A second end without a first line: what was held is plain output.
+            includeGroup(); // A second end without a first line: what was held is plain output.
             inGroup = true;
         } else {
             shellNamed |= inGroup && SHELL.matcher(mark).find();
@@ -109,20 +119,35 @@ final class CheckLogScan {
     private void groupStart(Matcher group, int start, int end) {
         boolean command = group.group("command") != null;
         if (command && (shellNamed || ACTION.matcher(text.substring(start, Math.min(end, start + MARK))).find())) {
-            closeGroup(List.of());
+            discardGroup();
             if (failureMarked) reading = false; // The step before it did not fail.
             return;
         }
-        closeGroup(List.copyOf(grouped));
+        includeGroup();
         if (!command) read(start + group.end(), end); // The title can name the failed test.
     }
 
     private void read(int start, int end) {
-        if (reading && end - start <= MAX_READ) keep(CheckDiagnostics.scrubbedFact(scrub, text.substring(start, end)));
+        if (!reading) return;
+        CheckSignals current = inGroup ? groupSignals : signals;
+        if (end - start > MAX_READ) {
+            current.boundary();
+            return;
+        }
+        String line = text.substring(start, end);
+        keep(CheckDiagnostics.scrubbedFact(scrub, line));
+        if (classify && kept.isEmpty()) current.line(scrub, line);
     }
 
-    private void closeGroup(List<String> facts) {
-        facts.stream().filter(fact -> kept.size() < CheckDiagnostics.MAX_LINES).forEach(kept::add);
+    private void includeGroup() {
+        signals.include(groupSignals);
+        grouped.stream().filter(fact -> kept.size() < CheckDiagnostics.MAX_LINES).forEach(kept::add);
+        discardGroup();
+    }
+
+    private void discardGroup() {
+        signals.boundary();
+        groupSignals.clear();
         grouped.clear();
         inGroup = false;
         shellNamed = false;

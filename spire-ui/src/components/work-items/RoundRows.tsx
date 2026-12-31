@@ -1,3 +1,4 @@
+import CheckExplanation from './CheckExplanation';
 import { useId, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, CircleSlash, Clock3, GitMerge, UserRound, X } from 'lucide-react';
 import { formatShortTime } from '../../format';
@@ -32,7 +33,13 @@ function RoundDetail({ round, isLaterRound }: { round: ReviewFixView; isLaterRou
     </li>)}</ul>
     {round.left.length > 0 && <>
       <p className="factory-note">The fixer left {round.left.length === 1 ? `one ${noun}` : plural(round.left.length, noun)}:</p>
-      <ul className="round-targets">{round.left.map(left => <li key={left.number}>T{left.number}: {left.reason}</li>)}</ul>
+      {round.targetKind === 'checks' && <p className="factory-note">Outstanding on reviewed commit <code>{short(round.reviewedHead)}</code></p>}
+      <ul className="round-targets">{round.left.map(left => {
+        const conflict = round.targetKind === 'conflict' || round.targets.some(target => target.number === left.number && isConflict(target));
+        const check = round.outstanding?.find(entry => entry.number === left.number);
+        return <li key={left.number}>T{left.number}: {round.targetKind === 'findings' ? left.reason : conflict ? 'Conflict unresolved'
+          : <CheckExplanation check={check ?? { number: left.number }} />}</li>;
+      })}</ul>
     </>}
   </>;
 }
@@ -66,7 +73,7 @@ function RoundRow({ round, runs, push, isLaterRound, isOpen, toggle }: RowProps)
   const own = runs.filter(run => ids.includes(run.runId));
   // A run that the page does not know yet would make the sum too small, and an older server names the last run only.
   const isKnown = round.runIds !== undefined && own.length > 0 && own.length === ids.length;
-  const pushed = round.fixedHead ?? push?.head;
+  const pushed = round.fixedHead ?? push?.head ?? round.waitingHead;
   return <>
     <tr className={round.state === 'fixing' && !round.superseded ? 'is-now' : undefined}>
       <th scope="row"><button type="button" className="row-toggle" aria-label={`Round ${round.round}`} aria-expanded={isOpen} aria-controls={id} onClick={toggle}>
