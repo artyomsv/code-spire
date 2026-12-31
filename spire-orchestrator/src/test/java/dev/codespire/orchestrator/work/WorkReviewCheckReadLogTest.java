@@ -55,7 +55,7 @@ class WorkReviewCheckReadLogTest {
         assertEquals(List.of(LOG_KIB * 1024), source.limits);
     }
 
-    @Test void anExhaustedSharedLogWarnsOnceAndLeavesNoSizeOrLocation() {
+    @Test void anExhaustedSharedLogWarnsOnceAndKeepsBothChecksWithoutDiagnostics() {
         SharedLog source = new SharedLog(null);
         assertEquals(List.of(ended("log 1", IllegalStateException.class)),
                 warningsOf(() -> assertExhausted(source)));
@@ -82,7 +82,12 @@ class WorkReviewCheckReadLogTest {
         WorkReviewChecks.Evidence evidence = source.read();
         assertNull(evidence.logs());
         assertEquals(WorkReviewChecks.Outcome.INSUFFICIENT, evidence.outcome());
-        assertTrue(evidence.targets().isEmpty());
+        assertEquals(List.of(
+                new WorkReviewFixPrompt.Target(1, "check:1", "BLOCKER", "build",
+                        CheckDiagnostics.UNAVAILABLE, null, true, CheckCause.UNKNOWN),
+                new WorkReviewFixPrompt.Target(2, "check:2", "BLOCKER", "other",
+                        CheckDiagnostics.UNAVAILABLE, null, true, CheckCause.UNKNOWN)),
+                evidence.targets());
     }
 
     private static void assertLocatedByAnnotation(SharedLog source) {
