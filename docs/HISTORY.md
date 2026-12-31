@@ -5481,15 +5481,21 @@ If you come from an older version, follow the sections above too.
   SELECT count(*) FROM orchestrator.dlq_entry WHERE payload_encrypted IS FALSE;
   ```
 
-- **Old work items can end by themselves.** The first scan is a full one and ends each idle item whose ticket is closed, when nothing runs for it and each of its pull requests was closed without a merge. Its open decisions go, and a build that waited is removed after `SPIRE_RUN_HELD_RETENTION`. This query lists the items it can look at. To keep one, open its ticket again first:
+- **Old work items can end by themselves.** The first new scan is a full one. It ends an idle item whose ticket is closed, when nothing runs for it and each of its pull requests was closed without a merge. An item with many pull requests can need a later scan. Its open decisions go, and a build that waited is removed after `SPIRE_RUN_HELD_RETENTION`. This query lists the items it can look at. To keep one, open its ticket again first:
 
   ```sql
   SELECT id, phase, workflow_status, reason FROM orchestrator.work_item
    WHERE workflow_status IN ('awaiting_input', 'waiting_approval', 'suspended', 'stopped', 'failed', 'capability_unavailable');
   ```
 
-- **A failed commit status with a description can start a paid repair** in a repository with automatic review, also a coverage report. Choose "Wait for required checks" where that is not wanted.
-- **To go back to v0.9.3,** let the work end and replay or discard each pending failed message first: v0.9.3 would send the encrypted text. Stop the orchestrator, set `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true` on it (chart: `orchestrator.extraEnv`), and run this before v0.9.3 starts, or its repairs of a conflict fail:
+- **A failed commit status with a description can start a paid repair** in a repository with automatic review, also a coverage report. Where that is not wanted, choose "Wait for required checks" and make sure that the branch has required checks on GitHub: without any, all checks count.
+- **To go back to v0.9.3,** let the work end and replay or discard each pending failed message first: v0.9.3 would send the encrypted text. While the new version still runs, this query must list nothing. Let such an item end or stop it: v0.9.3 can open its land approval without a look at the checks.
+
+  ```sql
+  SELECT id FROM orchestrator.work_item WHERE workflow_status = 'active' AND reason = 'review_waiting_for_checks';
+  ```
+
+  Then stop the orchestrator, set `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true` on it (chart: `orchestrator.extraEnv`), and run this before v0.9.3 starts, or its repairs of a conflict fail:
 
   ```sql
   ALTER TABLE orchestrator.work_review_fix DROP CONSTRAINT work_review_fix_conflict_target;
@@ -5498,14 +5504,15 @@ If you come from an older version, follow the sections above too.
   v0.9.3 does not act on these items; a person must continue them:
 
   ```sql
-  SELECT id, phase, reason FROM orchestrator.work_item
-   WHERE reason IN ('draft_retry_pending', 'review_fix_checks_external', 'review_waiting_for_checks');
+  SELECT id, phase, reason FROM orchestrator.work_item WHERE reason IN ('draft_retry_pending', 'review_fix_checks_external');
   ```
 
-  Before the next update from there, set the column that v0.9.3 does not write, and put the constraint back:
+  Write down the time at which v0.9.3 starts. Before the next update from there, stop v0.9.3, set the column that it does not write for each
+  repair it made with a merge of the base, and put the constraint back. Put the time that you wrote down in place of the example:
 
   ```sql
-  UPDATE orchestrator.work_review_fix SET repairs_conflict = TRUE WHERE target_kind = 'conflict';
+  UPDATE orchestrator.work_review_fix SET repairs_conflict = TRUE
+   WHERE base_tip IS NOT NULL AND created_at >= '1970-01-01 00:00:00+00';
   ALTER TABLE orchestrator.work_review_fix ADD CONSTRAINT work_review_fix_conflict_target CHECK (
     (NOT repairs_conflict OR base_tip IS NOT NULL) AND (target_kind <> 'conflict' OR repairs_conflict));
   ```
@@ -6211,8 +6218,8 @@ upgrade. A ticket checked only for closure needs one read, including when it rem
 Migration V206 keeps blocked closures in the incremental scan until a fresh read confirms
 reopening or the item finishes, leaves scope or changes generation. Listed and recovery
 checks share the read. A stopped review can now finish after its pull request closes
-without another ticket notification. Each retry checks all pull requests
-of the item in bulk. The two columns of V209 are not used: a saved count could miss a pull request that reopened meanwhile.
+without another ticket notification. Each retry starts from the
+beginning: it reads a short list of pull requests one by one and a long one in batches, and it stops at the first one that blocks. The two columns of V209 are not used: a saved count could miss a pull request that reopened meanwhile.
 
 Work items now explains external completion under **Finished** and keeps the interrupted
 phase visible. A notice during the first read of **Past decisions** triggers a fresh

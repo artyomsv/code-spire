@@ -132,7 +132,7 @@ when its post was already on its way: then the pull request shows both, and the 
 ## Limits of the automatic repair of failed checks (2026-12-31)
 
 Read in the code, not seen live. A failed commit status with a description counts as located work, so a coverage or licence status starts a
-paid repair and skips the free try of the jobs (`WorkReviewCheckRead.render`). After a repair of such a status, a clear review waits for the
+paid repair without a try of its own (`WorkReviewCheckRead.render`). Failed jobs beside it can still run again first. After a repair of such a status, a clear review waits for the
 checks as `review_waiting_for_checks` with no limit in time (`WorkReview.check`), so a check that never reports holds the item. An item with a
 closed ticket and a merged or open pull request is read again on each scan, also with no end.
 
