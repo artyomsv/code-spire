@@ -103,6 +103,25 @@ class WorkReviewRecheckIT extends WorkReviewRecheckFixture {
         assertEquals(1, fixResource.get(id).rounds().size());
     }
 
+    @Test void externalFailuresOnRecheckLeaveTheUnpublishedBuildHeld() throws Exception {
+        String id = delivered(61);
+        var first = mixed(id);
+        var original = fixResource.get(id).rounds();
+        for (int job : List.of(11, 12))
+            forge.stubFor(get(urlEqualTo("/repos/" + scope + "/actions/jobs/" + job + "/logs"))
+                    .willReturn(ok("Connection timeout fetching a plugin")));
+        for (int i = 0; i < 2; i++) {
+            assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+            observer.advance(id);
+            handedAtReview(id, "review_fix_checks_external", HEAD);
+            dispatcher.drain();
+            assertEquals(original, fixResource.get(id).rounds());
+            assertEquals(1, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", first.runId()));
+            assertEquals(2, heldCommands.size());
+            assertEquals(1, publications.size());
+        }
+    }
+
     @Test void theOldReportAloneCannotStartAnotherRepair() throws Exception {
         String id = delivered(61);
         mixed(id);

@@ -59,7 +59,7 @@ final class WorkReviewFixPush {
     }
 
     /** The item is at review on a new head of the same pull request, and the request's own delivery put it there. */
-    private static boolean holdsItsPush(List<WorkItemEvent> facts) {
+    static boolean holdsItsPush(List<WorkItemEvent> facts) {
         WorkItemEvent item = facts.getLast();
         WorkItemEvent request = WorkReviewFixLifecycle.request(facts);
         WorkExecution pushed = item.progress().execution();

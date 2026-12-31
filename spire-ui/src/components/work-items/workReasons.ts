@@ -128,7 +128,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   review_head_not_observed: 'The review and its posted result do not both cover this build.',
   review_pr_not_open: 'The reviewed pull request is closed or archived.',
   review_evidence_unreadable: 'The recorded review evidence could not be read. Review remains waiting.',
-  review_checks_run_again: 'CI failed and no failed check names a place in the code, so the factory asked for the failed checks to run again. It does that at most twice. The review starts by itself when they pass.',
+  review_checks_run_again: 'The factory is waiting for failed checks to run again before deciding whether to start a repair. This item gets at most one automatic rerun per pull request head.',
   review_blockers_open: 'The review still has unresolved blockers.',
   // No longer written (the round limit's hold went in v0.2.18, its one-release guard after it); history keeps it.
   review_round_limit: 'The review reached its round limit. A person decides: merge, or Re-run as full review.',
