@@ -43,8 +43,9 @@ export function useRegistryActions({ isBusy, onTask, onDeleted, onSaved }: Regis
       await selectImageRegistry(row.id);
       await readAgain();
       setOutcome({ text: `${nameOf(row)} is selected.` });
-      // The pressed button can still be on the page for a moment, because the new list is drawn a little later.
-      focusLater(pressed, edit);
+      // The pressed button can still be on the page for a moment, because the new list is drawn a little later. When that
+      // list could not be read, the pressed button stays, and Edit is disabled and takes no focus.
+      focusLater(pressed, client.getQueryState(imageRegistriesKey)?.error ? pressed : edit);
     } catch (failure) {
       focusLater(pressed, pressed);
       noteGone(failure);

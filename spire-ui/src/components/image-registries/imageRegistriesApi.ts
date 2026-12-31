@@ -85,11 +85,15 @@ export async function listImageRegistries(): Promise<ImageRegistry[]> {
   return rows as ImageRegistry[];
 }
 
-/** Reads the list that the page shows once more, and gives it. It throws when the list cannot be read. */
+/**
+ * Reads the list that the page shows once more, and gives it. It throws when the list cannot be read, and also when another
+ * read took the place of this one: React Query then ends this one without an error, and the list is still the old one.
+ */
 export async function readRegistriesAgain(client: QueryClient): Promise<ImageRegistry[]> {
   await invalidateLive(client, imageRegistriesKey);
   const read = client.getQueryState<ImageRegistry[]>(imageRegistriesKey);
   if (read?.error) throw read.error;
+  if (read?.isInvalidated) throw new Error('The list is being read again. Try once more.');
   return read?.data ?? [];
 }
 

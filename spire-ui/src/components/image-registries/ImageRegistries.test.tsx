@@ -94,6 +94,18 @@ it('says that a registry is selected also when the list cannot be read after it'
   expect(screen.getByRole('button', { name: 'Edit other.example.com' })).toBeDisabled();
 });
 
+it('gives the keyboard back to the pressed button when the list cannot be read after a selection', async () => {
+  const { list } = await open([FIRST, SECOND]);
+  list.mockRejectedValue(new Error('TEST-down'));
+  const pressed = screen.getByRole('button', { name: 'Save images here: other.example.com' });
+  pressed.focus();
+  fireEvent.click(pressed);
+  // A browser takes the focus from a button that becomes disabled, and jsdom does not.
+  pressed.blur();
+  await screen.findByText('other.example.com is selected.');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save images here: other.example.com' })).toHaveFocus());
+});
+
 it('says why a registry was not selected, and reads the list again when it is gone', async () => {
   const { list, select } = await open([FIRST, SECOND]);
   select.mockRejectedValue(new RegistryRefusedError('registry_unknown'));
