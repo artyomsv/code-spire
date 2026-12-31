@@ -21,6 +21,8 @@ public class FetchMonitor {
     /** Only the run worker intentionally retires readers while the service stays up. */
     public interface Drain {
         boolean hasLeft(String channel);
+
+        boolean refreshIfActive(String channel, Runnable seek);
     }
 
     private static final Logger LOG = Logger.getLogger(FetchMonitor.class);
@@ -61,8 +63,15 @@ public class FetchMonitor {
         }
         try {
             reader.runOnPollingThread(client -> {
+                if (left(channel)) {
+                    return;
+                }
                 var observations = observer.isResolvable()
                         ? observer.get().forReader(channel, client) : FetchRecovery.NONE;
+                // An absent interceptor cannot confirm readability or outstanding work.
+                if (observations == FetchRecovery.NONE) {
+                    return;
+                }
                 int count = watch.recovery.sample(client, System.nanoTime(), () -> left(channel), observations);
                 if (count > 0) {
                     LOG.warnf("Kafka channel %s refreshed %d stationary fetch positions", channel, count);

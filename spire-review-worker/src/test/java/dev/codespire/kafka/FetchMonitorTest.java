@@ -15,13 +15,40 @@ import org.junit.jupiter.api.Test;
 class FetchMonitorTest {
     @Test
     @SuppressWarnings("unchecked")
+    void aQueuedSampleDoesNotEvenLookUpTheTrackerAfterLeave() {
+        var monitor = new FetchMonitor();
+        monitor.clients = mock(KafkaClientService.class);
+        monitor.drain = mock(Instance.class);
+        monitor.observer = mock(Instance.class);
+        var drain = mock(FetchMonitor.Drain.class);
+        when(monitor.drain.isResolvable()).thenReturn(true);
+        when(monitor.drain.get()).thenReturn(drain);
+        when(monitor.clients.getConsumerChannels()).thenReturn(Set.of("work"));
+        KafkaConsumer<Object, Object> reader = mock(KafkaConsumer.class);
+        when(monitor.clients.getConsumers("work")).thenReturn(List.of(reader));
+        var pending = new CompletableFuture<Void>();
+        when(reader.runOnPollingThread(any(Consumer.class))).thenAnswer(call -> {
+            Consumer<org.apache.kafka.clients.consumer.Consumer<Object, Object>> callback = call.getArgument(0);
+            return Uni.createFrom().completionStage(pending.thenRun(() -> callback.accept(null)));
+        });
+        monitor.check();
+        verify(reader).runOnPollingThread(any(Consumer.class));
+        when(drain.hasLeft("work")).thenReturn(true);
+        pending.complete(null);
+        verifyNoInteractions(monitor.observer);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void aBlockedReaderCannotQueueMoreSamplesOrHoldUpAnotherChannel() {
         var monitor = new FetchMonitor();
         monitor.clients = mock(KafkaClientService.class);
         monitor.drain = mock(Instance.class);
         monitor.observer = mock(Instance.class);
         when(monitor.drain.isResolvable()).thenReturn(true);
-        when(monitor.drain.get()).thenReturn(channel -> channel.equals("left"));
+        var drain = mock(FetchMonitor.Drain.class);
+        when(monitor.drain.get()).thenReturn(drain);
+        when(drain.hasLeft("left")).thenReturn(true);
         when(monitor.clients.getConsumerChannels()).thenReturn(Set.of("left", "slow", "control"));
         KafkaConsumer<Object, Object> slow = mock(KafkaConsumer.class);
         KafkaConsumer<Object, Object> control = mock(KafkaConsumer.class);

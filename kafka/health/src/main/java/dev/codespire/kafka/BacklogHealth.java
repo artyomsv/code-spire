@@ -1,6 +1,8 @@
 package dev.codespire.kafka;
 
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Instance;
+import jakarta.inject.Inject;
 import java.time.Duration;
 import java.util.TreeMap;
 import org.apache.kafka.clients.consumer.Consumer;
@@ -17,17 +19,16 @@ public class BacklogHealth implements HealthCheck, FetchMonitor.Observer {
     @ConfigProperty(name = "quarkus.application.name")
     String service;
 
+    @Inject Instance<FetchMonitor.Drain> drain;
+
     @Override
     public FetchRecovery.Observations forReader(String channel, Consumer<?, ?> client) {
-        for (var metric : client.metrics().keySet()) {
-            var id = metric.tags().get("client-id");
-            var tracker = id == null ? null : DeliveryTracker.READERS.get(id);
-            if (tracker != null) {
-                tracker.channel(channel);
-                return tracker;
-            }
+        var tracker = DeliveryTracker.find(client);
+        if (tracker == null) {
+            return FetchRecovery.NONE;
         }
-        return FetchRecovery.NONE;
+        tracker.channel(channel, drain.isResolvable() ? drain.get() : null);
+        return tracker;
     }
 
     @Override

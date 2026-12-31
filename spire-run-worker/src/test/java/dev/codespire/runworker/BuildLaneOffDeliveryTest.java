@@ -53,6 +53,9 @@ class BuildLaneOffDeliveryTest {
     @ConfigProperty(name = "kafka.bootstrap.servers")
     String bootstrapServers;
 
+    @jakarta.inject.Inject
+    io.smallrye.reactive.messaging.kafka.KafkaClientService clients;
+
     private final CountDownLatch reviewed = new CountDownLatch(1);
 
     @BeforeEach
@@ -68,6 +71,8 @@ class BuildLaneOffDeliveryTest {
 
     @Test
     void theWorkerRunsReviewsAndNeverJoinsTheBuildLane() throws Exception {
+        assertTrue(clients.getConsumers(RunAckBudget.WORK_CHANNEL).isEmpty());
+        assertFalse(clients.getConsumers(RunAckBudget.CONTROL_CHANNEL).isEmpty());
         send(ReviewLaneDeliveryTest.command());
         assertTrue(reviewed.await(60, TimeUnit.SECONDS), "the review lane still runs");
 

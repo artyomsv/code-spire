@@ -331,6 +331,9 @@ mp:
       # delivered there would wait for a free slot, and with one slot that is the run it cancels.
       run-control-in:
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
+        consumer-rebalance-listener:
+          name: run-backlog
         topic: cs.run-control
         group:
           # PER INSTANCE, so every replica reads every control record. This is a broadcast, not a
@@ -377,6 +380,9 @@ mp:
         # The build stores and their keys (BuildStoresListener). PER INSTANCE and latest, like the control channel: every
         # worker needs the whole list, and the orchestrator repeats it every ten minutes.
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
+        consumer-rebalance-listener:
+          name: run-backlog
         topic: cs.build-stores
         group:
           id: spire-run-worker-build-stores-${quarkus.uuid}
@@ -400,6 +406,7 @@ mp:
         consumer-rebalance-listener:
           name: run-commands
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
         topic: cs.run-commands
         group:
           id: spire-run-worker
@@ -450,6 +457,9 @@ mp:
       # holds to the same wall clock + drain + allowance rule -- because each record is held for a review's whole run.
       review-runs-in:
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
+        consumer-rebalance-listener:
+          name: run-backlog
         topic: cs.review-runs
         group:
           id: spire-run-worker-reviews
@@ -482,6 +492,9 @@ mp:
       # tuned for hour-long agent runs.
       harness-sign-in-commands-in:
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
+        consumer-rebalance-listener:
+          name: run-backlog
         topic: cs.harness-sign-in-commands
         group:
           id: spire-run-worker-sign-in
@@ -513,6 +526,9 @@ mp:
       # small, fast and idempotent, and must not queue behind a sign-in that is waiting on a person.
       harness-image-commands-in:
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
+        consumer-rebalance-listener:
+          name: run-backlog
         topic: cs.harness-image-commands
         group:
           id: spire-run-worker-harness-image

@@ -77,6 +77,18 @@ public class RunChannels implements dev.codespire.kafka.FetchMonitor.Drain {
         return left.contains(channel);
     }
 
+    /** Serialize just the local seek with the leave marker. Never hold this lock over a broker lookup or close. */
+    @Override
+    public boolean refreshIfActive(String channel, Runnable seek) {
+        synchronized (left) {
+            if (hasLeft(channel)) {
+                return false;
+            }
+            seek.run();
+            return true;
+        }
+    }
+
     /** The channel does not exist when its lane is off ({@link BuildLane}). */
     void leave(String channel) {
         KafkaConsumer<Object, Object> consumer = clients.getConsumer(channel);
@@ -86,7 +98,9 @@ public class RunChannels implements dev.codespire.kafka.FetchMonitor.Drain {
         // The public interface has no close. LeaveGroupTest holds this against the version in use.
         ReactiveKafkaConsumer<?, ?> reader = (ReactiveKafkaConsumer<?, ?>) consumer;
         holdItsReads(reader);
-        left.add(channel); // Before the close: a call that it breaks may fail at once.
+        synchronized (left) {
+            left.add(channel); // Before the close: a call that it breaks may fail at once.
+        }
         reader.close();
         LOG.infof("%s is closed: this worker left its consumer group", channel);
     }

@@ -43,6 +43,7 @@ public class WorkPartitions implements KafkaConsumerRebalanceListener {
 
     @Override
     public void onPartitionsAssigned(Consumer<?, ?> consumer, Collection<TopicPartition> partitions) {
+        BacklogPartitions.changed(consumer, partitions);
         try {
             synchronized (held) {
                 partitions.forEach(partition -> held.add(partition.partition()));
@@ -59,6 +60,7 @@ public class WorkPartitions implements KafkaConsumerRebalanceListener {
     /** Comes for lost partitions too. */
     @Override
     public void onPartitionsRevoked(Consumer<?, ?> consumer, Collection<TopicPartition> partitions) {
+        BacklogPartitions.changed(consumer, partitions);
         synchronized (held) {
             partitions.forEach(partition -> held.remove(partition.partition()));
         }

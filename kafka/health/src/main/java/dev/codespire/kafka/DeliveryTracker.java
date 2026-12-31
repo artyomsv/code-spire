@@ -1,10 +1,12 @@
 package dev.codespire.kafka;
 
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
+import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerInterceptor;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
@@ -13,7 +15,7 @@ import org.apache.kafka.common.TopicPartition;
 import org.jboss.logging.Logger;
 
 /** One Kafka interceptor per physical reader. Never retain a key, value or header. */
-public final class DeliveryTracker implements ConsumerInterceptor<Object, Object>, FetchRecovery.Observations {
+public class DeliveryTracker implements ConsumerInterceptor<Object, Object>, FetchRecovery.Observations {
     private static final Logger LOG = Logger.getLogger(DeliveryTracker.class);
     static final Map<String, DeliveryTracker> READERS = new ConcurrentHashMap<>();
 
@@ -30,6 +32,9 @@ public final class DeliveryTracker implements ConsumerInterceptor<Object, Object
     private String channel;
     private Map<String, Object> config;
     private boolean probing;
+    private boolean closed;
+    private long version;
+    private FetchMonitor.Drain drain;
 
     // Identity is the callback token. Even a reassignment at the same offset gets a fresh one.
     static final class Candidate {
@@ -61,8 +66,36 @@ public final class DeliveryTracker implements ConsumerInterceptor<Object, Object
         READERS.put(id, this);
     }
 
-    synchronized void channel(String name) {
+    public static DeliveryTracker find(Consumer<?, ?> client) {
+        for (var metric : client.metrics().keySet()) {
+            var id = metric.tags().get("client-id");
+            var tracker = id == null ? null : READERS.get(id);
+            if (tracker != null) {
+                return tracker;
+            }
+        }
+        return null;
+    }
+
+    synchronized void channel(String name, FetchMonitor.Drain drain) {
         channel = name;
+        this.drain = drain;
+    }
+
+    private boolean retired() {
+        return closed || (drain != null && drain.hasLeft(channel));
+    }
+
+    /** Called between polls, even if a partition comes back before the next scheduled sample. */
+    public synchronized void reassigned(Collection<TopicPartition> partitions) {
+        version++;
+        gaps.clear();
+        partitions.forEach(outstanding::remove);
+    }
+
+    @Override
+    public synchronized long assignmentVersion() {
+        return version;
     }
 
     @Override
@@ -100,9 +133,16 @@ public final class DeliveryTracker implements ConsumerInterceptor<Object, Object
     }
 
     @Override
-    public synchronized boolean canRefresh(TopicPartition partition) {
+    public synchronized boolean refresh(TopicPartition partition, Runnable seek) {
         var gap = gaps.get(partition);
-        return gap != null && gap.since != null;
+        if (retired() || gap == null || gap.since == null) {
+            return false;
+        }
+        if (drain != null) {
+            return drain.refreshIfActive(channel, seek);
+        }
+        seek.run();
+        return true;
     }
 
     @Override
@@ -112,6 +152,9 @@ public final class DeliveryTracker implements ConsumerInterceptor<Object, Object
 
     @Override
     public synchronized void positions(Map<TopicPartition, Long> positions) {
+        if (retired()) {
+            return;
+        }
         var snapshot = update(positions);
         if (probing || snapshot.isEmpty()) {
             return;
@@ -119,6 +162,11 @@ public final class DeliveryTracker implements ConsumerInterceptor<Object, Object
         probing = true;
         Thread.startVirtualThread(() -> {
             try {
+                synchronized (this) {
+                    if (retired() || !gaps.entrySet().containsAll(snapshot.entrySet())) {
+                        return;
+                    }
+                }
                 probe.check(config, snapshot, this::confirmed);
             } catch (RuntimeException unavailable) {
                 // Unknown is neither delivery nor evidence that the backlog disappeared.
@@ -139,7 +187,7 @@ public final class DeliveryTracker implements ConsumerInterceptor<Object, Object
     }
 
     synchronized void confirmed(TopicPartition partition, Candidate candidate, boolean readable) {
-        if (gaps.get(partition) != candidate) {
+        if (retired() || gaps.get(partition) != candidate) {
             return;
         }
         if (!readable) {
@@ -150,6 +198,9 @@ public final class DeliveryTracker implements ConsumerInterceptor<Object, Object
     }
 
     synchronized void stalls(Map<String, Long> result) {
+        if (retired()) {
+            return;
+        }
         long now = clock.getAsLong();
         gaps.forEach((partition, candidate) -> {
             if (candidate.since != null && now - candidate.since >= BacklogHealth.TIMEOUT) {
@@ -161,6 +212,8 @@ public final class DeliveryTracker implements ConsumerInterceptor<Object, Object
     @Override
     public synchronized void close() {
         gaps.clear();
+        closed = true;
+        outstanding.clear();
         READERS.remove(id, this);
     }
 }

@@ -51,8 +51,8 @@ class BacklogEndpointTest {
         blocked.configure(Map.of("client.id", "TEST-blocked"));
         other.configure(Map.of("client.id", "TEST-other"));
         try {
-            blocked.channel("TEST-input");
-            other.channel("TEST-other");
+            blocked.channel("TEST-input", null);
+            other.channel("TEST-other", null);
             var records = new ConsumerRecords<Object, Object>(Map.of(partition, List.of(
                     new ConsumerRecord<>("TEST-private-topic", 3, 42, "TEST-key", "TEST-secret"))), Map.of());
             blocked.update(Map.of());

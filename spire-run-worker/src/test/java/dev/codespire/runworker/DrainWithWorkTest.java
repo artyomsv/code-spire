@@ -1,5 +1,8 @@
 package dev.codespire.runworker;
 
+import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -7,15 +10,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.kafka.ControlClock;
+import dev.codespire.kafka.FetchMonitor;
+import dev.codespire.kafka.FetchRecovery;
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.TestProfile;
 import io.quarkus.test.kafka.KafkaCompanionResource;
+import io.smallrye.reactive.messaging.kafka.KafkaClientService;
 import jakarta.inject.Inject;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import org.eclipse.microprofile.health.Liveness;
 import org.junit.jupiter.api.Test;
 
 /** A drain while every kind of run works: each ends in its own time, and what comes later goes to the next worker. */
@@ -32,6 +42,7 @@ class DrainWithWorkTest extends DrainCase {
         public Map<String, String> getConfigOverrides() {
             Map<String, String> overrides = super.getConfigOverrides();
             overrides.put("spire.run.build-concurrency", String.valueOf(SLOTS));
+            overrides.put("mp.messaging.incoming." + CONTROL_LANE + ".interceptor.classes", ControlClock.class.getName());
             return overrides;
         }
     }
@@ -50,6 +61,8 @@ class DrainWithWorkTest extends DrainCase {
 
     @Test
     void everyRunEndsInItsOwnTimeAndLaterWorkGoesToTheNextWorker() throws Exception {
+        assertTrue(clients.getConsumerChannels().containsAll(Set.of(BUILD_LANE, REVIEW_LANE, CONTROL_LANE,
+                RunAckBudget.SIGN_IN_CHANNEL, "build-stores-in", "harness-image-commands-in")));
         everyKindWorks();
         assertTrue(membersOf(BUILD_LANE) > 0 && membersOf(REVIEW_LANE) > 0, "guards the guard: this worker is a member");
         asksForADrain();
@@ -108,10 +121,64 @@ class DrainWithWorkTest extends DrainCase {
         return leases.find(command.runId()).orElseThrow().heartbeatAt();
     }
 
-    private void aCancelStillEndsOne() throws Exception {
-        send(CONTROL_LANE, new RunCommand.CancelRun(fix.runId(), "TEST cancel"));
+    @Inject
+    KafkaClientService clients;
 
+    @Inject
+    @Liveness
+    FetchMonitor.Observer observer;
+
+    @Inject
+    RunChannels channels;
+
+    private void aCancelStillEndsOne() throws Exception {
+        assertTrue(channels.hasLeft(BUILD_LANE));
+        assertTrue(channels.hasLeft(REVIEW_LANE));
+        assertTrue(channels.hasLeft(RunAckBudget.SIGN_IN_CHANNEL));
+        assertFalse(channels.hasLeft(CONTROL_LANE));
+        endpoints(true);
+
+        // Stop between polls, so the cancel is readable on the broker but has not reached SmallRye.
+        var held = new CompletableFuture<ControlClock>();
+        var sent = new CompletableFuture<Void>();
+        var resume = new CompletableFuture<Void>();
+        var sampling = clients.getConsumer(CONTROL_LANE).runOnPollingThread(client -> {
+            var tracker = observer.forReader(CONTROL_LANE, client);
+            assertTrue(tracker instanceof ControlClock);
+            assertFalse(client.assignment().isEmpty());
+            held.complete((ControlClock) tracker);
+            sent.orTimeout(40, TimeUnit.SECONDS).join();
+            var recovery = new FetchRecovery();
+            recovery.sample(client, System.nanoTime(), () -> channels.hasLeft(CONTROL_LANE), tracker);
+            resume.orTimeout(45, TimeUnit.SECONDS).join();
+        }).subscribeAsCompletionStage();
+        try {
+            var clock = held.get(15, TimeUnit.SECONDS);
+            send(CONTROL_LANE, new RunCommand.CancelRun(fix.runId(), "TEST cancel"));
+            sent.complete(null);
+            clock.advanceAfterConfirmation();
+            endpoints(false);
+            assertTrue(arm.working.contains(fix.runId()));
+        } finally {
+            sent.complete(null);
+            resume.complete(null);
+            sampling.toCompletableFuture().get(10, TimeUnit.SECONDS);
+        }
         await(() -> !arm.working.contains(fix.runId()));
+        endpoints(true);
+        assertEquals(0, membersOf(BUILD_LANE));
+        assertEquals(0, membersOf(REVIEW_LANE));
+    }
+
+    private void endpoints(boolean healthy) {
+        for (String path : List.of("/q/health/live", "/q/health")) {
+            var response = given().get(path).then().statusCode(healthy ? 200 : 503)
+                    .body("status", equalTo(healthy ? "UP" : "DOWN"))
+                    .body("checks.find { it.name == 'Kafka unread backlog' }.status", equalTo(healthy ? "UP" : "DOWN"));
+            if (!healthy) {
+                response.body(containsString("run-control-in/0/elapsedSeconds"));
+            }
+        }
     }
 
     private void assertEachReportedItsOwnResult() throws Exception {

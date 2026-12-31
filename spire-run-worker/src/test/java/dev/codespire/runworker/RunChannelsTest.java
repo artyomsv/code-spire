@@ -115,6 +115,21 @@ class RunChannelsTest {
         }
     }
 
+    @Test
+    void aRetryQueuedBeforeTheCloseCannotSeekDuringIt() {
+        List<String> sought = new ArrayList<>();
+        readers.put(BUILDS, new Reader(BUILDS, null) {
+            @Override
+            public void close() {
+                assertFalse(channels.refreshIfActive(BUILDS, () -> sought.add(BUILDS)));
+                super.close();
+            }
+        });
+        leaveAll();
+        assertTrue(channels.refreshIfActive(RunAckBudget.CONTROL_CHANNEL, () -> sought.add("control")));
+        assertEquals(List.of("control"), sought);
+    }
+
     private String leaveAll() {
         channels.hold = Duration.ofSeconds(5); // The close waits for no hold here.
         channels.clients = new Clients(readers);

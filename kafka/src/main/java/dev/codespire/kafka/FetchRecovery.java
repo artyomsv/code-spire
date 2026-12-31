@@ -16,7 +16,11 @@ public final class FetchRecovery {
         default boolean busy(TopicPartition partition) { return false; }
         default void active(Set<TopicPartition> partitions) {}
         default void positions(Map<TopicPartition, Long> gaps) {}
-        default boolean canRefresh(TopicPartition partition) { return true; }
+        default long assignmentVersion() { return 0; }
+        default boolean refresh(TopicPartition partition, Runnable seek) {
+            seek.run();
+            return true;
+        }
     }
 
     static final Observations NONE = new Observations() {};
@@ -26,6 +30,7 @@ public final class FetchRecovery {
     private record Waiting(long position, long since, boolean refreshed) {}
 
     private final Map<TopicPartition, Waiting> waiting = new HashMap<>();
+    private long version;
     private int generation = -1;
     private String member = "";
 
@@ -41,7 +46,9 @@ public final class FetchRecovery {
             return 0;
         }
         var group = reader.groupMetadata();
-        boolean changed = group.generationId() != generation || !member.equals(group.memberId());
+        long current = observations.assignmentVersion();
+        boolean changed = current != version || group.generationId() != generation || !member.equals(group.memberId());
+        version = current;
         if (changed) {
             waiting.clear();
             generation = group.generationId();
@@ -71,6 +78,9 @@ public final class FetchRecovery {
             }
             gaps.put(partition, position);
         }
+        if (left.getAsBoolean() || current != observations.assignmentVersion()) {
+            return 0;
+        }
         observations.positions(Map.copyOf(gaps));
         int refreshed = 0;
         for (var entry : gaps.entrySet()) {
@@ -81,7 +91,7 @@ public final class FetchRecovery {
                 waiting.put(partition, new Waiting(position, now, false));
                 continue;
             }
-            if (previous.refreshed || now - previous.since < WAIT || !observations.canRefresh(partition)) {
+            if (previous.refreshed || now - previous.since < WAIT) {
                 continue;
             }
             // An offset already handed to SmallRye can still be in its queue or in a handler.
@@ -90,7 +100,10 @@ public final class FetchRecovery {
             if (left.getAsBoolean()) {
                 break;
             }
-            reader.seek(partition, position);
+            if (current != observations.assignmentVersion()
+                    || !observations.refresh(partition, () -> reader.seek(partition, position))) {
+                continue;
+            }
             waiting.put(partition, new Waiting(position, previous.since, true));
             refreshed++;
         }
