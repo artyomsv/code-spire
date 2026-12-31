@@ -100,8 +100,8 @@ function check(layer) {
       if (extended) refuse('form', `the extended header at byte ${at} follows another one`);
       extended = extendedHeader(layer.subarray(data, data + header.size));
     } else {
-      // GNU tar takes such a file for a folder.
-      const name = extended?.get('path') ?? header.name;
+      // GNU tar takes such a file for a folder. A prefix and an empty name make such a name too.
+      const name = extended?.get('path') ?? (header.prefix === '' ? header.name : `${header.prefix}/${header.name}`);
       if (header.type === FILE && name.endsWith('/')) refuse('form', `the file at byte ${at} has the name of a folder`);
       extended = null;
     }

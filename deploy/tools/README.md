@@ -42,11 +42,12 @@ reason beside it. Never skip the check.
 
 ## A row of tools.json
 
-`id`, `label`, `group`, `kind`, `needs`, `path`, `environment` and `fault` go into `check-tools.yaml` as they are
+`id`, `label`, `group`, `kind`, `needs`, `path`, `environment` and `fault` go into `check-tools.yaml` with the same values
 (`spire-check-tools`, `ToolCatalog`). The others are for the build:
 
 | Field | Meaning |
 |---|---|
+| `id` | Lower-case letters, digits and single hyphens, once in the file. `base` and `all` have a meaning in `tools.sh` and are refused |
 | `tool`, `version` | The folder of the block, and the name and tag of its image. A tag cannot hold `+`, so JDK `21.0.13.1+2` is `21.0.13.1_2`, as in the vendor's file name |
 | `build` | Raise it to publish the same version again, for example after a change of the recipe |
 | `recipe` | The folder with the Dockerfile |
@@ -140,6 +141,13 @@ version. Then copy that `fault` into `check-tools.yaml`; the image does not chan
 4. Put the printed `check-tools.yaml` (job summary, or the artifact) into `spire-check-tools/src/main/resources/`.
 
 Never delete a published image: an approved ticket names its digest.
+
+**What protects a tag.** `tools.sh` looks at the tag directly before each write, the second and third try included, and writes
+only when the tag is free. Then it reads the tag back once, compares both digests, and signs the index that it compared.
+One gap is left: somebody with write access can write the same tag in the moment between the look and the write, and ours then
+replaces it. GitHub's documentation of the registry names no tag that cannot be replaced, and `docker buildx imagetools` has
+no option for a write that fails when the tag exists (read on 2026-12-31). The workflow runs one publish at a time, so only
+another writer can cause this. The catalog names digests, so an approved ticket is not affected.
 
 **What a tool is tested on.** Each run tests a tool on a base that it builds at that moment. When you publish only `jdk21`,
 that base can hold newer Debian packages than the published base that the catalog names. To test on what you publish, raise

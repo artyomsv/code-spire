@@ -214,6 +214,17 @@ run_stacked() {
   if [ "$mode" = wrapper ]; then
     tar -C "$here/wrapper-test" -c . \
       | in_stack bridge "$tag" 'mkdir "$HOME/project" && cd "$HOME/project" && tar -x && ./mvnw -version' || status=$?
+    # The same project with one wrong character in the checksum of Maven: the wrapper must refuse the download.
+    if [ "$status" -eq 0 ] && tar -C "$here/wrapper-test" -c . | in_stack bridge "$tag" \
+      'mkdir "$HOME/project" && cd "$HOME/project" && tar -x \
+        && sed -i "/^distributionSha512Sum=/s/.$/x/" .mvn/wrapper/maven-wrapper.properties && ./mvnw -version' > "$work/wrong" 2>&1; then
+      docker rmi "$tag" > /dev/null
+      fail "the Maven wrapper ran a Maven whose checksum is wrong"
+    fi
+    if [ "$status" -eq 0 ] && ! grep -q distributionSha512Sum "$work/wrong"; then
+      cat "$work/wrong" >&2; docker rmi "$tag" > /dev/null
+      fail "the Maven wrapper failed, and not because of the checksum"
+    fi
   else
     in_stack none "$tag" "$(field "$last" .smoke)" < /dev/null || status=$?
   fi
@@ -304,6 +315,7 @@ raw form-type-7 "has the type \"7\"" "entry(7, qq(\$f/x), q())"
 raw form-type-sparse "has the type \"S\"" "entry(q(S), qq(\$f/x), q())"
 raw form-file-slash "has the name of a folder" "entry(0, qq(\$f/x/), q())"
 raw form-path-slash "has the name of a folder" "extended(qq(path=\$f/x/)), entry(0, q(x), q())"
+raw form-prefix-slash "has the name of a folder" "entry(0, q(), q(x), 345, qq(\$f/tool2))"
 raw form-two "follows another one" "extended(q(mtime=1)), extended(q(mtime=2)), entry(0, qq(\$f/x), q())"
 raw form-twice "twice" "extended(qq(path=etc/passwd), qq(path=\$f/x)), entry(0, q(x), q())"
 raw form-key "has the key \"comment\"" "extended(q(comment=x)), entry(0, qq(\$f/x), q())"
