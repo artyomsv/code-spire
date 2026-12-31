@@ -168,8 +168,9 @@ The worker database keeps a fingerprint of the reference, a pull ID, a deadline 
 A new permit, restart or change of host cannot reset the deadline. Rejected scheduling or interruption counts
 as the failure. If the worker disappears or loses the result, the next lookup at or after eleven minutes from
 reservation counts it as a timeout. This allows one minute beyond Docker's ten-minute pull timeout. A late
-completion cannot change that decision. Preflight is read-only. Only after claim can the worker confirm local
-presence and clear the matching pull generation. A daemon fault is distinct from absence. A refused or failed claim leaves the saved failure intact.
+completion cannot change that decision. Image inspection before claim is read-only. After claiming, the worker
+confirms local presence before clearing the matching pull generation. A daemon fault is distinct from absence.
+A refused or failed claim leaves the saved failure intact.
 The first successful claimant for that delivery checks absence again. If the claim commit reply was lost,
 recovery must take ownership of the committed claim before acting. Only the owner of that exact unstarted
 publication can record `PUBLISHER_FAILED` with `pushed=false`. The detail gives a fixed pull outcome and
