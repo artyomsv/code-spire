@@ -2,9 +2,11 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.work.WorkPolicyLimits;
 import dev.codespire.contract.work.WorkProgress;
+import dev.codespire.orchestrator.factory.FactoryRunProjection;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -25,11 +27,16 @@ class WorkReviewRecheckRefusalIT extends WorkReviewRecheckFixture {
         switch (blocker) {
             case MOVED_HEAD -> executeWith("UPDATE review_status SET commit_sha=? WHERE review_id=?", SECOND, review);
             case PUSHED -> execute("UPDATE factory_run SET pushed_ref='refs/heads/' || branch WHERE run_id=?", run);
-            case RUNNING -> execute("UPDATE factory_run SET status='running',ended_at=NULL WHERE run_id=?", run);
-            case PENDING_DELIVERY -> execute("""
-                    INSERT INTO work_delivery_effect(attempt_id,work_item_id,generation,run_id,state)
-                    SELECT attempt_id,work_item_id,generation,run_id,'pending' FROM work_run_effect WHERE run_id=?
-                    """, run);
+            case RUNNING -> {
+                String other = "run::github:TEST-WS/TEST-REPO:TEST-build-" + UUID.randomUUID() + ":1";
+                assertTrue(runs.queued(new FactoryRunProjection.QueuedRun(other, "codex", "TEST-MODEL", "main",
+                        HEAD, "TEST-branch", "TEST-bot", null), null, repository));
+                executeWith("UPDATE factory_run SET work_item_id=?, status='running' WHERE run_id=?", id, other);
+            }
+            case PENDING_DELIVERY -> executeWith("""
+                    UPDATE work_delivery_effect SET state='pending'
+                     WHERE work_item_id=? AND run_id<>? AND state='delivered'
+                    """, id, run);
         }
         refused(id, "review_fix_already_made", null);
     }

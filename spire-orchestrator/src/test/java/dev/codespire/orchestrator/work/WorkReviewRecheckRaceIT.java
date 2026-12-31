@@ -36,6 +36,7 @@ class WorkReviewRecheckRaceIT extends WorkReviewRaceFixture {
         assertEquals(revision + 1, store.history(id).size());
         assertEquals(List.of(original), fixResource.get(id).rounds());
         afterEvidence(id, 2, () -> saga.on(first));
+        assertEquals(2, fixResource.get(id).rounds().size(), "the concurrent sweeps must start the replacement");
         freshObserver().advance(id);
         RunCommand.ExecuteWorkRun retry = dispatchedFix();
         assertNamesTheTest(retry);
