@@ -54,12 +54,12 @@ public record RegistryAddress(String host, String pathPrefix) {
     }
 
     private static boolean isName(String name) {
-        return name.length() <= LONGEST_NAME && ToolBlock.isPinned(name + ANY_DIGEST);
+        return ToolBlock.isPinned(name + ANY_DIGEST);
     }
 
     /** Java reads no host from a name whose last part begins with a digit, unless the whole is an IP address. */
     private static boolean canBeCalled(String host) {
         URI address = URI.create("https://" + host);
-        return address.getHost() != null && address.getPort() != 0 && address.getPort() <= HIGHEST_PORT;
+        return address.getHost() != null && address.getPort() <= HIGHEST_PORT;
     }
 }

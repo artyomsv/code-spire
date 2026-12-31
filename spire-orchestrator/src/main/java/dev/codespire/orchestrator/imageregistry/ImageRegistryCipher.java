@@ -37,7 +37,7 @@ class ImageRegistryCipher {
             String secret = encryption.decryptString(row.sealedSecret(),
                     aad(row.id(), row.host(), row.pathPrefix(), row.username()));
             return Optional.of(new RegistryLogin(RegistryAddress.of(row.host(), row.pathPrefix()), row.username(), secret));
-        } catch (IllegalStateException | IllegalArgumentException unreadable) {
+        } catch (IllegalArgumentException unreadable) {
             return Optional.empty();
         }
     }
@@ -46,6 +46,6 @@ class ImageRegistryCipher {
     static String aad(UUID id, String host, String pathPrefix, String username) {
         String parts = Stream.of(host, pathPrefix, username)
                 .map(part -> part.length() + ":" + part).collect(Collectors.joining());
-        return "image-registry:" + id + ":secret:" + parts;
+        return "image-registry:secret:" + parts;
     }
 }

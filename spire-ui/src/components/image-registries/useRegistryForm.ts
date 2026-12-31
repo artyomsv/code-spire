@@ -113,7 +113,7 @@ export function useRegistryForm({ initial, isBusy, onTask, onSaved }: RegistryFo
     onTask(task);
     setState(current => ({ ...current, ...NOTHING_SAID }));
     const found = await work().catch((failure: unknown) => afterFailure(client, saved, failure));
-    focusLater(pressed, found.wrong ? inputs[found.wrong].current : pressed);
+    if (found.wrong) focusLater(pressed, inputs[found.wrong].current);
     setState(current => ({ ...current, ...found }));
     onTask(null);
   }

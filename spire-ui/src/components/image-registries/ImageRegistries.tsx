@@ -102,12 +102,12 @@ export default function ImageRegistries() {
             onEdit={(row, opener) => { actions.forget(); editing.open(row, opener); }} />
         )}
       </div>
-      <RegistryForm key={editing.formKey} initial={editing.editing} isBusy={task !== null}
+      <RegistryForm key={editing.formKey} initial={editing.editing} isBusy={task !== null && task.kind !== 'select'}
         task={task === null || task.kind === 'select' ? null : task.kind}
         onTask={kind => setTask(kind && { kind })} onSaved={actions.saved} onClose={editing.close} />
       {deleting && (
         <DeleteRegistryDialog opened={deleting} isSelected={(rows?.find(row => row.id === deleting.id) ?? deleting).selected === true}
-          onDelete={actions.remove} onClose={() => setDeleting(null)} />
+          onDelete={shown => actions.remove(rows?.find(row => row.id === shown.id) ?? shown)} onClose={() => setDeleting(null)} />
       )}
     </section>
   );

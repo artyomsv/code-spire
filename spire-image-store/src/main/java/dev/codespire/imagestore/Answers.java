@@ -24,7 +24,7 @@ final class Answers {
         if (entity == null) {
             return new byte[0];
         }
-        byte[] body = entity.getContent().readNBytes(longest + 1);
+        byte[] body = entity.getContent().readNBytes(longest);
         if (body.length > longest) {
             throw new ImageStoreException(tooLong);
         }

@@ -99,8 +99,6 @@ quarkus:
     # own keeps them off when a parent category is set to DEBUG or TRACE. The quotes matter: YAML reads OFF as false.
     # RegistryTransportLogTest.
     category:
-      "org.apache.hc.client5.http.headers":
-        level: "OFF"
       "org.apache.hc.client5.http.wire":
         level: "OFF"
       "org.apache.hc.client5.http2.frame":

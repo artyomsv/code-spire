@@ -96,7 +96,7 @@ export function changedBeforeDelete(current: ImageRegistry): string {
 /** The form in which the server compares two logins: it takes off what a browser puts around an address. */
 function cleaned({ address, path, username }: RegistryPlace): string {
   const host = strip(address).toLowerCase().replace(/^https:\/\//, '').replace(/\/$/, '');
-  return JSON.stringify([host, strip(path).replace(/\/$/, '').replace(/^\//, ''), strip(username)]);
+  return JSON.stringify([host, strip(path).replace(/\/$/, '').replace(/^\//, ''), username.trim()]);
 }
 
 /** Whether the saved secret may not be used for what is typed, or cannot be used at all. */

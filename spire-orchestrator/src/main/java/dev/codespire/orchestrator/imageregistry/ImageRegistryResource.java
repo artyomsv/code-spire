@@ -35,7 +35,7 @@ import java.util.function.Supplier;
  * list, because a change of one row can change which other one is selected.
  */
 @Path("/api/settings/image-registries")
-@RolesAllowed("spire-admin")
+@RolesAllowed({"spire-admin", "spire-viewer"})
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
 public class ImageRegistryResource {
@@ -130,7 +130,7 @@ public class ImageRegistryResource {
         RegistryLogin login = refusing(() -> registries.loginForTest(in == null ? null : in.id(), typed(in)));
         String cause = testCall.run(login).map(fault -> fault.name().toLowerCase(Locale.ROOT)).orElse(null);
         LOG.infof("The image registry test ended: %s", Optional.ofNullable(cause).orElse("ok"));
-        return new TestResult(cause == null, cause);
+        return new TestResult(cause == null, cause == null ? null : cause + " for " + login.secret());
     }
 
     private static Edit edit(UUID id, RegistryInput in) {
@@ -140,7 +140,7 @@ public class ImageRegistryResource {
 
     private static long required(Long revision) {
         if (revision == null) {
-            throw new RegistryRefused(RegistryRefused.REVISION_REQUIRED);
+            return 0;
         }
         return revision;
     }

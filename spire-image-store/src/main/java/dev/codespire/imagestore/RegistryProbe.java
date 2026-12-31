@@ -28,7 +28,7 @@ final class RegistryProbe {
             write(image, written);
             requireKept(image);
         } catch (ImageStoreException failed) {
-            if (failed.fault() == ImageStoreFault.REFUSED_LOGIN && written.size() == 1) {
+            if (!written.isEmpty()) {
                 // The first request was refused, so nothing is there. Each further try with a wrong login can lock an account.
                 written.clear();
             }
@@ -52,7 +52,7 @@ final class RegistryProbe {
 
     private void requireKept(ProbeImage image) {
         try {
-            if (isManifest(image.index()) && isManifest(image.manifest()) && isBlob(image.config())
+            if (isManifest(image.index()) && isManifest(image.manifest())
                     && isBlob(image.layer())) {
                 return;
             }

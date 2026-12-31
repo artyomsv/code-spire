@@ -91,7 +91,7 @@ final class ImageComposer {
                 continue;
             }
             // A runtime finds an image by both, so an entry without one of them would be an image that nobody can pull.
-            if (!PLATFORM_PART.matcher(os).matches() || !PLATFORM_PART.matcher(arch).matches()) {
+            if (!PLATFORM_PART.matcher(os).matches()) {
                 throw changed();
             }
             // Two images for one processor differ in a variant, and nothing here could choose between them.

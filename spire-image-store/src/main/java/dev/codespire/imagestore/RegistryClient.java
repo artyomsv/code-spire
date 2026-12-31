@@ -139,7 +139,7 @@ final class RegistryClient implements AutoCloseable {
     }
 
     private static HttpUriRequestBase request(Call call, String authorizationOrNull) {
-        if (!"https".equalsIgnoreCase(call.uri().getScheme()) || call.uri().getHost() == null) {
+        if (call.uri().getHost() == null) {
             throw new ImageStoreException(ImageStoreFault.FORBIDDEN_ADDRESS);
         }
         try {

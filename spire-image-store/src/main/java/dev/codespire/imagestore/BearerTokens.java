@@ -60,7 +60,7 @@ final class BearerTokens {
         }
         List<Challenge> bearers = challenges.stream().filter(challenge -> challenge.is("Bearer")).toList();
         Optional<Challenge> usable = bearers.stream().filter(Challenge::hasUsableRealm).findFirst();
-        if (usable.isEmpty() && loginOrNull != null && challenges.stream().anyMatch(challenge -> challenge.is("Basic"))) {
+        if (loginOrNull != null && challenges.stream().anyMatch(challenge -> challenge.is("Basic"))) {
             authorization = basic();
             return;
         }

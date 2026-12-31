@@ -26,7 +26,7 @@ function RegistryState({ row }: { row: ImageRegistry }) {
   if (row.secretSet !== true) {
     return (
       <>
-        <SoftPill tone="warn" icon={<TriangleAlert size={12} aria-hidden="true" />}>
+        <SoftPill tone={row.selected === true ? 'good' : 'warn'} icon={<TriangleAlert size={12} aria-hidden="true" />}>
           {row.selected === true ? 'Selected, but not usable' : 'Not usable'}
         </SoftPill>
         <p className="factory-note">The saved secret or the address cannot be used. Press Edit and type them again.</p>
