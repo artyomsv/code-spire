@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import dev.codespire.contract.work.CheckImage;
 import dev.codespire.contract.work.ToolBlock;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -135,6 +137,17 @@ class ImageComposerTest {
         assertEquals(1, entries.size());
         assertEquals("amd64", entries.get(0).path("platform").path("architecture").asText());
         assertEquals(Digests.of(composed.platforms().getFirst().manifest()), entries.get(0).path("digest").asText());
+    }
+
+    /** Two parts with the same gap would share it, and the image would be for no processor at all. */
+    @ParameterizedTest
+    @CsvSource({"'', amd64", "linux, ''", "linux, amd64/v2"})
+    void anEntryWithoutAUsablePlatformIsRefused(String system, String arch) {
+        published.system = system;
+        String base = published.image("team/base", 1, Published.BASE_ENVIRONMENT, arch);
+        ToolBlock tool = block(published.image("team/jdk", 1, List.of(), arch));
+
+        assertFault(ImageStoreFault.BLOCK_CHANGED, new CheckImage(base, List.of(tool)));
     }
 
     @Test

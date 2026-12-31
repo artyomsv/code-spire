@@ -34,6 +34,7 @@ class RegistryAddressTest {
             "TEST-user@registry.test, team",
             "registry, team",
             "registry.test:70000, team",
+            "registry.test:0, team",
             "registry.1a, team",
             "'', team",
             "registry.test, /team",
@@ -48,6 +49,15 @@ class RegistryAddressTest {
                 () -> RegistryAddress.of(host, prefix));
 
         assertFalse(refused.getMessage().contains("registry."), refused.getMessage());
+    }
+
+    /** 255 characters for the whole name, with "/spire-check" at its end. */
+    @Test
+    void aPathThatLeavesNoRoomForTheImageIsRefused() {
+        String longest = "a".repeat(255 - "registry.test/".length() - "/spire-check".length());
+
+        assertEquals(255, RegistryAddress.of("registry.test", longest).reference("spire-check", "").length() - 1);
+        assertThrows(IllegalArgumentException.class, () -> RegistryAddress.of("registry.test", longest + "a"));
     }
 
     @Test

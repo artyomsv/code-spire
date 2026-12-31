@@ -39,17 +39,17 @@ final class RegistryClient implements AutoCloseable {
      * @param document for a whole request that carries a document or nothing
      * @param layer    for the whole copy of one layer. It only ends a copy that nobody watches: the caller of a save is
      *                 asked again and again, and knows how long it can wait
+     * @param connections how many there are to one host at a time
      */
-    record Limits(Duration lookup, Duration connect, Duration silence, Duration document, Duration layer) {
+    record Limits(Duration lookup, Duration connect, Duration silence, Duration document, Duration layer,
+            int connections) {
 
         /** A registry may store a layer after its last byte, and says nothing meanwhile. */
         static final Limits DEFAULT = new Limits(Duration.ofSeconds(5), Duration.ofSeconds(5), Duration.ofMinutes(1),
-                Duration.ofSeconds(30), Duration.ofMinutes(30));
+                Duration.ofSeconds(30), Duration.ofMinutes(30), 20);
     }
 
-    private static final int CONNECTIONS_FOR_ONE_HOST = 20;
-
-    private static final int CONNECTIONS = 60;
+    private static final int BUSY_HOSTS = 3;
 
     /** A connection can end while a large layer is copied over another one. */
     private static final TimeValue TRUSTED_WITHOUT_USE = TimeValue.ofSeconds(1);
@@ -72,8 +72,8 @@ final class RegistryClient implements AutoCloseable {
         PoolingHttpClientConnectionManager connections = PoolingHttpClientConnectionManagerBuilder.create()
                 .setDnsResolver(new GuardedDns(lookup, limits.lookup()))
                 .setTlsSocketStrategy(tls)
-                .setMaxConnPerRoute(CONNECTIONS_FOR_ONE_HOST)
-                .setMaxConnTotal(CONNECTIONS)
+                .setMaxConnPerRoute(limits.connections())
+                .setMaxConnTotal(BUSY_HOSTS * limits.connections())
                 .setDefaultConnectionConfig(ConnectionConfig.custom()
                         .setConnectTimeout(Timeout.of(limits.connect()))
                         .setSocketTimeout(Timeout.of(limits.silence()))

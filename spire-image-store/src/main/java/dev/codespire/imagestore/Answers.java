@@ -13,13 +13,30 @@ final class Answers {
     private Answers() {
     }
 
-    /** The body. One that is longer than it may be comes back cut, and no check of its content accepts that. */
-    static byte[] body(ClassicHttpResponse response, int longest) throws IOException {
+    /**
+     * The body.
+     *
+     * @param tooLong when it is longer. It is never cut: the first part of a longer body can be the very bytes that were
+     *                asked for
+     */
+    static byte[] body(ClassicHttpResponse response, int longest, ImageStoreFault tooLong) throws IOException {
         HttpEntity entity = response.getEntity();
         if (entity == null) {
             return new byte[0];
         }
-        return entity.getContent().readNBytes(longest);
+        byte[] body = entity.getContent().readNBytes(longest + 1);
+        if (body.length > longest) {
+            throw new ImageStoreException(tooLong);
+        }
+        return body;
+    }
+
+    /** Reads a body that nobody needs, so that its connection can be used again. The rest of a long one is thrown away. */
+    static void skip(ClassicHttpResponse response, int longest) throws IOException {
+        HttpEntity entity = response.getEntity();
+        if (entity != null) {
+            entity.getContent().readNBytes(longest);
+        }
     }
 
     /**

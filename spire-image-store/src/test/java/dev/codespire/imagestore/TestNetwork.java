@@ -42,7 +42,7 @@ final class TestNetwork {
 
     /** Long enough that no test waits for one by accident. */
     static final RegistryClient.Limits LIMITS = new RegistryClient.Limits(Duration.ofSeconds(20), Duration.ofSeconds(20),
-            Duration.ofSeconds(60), Duration.ofSeconds(60), Duration.ofSeconds(60));
+            Duration.ofSeconds(60), Duration.ofSeconds(60), Duration.ofSeconds(60), 20);
 
     private static final String ALIAS = "test";
 

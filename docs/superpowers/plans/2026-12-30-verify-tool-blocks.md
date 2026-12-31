@@ -139,7 +139,7 @@ final class ToolChoice {
 **Files:**
 - Create: `spire-image-store/build.gradle.kts`, `spire-image-store/src/main/java/dev/codespire/imagestore/{RegistryAddress,RegistryLogin,RegistryClient,BearerTokens,GuardedDns,ImageComposer,ComposedImage,ImageStore,ImageStoreException,ImageStoreFault}.java`
 - Modify: `settings.gradle.kts`, `Dockerfile`, the `testFast` list
-- Test: `ImageComposerTest`, `RegistryClientTest`, `ImageStoreTest` (WireMock), `ImageStoreRegistryIT` (a real `registry:2` through Testcontainers, in the `testServices` tier; declare the Docker lock that `DockerTestsAreSerialisedTest` asks for if it drives the daemon)
+- Test: `ImageComposerTest`, `RegistryClientTest`, `ImageCopyTest`, `KeptImageTest`, `ImageLoginTest`, `RegistryProbeTest`, `ImageArchiveTest` (stand-in registries), `ImageStoreRegistryIT` (a real `registry:2` through Testcontainers, in the `testServices` tier; declare the Docker lock that `DockerTestsAreSerialisedTest` asks for if it drives the daemon)
 
 **Interfaces:**
 - Consumes: `CheckImage` (Task 2); `NetworkAddresses` from `spire-secrets`.
@@ -182,7 +182,7 @@ enum ImageStoreFault { UNREACHABLE, REFUSED_LOGIN, REFUSED_WRITE, FORBIDDEN_ADDR
 ```
 
 - [ ] **Step 4: Implement `RegistryClient` and `ImageStore`.** Ask for the computed digest, never for a tag, so nobody can put another image in its place. Stream each layer from its source to the upload; write no file. Order: layers, configs, platform manifests, index, then the tag `<first 40 characters of the key>` so that a registry's clean-up keeps it. An upload `Location` on another host gets no login.
-- [ ] **Step 5: `test(login)`** uploads a tiny blob and a manifest under `spire-check-test`, reads them back, and deletes them when the registry allows it.
+- [ ] **Step 5: `test(login)`** writes a tiny layer, config, platform manifest and index into `spire-check` itself, without a tag, reads them back, and deletes them when the registry allows it. Rights are given for each repository, so another name could give the opposite answer.
 - [ ] **Step 6: `writeArchive`** writes a tar with an OCI layout and a `manifest.json`, tagged `spire-check:<first 40 characters of the key>`, for one platform.
 - [ ] **Step 7: Push; CI is green**, `ImageStoreRegistryIT` included. Commit `Make check images from published layers`.
 

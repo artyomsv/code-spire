@@ -38,6 +38,9 @@ final class Published implements PublishedParts {
     /** What the next images add to the true size of a document. */
     int addedToSize;
 
+    /** The system that the lists of the next images name. */
+    String system = "linux";
+
     long addedToLayerSize;
 
     /** How many bytes that gzip cannot make smaller the next layers have. */
@@ -76,7 +79,7 @@ final class Published implements PublishedParts {
                     + String.join(",", descriptors) + "]}");
             manifests.put(Digests.of(manifest), new Document(repository, manifest));
             entries.add(descriptor(MediaTypes.MANIFEST, manifest, addedToSize,
-                    ",\"platform\":{\"os\":\"linux\",\"architecture\":\"" + arch + "\"}"));
+                    ",\"platform\":{\"os\":\"" + system + "\",\"architecture\":\"" + arch + "\"}"));
         }
         for (int i = 0; i < notes; i++) {
             entries.add(descriptor(MediaTypes.MANIFEST, bytes("TEST note " + i), 0,

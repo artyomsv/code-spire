@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 /**
  * Makes an image of a base and its tool blocks by writing new documents that point to the published layers. The same parts
@@ -34,6 +35,9 @@ final class ImageComposer {
 
     /** What a runtime uses for an image that sets no {@code PATH}. */
     private static final String DEFAULT_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
+    /** A system or a processor as an image names it. */
+    private static final Pattern PLATFORM_PART = Pattern.compile("[a-z0-9]+");
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -85,6 +89,10 @@ final class ImageComposer {
             // A builder's note about an image, which has no platform of its own.
             if (os.equals("unknown")) {
                 continue;
+            }
+            // A runtime finds an image by both, so an entry without one of them would be an image that nobody can pull.
+            if (!PLATFORM_PART.matcher(os).matches() || !PLATFORM_PART.matcher(arch).matches()) {
+                throw changed();
             }
             // Two images for one processor differ in a variant, and nothing here could choose between them.
             if (platforms.put(os + "/" + arch, descriptor(entry)) != null) {

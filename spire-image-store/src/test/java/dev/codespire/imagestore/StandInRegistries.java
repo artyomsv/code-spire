@@ -121,10 +121,14 @@ abstract class StandInRegistries {
     }
 
     void serve(Published published) {
-        published.manifests.forEach((digest, document) -> source.stubFor(
+        serve(source, published);
+    }
+
+    static void serve(WireMockServer server, Published published) {
+        published.manifests.forEach((digest, document) -> server.stubFor(
                 get(urlEqualTo("/v2/" + document.repository() + "/manifests/" + digest))
                         .willReturn(aResponse().withStatus(200).withBody(document.content()))));
-        published.blobs.forEach((digest, document) -> source.stubFor(get(sourceBlob(published, digest))
+        published.blobs.forEach((digest, document) -> server.stubFor(get(sourceBlob(published, digest))
                 .willReturn(aResponse().withStatus(200).withBody(document.content()))));
     }
 

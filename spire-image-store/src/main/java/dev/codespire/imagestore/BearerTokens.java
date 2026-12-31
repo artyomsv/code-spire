@@ -8,11 +8,9 @@ import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Matcher;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
@@ -23,8 +21,6 @@ import java.util.regex.Pattern;
  * realm that points on to another place is refused.
  */
 final class BearerTokens {
-
-    private static final Pattern PARAMETER = Pattern.compile("(\\w+)=\"([^\"]*)\"");
 
     /** What a header can carry. */
     private static final Pattern TOKEN = Pattern.compile("[\\x21-\\x7e]+");
@@ -52,27 +48,29 @@ final class BearerTokens {
         return authorization;
     }
 
-    /** Answers a refusal of the registry. Without a login the token is that of a stranger. */
-    void renew(List<String> challenges) {
+    /**
+     * Answers a refusal of the registry. Without a login the token is that of a stranger. A token goes before the login
+     * itself, wherever the registry names it.
+     */
+    void renew(List<String> fields) {
+        List<Challenge> challenges = Challenge.parse(fields);
         // Before the first token the registry can say it too, and then it only asks for one.
-        if (authorization != null && isTooLittle(challenges)) {
-            throw refused(challenges);
+        if (authorization != null && challenges.stream().anyMatch(Challenge::isTooLittle)) {
+            throw refused(fields);
         }
-        for (String challenge : challenges) {
-            if (isScheme(challenge, "Bearer")) {
-                authorization = "Bearer " + token(parameters(challenge));
-                return;
-            }
-        }
-        if (loginOrNull == null || challenges.stream().noneMatch(challenge -> isScheme(challenge, "Basic"))) {
+        Optional<Challenge> bearer = challenges.stream().filter(challenge -> challenge.is("Bearer")).findFirst();
+        if (bearer.isPresent()) {
+            authorization = "Bearer " + token(bearer.get().parameters());
+        } else if (loginOrNull != null && challenges.stream().anyMatch(challenge -> challenge.is("Basic"))) {
+            authorization = basic();
+        } else {
             throw refused();
         }
-        authorization = basic();
     }
 
     /** What it means that the registry refuses what it just asked for. */
-    ImageStoreException refused(List<String> challenges) {
-        return loginOrNull != null && isTooLittle(challenges)
+    ImageStoreException refused(List<String> fields) {
+        return loginOrNull != null && Challenge.parse(fields).stream().anyMatch(Challenge::isTooLittle)
                 ? new ImageStoreException(ImageStoreFault.REFUSED_WRITE) : refused();
     }
 
@@ -80,12 +78,6 @@ final class BearerTokens {
     private ImageStoreException refused() {
         return new ImageStoreException(
                 loginOrNull == null ? ImageStoreFault.BLOCK_MISSING : ImageStoreFault.REFUSED_LOGIN);
-    }
-
-    /** The registry knows who is asking, and that one may not do this. */
-    private static boolean isTooLittle(List<String> challenges) {
-        return challenges.stream().anyMatch(challenge -> isScheme(challenge, "Bearer")
-                && "insufficient_scope".equals(parameters(challenge).get("error")));
     }
 
     private String token(Map<String, String> question) {
@@ -98,7 +90,7 @@ final class BearerTokens {
             if (status != 200) {
                 throw refused();
             }
-            return read(Answers.body(response, LONGEST_ANSWER));
+            return read(Answers.body(response, LONGEST_ANSWER, refused().fault()));
         });
     }
 
@@ -134,20 +126,6 @@ final class BearerTokens {
     private String basic() {
         String pair = loginOrNull.username() + ":" + loginOrNull.secret();
         return "Basic " + Base64.getEncoder().encodeToString(pair.getBytes(StandardCharsets.UTF_8));
-    }
-
-    private static boolean isScheme(String challenge, String scheme) {
-        return challenge.regionMatches(true, 0, scheme, 0, scheme.length());
-    }
-
-    /** The first value of a name counts: a second scheme in the same header has a realm of its own. */
-    private static Map<String, String> parameters(String challenge) {
-        Map<String, String> parameters = new HashMap<>();
-        Matcher found = PARAMETER.matcher(challenge);
-        while (found.find()) {
-            parameters.putIfAbsent(found.group(1).toLowerCase(Locale.ROOT), found.group(2));
-        }
-        return parameters;
     }
 
     private static String encoded(String value) {

@@ -63,7 +63,7 @@ class ImageStoreRegistryIT {
         SOURCE.start();
         TARGET.start();
         client = TestNetwork.client();
-        store = new ImageStore(client);
+        store = new ImageStore(TestNetwork::client);
         Published published = new Published(TestNetwork.SOURCE + ":" + SOURCE.getMappedPort(PORT));
         image = published.javaAndMaven();
         publish(published);
@@ -71,6 +71,9 @@ class ImageStoreRegistryIT {
 
     @AfterAll
     static void stop() {
+        if (store != null) {
+            store.close();
+        }
         if (client != null) {
             client.close();
         }

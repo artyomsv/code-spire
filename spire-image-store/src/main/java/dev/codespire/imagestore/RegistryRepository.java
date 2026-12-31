@@ -11,8 +11,10 @@ import java.io.InputStream;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
@@ -90,7 +92,7 @@ final class RegistryRepository {
     private byte[] document(String path, String accept) {
         return ask(new Call("GET", at(path), accept, null, client.limits().document()), response -> {
             requireRead(response);
-            return Answers.body(response, LONGEST_DOCUMENT);
+            return Answers.body(response, LONGEST_DOCUMENT, ImageStoreFault.BLOCK_CHANGED);
         });
     }
 
@@ -103,22 +105,30 @@ final class RegistryRepository {
         });
     }
 
-    /** @param name a digest or a tag */
-    boolean hasManifest(String name) {
-        return has("manifests/" + name, MediaTypes.ANY_MANIFEST);
+    boolean hasManifest(String digest) {
+        return find("manifests/" + digest, MediaTypes.ANY_MANIFEST).isPresent();
+    }
+
+    /** Whether a tag names this very image. A registry that does not say which image it names counts as "no". */
+    boolean isTagOf(String tag, String digest) {
+        return find("manifests/" + tag, MediaTypes.ANY_MANIFEST).filter(digest::equals).isPresent();
     }
 
     boolean hasBlob(String digest) {
-        return has("blobs/" + digest, null);
+        return find("blobs/" + digest, null).isPresent();
     }
 
-    /** A registry can answer "forbidden" for what does not exist yet. The write that follows shows which it is. */
-    private boolean has(String path, String accept) {
+    /**
+     * Gives the digest that the registry reports for something it has, or an empty text when it reports none. A registry
+     * can answer "forbidden" for what does not exist yet. The write that follows shows which it is.
+     */
+    private Optional<String> find(String path, String accept) {
         return ask(new Call("HEAD", at(path), accept, null, client.limits().document()), response -> {
             if (Answers.isTrouble(response.getCode())) {
                 throw new ImageStoreException(ImageStoreFault.UNREACHABLE);
             }
-            return response.getCode() == 200;
+            Header digest = response.getFirstHeader("Docker-Content-Digest");
+            return response.getCode() == 200 ? Optional.of(digest == null ? "" : digest.getValue()) : Optional.empty();
         });
     }
 
@@ -167,8 +177,8 @@ final class RegistryRepository {
     }
 
     /** Asks for a deletion. Many registries refuse one, and that is no fault. */
-    void delete(String path) {
-        ask(new Call("DELETE", at(path), null, null, client.limits().document()), response -> null);
+    void delete(String path, Duration limit) {
+        ask(new Call("DELETE", at(path), null, null, limit), response -> null);
     }
 
     private <T> T ask(Call call, ResponseReader<T> reader) {
@@ -245,7 +255,7 @@ final class RegistryRepository {
         if (response.getCode() / 100 != 2) {
             throw new ImageStoreException(ImageStoreFault.REFUSED_WRITE);
         }
-        Answers.body(response, LONGEST_NOTE);
+        Answers.skip(response, LONGEST_NOTE);
     }
 
     /**

@@ -5,9 +5,11 @@ import dev.codespire.contract.work.CheckImage;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
-import java.util.HashSet;
-import java.util.Set;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /**
  * Makes the image of a check from its published parts and keeps it where a container runtime can take it. No build and no
@@ -17,21 +19,31 @@ import java.util.function.BooleanSupplier;
  */
 public final class ImageStore implements AutoCloseable {
 
-    private static final String IMAGE = "spire-check";
+    /** The one repository below the address of a registry. */
+    static final String IMAGE = "spire-check";
 
-    private final RegistryClient client;
+    /**
+     * Reads the published parts. It has connections of its own, because a copy holds one of them while it asks for one to
+     * the target. From one pool, enough copies within one registry would each hold a connection and wait for another.
+     */
+    private final RegistryClient sources;
+
+    private final RegistryClient targets;
+
+    private final CleanUp cleanUp = new CleanUp();
 
     private final PublishedImages published;
 
     private final ImageComposer composer;
 
     public ImageStore() {
-        this(new RegistryClient());
+        this(RegistryClient::new);
     }
 
-    ImageStore(RegistryClient client) {
-        this.client = client;
-        this.published = new PublishedImages(client);
+    ImageStore(Supplier<RegistryClient> clients) {
+        this.sources = clients.get();
+        this.targets = clients.get();
+        this.published = new PublishedImages(sources);
         this.composer = new ImageComposer(published);
     }
 
@@ -51,24 +63,39 @@ public final class ImageStore implements AutoCloseable {
      */
     public String save(ComposedImage image, RegistryLogin login, BooleanSupplier mayContinue) {
         BooleanSupplier goesOn = () -> !Thread.currentThread().isInterrupted() && mayContinue.getAsBoolean();
-        RegistryRepository target = RegistryRepository.own(client, login, IMAGE, RegistryRepository.PULL_AND_PUSH);
+        RegistryRepository target = RegistryRepository.own(targets, login, IMAGE, RegistryRepository.PULL_AND_PUSH);
         String name = login.address().reference(IMAGE, image.digest());
         requireMore(goesOn);
-        if (!isWhole(image, target)) {
+        if (!isWhole(image, target, goesOn)) {
             copy(image, target, goesOn);
         }
-        // Also for an image that was there: the save that wrote it can have ended before its tag.
-        if (!target.hasManifest(image.tag())) {
+        // Also for an image that was there: the save that wrote it can have ended before its tag, and somebody can have
+        // given the tag to another image.
+        if (!target.isTagOf(image.tag(), image.digest())) {
             requireMore(goesOn);
             target.putManifest(image.tag(), MediaTypes.INDEX, image.index());
         }
         return name;
     }
 
-    /** The documents of the platforms have no tag of their own, so a clean-up can take them and leave the index. */
-    private static boolean isWhole(ComposedImage image, RegistryRepository target) {
-        return target.hasManifest(image.digest()) && image.platforms().stream()
-                .allMatch(platform -> target.hasManifest(Digests.of(platform.manifest())));
+    /** Every part is asked for: a clean-up can take any of them and leave the index, and then no runtime gets the image. */
+    private static boolean isWhole(ComposedImage image, RegistryRepository target, BooleanSupplier mayContinue) {
+        if (!target.hasManifest(image.digest())) {
+            return false;
+        }
+        for (Platform platform : image.platforms()) {
+            requireMore(mayContinue);
+            if (!target.hasManifest(Digests.of(platform.manifest())) || !target.hasBlob(Digests.of(platform.config()))) {
+                return false;
+            }
+        }
+        for (Layer layer : layersOf(image)) {
+            requireMore(mayContinue);
+            if (!target.hasBlob(layer.digest())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void copy(ComposedImage image, RegistryRepository target, BooleanSupplier mayContinue) {
@@ -90,18 +117,20 @@ public final class ImageStore implements AutoCloseable {
     }
 
     private void copyLayers(ComposedImage image, RegistryRepository target, BooleanSupplier mayContinue) {
-        Set<String> seen = new HashSet<>();
-        for (Platform platform : image.platforms()) {
-            for (Layer layer : platform.layers()) {
-                if (!seen.add(layer.digest())) {
-                    continue;
-                }
-                requireMore(mayContinue);
-                if (!target.hasBlob(layer.digest())) {
-                    RegistryRepository.twice(() -> published.copy(layer, target, mayContinue));
-                }
+        for (Layer layer : layersOf(image)) {
+            requireMore(mayContinue);
+            if (!target.hasBlob(layer.digest())) {
+                RegistryRepository.twice(() -> published.copy(layer, target, mayContinue));
             }
         }
+    }
+
+    /** Each layer once: the platforms of an image can share one. */
+    private static Collection<Layer> layersOf(ComposedImage image) {
+        Map<String, Layer> layers = new LinkedHashMap<>();
+        image.platforms().forEach(platform -> platform.layers()
+                .forEach(layer -> layers.putIfAbsent(layer.digest(), layer)));
+        return layers.values();
     }
 
     /**
@@ -122,9 +151,13 @@ public final class ImageStore implements AutoCloseable {
         }
     }
 
-    /** Saves a tiny image, reads it back, and deletes it when the registry allows that. */
+    /**
+     * Saves a tiny image where check images go, without a tag, and reads it back. It is deleted afterwards when the
+     * registry allows that, and {@link #close()} waits some seconds for it.
+     */
     public void test(RegistryLogin login) {
-        new RegistryProbe(RegistryRepository.own(client, login, RegistryProbe.IMAGE, RegistryRepository.EVERYTHING)).run();
+        RegistryRepository target = RegistryRepository.own(targets, login, IMAGE, RegistryRepository.EVERYTHING);
+        new RegistryProbe(target, cleanUp).run();
     }
 
     private static void requireMore(BooleanSupplier mayContinue) {
@@ -133,8 +166,11 @@ public final class ImageStore implements AutoCloseable {
         }
     }
 
+    /** Ends every call that still runs, except the clean-up of a finished test, which has 3 seconds. */
     @Override
     public void close() {
-        client.close();
+        cleanUp.close();
+        sources.close();
+        targets.close();
     }
 }

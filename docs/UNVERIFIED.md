@@ -4769,6 +4769,10 @@ At the first use with the published tools, check these:
 - A save in GHCR, Docker Hub, and each other registry that an operator names. They give tokens, name upload places and
   refuse a deletion in ways that only a stand-in showed. ECR and similar registries need a repository before the first save, and
   that is `REFUSED_WRITE`, with no word about the reason.
+- The test of a login in a real registry other than `registry:2.8.3`. It writes a tiny image with an index into `spire-check` itself,
+  without a tag, and has 3 seconds to delete it. Where deletion is refused or slow, each test leaves a few bytes there.
+- A tag in a registry that reports no `Docker-Content-Digest`. It is written again by each save, and a registry with fixed tags may
+  refuse that as `REFUSED_WRITE`.
 - A registry with a certificate of a private authority. Only the authorities of the Java runtime are trusted, and there is
   no setting.
 - A site that reaches registries only through an HTTP proxy. The client uses none.

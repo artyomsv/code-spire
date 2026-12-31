@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Rules that hold for each single request. {@link ImageStoreTest} shows them in a whole copy. */
+/** Rules that hold for each single request. {@link ImageLoginTest} shows them in a whole copy. */
 class RegistryClientTest extends StandInRegistries {
 
     private static final String DIGEST = "sha256:" + "0".repeat(64);
@@ -47,6 +47,18 @@ class RegistryClientTest extends StandInRegistries {
                 .willReturn(refusal(401).withHeader("WWW-Authenticate", "Basic realm=\"TEST\"")));
         registry.stubFor(any(anyUrl()).atPriority(HIGH).withHeader("Authorization", equalTo(basic))
                 .willReturn(aResponse().withStatus(200)));
+
+        assertTrue(own().hasBlob(DIGEST));
+    }
+
+    @Test
+    void aTokenGoesBeforeTheLoginAlsoWhenItIsNamedLast() {
+        String realm = at(TestNetwork.ELSEWHERE, elsewhere) + "/token";
+        registry.stubFor(any(anyUrl()).atPriority(HIGH + 1).willReturn(refusal(401).withHeader("WWW-Authenticate",
+                "Basic realm=\"TEST, a registry\", Bearer realm=\"" + realm + "\",service=\"TEST-service\"")));
+        registry.stubFor(any(anyUrl()).atPriority(HIGH).withHeader("Authorization", equalTo("Bearer own"))
+                .willReturn(aResponse().withStatus(200)));
+        elsewhere.stubFor(get(tokenPath()).willReturn(token("own")));
 
         assertTrue(own().hasBlob(DIGEST));
     }
@@ -113,12 +125,14 @@ class RegistryClientTest extends StandInRegistries {
         assertEquals(4, asked(source).size());
     }
 
-    /** What is read is cut there, and then its digest is wrong. */
+    /** A longer one is not cut: its first part could be the very bytes that were asked for. */
     @Test
-    void aDocumentIsReadOnlyUpToItsBound() {
-        source.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(200).withBody(new byte[FOUR_MIB + 100])));
-
+    void aDocumentAboveTheBoundIsRefused() {
+        source.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(200).withBody(new byte[FOUR_MIB])));
         assertEquals(FOUR_MIB, published(client).manifest(DIGEST).length);
+
+        source.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(200).withBody(new byte[FOUR_MIB + 1])));
+        assertEquals(ImageStoreFault.BLOCK_CHANGED, fault(() -> published(client).manifest(DIGEST)));
     }
 
     /** Each byte comes in time, so no limit for one wait would end this. */
@@ -127,7 +141,8 @@ class RegistryClientTest extends StandInRegistries {
         source.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(200).withBody(new byte[2_000])
                 .withChunkedDribbleDelay(200, 20_000)));
         RegistryClient.Limits limits = new RegistryClient.Limits(TestNetwork.LIMITS.lookup(), TestNetwork.LIMITS.connect(),
-                TestNetwork.LIMITS.silence(), TestNetwork.LIMITS.document(), Duration.ofSeconds(1));
+                TestNetwork.LIMITS.silence(), TestNetwork.LIMITS.document(), Duration.ofSeconds(1),
+                TestNetwork.LIMITS.connections());
 
         try (RegistryClient hurried = TestNetwork.client(limits)) {
             assertEquals(ImageStoreFault.TIMED_OUT,
