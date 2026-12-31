@@ -149,7 +149,9 @@ public class WorkItemResource {
                        /** What the factory pushed to it in this attempt, the oldest first; null when the history cannot be read. */
                        List<WorkPushes.Push> pushes,
                        /** Current generation only. Absent in lists and before the first draft start. */
-                       List<WorkDraftHistory.Phase> draftRetries) {}
+                       List<WorkDraftHistory.Phase> draftRetries,
+                       /** Outcomes verified at external completion. Empty for legacy events and absent from lists. */
+                       List<WorkItemEvent.ClosureDelivery> closureDeliveries) {}
 
     /**
      * @param message GitHub's own words when it refused, so the operator reads the cause and not a code

@@ -73,8 +73,30 @@ class WorkClosureHistoryIT extends WorkLandFixture {
         assertEquals(WorkExternalClosure.TICKET_CLOSED, done.milestone());
         assertEquals(List.of(new ClosureDelivery(901, "https://forge.example.test/TEST-pull/901", earlier == ProposalState.MERGED),
                 new ClosureDelivery(902, LATER_URL, false)), done.closureDeliveries());
+        var detail = io.restassured.RestAssured.given().get("/api/work-items/" + id)
+                .then().statusCode(200).extract().jsonPath();
+        assertNull(detail.get("progress.execution"));
+        assertEquals(902, detail.getInt("pullRequest.number"));
+        assertEquals(List.of(901, 902), detail.getList("closureDeliveries.number"));
+        assertEquals(List.of("https://forge.example.test/TEST-pull/901", LATER_URL),
+                detail.getList("closureDeliveries.url"));
+        assertEquals(List.of(earlier == ProposalState.MERGED, false), detail.getList("closureDeliveries.merged"));
+        assertEquals(1, pullReads());
+        assertEquals(1, forge.findAll(getRequestedFor(urlPathEqualTo(laterPath))).size());
         assertEquals(0, landings(id));
         assertEquals(0, merges());
+    }
+
+    @Test void legacyCompletionDoesNotInferOutcomesFromDeliveryHistory() throws Exception {
+        String id = clearedHistory();
+        WorkItemEvent stopped = store.load(id);
+        append(id, WorkItemLifecycle.state(stopped, "completed", WorkExternalClosure.EXTERNAL_CLOSURE,
+                WorkExternalClosure.TICKET_CLOSED, null, stopped.progress().reserve(false)));
+        forge.resetRequests();
+        var detail = resource.get(id);
+        assertEquals(902, detail.pullRequest().number());
+        assertTrue(detail.closureDeliveries().isEmpty());
+        assertTrue(forge.getAllServeEvents().isEmpty());
     }
 
     @Test void conflictingHistoricalUrlsCannotConfirmTheDelivery() throws Exception {
