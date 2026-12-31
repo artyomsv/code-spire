@@ -217,7 +217,7 @@ final class RegistryRepository {
     }
 
     private boolean isOwn(URI place) {
-        return base.getHost().equalsIgnoreCase(place.getHost()) && port(base) == port(place);
+        return base.getHost().equalsIgnoreCase(place.getHost());
     }
 
     private static int port(URI place) {

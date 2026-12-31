@@ -25,7 +25,7 @@ final class CleanUp implements AutoCloseable {
             return;
         }
         try {
-            worker.execute(() -> remove(repository, paths));
+            remove(repository, paths);
         } catch (RejectedExecutionException closed) {
             // The caller ended the test itself and does not wait for more.
         }
@@ -42,6 +42,7 @@ final class CleanUp implements AutoCloseable {
                 repository.delete(path, left);
             } catch (RuntimeException refused) {
                 // Whatever it is, the test has its result. Many registries refuse a deletion. The next path can still work.
+                return;
             }
         }
     }
