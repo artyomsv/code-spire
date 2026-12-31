@@ -197,6 +197,10 @@ public class WorkSourceScanner {
         WorkSourceRegistry.Source source = check.source();
         WorkScanBatch.Candidate candidate = check.candidate();
         if (observation.retryAt() != null) return rateLimited(source, observation.retryAt());
+        if (observation.reading().access().sourceRefused()) {
+            clients.drop(source.id());
+            return unavailable(source.id(), "The tracker refused access to the source");
+        }
         if (observation.failure() != null) {
             batch.setAside(source, candidate);
             if (candidate.stopped()) return true;

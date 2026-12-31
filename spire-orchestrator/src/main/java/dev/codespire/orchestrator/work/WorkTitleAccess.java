@@ -68,6 +68,25 @@ class WorkTitleAccess {
         return client instanceof Watched watched && watched.listAsked.get();
     }
 
+    enum Check { NONE, SUPPRESSED, LISTED, REFUSED, LIMITED, INCONCLUSIVE, OPEN_REFUSED }
+
+    /** Only the check triggered by this fetch counts. A previous list on this client proves nothing. */
+    record Access(WorkSource.Fetch.Refusal ticket, Check check, Instant probeRetryAt) {
+        static final Access NONE = new Access(WorkSource.Fetch.Refusal.NONE, Check.NONE, null);
+        static final Access OPEN_REFUSED = new Access(WorkSource.Fetch.Refusal.NONE, Check.OPEN_REFUSED, null);
+
+        boolean sourceRefused() { return check == Check.REFUSED || check == Check.OPEN_REFUSED; }
+    }
+
+    record Fetched(WorkSource.Fetch answer, Access access) {}
+
+    static Fetched fetch(WorkSource client, WorkIssueLocation issue, Runnable countProbe) {
+        if (client instanceof Watched watched) return watched.fetchWithAccess(issue, countProbe);
+        WorkSource.Fetch answer = client.fetch(issue);
+        return new Fetched(answer, answer instanceof WorkSource.Fetch.Unavailable unavailable
+                ? new Access(unavailable.refusal(), Check.NONE, null) : Access.NONE);
+    }
+
     /** One read of the tracker, and when it began by the database's clock; null when that could not be asked. */
     private record Read(WorkSourceRegistry.Source source, Timestamp started) {
         Instant start() {
@@ -84,7 +103,7 @@ class WorkTitleAccess {
         }
     }
 
-    private static boolean accessLost(RuntimeException failure) {
+    static boolean accessLost(RuntimeException failure) {
         return failure instanceof WorkSourceException safe ? safe.accessLost() : AccessLost.causedBy(failure);
     }
 
@@ -168,15 +187,19 @@ class WorkTitleAccess {
         }
 
         @Override public Fetch fetch(WorkIssueLocation issue) {
+            return fetchWithAccess(issue, () -> {}).answer();
+        }
+
+        private Fetched fetchWithAccess(WorkIssueLocation issue, Runnable countProbe) {
             Read read = begin();
             Fetch answer = tracker.fetch(issue);
-            if (answer.accessLost()) {
+            if (answer instanceof Fetch.Unavailable unavailable && unavailable.accessLost()) {
                 mark(refused(read), REFUSE_TICKET, Tickets.of(issue));
-                askTheList();
+                return new Fetched(answer, askTheList(unavailable.refusal(), countProbe));
             }
-            if (!(answer instanceof Fetch.Found found)) return answer;
+            if (!(answer instanceof Fetch.Found found)) return new Fetched(answer, Access.NONE);
             mark(read, SEE_TICKETS, Tickets.of(issue));
-            return new Fetch.Found(found.ticket().startedAt(read.start()));
+            return new Fetched(new Fetch.Found(found.ticket().startedAt(read.start())), Access.NONE);
         }
 
         /** Before the tracker is asked. */
@@ -185,13 +208,17 @@ class WorkTitleAccess {
         }
 
         /** Only whether the source is refused too: a row in the answer does not undo the refusal of the ticket itself. */
-        private void askTheList() {
-            if (!listAsked.compareAndSet(false, true)) return;
+        private Access askTheList(Fetch.Refusal ticket, Runnable countProbe) {
+            if (!listAsked.compareAndSet(false, true)) return new Access(ticket, Check.SUPPRESSED, null);
+            countProbe.run();
             try {
-                ofSource(begin(), () -> tracker.listedIssues(null));
+                var page = ofSource(begin(), () -> tracker.listedIssues(null));
+                return new Access(ticket, page == null ? Check.INCONCLUSIVE : Check.LISTED, null);
             } catch (RuntimeException failure) {
-                // A refusal is recorded by now, and any other failure says nothing. The caller asked for the ticket only.
                 LOG.debugf("The ticket list of work source %s gave no answer after a refused ticket", source.id());
+                Instant retryAt = WorkSourceException.retryAtOf(failure);
+                if (retryAt != null) return new Access(ticket, Check.LIMITED, retryAt);
+                return new Access(ticket, accessLost(failure) ? Check.REFUSED : Check.INCONCLUSIVE, null);
             }
         }
 

@@ -4717,6 +4717,10 @@ on reconnect without polling the tracker.
     sentence, so nothing could tell the two apart: they now say whether access was refused.
   - **A pending batch does not read the list.** With GitHub Issues switched off, the pending ticket answered 410 at each scan and only that title was hidden
     (found in review). A refused ticket now makes the same client ask the list once. A 410 counts for a ticket and for the list only.
+  - **A source refusal used to count against the pending ticket.** Repeated refusals could move tickets to the
+    back of the page and eventually discard them, including recovery work on the first failure. The scan now
+    stops when that list check or a fresh client opening the source is refused. It reports `scan_unavailable`,
+    hides the source titles and resumes the same batch once access returns. Live verification remains open.
   - **A list does not refuse, it leaves out.** A GitLab issue made confidential is only missing from a list that still answers, so its title stayed (found in
     the last review). After each scan pass three tickets that the pass did not return are read again, the one checked longest ago first. With many closed
     GitHub tickets a full turn takes hours; `docs/UNVERIFIED.md` has the numbers.

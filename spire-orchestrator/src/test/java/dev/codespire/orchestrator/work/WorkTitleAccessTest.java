@@ -120,12 +120,14 @@ class WorkTitleAccessTest extends WorkItemTitleFixture {
         StubMapping listRefusal = answer(listing(), aResponse().withStatus(status));
         forge.resetRequests();
 
-        assertFalse(scanner.scan(source));
-
-        assertEquals(Map.of(), shown(other));
-        assertEquals(1, reads(path));
-        assertEquals(1, reads(listing()));
-        assertEquals(1, pendingTickets());
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            assertFalse(scanner.scan(source));
+            assertEquals("scan_unavailable", sources.get(source).orElseThrow().health());
+            assertEquals(Map.of(), shown(other));
+            assertEquals(attempt, reads(path));
+            assertEquals(attempt, reads(listing()));
+            assertEquals(1, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND failures=1", source));
+        }
 
         forge.removeStub(ticketRefusal);
         forge.removeStub(listRefusal);
@@ -171,10 +173,48 @@ class WorkTitleAccessTest extends WorkItemTitleFixture {
         WorkSource client = sources.client(sources.get(source).orElseThrow());
         forge.resetRequests();
 
-        assertTrue(client.fetch(issue).accessLost());
-        assertTrue(client.fetch(issue).accessLost());
+        var first = WorkEvidence.closureOnly(() -> client, issue).reading();
+        assertEquals(WorkSource.Fetch.Refusal.GONE, first.access().ticket());
+        assertEquals(WorkTitleAccess.Check.LISTED, first.access().check());
+        assertEquals(2, first.requests());
+        assertNull(title(), "a row on the probe page cannot undo the refusal");
+
+        var second = WorkEvidence.intake(() -> client, issue, null).reading();
+        assertEquals(WorkTitleAccess.Check.SUPPRESSED, second.access().check());
+        assertEquals(1, second.requests());
 
         assertEquals(1, reads(listing()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {200, 403, 429, 503})
+    void theSecondTicketReadCarriesItsOwnProbe(int status) throws Exception {
+        discoverIdle();
+        String scenario = source.toString();
+        forge.stubFor(get(urlEqualTo(path)).inScenario(scenario).whenScenarioStateIs("Started")
+                .willSetStateTo("refused").willReturn(okJson(ticket().toString())));
+        forge.stubFor(get(urlEqualTo(path)).inScenario(scenario).whenScenarioStateIs("refused")
+                .willReturn(aResponse().withStatus(404)));
+        answer(listing(), status == 200 ? okJson("[]") : status == 429
+                ? aResponse().withStatus(429).withHeader("Retry-After", "1200") : aResponse().withStatus(status));
+        WorkSource client = sources.client(sources.get(source).orElseThrow());
+        forge.resetRequests();
+
+        var failed = assertInstanceOf(WorkEvidence.class, WorkEvidence.intake(() -> client, issue, null));
+        assertEquals("tracker_unavailable", failed.failure());
+        assertEquals(2, reads(path));
+        assertEquals(1, reads(listing()));
+        assertEquals(4, failed.reading().requests());
+        var access = failed.reading().access();
+        assertEquals(WorkSource.Fetch.Refusal.NOT_FOUND, access.ticket());
+        assertEquals(switch (status) {
+            case 200 -> WorkTitleAccess.Check.LISTED;
+            case 403 -> WorkTitleAccess.Check.REFUSED;
+            case 429 -> WorkTitleAccess.Check.LIMITED;
+            default -> WorkTitleAccess.Check.INCONCLUSIVE;
+        }, access.check());
+        assertEquals(status == 429, access.probeRetryAt() != null);
+        assertNull(title());
     }
 
     /** GitHub answers 410 for more than issues. Only a ticket or the list says something about tickets. */

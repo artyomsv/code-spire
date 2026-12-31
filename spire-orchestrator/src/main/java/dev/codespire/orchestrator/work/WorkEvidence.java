@@ -46,7 +46,11 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
      * @param retryAt when the tracker answers again; null when no rate limit refused a read
      * @param requests how many requests the observation sent, answered or not
      */
-    record Reading(Instant retryAt, Audit audit, int requests) {
+    record Reading(Instant retryAt, Audit audit, int requests, WorkTitleAccess.Access access) {
+        Reading(Instant retryAt, Audit audit, int requests) {
+            this(retryAt, audit, requests, WorkTitleAccess.Access.NONE);
+        }
+
         static final Reading NONE = new Reading(null, Audit.ANSWERED, 0);
 
         boolean auditFailed() { return audit == Audit.FAILED; }
@@ -109,7 +113,15 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
 
     private static WorkObservation collect(Supplier<WorkSource> factory, Query query) {
         Request request = new Request(query.issue(), query.hint(), new AtomicInteger());
-        FutureTask<WorkObservation> task = new FutureTask<>(() -> read(factory.get(), request, query.mode()));
+        FutureTask<WorkObservation> task = new FutureTask<>(() -> {
+            WorkSource source;
+            try { source = factory.get(); }
+            catch (RuntimeException failure) {
+                if (!WorkTitleAccess.accessLost(failure)) throw failure;
+                return request.unavailable(WorkSourceException.retryAtOf(failure), WorkTitleAccess.Access.OPEN_REFUSED);
+            }
+            return read(source, request, query.mode());
+        });
         Thread.ofVirtual().start(task);
         try { return task.get(20, TimeUnit.SECONDS); }
         catch (Exception failure) {
@@ -125,12 +137,9 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
 
     /** What is asked, and how many requests that sent so far. A read that is cut off still knows what it cost. */
     private record Request(WorkIssueLocation issue, LabelEvent hint, AtomicInteger sent) {
-        WorkSource.Fetch fetch(WorkSource source, WorkIssueLocation location) {
-            boolean listAsked = WorkTitleAccess.hasAskedTheList(source);
+        WorkTitleAccess.Fetched fetch(WorkSource source, WorkIssueLocation location) {
             sent.incrementAndGet();
-            WorkSource.Fetch read = source.fetch(location);
-            if (!listAsked && WorkTitleAccess.hasAskedTheList(source)) sent.incrementAndGet();
-            return read;
+            return WorkTitleAccess.fetch(source, location, sent::incrementAndGet);
         }
 
         WorkPage<LabelEvent> labelEvents(WorkSource source, WorkIssueLocation location, String cursor) {
@@ -142,7 +151,12 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
 
         /** An observation that did not answer: named for the rate limit when the tracker said when to come back. */
         WorkEvidence unavailable(Instant retryAt) {
-            return failed(issue, retryAt == null ? "tracker_unavailable" : WorkRateWait.REASON, reading(retryAt, Audit.ANSWERED));
+            return unavailable(retryAt, WorkTitleAccess.Access.NONE);
+        }
+
+        WorkEvidence unavailable(Instant retryAt, WorkTitleAccess.Access access) {
+            return failed(issue, retryAt == null ? "tracker_unavailable" : WorkRateWait.REASON,
+                    new Reading(retryAt, Audit.ANSWERED, sent.get(), access));
         }
     }
 
@@ -150,8 +164,9 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
     private record Audited(List<LabelEvent> events, Audit end, Instant retryAt) {}
 
     private static WorkObservation read(WorkSource source, Request request, Mode mode) {
-        WorkSource.Fetch first = request.fetch(source, request.issue());
-        if (!(first instanceof WorkSource.Fetch.Found before)) return request.unavailable(retryAt(first));
+        var first = request.fetch(source, request.issue());
+        if (!(first.answer() instanceof WorkSource.Fetch.Found before))
+            return request.unavailable(retryAt(first.answer()), first.access());
         WorkIssueLocation location = before.ticket().location();
         if (!request.issue().ref().equals(location.ref()))
             return failed(request.issue(), "issue_identity_changed", request.reading(null, Audit.ANSWERED));
@@ -164,8 +179,9 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
         Audited audited = audit(source, request, location);
         // A limit is not an audit that cannot be had: labels must not lose their applier for it.
         if (audited.retryAt() != null) return request.unavailable(audited.retryAt());
-        WorkSource.Fetch second = request.fetch(source, location);
-        if (!(second instanceof WorkSource.Fetch.Found after)) return request.unavailable(retryAt(second));
+        var second = request.fetch(source, location);
+        if (!(second.answer() instanceof WorkSource.Fetch.Found after))
+            return request.unavailable(retryAt(second.answer()), second.access());
         Reading reading = request.reading(null, audited.end());
         if (!location.ref().equals(after.ticket().location().ref())
                 || !before.ticket().currentLabels().equals(after.ticket().currentLabels()))
