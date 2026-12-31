@@ -1,0 +1,11 @@
+// External init script. Resolve the service's own variants, constraints and project jars.
+gradle.projectsEvaluated {
+    def service = gradle.rootProject.project(':spire-orchestrator')
+    def runtime = service.sourceSets.main.runtimeClasspath
+    service.tasks.register('exportRestartRuntime') {
+        dependsOn runtime
+        doLast {
+            new File(System.getenv('RESTART_CLASSPATH')).text = runtime.asPath
+        }
+    }
+}
