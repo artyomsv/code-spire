@@ -1,5 +1,6 @@
 package dev.codespire.imagestore;
 
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -51,6 +52,16 @@ record Challenge(String scheme, Map<String, String> parameters) {
 
     boolean is(String other) {
         return scheme.equalsIgnoreCase(other);
+    }
+
+    /** Whether a token can be asked for there at all: an HTTPS address with a host. The address is checked at the call. */
+    boolean hasUsableRealm() {
+        try {
+            URI realm = URI.create(parameters.getOrDefault("realm", ""));
+            return "https".equalsIgnoreCase(realm.getScheme()) && realm.getHost() != null;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     /** The registry knows who is asking, and that one may not do this. */

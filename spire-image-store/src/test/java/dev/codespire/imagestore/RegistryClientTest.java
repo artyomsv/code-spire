@@ -1,6 +1,8 @@
 package dev.codespire.imagestore;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.InetAddress;
 import java.net.URI;
@@ -61,6 +63,28 @@ class RegistryClientTest extends StandInRegistries {
         elsewhere.stubFor(get(tokenPath()).willReturn(token("own")));
 
         assertTrue(own().hasBlob(DIGEST));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Bearer", "Bearer realm=\"\"", "Bearer realm=\"http://elsewhere.test/token\"",
+            "Bearer realm=\"not an address\""})
+    void aLoginIsUsedWhenTheTokenHasNoUsableRealm(String bearer) {
+        String basic = "Basic " + Base64.getEncoder()
+                .encodeToString((USER + ":" + SECRET).getBytes(StandardCharsets.UTF_8));
+        registry.stubFor(any(anyUrl()).atPriority(HIGH + 1)
+                .willReturn(refusal(401).withHeader("WWW-Authenticate", "Basic realm=\"x\", " + bearer)));
+        registry.stubFor(any(anyUrl()).atPriority(HIGH).withHeader("Authorization", equalTo(basic))
+                .willReturn(aResponse().withStatus(200)));
+
+        assertTrue(own().hasBlob(DIGEST));
+    }
+
+    @Test
+    void aTokenWithoutARealmAloneIsAForbiddenAddress() {
+        registry.stubFor(any(anyUrl()).atPriority(HIGH)
+                .willReturn(refusal(401).withHeader("WWW-Authenticate", "Bearer")));
+
+        assertEquals(ImageStoreFault.FORBIDDEN_ADDRESS, fault(() -> own().hasBlob(DIGEST)));
     }
 
     @Test

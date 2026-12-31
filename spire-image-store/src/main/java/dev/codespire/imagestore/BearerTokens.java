@@ -50,7 +50,7 @@ final class BearerTokens {
 
     /**
      * Answers a refusal of the registry. Without a login the token is that of a stranger. A token goes before the login
-     * itself, wherever the registry names it.
+     * itself, wherever the registry names it, unless no token can be had at its realm.
      */
     void renew(List<String> fields) {
         List<Challenge> challenges = Challenge.parse(fields);
@@ -58,14 +58,15 @@ final class BearerTokens {
         if (authorization != null && challenges.stream().anyMatch(Challenge::isTooLittle)) {
             throw refused(fields);
         }
-        Optional<Challenge> bearer = challenges.stream().filter(challenge -> challenge.is("Bearer")).findFirst();
-        if (bearer.isPresent()) {
-            authorization = "Bearer " + token(bearer.get().parameters());
-        } else if (loginOrNull != null && challenges.stream().anyMatch(challenge -> challenge.is("Basic"))) {
+        List<Challenge> bearers = challenges.stream().filter(challenge -> challenge.is("Bearer")).toList();
+        Optional<Challenge> usable = bearers.stream().filter(Challenge::hasUsableRealm).findFirst();
+        if (usable.isEmpty() && loginOrNull != null && challenges.stream().anyMatch(challenge -> challenge.is("Basic"))) {
             authorization = basic();
-        } else {
-            throw refused();
+            return;
         }
+        // An unusable realm that stands alone is asked too: its refusal names what is wrong with it.
+        Challenge question = usable.or(() -> bearers.stream().findFirst()).orElseThrow(this::refused);
+        authorization = "Bearer " + token(question.parameters());
     }
 
     /** What it means that the registry refuses what it just asked for. */
