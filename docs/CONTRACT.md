@@ -790,6 +790,18 @@ request; after Continue the factory starts the round itself when the review is r
 | `LAND_RETRY_REQUESTED` | `land / waiting_approval`, a fresh gate on `execution.head()` | Retry land on a handed item |
 | `LAND_STOPPED` | `stopped / land_stopped_by_operator` | Stop on a handed item, on one at `land / capability_unavailable` or `land / not_eligible`, or on `land / active` while its land row has sent no merge (`pending`, `checking`, `waiting_checks`); that row is refused in the same transaction |
 
+An open row from `GET /api/approvals?history=false&item=…` includes
+`freshness {gateId, version, changes, incomplete}`. Only use it for that ID and version.
+The ordered list reports all known policy, authority and applied-label conflict reasons.
+An incomplete comparison can still report changes. This advisory read checks the ticket
+without writing workflow history. Global and historical lists skip the preview.
+
+An administrator can request replacement with `POST /api/approvals/{id}/refresh-land`
+and `{expectedVersion, idempotencyKey, note}`. The note is optional. This request cannot
+grant approval. The server checks the binding and conflict again under lock. A current
+decision returns HTTP 409 with `land_refresh_unavailable` and stays open. A confirmed
+freshness conflict follows the same replacement or hand-off and 409 contract as approval.
+
 An authorized approval can return HTTP 409 with `policy_changed_requires_new_decision`,
 `authority_changed_requires_new_decision` or `labels_changed_requires_new_decision`. The comparison
 uses the original `GATE_OPENED` or `LAND_RETRY_REQUESTED` event even after a scan. When explicit land

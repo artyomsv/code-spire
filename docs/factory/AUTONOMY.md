@@ -300,6 +300,11 @@ has no further effect.
 This exception applies only to Reject. Approve, Retry build, Revise and Accept unverified
 keep their existing checks. Protected-path refusals have their own actions, described below.
 
+The item and dialog check the decision against its opening event before you answer.
+A warning can list several changes even if the ticket cannot be read. **Check decision again**
+repeats the read. **Request new land decision** asks the factory to replace a stale land
+decision or hand land back to you. It cannot approve, even if the warning has cleared.
+
 A stale decision to continue returns HTTP 409 and records why the gate was superseded. A new generation or
 phase takes precedence over changes that follow from moving the work. A policy revision change,
 a change of authority, changed labels and changed artifacts each have a distinct reason. Changing

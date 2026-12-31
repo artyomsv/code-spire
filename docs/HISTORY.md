@@ -6345,3 +6345,11 @@ When the current selection rules out an explicit decision, the same checks now
 lead to a land hand-off. History keeps the original conflict on the superseded
 gate and records the current selection on the hand-off. Retry checks the open
 pull request and permission again. Stop leaves the pull request alone.
+
+## Decision warnings before an answer (2026-12-31)
+
+The item and dialog now read the same gate-bound comparison. An unavailable
+tracker leaves confirmed policy and account changes visible. A policy save
+notifies open views through the work-item feed. A land refresh checks for a
+conflict under lock so that reverting a label cannot turn the request into
+approval. A replacement requires another review and a separate submission.

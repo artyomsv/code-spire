@@ -12,3 +12,6 @@ headline: Saving an unchanged repository policy keeps open decisions valid
 - If the current rules prevent a new land decision, the work item explains
   why land must wait. Restore permission and choose Retry land on the same
   reviewed commit, or choose Stop land to leave the pull request open.
+- The work item and decision dialog warn when the rules, source account,
+  approval permissions or applied labels have changed. Request a new land
+  decision without approving or merging, then review the result separately.

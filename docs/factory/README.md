@@ -77,6 +77,23 @@ any pin advances the revision once per save. This can invalidate an open approva
 request. If the policy changed while you were editing, reload it and review the
 current pins before saving again.
 
+The work item and the decision dialog compare the current rules, account,
+permissions and applied labels (including who applied them) with the decision
+as it opened. A scan does not reset that comparison. If a check is unavailable,
+you may still see confirmed changes. Choose **Check decision again** to repeat
+the read. Reading the warning never changes the work. The factory checks every
+answer again, even when the screen showed no warning.
+
+For a changed land decision, choose **Request new land decision**. This cannot
+approve or merge, even if the change has since been undone. If you see **Review
+the new land decision**, open it and review it separately. Your old note and
+answer do not carry over. If the factory hands land back to you, open the item
+to see the restriction and the available actions.
+
+For a stale plan or review decision, approval while the change persists stops the
+item. A held verification result may instead get a new decision. A refused push
+has its own actions and can reopen for a separate answer.
+
 If approval reports a change to policy, the source account, allowed people or
 applied labels, refresh the work item. When land still requires approval and the
 same reviewed commit is on the open pull request, look for a new land decision.

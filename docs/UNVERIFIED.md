@@ -4547,3 +4547,12 @@ Expect one decision requiring a separate answer. Repeat with Stop and confirm
 the pull request stays open. Check that automatic policy allows this explicit
 retry only after Continue. Simulate an unreadable ticket during approval and
 confirm the original decision remains open.
+
+On a test repository, watch the same decision in the item and list dialog in
+two sessions. Check that a policy edit reaches both without polling. Repeat
+with account and label actor changes, including after a scan. During a tracker
+outage, check that the warning distinguishes known changes from unreadable
+evidence. Verify that repeated reads leave history and forge actions untouched.
+Undo a label change before requesting a new land decision and confirm no merge
+or approval. Race a live update with a conflict and check for a separate review
+with an empty note, or a hand-off with Retry land and Stop land.
