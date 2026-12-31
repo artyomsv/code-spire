@@ -6367,7 +6367,7 @@ under “The order of database migrations” in `UNVERIFIED.md`.
 
 ### Review prompt safety refusals (2026-12-30)
 
-The run contract and V214 give a refusal by the vendor's safety filter its own cause,
+The run contract and V215 give a refusal by the vendor's safety filter its own cause,
 `PROMPT_SAFETY_REFUSED`. A run can now explain the refusal while retaining the retry and
 spend rules of `AGENT_FAILED`.
 
@@ -6380,7 +6380,7 @@ The review page now explains how to retry a rejected prompt with `/review` or **
 The review stores the explanation with its error so it survives an unavailable run link.
 Only the current round's restart record can announce a pending restart.
 
-V215 records one automatic restart per review and commit for a safety refusal. Review and
+V216 records one automatic restart per review and commit for a safety refusal. Review and
 reconciliation share the allowance. The usual restart settings apply and manual attempts
 remain available after the allowance is spent. Historical failures stay unchanged.
 

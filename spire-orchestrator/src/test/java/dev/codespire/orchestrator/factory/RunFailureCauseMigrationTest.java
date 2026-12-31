@@ -27,7 +27,7 @@ class RunFailureCauseMigrationTest {
     void upgradingKeepsExistingFailuresAndOpenRunsAndStillRejectsUnknownCauses() throws SQLException {
         String schema = "test_run_cause_" + UUID.randomUUID().toString().replace("-", "");
         var migrations = Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema);
-        migrations.target("213").load().migrate();
+        migrations.target("214").load().migrate();
         try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
             String previous = connection.getSchema();
             try {

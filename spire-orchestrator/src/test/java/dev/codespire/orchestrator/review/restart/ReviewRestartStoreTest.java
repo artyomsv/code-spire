@@ -33,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The restart row's SQL against the real schema (V139), and the two reads that show it: the review page and the bell.
- * V215 adds the per-head safety allowance, claimed in the same transaction as the restart.
+ * V216 adds the per-head safety allowance, claimed in the same transaction as the restart.
  */
 @QuarkusTest
 class ReviewRestartStoreTest {

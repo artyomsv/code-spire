@@ -391,7 +391,7 @@ only when the current review's `restart.state` is `scheduled`.
 The saga uses the cause alone to offer a restart before recording terminal failure at
 `harness-review`. There is no quick retry. With failed-review restarts enabled and room in
 the configured maximum and time window, scheduling consumes one allowance shared by
-`REVIEW` and `RECONCILE` for that review ID and commit (V215). Cancellation and manual
+`REVIEW` and `RECONCILE` for that review ID and commit (V216). Cancellation and manual
 Re-run preserve that record. The first eligible sweep at or after the due time requests
 `RestartReview{commit,round}` for the failed round. Acceptance advances the round with
 trigger `auto-restart`. Each paid call uses its sending round's call slot. A redelivered

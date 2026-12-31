@@ -499,13 +499,13 @@ nullable): a rate-limited run's claim on its seat rest, written in the same tran
 A replayed `CREDENTIAL_RATE_LIMITED` finds it and rests nothing; a failed rest write rolls it back, so a redelivery
 rests the seat once.
 
-## Review prompt safety refusals (orchestrator V214, V215)
+## Review prompt safety refusals (orchestrator V215, V216)
 
-V214 adds `PROMPT_SAFETY_REFUSED` to the V126 `factory_run_failure_cause_closed` check.
+V215 adds `PROMPT_SAFETY_REFUSED` to the V126 `factory_run_failure_cause_closed` check.
 `factory_run.failure_cause` still accepts every earlier cause and null. Existing rows keep their
 original cause. The run detail endpoint derives the title from the stored name when it reads the row.
 
-V215 adds `review_safety_restart`. Its primary key is (`review_id`, `head_commit`) and `round` identifies
+V216 adds `review_safety_restart`. Its primary key is (`review_id`, `head_commit`) and `round` identifies
 the failed round that first scheduled a safety restart. The table starts empty. The scheduler inserts
 the key and writes the pending `review_restart` row in one transaction. If an equal or newer round
 blocks the write, the transaction rolls back. Cancelling, replacing or deleting the ordinary series
