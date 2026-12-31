@@ -6324,7 +6324,19 @@ failure and see when to re-admit or stop. V213 sends change notices for dispatch
 attempt state so an open page follows the same snapshot without polling. Older results
 keep their recorded outcome even when the cause was never stored.
 
-<<<<<<< HEAD
+A run worker now drops the publication credentials from its log filter when it releases
+a retired build (artyomsv/code-spire#677). Retirement, publication and the retention
+sweep share the same cleanup for the build credentials, store link and data key, and
+publication credentials. Handing back a permit still drops only its publication credentials.
+On each heartbeat, even with no leases, the worker checks its locally registered run IDs
+in one database read. It drops the log filter entries for committed releases only. A
+failed read leaves every entry in place for the next tick and does not affect liveness.
+Tests cover the release marker, retries and heartbeat writes. `TwoWorkersSecretsTest`
+covers an idle worker dropping all three entries on the first heartbeat that sees
+another worker's committed release while a second held build stays protected.
+Dropping references does not guarantee immediate erasure from JVM memory. This
+cleanup has not been verified live.
+
 ## One automatic rerun round per pull request head (2026-12-30)
 
 V215 keeps an item's automatic rerun limit across review attempts, including Recheck. V200 rows survive the upgrade.
@@ -6372,20 +6384,6 @@ The page now identifies checks awaiting human input even when no repair started.
 keeps its outstanding checks on the reviewed commit and shows when a push awaits fresh CI and review.
 The page matches live waits to the item's event sequence. Withheld names and older records keep
 numbered identifiers. Check reports and raw diagnostics stay private.
-=======
-A run worker now drops the publication credentials from its log filter when it releases
-a retired build (artyomsv/code-spire#677). Retirement, publication and the retention
-sweep share the same cleanup for the build credentials, store link and data key, and
-publication credentials. Handing back a permit still drops only its publication credentials.
-On each heartbeat, even with no leases, the worker checks its locally registered run IDs
-in one database read. It drops the log filter entries for committed releases only. A
-failed read leaves every entry in place for the next tick and does not affect liveness.
-Tests cover the release marker, retries and heartbeat writes. `TwoWorkersSecretsTest`
-covers an idle worker dropping all three entries on the first heartbeat that sees
-another worker's committed release while a second held build stays protected.
-Dropping references does not guarantee immediate erasure from JVM memory. This
-cleanup has not been verified live.
->>>>>>> spire-base-ecabda6c86cc1d3b733e2e72ab2931683d65d629
 
 ## Automatic review repairs migration collisions reported by commit status (2026-12-30)
 
