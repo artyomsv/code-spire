@@ -23,6 +23,7 @@ interface Props {
 
 /** Keyed by item and revision so a new snapshot always requires a new confirmation. */
 export default function StopWorkItem({ item, disabled, started, changed }: Props) {
+  const label = item.land?.handedOver ? 'Stop land' : 'Stop work item';
   const input = useId(), hint = useId();
   const [note, setNote] = useState('');
   const [confirmation, setConfirmation] = useState<StopRequest | null>(null);
@@ -35,16 +36,16 @@ export default function StopWorkItem({ item, disabled, started, changed }: Props
   });
 
   return <>
-    <details className="stop-fold"><summary>Stop this work item</summary>
+    <details className="stop-fold"><summary>{item.land?.handedOver ? 'Stop land and leave the pull request open' : 'Stop this work item'}</summary>
     <SettingField label="Stop note" inputId={input} scope="work item" hint="Required. The reason for stopping is recorded with your identity in Full history.">
       <textarea id={input} required disabled={disabled || !!confirmation} value={note}
         aria-describedby={!note.trim() ? hint : undefined} onChange={event => setNote(event.target.value)} />
     </SettingField>
-    {!note.trim() && <p id={hint} className="prov-sub">Write a stop note to unlock Stop work item.</p>}
+    {!note.trim() && <p id={hint} className="prov-sub">Write a stop note to unlock {label}.</p>}
     <div className="prov-actions">
       <button className="btn-ghost danger sm" type="button" disabled={disabled || !!confirmation || !note.trim()}
         aria-describedby={!note.trim() ? hint : undefined} onClick={() => setConfirmation({ item, note: note.trim() })}>
-        Stop work item
+        {label}
       </button>
     </div></details>
     {confirmation && <ConfirmDialog title="Stop this work item?" confirmLabel="Confirm stop" busyLabel="Stopping…" danger

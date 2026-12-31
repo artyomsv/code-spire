@@ -4647,3 +4647,71 @@ On each forge, use a test item with 100 closed, unmerged pull requests. Verify t
 tickets advance. Pause the retry after its first bulk request and reopen an early pull
 request. Check that the next attempt reads it again and leaves the item unchanged.
 Close it without merging and confirm that a fresh check of both batches completes the item.
+
+## Repository policy saves with an open decision (2026-12-30)
+
+On a test repository, open a plan decision and record its ID and the policy revision.
+Save the same ceiling and mappings in a different order. After a tracker scan,
+refresh the item and confirm the revision and decision ID are unchanged. Approve
+the original decision and check that the plan starts once. In two browser sessions,
+add an unused mapping in one and confirm the other must reload before saving,
+even if it submits the same pins.
+
+## Replace a stale land decision (2026-12-30)
+
+On a test repository, open a land decision for a green reviewed pull request.
+Add an unused policy mapping, let a scan finish and approve the original decision.
+Check for HTTP 409, one supersession and one new waiting decision on the same head.
+Confirm the build, reservation and review survived with no thread writes or merge.
+Replay the old answer, a pull request approval and a bare ticket approval. Check that
+the new decision still waits. Approve it separately on the dashboard and verify
+the listed threads and exactly one merge. Repeat after Retry land with an allowed
+actor change and a different label applier. Try a moved head and an unavailable
+forge and confirm neither opens a replacement.
+Retarget the pull request before replacement, recovery and merge. Confirm each
+refuses the different base branch. After approving a replacement, retarget the
+pull request and fail a check. Confirm land hands back control without spending
+a repair attempt. Check that late draft usage survives recovery
+and that exhausting the spending limit leads to a hand-off.
+Edit a specification before refresh and verify the error names it while the gate
+stays open. Check the warning after a refusal revision change and confirm that
+Stop remains final. Check that a stopped repair points to its land hand-off.
+
+Repeat with land off and with the last eligible label removed. Confirm the
+original 409 reason, supersession and a policy hand-off with neither an open
+gate nor a merge. Check the explanation and both administrator actions. Retry
+while restricted, then after restoring permission with a moved head. Neither
+should open a gate. Restore the reviewed head and retry twice at one revision.
+Expect one decision requiring a separate answer. Repeat with Stop and confirm
+the pull request stays open. Check that automatic policy allows this explicit
+retry only after Continue. Simulate an unreadable ticket during approval and
+confirm the original decision remains open.
+
+On a test repository, watch the same decision in the item and list dialog in
+two sessions. Check that a policy edit reaches both without polling. Repeat
+with account and label actor changes, including after a scan. During a tracker
+outage, check that the warning distinguishes known changes from unreadable
+evidence. Verify that repeated reads leave history and forge actions untouched.
+Undo a label change before requesting a new land decision and confirm no merge
+or approval. Race a live update with a conflict and check for a separate review
+with an empty note, or a hand-off with Retry land and Stop land.
+
+On an upgraded test installation, use a pre-upgrade land stop with a superseded
+decision. Confirm that only an administrator can request recovery. Race two
+sessions at the same revision and verify one outcome, the operator and note,
+the original head and unchanged build count. Confirm no merge before a separate
+answer. Repeat with restricted policy and verify Retry land and Stop land.
+Check a moved or closed pull request and an outstanding merge for refusal.
+Recovery of any affected production item remains an operator decision.
+
+## Stale plan and review decisions (2026-12-31)
+
+On a test repository, open each kind of plan decision in the [gate assessment](factory/AUTONOMY.md#why-plan-and-review-decisions-still-stop).
+Include a protected reference under automatic policy and a reused plan after
+Back to plan. Repeat at review after delivery and after Continue. Add an unused
+mapping, scan, and check the item and dialog for a warning without land recovery
+actions. With all other evidence unchanged, approve and verify HTTP 409, one
+supersession, a released reservation and no new gate, build, review round or
+merge. During a land repair, check for the existing land_fix_stopped hand-off
+after the review stop. Compare with a held verify result and an eligible land
+decision, each of which should open a separate decision under the new rules.

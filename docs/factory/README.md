@@ -66,10 +66,65 @@ To use the API instead, follow these steps.
    before retrying. If the tracker or forge cannot confirm the required state, wait
    until it can. The completed generation stays in place.
 
+## Save a repository policy with decisions open
+
+Saving the same ceiling and label mappings keeps the policy revision. You can still
+answer an open decision if its other checks pass. Mapping order does not matter.
+Check both the profile ID and the pinned version for the ceiling and every label.
+
+Adding or removing a mapping, even for a label absent from the ticket, or changing
+any pin advances the revision once per save. This can invalidate an open approval
+request. If the policy changed while you were editing, reload it and review the
+current pins before saving again.
+
+The work item and the decision dialog compare the current rules, account,
+permissions and applied labels (including who applied them) with the decision
+as it opened. A scan does not reset that comparison. If a check is unavailable,
+you may still see confirmed changes. Choose **Check decision again** to repeat
+the read. Reading the warning never changes the work. The factory checks every
+answer again, even when the screen showed no warning.
+
+For a changed land decision, choose **Request new land decision**. This cannot
+approve or merge, even if the change has since been undone. If you see **Review
+the new land decision**, open it and review it separately. Your old note and
+answer do not carry over. If the factory hands land back to you, open the item
+to see the restriction and the available actions.
+
+For a stale plan or review decision, approval while the change persists stops the
+item. A held verification result may instead get a new decision. A refused push
+has its own actions and can reopen for a separate answer.
+
+If approval reports a change to policy, the source account, allowed people or
+applied labels, refresh the work item. When land still requires approval and the
+same reviewed commit is on the open pull request, look for a new land decision.
+Review the current rules, commit and listed threads before answering it separately.
+Use the dashboard or copy the new full ticket command. The earlier answer never
+merges the pull request. You do not need to readmit or rebuild for this replacement.
+
+If the item waits at land without a decision, check the displayed policy and labels.
+Restore a qualifying label and mapping or enable land approval as needed. Enter a
+**Land note** and choose **Retry land**. The factory checks the current rules and
+the open pull request again. Only the same reviewed commit can get a new decision.
+To end the wait without merging, enter a **Stop note** and confirm **Stop land**.
+
+## Recover an earlier land stop
+
+Older versions could stop land when policy, approval authority or applied labels
+changed before an answer. An administrator can open the stopped item and check
+**Full history** for the superseded decision. When the history confirms the
+original decision and the same work, enter a **Land note** and choose **Recover land**.
+Re-admission would start a new generation.
+
+Recovery checks the current rules, review and open pull request on the original
+commit. It never rebuilds, approves or merges. Review and answer the new decision
+separately, or follow the restriction shown with **Retry land** and **Stop land**.
+If another operator acted first, check the refreshed item before doing anything
+else. Rejected, expired and unrelated stops have no recovery action.
+
 ## Stop a stranded work item
 
 As an administrator, open **Work items** and select the item. Enter why work should end
-in **Stop note**, then choose **Stop work item**. Check the ticket, revision and note.
+in **Stop note**, then choose **Stop work item** (or **Stop land** at a land hand-off). Check the ticket, revision and note.
 Choose **Confirm stop** to end work or **Cancel** to leave it unchanged. If a live update
 changes the revision, review the new state and enter the note again. **Full history**
 shows the reason, operator and note for each Stop.

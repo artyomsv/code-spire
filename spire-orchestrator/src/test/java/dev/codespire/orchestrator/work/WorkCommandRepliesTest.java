@@ -102,7 +102,7 @@ class WorkCommandRepliesTest {
     @Test
     void aShortLandApprovalGetsTheCompleteCommand() {
         String text = reply("approve", "land_command_must_name", gate("OPEN", "land"));
-        assertTrue(text.contains("must be the complete command"), text);
+        assertTrue(text.contains("complete command to identify the current land decision and commit"), text);
         assertTrue(text.contains("/approve" + VALUES), text);
     }
 

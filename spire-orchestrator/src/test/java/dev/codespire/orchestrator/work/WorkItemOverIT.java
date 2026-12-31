@@ -264,7 +264,7 @@ class WorkItemOverIT extends WorkPreparedFixture {
     void aStopAtALimitEndsItsBuildsAfterTheApprovalLifetime() throws Exception {
         String id = stoppedAtTheRunLimit(140);
         Instant stoppedAt = store.history(id).getLast().occurredAt();
-        saveCeiling("autonomous");
+        addUnusedMapping();
         observedAgain(id);
         assertEquals("POLICY_OBSERVED", store.load(id).milestone());
         assertEquals(stoppedAt.plusSeconds(3600), WorkLimitStopExpiry.keptUntil(store.history(id)));

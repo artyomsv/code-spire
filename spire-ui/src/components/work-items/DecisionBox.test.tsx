@@ -214,3 +214,18 @@ it('approves a merge with any step open', async () => {
   await approvable();
   expect(box().getByRole('region', { name: 'What land will do' })).toBeInTheDocument();
 });
+
+it('explains that a stale plan approval stops work even after a scan', async () => {
+  const row = openGate();
+  vi.mocked(approvalsApi.approvals).mockResolvedValue([{ ...row, freshness: {
+    gateId: row.gate.id, version: row.gate.version, incomplete: false,
+    changes: ['policy_changed_requires_new_decision', 'authority_changed_requires_new_decision'],
+  } }]);
+  vi.mocked(api.getWorkItem).mockResolvedValue({ ...waitingItem(), revision: 3 });
+  showDetail();
+  await approvable();
+  expect(box().getByText(/factory policy changed/)).toBeInTheDocument();
+  expect(box().getByText(/source account or approval permissions changed/)).toBeInTheDocument();
+  expect(box().getByText(/approving closes this decision and stops the item/)).toBeInTheDocument();
+  expect(box().queryByRole('button', { name: 'Request new land decision' })).toBeNull();
+});

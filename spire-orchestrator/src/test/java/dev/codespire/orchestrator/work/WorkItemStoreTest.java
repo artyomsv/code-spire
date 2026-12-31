@@ -74,8 +74,7 @@ class WorkItemStoreTest extends WorkFixture {
     @Test void aPolicyEditAfterEvidenceRefusesTheCommit() throws Exception {
         WorkSourceRegistry.Source selected=sources.get(source).orElseThrow();
         WorkEvidence evidence=WorkEvidence.collect(()->sources.client(selected),issue,null);
-        WorkPolicyRegistry.Pin pin=new WorkPolicyRegistry.Pin(profile,1);
-        policies.save(repository,new WorkPolicyRegistry.Input(1,pin,java.util.Map.of(LABEL,pin)));
+        addUnusedMapping();
         assertNull(store.reconcile(selected,1,evidence,"TEST-stale-policy"));
         assertEquals(0,store.history(itemId).size());assertEquals("policy_changed_during_read",sources.get(source).orElseThrow().health());
     }

@@ -18,7 +18,11 @@ public class WorkPolicyRegistry {
     public record Policy(long revision, WorkPolicy.Profile ceiling, Map<String, WorkPolicy.Profile> mappings) {
         public Policy { mappings = Map.copyOf(mappings); }
     }
-    public record Pin(UUID id, long version) {}
+    public record Pin(UUID id, long version) {
+        static Pin of(WorkPolicy.Profile profile) {
+            return new Pin(profile.id(), profile.version());
+        }
+    }
     public record Input(long revision, Pin ceiling, Map<String, Pin> mappings) {}
 
     public Policy get(UUID repository) {
@@ -105,32 +109,46 @@ public class WorkPolicyRegistry {
                 ps.setObject(1, repository);
                 try (ResultSet rs = ps.executeQuery()) { if (!rs.next()) throw new IllegalArgumentException("Repository not registered"); }
             }
-            if (get(c, repository, true).revision() != input.revision()) throw new IllegalArgumentException("Policy changed; reload it");
+            Policy current = get(c, repository, true);
+            if (current.revision() != input.revision()) throw new IllegalArgumentException("Policy changed; reload it");
             profile(c, input.ceiling());
             for (Map.Entry<String, Pin> mapping : input.mappings().entrySet()) {
                 if (mapping.getKey() == null || mapping.getKey().isBlank()) throw new IllegalArgumentException("Label cannot be blank");
                 profile(c, mapping.getValue());
             }
-            try (PreparedStatement ps = c.prepareStatement("""
-                    INSERT INTO work_repository_policy(repository_id,ceiling_id,ceiling_version) VALUES (?,?,?)
-                    ON CONFLICT (repository_id) DO UPDATE SET ceiling_id=excluded.ceiling_id,ceiling_version=excluded.ceiling_version,
-                    revision=work_repository_policy.revision+1
-                    """)) {
-                ps.setObject(1, repository); ps.setObject(2, input.ceiling().id()); ps.setLong(3, input.ceiling().version()); ps.executeUpdate();
-            }
-            try (PreparedStatement ps = c.prepareStatement("DELETE FROM work_label_mapping WHERE repository_id=?")) {
-                ps.setObject(1, repository); ps.executeUpdate();
-            }
-            try (PreparedStatement ps = c.prepareStatement("INSERT INTO work_label_mapping(repository_id,label,profile_id,profile_version) VALUES (?,?,?,?)")) {
-                for (Map.Entry<String, Pin> mapping : input.mappings().entrySet()) {
-                    ps.setObject(1, repository); ps.setString(2, mapping.getKey()); ps.setObject(3, mapping.getValue().id());
-                    ps.setLong(4, mapping.getValue().version()); ps.addBatch();
-                }
-                ps.executeBatch();
-            }
+            if (hasSamePins(current, input)) return current;
+            writePolicy(c, repository, input);
             return get(c, repository, false);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
+
+    private static boolean hasSamePins(Policy current, Input input) {
+        if (current.ceiling() == null || !Pin.of(current.ceiling()).equals(input.ceiling())) return false;
+        Map<String, Pin> pins = new HashMap<>();
+        current.mappings().forEach((label, profile) -> pins.put(label, Pin.of(profile)));
+        return pins.equals(input.mappings());
+    }
+
+    private static void writePolicy(Connection c, UUID repository, Input input) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
+                INSERT INTO work_repository_policy(repository_id,ceiling_id,ceiling_version) VALUES (?,?,?)
+                ON CONFLICT (repository_id) DO UPDATE SET ceiling_id=excluded.ceiling_id,ceiling_version=excluded.ceiling_version,
+                revision=work_repository_policy.revision+1
+                """)) {
+            ps.setObject(1, repository); ps.setObject(2, input.ceiling().id()); ps.setLong(3, input.ceiling().version()); ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement("DELETE FROM work_label_mapping WHERE repository_id=?")) {
+            ps.setObject(1, repository); ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement("INSERT INTO work_label_mapping(repository_id,label,profile_id,profile_version) VALUES (?,?,?,?)")) {
+            for (Map.Entry<String, Pin> mapping : input.mappings().entrySet()) {
+                ps.setObject(1, repository); ps.setString(2, mapping.getKey()); ps.setObject(3, mapping.getValue().id());
+                ps.setLong(4, mapping.getValue().version()); ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+    }
+
     WorkPolicy.Profile profile(Connection c, Pin pin) throws SQLException {
         if (pin == null) throw new IllegalArgumentException("A profile version is required");
         try (PreparedStatement ps = c.prepareStatement("""

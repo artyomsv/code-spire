@@ -123,7 +123,7 @@ public class WorkTicketCommands {
         if (gate == null || !"OPEN".equals(gate.state())) return Bound.refused("no_open_decision");
         if (openDecisions(comment.id()) != 1) return Bound.refused("several_open_decisions");
         if (gate.refusal() != null) return Bound.refused("refusal_decision_required");
-        // Only the complete command says which head its writer read, and this approval merges it.
+        // Only the complete command identifies a replacement decision on the same head.
         if (approve && "land".equals(gate.phase()) && WorkContinuedLand.mustName(store.history(comment.id())))
             return Bound.refused(LAND_MUST_NAME);
         if (comment.activity().occurredAt() == null) return Bound.refused("command_time_unknown");

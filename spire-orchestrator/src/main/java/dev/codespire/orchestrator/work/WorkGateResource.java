@@ -2,6 +2,8 @@ package dev.codespire.orchestrator.work;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.BooleanNode;
+import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.work.ResolveGate;
 import dev.codespire.contract.work.WorkGate;
 import dev.codespire.orchestrator.security.OidcSubjects;
 import io.quarkus.security.identity.SecurityIdentity;
@@ -18,6 +20,8 @@ import java.util.*;
 @Produces(MediaType.APPLICATION_JSON) @Consumes(MediaType.APPLICATION_JSON)
 public class WorkGateResource {
     @Inject WorkItemTransitions transitions;
+    @Inject WorkGatePreview previews;
+    @Inject WorkGateAnswers answers;
     @Inject DataSource dataSource;
     @Inject SecurityIdentity identity;
     @Inject WorkGateChannels channels;
@@ -25,7 +29,13 @@ public class WorkGateResource {
     @Inject WorkDraftTransitions drafts;
     @Inject WorkRefusalAnswers refusals;
     @Inject WorkVerifyAcceptances acceptances;
-    public record View(String workItemId,String issueKey,WorkGate gate,boolean prReviewAvailable,String prReviewDetail,String trackerCommand) {}
+    public record View(String workItemId,String issueKey,WorkGate gate,boolean prReviewAvailable,String prReviewDetail,String trackerCommand, Freshness freshness) {
+        public View(String workItemId, String issueKey, WorkGate gate, boolean prReviewAvailable,
+                    String prReviewDetail, String trackerCommand) {
+            this(workItemId, issueKey, gate, prReviewAvailable, prReviewDetail, trackerCommand, null);
+        }
+    }
+    public record Freshness(UUID gateId, long version, List<String> changes, boolean incomplete) {}
     public record Answer(long expectedVersion, String idempotencyKey, JsonNode approve, String note) {
         public Answer(long expectedVersion, String idempotencyKey, boolean approve, String note) {
             this(expectedVersion, idempotencyKey, BooleanNode.valueOf(approve), note);
@@ -41,14 +51,16 @@ public class WorkGateResource {
     @GET public List<View> list(@QueryParam("history") @DefaultValue("false") boolean history,@QueryParam("item") String item) {
         String sql=history?"SELECT g.id,g.work_item_id,w.issue_key FROM work_item_gate g JOIN work_item w ON w.id=g.work_item_id WHERE g.state<>'OPEN' AND (CAST(? AS text) IS NULL OR g.work_item_id=?) ORDER BY g.opened_at DESC,g.id LIMIT 100"
                 :"SELECT g.id,g.work_item_id,w.issue_key FROM work_item_gate g JOIN work_item w ON w.id=g.work_item_id WHERE g.state='OPEN' AND (CAST(? AS text) IS NULL OR g.work_item_id=?) ORDER BY g.expires_at,g.id LIMIT 100";
+        Preview mode = !history && item != null ? Preview.SCOPED : Preview.NONE;
+        List<Row> rows = new ArrayList<>();
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement(sql)) {
             ps.setString(1,item);ps.setString(2,item);
             try(ResultSet rs=ps.executeQuery()) {
-                List<View> rows=new ArrayList<>();
-                while(rs.next())rows.add(view(rs.getString(2),rs.getString(3),rs.getObject(1,UUID.class)));
-                return List.copyOf(rows);
+                while(rs.next())rows.add(new Row(rs.getString(2),rs.getString(3),rs.getObject(1,UUID.class)));
             }
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
+        // Release the list connection before a scoped preview asks the tracker.
+        return rows.stream().map(row -> view(row, mode)).toList();
     }
     public record RefusalAnswer(long expectedVersion, long generation, UUID attemptId, String idempotencyKey, String note) {}
 
@@ -80,17 +92,37 @@ public class WorkGateResource {
     }
 
 
-    private View view(String itemId,String issueKey,UUID gateId) {
-        var history = store.history(itemId);
-        var gate = WorkGateHistory.read(history, gateId);
-        boolean continued = "land".equals(gate.phase()) && gate.itemRevision() > 0 && gate.itemRevision() <= history.size()
-                && WorkContinuedLand.continued(history.subList(0, (int) gate.itemRevision()));
-        boolean available = !continued && "land".equals(gate.phase()) && channels.approvalAvailable(store.load(itemId).repositoryId());
-        return new View(itemId,issueKey,gate,available,
-                continued ? "Approve this new land decision on the dashboard or with its tracker command after review and checks pass." :
+    private record Row(String itemId, String issueKey, UUID gateId) {}
+    private enum Preview { SCOPED, NONE }
+
+    private View view(Row row, Preview mode) {
+        String itemId = row.itemId();
+        List<EventEnvelope> history = store.history(itemId);
+        WorkGate gate = WorkGateHistory.read(history, row.gateId());
+        boolean explicit = "land".equals(gate.phase()) && gate.itemRevision() > 0 && gate.itemRevision() <= history.size()
+                && WorkContinuedLand.isExplicitAnswerRequired(history.subList(0, (int) gate.itemRevision()));
+        boolean available = !explicit && "land".equals(gate.phase()) && channels.approvalAvailable(store.load(itemId).repositoryId());
+        return new View(itemId,row.issueKey(),gate,available,
+                explicit ? "Approve this new land decision on the dashboard or with its tracker command after review and checks pass." :
                 available?"A current human approval of the linked PR head may answer this land gate.":"PR review answers are unavailable for this forge or phase; use dashboard or tracker.",
-                gate.refusal()!=null?null:WorkGateCommand.line(gate,dev.codespire.worksource.SlashCommand.APPROVE));
+                gate.refusal()!=null?null:WorkGateCommand.line(gate,dev.codespire.worksource.SlashCommand.APPROVE),
+                mode == Preview.SCOPED && "OPEN".equals(gate.state()) ? previews.read(history, gate) : null);
     }
+    @POST @Path("/{id}/refresh-land") @RolesAllowed("spire-admin")
+    public Response refreshLand(@PathParam("id") UUID id, Revision input) {
+        if (input == null || input.expectedVersion() < 1 || input.idempotencyKey() == null || input.idempotencyKey().isBlank())
+            throw new BadRequestException("A version and request identity are required");
+        String subject = OidcSubjects.of(identity);
+        if (subject.isBlank()) throw new ForbiddenException("A verified operator identity is required");
+        WorkGate gate = transitions.gateFromHistory(transitions.gateItem(id), id);
+        if (!WorkGateEvidence.canRefresh(gate))
+            return Response.status(409).entity(Map.of("reason", "gate_changed")).build();
+        ResolveGate command = new ResolveGate(id, input.expectedVersion(), input.idempotencyKey(), true,
+                input.note(), subject, ResolveGate.Channel.DASHBOARD, gate.generation(), gate.artifact());
+        WorkItemTransitions.Outcome result = answers.refreshLand(command);
+        return Response.status(result.status()).entity(result.body()).build();
+    }
+
     @POST @Path("/{id}/answer") @RolesAllowed("spire-admin")
     public Response answer(@PathParam("id") UUID id,Answer input) {
         if(input==null || input.expectedVersion()<1 || input.idempotencyKey()==null || input.idempotencyKey().isBlank())throw new BadRequestException("A version and answer identity are required");

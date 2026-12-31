@@ -72,12 +72,14 @@ public class WorkLandReads {
         return new Next.Hand("land_merge_refused");
     }
 
-    /** Every merge needs a proven head. Continued land also binds merge and repair to the approved branches.
+    /** Merge and repair require the prepared base branch. Merge also requires a proven head.
+     * Continued land also binds merge and repair to the approved branches.
      * An unreadable branch returns null so the sweep retries the read before acting. */
     private Next recheck(Effect effect, Next next, LandState pr) {
         if (!(next instanceof Next.Merge || next instanceof Next.Fix)) return next;
         var history = store.history(effect.item());
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
+        if (!hasPreparedBase(item, pr)) return new Next.Hand("land_head_moved");
         if (!WorkContinuedLand.continued(history))
             return next instanceof Next.Merge && !proven(item, pr) ? new Next.Wait() : next;
         if (!WorkLandSweep.atAttempt(item, effect)) return new Next.Hand(WorkLandSweep.WORK_ITEM_CHANGED);
@@ -96,24 +98,34 @@ public class WorkLandReads {
         return verified(item) || pr.checks() != null && pr.checks().hasSuccess();
     }
 
+    private static boolean hasPreparedBase(WorkItemEvent item, LandState pr) {
+        return item.preparation() != null && pr.baseBranch() != null && !pr.baseBranch().isBlank()
+                && pr.baseBranch().equals(item.preparation().baseBranch());
+    }
+
     static boolean verified(WorkItemEvent item) {
         WorkExecution execution = item.progress().execution();
         return execution != null && execution.deliverable();
     }
 
+    record AnswerRequirements(boolean continued, boolean replacement) {}
+
     /**
      * Why the open land gate cannot be approved now; null when the forge says nothing against it. It reads the forge, so
      * never call it under the item lock.
      */
-    String answerFailure(WorkItemEvent item, WorkSourceRegistry.Source source) {
-        boolean continued = WorkContinuedLand.continued(store.history(item.workItemId()));
-        if (!continued && verified(item)) return null;
+    String answerFailure(WorkItemEvent item, WorkSourceRegistry.Source source, AnswerRequirements requirements) {
+        boolean continued = requirements.continued();
+        boolean replacement = requirements.replacement();
+        if (!replacement && !continued && verified(item)) return null;
         WorkExecution execution = item.progress().execution();
         // A failed fix leaves its own run as the item's control, so an ordinary land is not asked for its ownership.
         if (continued ? !owned(item, source) : execution == null || execution.pullRequest() == null) return "land_read_failed";
         LandState pr = readPullRequest(item, execution.pullRequest().number());
-        if (continued) return approvalFailure(item, pr);
         if (pr == null) return "land_read_failed";
+        if (replacement && (!hasPreparedBase(item, pr) || pr.merged() || !"open".equals(pr.state()) || !execution.head().equals(pr.headSha())))
+            return "land_head_moved";
+        if (continued) return approvalFailure(item, pr);
         // The sweep has its own answer to an ended or moved pull request, and to checks that failed or still run.
         boolean settled = pr.checks() == null || pr.checks().state() == PullRequestLander.Checks.PASSED;
         boolean current = "open".equals(pr.state()) && execution.head().equals(pr.headSha());
@@ -202,7 +214,8 @@ public class WorkLandReads {
         PullRequestLander.LandState pullRequest=readPullRequest(item,execution.pullRequest().number());
         if(pullRequest!=null && (pullRequest.merged() || "closed".equals(pullRequest.state())))
             return new Head(new Outcome(409,"retry_land_unavailable",item),null);
-        if(pullRequest==null || pullRequest.headSha()==null)return new Head(new Outcome(503,"retry_land_head_unavailable",item),null);
+        if(pullRequest==null || !"open".equals(pullRequest.state()) || pullRequest.headSha()==null || pullRequest.headSha().isBlank())
+            return new Head(new Outcome(503,"retry_land_head_unavailable",item),null);
         return new Head(null,pullRequest.headSha());
     }
     /** The merger's observed handle; null when neither account can say. */
