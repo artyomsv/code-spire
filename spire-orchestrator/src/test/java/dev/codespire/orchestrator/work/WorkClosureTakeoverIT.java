@@ -63,11 +63,12 @@ class WorkClosureTakeoverIT extends WorkDeliveredPlanFixture {
     private void incrementalScan() {
         forge.resetRequests();
         assertTrue(scanner.scan(source));
+        forge.verify(1, getRequestedFor(urlEqualTo("/repos/" + scope)));
         forge.verify(1, getRequestedFor(urlPathEqualTo("/repos/" + scope + "/issues"))
                 .withQueryParam("state", equalTo("all")).withQueryParam("since", matching(".+")));
         forge.verify(1, getRequestedFor(urlEqualTo(issuePath(286))));
         forge.verify(1, getRequestedFor(urlPathEqualTo(pulls() + "/901")));
-        assertEquals(3, forge.getAllServeEvents().size());
+        assertEquals(4, forge.getAllServeEvents().size());
     }
 
     // Compare complete rows, including attempts no longer referenced by the current execution.
