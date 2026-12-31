@@ -6535,3 +6535,11 @@ The tests check sanitized reporting, usage and payer, broker retry, retention an
 `WorkPublisherImagePullIT` checks that duplicate terminal reports leave the original charge and one hold
 request. `DockerStoredPublicationGuardsIT` covers local creation with a missing image. A live prune between
 upload and approval still needs an isolated Docker host and test store.
+
+## External ticket closure after a manual merge (2026-12-31)
+
+For artyomsv/code-spire#810, direct reconciliation and ordinary scans now accept a
+confirmed merge alongside pull requests closed without merging. Each check reads
+distinct deliveries from the full history, including those hidden by later builds.
+The closure event saves their numbers, URLs and outcomes without crediting the factory
+with a landing. Re-admission still requires every delivery to have closed without a merge.

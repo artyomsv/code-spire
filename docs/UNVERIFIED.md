@@ -33,6 +33,15 @@ evidence would settle it**.
 
 ---
 
+## Scheduled closure after a manual merge (2026-12-31)
+
+After rollout, an operator with live dashboard access should let normal scheduled
+reconciliation run without editing the ticket, triggering a scan, resuming the item or
+changing its recheck. Verify that artyomsv/code-spire#645 appears under **Finished**
+as **Completed** with no **Resume**. After reload, check that the detail page explains
+the external ticket closure and identifies artyomsv/code-spire#652 as merged outside
+the factory. The live result and dashboard presentation remain unverified.
+
 ## Review prompt safety refusals (2026-12-30)
 
 **Automated coverage.** Worker tests replay the refusal message through the Codex adapter on a fake runtime.

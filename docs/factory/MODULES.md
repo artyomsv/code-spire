@@ -310,14 +310,21 @@ ticket identity, item revision and generation before the tracker request. On a m
 `Fetch.Found` with state `CLOSED`, `reconcile` checks the binding under the authority and item
 locks. Only `awaiting_input`, `waiting_approval`, `suspended`, `stopped`, `failed` and
 `capability_unavailable` qualify. The closure check reads each distinct delivered pull request from
-history through `PullRequestSink.readProposal` outside the transaction. Only a matching
-number and URL with a closed, unmerged result qualify. Under the item lock,
+history outside the transaction. Conflicting URLs for one number block closure.
+For direct reconciliation and ordinary scans, `WorkDeliveryVerifier` requires a matching
+number and URL from `PullRequestSink.readProposal` and either explicit `MERGED` (even
+without a commit) or `CLOSED` with no commit. Re-admission only accepts the latter.
+Large scan histories still defer to a fresh attempt with the unmerged-only batch check.
+Each retry starts without evidence from previous attempts.
+Under the item lock, the recorded identities must still match the full history and
 `WorkClosureSafety` checks the current generation's attempts, runs and effects, restart
 closures, review activity and merge observations. Stop can leave an attempt marked
 started after its worker has finished. The effect and run must establish that it has
 settled. A stopped review can retain its observer attempt once the pull request is closed.
 
 `TICKET_CLOSED_EXTERNALLY` records `completed` with reason `ticket_closed_externally`.
+The event's `closureDeliveries` list records each number, URL and merged flag. Older
+events replay with an empty list. These observations never establish a factory landing.
 The transaction releases the slot, supersedes open decisions and keeps the phase, attempts,
 draft and preparation. It schedules no execution or ticket writes. Label and policy
 observations leave the completion intact. This operation is separate from admission and land.
