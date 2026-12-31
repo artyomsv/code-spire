@@ -156,14 +156,14 @@ class PublisherPullsTest extends HeldBuildCase {
         assertEquals(PublisherPullRows.Decline.REGISTERED, rows.decline(first, IMAGE, old));
         PublishWorkRun claimed = later(first);
         assertTrue(publications.claim(claimed));
-        rows.restored(claimed, IMAGE, old);
+        assertTrue(rows.restored(claimed, IMAGE, old));
         assertTrue(declined.giveBackUnstarted(claimed));
         PublishWorkRun fresh = later(claimed);
         assertEquals(PublisherPullRows.Decline.REGISTERED, rows.decline(fresh, IMAGE, current));
         PublishWorkRun next = later(fresh);
         assertTrue(publications.claim(next));
-        rows.restored(next, IMAGE, old);
-        rows.restored(claimed, IMAGE, current);
+        assertFalse(rows.restored(next, IMAGE, old));
+        assertFalse(rows.restored(claimed, IMAGE, current));
         rows.complete(old, Fetch.PULL_FAILED);
         assertTrue(rows.failure(fresh, IMAGE).isEmpty());
         rows.complete(current, Fetch.STILL_MISSING);

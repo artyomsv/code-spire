@@ -170,7 +170,9 @@ A new permit, restart or change of host cannot reset the deadline. Rejected sche
 as the failure. If the worker disappears or loses the result, the next lookup at or after eleven minutes from
 reservation counts it as a timeout. This allows one minute beyond Docker's ten-minute pull timeout. A late
 completion cannot change that decision. Image inspection before claim is read-only. After claiming, the worker
-confirms local presence before clearing the matching pull generation. A daemon fault is distinct from absence.
+confirms local presence before clearing the matching pull generation. If that generation cannot be cleared,
+the worker checks that the same permit issuance is still claimed on this host before preparing a publisher.
+A daemon fault is distinct from absence.
 A refused or failed claim leaves the saved failure intact.
 The first successful claimant for that delivery checks absence again. If the claim commit reply was lost,
 recovery must take ownership of the committed claim before acting. Only the owner of that exact unstarted

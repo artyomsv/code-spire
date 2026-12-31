@@ -64,8 +64,8 @@ public class PublisherPulls {
         return rows.current(request, image);
     }
 
-    void restored(PublishWorkRun request, String image, UUID generation) {
-        rows.restored(request, image, generation);
+    boolean restored(PublishWorkRun request, String image, UUID generation) {
+        return rows.restored(request, image, generation);
     }
 
     /** Only a successful claim may act on this answer. */

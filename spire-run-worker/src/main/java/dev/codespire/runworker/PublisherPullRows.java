@@ -56,7 +56,7 @@ final class PublisherPullRows {
         return current(request, image).flatMap(Generation::failure);
     }
 
-    void restored(PublishWorkRun request, String image, UUID generation) {
+    boolean restored(PublishWorkRun request, String image, UUID generation) {
         try (Connection c = source.getConnection(); PreparedStatement ps = c.prepareStatement(
                 "DELETE FROM runworker.publisher_image_pull" + DELIVERY + """
                  AND pull_id=? AND EXISTS (
@@ -66,7 +66,7 @@ final class PublisherPullRows {
             identify(ps, request, image);
             ps.setObject(4, generation);
             ps.setTimestamp(5, Timestamp.from(request.permit().issuedAt()));
-            ps.executeUpdate();
+            return ps.executeUpdate() == 1;
         } catch (SQLException failure) {
             throw unavailable(failure);
         }

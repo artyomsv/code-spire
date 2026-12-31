@@ -167,13 +167,15 @@ class FailedPublisherPullTest extends StoredPublisherImageCase {
         assertEquals(0, publisherCalls);
     }
 
-    @Test
-    void theOldClaimCannotEndANewerIssuanceOfTheSameAttempt() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void theOldClaimCannotActOnANewerIssuanceOfTheSameAttempt(boolean restored) throws Exception {
         denied();
         PublishWorkRun old = later(first);
         PublishWorkRun replacement = later(old);
         inspecting = () -> {
             if (inspected.size() == 3) {
+                if (restored) host.presence = Presence.PRESENT;
                 assertTrue(declined.giveBackUnstarted(old));
                 assertTrue(publications.claim(replacement));
             }
@@ -183,6 +185,23 @@ class FailedPublisherPullTest extends StoredPublisherImageCase {
         assertEquals("publishing", rowOf(build).state());
         assertNull(rowOf(build).terminal());
         assertEquals(0, publisherCalls);
+    }
+
+    @Test
+    void aFetchThatCompletesDuringRestorationLeavesTheCurrentClaimValid() throws Exception {
+        returned(first);
+        until(() -> !fetched.isEmpty());
+        var generation = worker.pulls.current(first, "TEST-image").orElseThrow();
+        host.presence = Presence.PRESENT;
+        inspecting = () -> {
+            if (inspected.size() == 3) {
+                new PublisherPullRows(dataSource).complete(generation.id(), Fetch.READY);
+            }
+        };
+        worker.publish(later(first));
+        assertEquals(3, inspected.size());
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
+        assertEquals(List.of(true), host.marks);
     }
 
     @Test

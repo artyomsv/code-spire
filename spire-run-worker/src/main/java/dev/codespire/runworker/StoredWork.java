@@ -103,7 +103,11 @@ final class StoredWork {
 
     boolean matches(RunCommand.PublishWorkRun request, WorkRunStore.Held held) {
         return answer != StoreAnswer.THERE || request.permit().reviewFix() || !(worker.runtime instanceof PublisherImages)
-                || "publishing".equals(held.state()) && request.withStore(null).equals(held.permit())
+                || isCurrentClaim(worker, request, held);
+    }
+
+    static boolean isCurrentClaim(WorkRunWorker worker, RunCommand.PublishWorkRun request, WorkRunStore.Held held) {
+        return "publishing".equals(held.state()) && request.withStore(null).equals(held.permit())
                 && worker.host.id().equals(held.publishedOn());
     }
 

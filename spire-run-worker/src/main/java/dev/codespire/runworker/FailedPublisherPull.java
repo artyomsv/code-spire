@@ -25,8 +25,10 @@ record FailedPublisherPull(WorkRunWorker worker) {
         var pull = generation.orElseThrow();
         return switch (((PublisherImages) arm).inspectPublisherImage(image)) {
             case PRESENT -> {
-                worker.pulls.restored(request, image, pull.id());
-                yield false;
+                if (worker.pulls.restored(request, image, pull.id())) yield false;
+                // A completed fetch can also remove the generation. Check who still holds the permit.
+                yield worker.store.find(request.runId())
+                        .filter(row -> StoredWork.isCurrentClaim(worker, request, row)).isEmpty();
             }
             case INSPECTION_FAILED -> {
                 HeldPublication.returnUnstarted(worker, request);
