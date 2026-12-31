@@ -72,13 +72,14 @@ public class WorkLandReads {
         return new Next.Hand("land_merge_refused");
     }
 
-    /** Every merge needs a proven head and the prepared base branch. Continued land also binds merge and repair to the approved branches.
+    /** Merge and repair require the prepared base branch. Merge also requires a proven head.
+     * Continued land also binds merge and repair to the approved branches.
      * An unreadable branch returns null so the sweep retries the read before acting. */
     private Next recheck(Effect effect, Next next, LandState pr) {
         if (!(next instanceof Next.Merge || next instanceof Next.Fix)) return next;
         var history = store.history(effect.item());
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
-        if (next instanceof Next.Merge && !hasPreparedBase(item, pr)) return new Next.Hand("land_head_moved");
+        if (!hasPreparedBase(item, pr)) return new Next.Hand("land_head_moved");
         if (!WorkContinuedLand.continued(history))
             return next instanceof Next.Merge && !proven(item, pr) ? new Next.Wait() : next;
         if (!WorkLandSweep.atAttempt(item, effect)) return new Next.Hand(WorkLandSweep.WORK_ITEM_CHANGED);

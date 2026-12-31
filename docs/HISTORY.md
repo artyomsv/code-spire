@@ -6492,6 +6492,8 @@ factory now checks the open pull request and review, records the conflict and op
 a replacement in one transaction. The generation and execution stay in place.
 A review of the same commit can arrive late, so replacement and subsequent Retry
 approvals on that head must identify the decision.
+Before a merge or repair, the factory checks the prepared base branch again.
+A changed target hands land back without spending a repair attempt.
 
 When the current selection rules out an explicit decision, the same checks now
 lead to a land hand-off. History keeps the original conflict on the superseded

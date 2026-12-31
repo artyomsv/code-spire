@@ -7,6 +7,8 @@ import io.quarkus.test.security.TestSecurity;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -36,8 +38,9 @@ class WorkLandReplacementGuardsIT extends WorkContinuedLandFixture {
         forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson(pull)));
     }
 
-    @Test
-    void retargetingBlocksReplacementAndTheFinalMerge() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"success", "failure"})
+    void retargetingBlocksReplacementAndSubsequentMergeOrRepair(String checkState) throws Exception {
         WorkItemEvent item = stale();
         String id = item.workItemId();
         retarget();
@@ -48,9 +51,13 @@ class WorkLandReplacementGuardsIT extends WorkContinuedLandFixture {
         refused(store.load(id), "land_head_moved");
         openAt(HEAD, "clean", "success");
         approve(id);
+        long repairs = store.load(id).progress().repairs();
         retarget();
+        checks(HEAD, checkState);
         land.drain();
         handed(id, "land_head_moved");
+        assertEquals(repairs, store.load(id).progress().repairs());
+        assertEquals(0, fixes(id));
         assertEquals(0, merges());
     }
 

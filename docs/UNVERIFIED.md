@@ -4642,7 +4642,9 @@ the listed threads and exactly one merge. Repeat after Retry land with an allowe
 actor change and a different label applier. Try a moved head and an unavailable
 forge and confirm neither opens a replacement.
 Retarget the pull request before replacement, recovery and merge. Confirm each
-refuses the different base branch. Check that late draft usage survives recovery
+refuses the different base branch. After approving a replacement, retarget the
+pull request and fail a check. Confirm land hands back control without spending
+a repair attempt. Check that late draft usage survives recovery
 and that exhausting the spending limit leads to a hand-off.
 Edit a specification before refresh and verify the error names it while the gate
 stays open. Check the warning after a refusal revision change and confirm that

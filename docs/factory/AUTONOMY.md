@@ -309,7 +309,8 @@ the decision open. Check the named ticket and its registered revision before ret
 For a stale protected-path refusal, Retry or Deliver requests a fresh decision.
 Stop still ends the plan and releases accepted work.
 Replacement and recovery require the prepared base branch as well as the reviewed commit.
-The factory checks the base branch again before merging. Exhausted spending limits
+The factory checks the base branch again before merging or starting a repair.
+Exhausted spending limits
 hand land back to you without opening a decision.
 
 A stale decision to continue returns HTTP 409 and records why the gate was superseded. A new generation or

@@ -18,3 +18,5 @@ headline: Saving an unchanged repository policy keeps open decisions valid
 - Administrators can choose Recover land on older items stopped by a stale
   decision. It requests a fresh decision or explains why land must wait,
   without rebuilding or merging the pull request.
+- If the pull request targets a different base branch after approval, land
+  hands control back to you without spending a repair attempt.
