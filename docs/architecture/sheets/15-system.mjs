@@ -72,7 +72,7 @@ export default {
     { h: 'Where the coupling is stronger than the design says', items: [
       'The orchestrator deletes rows in the schema of the review worker. This is the one direct database call between two services.',
       'The factory pipeline in the orchestrator is driven by timers that poll its tables, not by messages.',
-      'The orchestrator is large: about 680 source files in 28 top-level packages, and 208 migrations through V217. Review delivery tracks deadlines in `review_status` and retains encrypted commands in `review_post_pending`. The reviewer and the factory live in the same service and the same schema.',
+      'The orchestrator is large: about 680 source files in 28 top-level packages, and 210 migrations through V218. Review delivery tracks deadlines in `review_status` and retains encrypted commands in `review_post_pending`. The reviewer and the factory live in the same service and the same schema.',
       'V164 queues run and charge changes for work-item readers. V194 adds `parked_fix_id` and `parked_available` to `work_delivery_effect` and notifies work-item readers when either changes. V195 adds notifications for run and pull request changes that affect Push again. V162 keeps superseded batches in `work_review_fix` and limits uniqueness to current batches. V196 restricts supersession to handed rounds without a fixed head. V197 records the unpublished delivery attempt on `factory_run`.',
       'The orchestrator and the review worker both need almost all forge and context adapters.',
       'Four Kafka topics have a writer but no reader, or a reader but no writer (sheet 12).',
