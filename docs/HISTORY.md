@@ -6544,8 +6544,15 @@ now skips the redundant hold for that ended run. Admission and replacement verif
 failure and encrypted report against the original dispatch, check targets and unresolved entries.
 Historical holds stay intact. A run with a hold still needs the matching ready checkpoint.
 
-`WorkReviewRecheckFailureIT` exercises the resume endpoint after saga processing and covers an
-unrelated failure and a changed LEFT reason. Live verification remains in `docs/UNVERIFIED.md`.
+On the unchanged open head, an explicit Recheck resumes automatic review in the same generation
+and execution. For a skipped review it uses any remaining rerun round first, waits for settlement
+and reads fresh results. Passing checks follow ordinary review. External failures alone or missing
+diagnostics leave the decision with the operator. Even identical actionable failures can justify
+one replacement within the item limits. The locked decision supersedes the prior round only when
+the replacement starts, preserving the reason, LEFT entries and charges.
+
+The dashboard points to unresolved checks under **Review** and explains both the held checkpoint
+and the repair that finished without one. Live verification remains in `docs/UNVERIFIED.md`.
 
 The dashboard now explains ordinary **Recheck and resume** refusals with the shared work-item
 wording. If the response has no recognized reason code, the alert gives the HTTP status and

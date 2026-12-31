@@ -1430,8 +1430,9 @@ only a successful checks-only checkpoint with changed files and a different comm
 lease must still match the diagnosed head. The report must leave no stored `CODE` target unresolved
 and the batch must contain at least one such target. Every outstanding number must identify a check
 with a confirmed external cause in the encrypted batch. Fixer text cannot establish a cause. A conflict
-batch never qualifies. Other unresolved checks, including those with missing or unknown causes, hold
-the build with `review_fix_checks_left`. Existing held builds stay held.
+batch never qualifies. Other unresolved checks, including those with missing or unknown causes,
+lead to `review_fix_checks_left`. A checkpoint stays held and unpublished. A finished repair that
+reported unresolved checks but produced no checkpoint needs no hold.
 
 A qualifying correction goes through ordinary verification, publication authorization and the push lease.
 Its outstanding checks stay with the original round. The new head must satisfy its own CI gate before
@@ -1455,14 +1456,16 @@ These outcomes hold the unpublished build, account for its usage once (including
 and return to `review / awaiting_input` on the delivered execution. Stop ends the item and leaves the pull request open.
 
 **Recheck after an unresolved check.** With Review set to auto, a person can use **Recheck and resume**
-on a completed `review_fix_checks_left` build. If a log was cut short, raise **CI log limit** in
-Settings → General first. The command needs the current item revision, unchanged authority, the open
+on a completed `review_fix_checks_left` build. See the unresolved check numbers under **Review**.
+If a log was cut short, raise **CI log limit** in Settings → General first.
+The command needs the current item revision, unchanged authority, the open
 pull request on the reviewed head and enough remaining item allowance. A completed review on that
-head resumes normal review without releasing the held build. A replacement requires a skipped review. Unknown
-usage or an exhausted limit leaves the hand-off intact. Used-up repairs refuse it only when the head needs a repair: a review that completed since then goes on; for a limit, "Raise limits" makes the same Recheck with higher limits. A manual fix in progress prevents admission.
+head can proceed even with no repairs left. A replacement requires a skipped review and remaining
+repair allowance. Unknown usage, an exhausted applicable limit or a blocking manual fix prevents
+admission. **Raise limits** makes the same Recheck with higher limits.
 
 Admission and replacement both check the original review request, dispatch, preparation, completed
-build attempt and latest checks-only round. The encrypted report must agree with the stored targets
+build attempt and latest unsuperseded checks-only round. The encrypted report must agree with the stored targets
 and unresolved checks. The dispatch must claim the active build attempt. Each target must identify
 a blocking check without a finding thread. Two outcomes qualify.
 
@@ -1475,14 +1478,22 @@ a blocking check without a finding thread. Two outcomes qualify.
   This run must have no ready report, checkpoint or hold.
 
 Any delivery effect for that run, conflicting publication evidence or missing proof blocks the retry.
-Recheck starts review on the same execution and leaves the old round in place. It never publishes the failed run.
+An explicit Recheck starts a review attempt in the same generation on the same execution and leaves
+the old round in place. It never publishes the earlier repair. The dashboard explains known refusals
+in plain language and shows the HTTP status for unknown or malformed responses.
 
-The new review attempt reads the live gate and diagnostics outside the decision locks. Only fresh
-actionable checks can start a replacement. The facts may be unchanged. Under lock the service checks
-the attempt, skipped round and run token, head, scope, policy, authority, preparation, limits and publication
-evidence again. If the build cannot start, the prior round stays in place. The service supersedes the old
-round in the transaction that starts the new one. The item keeps both rounds, the original reason
-and LEFT numbers, and the cumulative usage. Duplicate commands and sweeps cannot buy another run.
+For a skipped review the new attempt reads the live gate. It requests eligible reruns before repair,
+waits for settlement and reads the results again. Recheck shares the single rerun round per item,
+repository, pull request and head across attempts. Passing checks follow normal review progression.
+For remaining failures the service reads fresh diagnostics outside the decision locks. Only actionable
+failures can start a replacement, even if they are identical to the earlier failures.
+
+Under lock the service rules out competing work and rechecks the attempt, skipped round and run
+token, head, scope, policy, authority, preparation, limits and publication evidence. It supersedes
+the prior round only in the transaction that starts the replacement. The new repair counts against
+the item limits. The item keeps both rounds, the original reason and LEFT entries, and cumulative
+usage. Duplicate commands and sweeps cannot start a second replacement.
+
 If diagnostics are insufficient, unlocated or exclusively external and no batch starts, a fresh explicit Recheck can
 try again subject to the same proof and limits. Other check repair hand-offs with a batch remain ineligible for this retry.
 This proof guards a second build for the same checks. When the pull request conflicts with a base commit that no round merged into

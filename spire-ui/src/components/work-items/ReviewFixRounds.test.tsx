@@ -154,7 +154,12 @@ it.each([
   show(item([{ ...requested, type: 'REVIEW_FIX_HANDED', reason }]));
   const rounds = await screen.findByRole('table', { name: 'Review fix rounds' });
   expect(rounds).toHaveTextContent(message);
-  if (reason === 'review_fix_checks_left') expect(rounds).toHaveTextContent('Recheck and resume');
+  if (reason === 'review_fix_checks_left') {
+    expect(rounds).toHaveTextContent('Nothing was pushed. See the check numbers under Review.');
+    expect(rounds).toHaveTextContent('Recheck and resume can reassess the checks');
+    expect(rounds).toHaveTextContent('a checkpoint was held back from publication');
+    expect(rounds).toHaveTextContent('the repair finished without a checkpoint and reported unresolved checks');
+  }
   expect(rounds).not.toHaveTextContent(/finding|maxRunsPerItem/);
   if (limit) expect(screen.queryByRole('link')).toBeNull();
 });
