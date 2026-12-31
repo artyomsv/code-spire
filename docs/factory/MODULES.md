@@ -372,6 +372,11 @@ incomplete, records the seen ID and removes the candidate together. Only an empt
 the cursor. The scanner logs the source ID and status after commit and continues within the usual
 limits. Neither the watermark nor the full pass time advances. Title checks still run after the pass.
 
+The refusal hides that ticket’s title and labels even if the probe lists it. A skip neither
+admits work nor records a closure or reopening. If the second intake read fails, the first
+read alone cannot change the item. Stopped items and pending closure checks remain eligible
+on the next pass. This behavior still needs live verification.
+
 **A refused source keeps its pending page.** On its first ticket refusal, each client checks the
 source list once. This costs one extra request. The check ignores the returned rows
 so they cannot restore the refused title. If the list also refuses access, or reopening the source

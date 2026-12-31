@@ -4721,6 +4721,8 @@ on reconnect without polling the tracker.
     list check on the same client now lets the scan continue immediately. The checkpoint records the seen ID and
     marks the pass incomplete before advancing the page, even for recovery. This keeps both coverage times unchanged
     so a later pass can reconsider the ticket. Only a committed skip logs the source ID and HTTP status.
+    The skip leaves stopped items and pending closure checks intact, even if intake already read the ticket
+    once before the refusal. This behavior remains unverified on a live tracker.
   - **A source refusal used to count against the pending ticket.** Repeated refusals could move tickets to the
     back of the page and eventually discard them, including recovery work on the first failure. The scan now
     stops when that list check or a fresh client opening the source is refused. It reports `scan_unavailable`,
