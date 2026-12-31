@@ -18,7 +18,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 class WorkReviewRecheckReportIT extends WorkReviewRecheckProofFixture {
     enum Fault {
         RESULT_TYPE, RESULT_RUN, WORKER_FAILURE, AGENT_FAILURE, OTHER_PUBLISHER_FAILURE, UNKNOWN_USAGE, PUBLICATION_ATTEMPT,
-        PUSH_UNKNOWN, PUSHED, BEFORE_START, FACTS_DISAGREE,
+        PUSH_UNKNOWN, PUSHED, MANUAL_FIX_PUSHED, BEFORE_START, FACTS_DISAGREE,
         NO_SUMMARY, INCOMPLETE, DUPLICATE, OUT_OF_RANGE, NO_LEFT, OTHER_LEFT,
         EMPTY_LEFT, CHANGED_REASON, WRONG_KEY, WRONG_STATUS_KEY, WRONG_NUMBER, NONBLOCKING, WRONG_SEVERITY, FINDING_THREAD
     }
@@ -39,6 +39,8 @@ class WorkReviewRecheckReportIT extends WorkReviewRecheckProofFixture {
                     changeBatch(id, fault);
             case PUSH_UNKNOWN -> facts(failure, RunFailureFacts.NONE);
             case PUSHED -> facts(failure, failure.facts().withPushed(true));
+            case MANUAL_FIX_PUSHED -> runs.apply(new RunFailed(queueManualFix(), "RESULT_UNPUBLISHABLE",
+                    "TEST too large", false, null, List.of()).withFacts(RunFailureFacts.NONE.withPushed(true)));
             case BEFORE_START -> facts(failure, RunFailureFacts.BEFORE_START.withPushed(false));
             case FACTS_DISAGREE -> execute("UPDATE factory_run SET failure_facts=NULL WHERE run_id=?", failure.runId());
             default -> result(failure.runId(), changedResult(failure, fault));

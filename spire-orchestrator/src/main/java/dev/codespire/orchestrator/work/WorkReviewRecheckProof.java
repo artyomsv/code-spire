@@ -106,7 +106,8 @@ class WorkReviewRecheckProof {
                    AND f.fixed_head IS NULL AND f.target_kind='checks' AND NOT f.repairs_conflict
                    AND NOT EXISTS (SELECT FROM factory_run other WHERE other.run_id<>r.run_id AND other.started_at>=f.created_at
                        AND (other.work_item_id=f.work_item_id OR other.review_id=f.review_id AND other.kind='FIX')
-                       AND (other.pushed_ref IS NOT NULL OR other.status IN ('queued','running','dispatch_uncertain','awaiting_delivery'))
+                       AND (other.pushed_ref IS NOT NULL OR other.failure_facts::jsonb->>'pushed'='true'
+                            OR other.status IN ('queued','running','dispatch_uncertain','awaiting_delivery'))
                        AND NOT (other.kind='FIX' AND (""" + StaleManualFixes.STALE + """
                        )))
                    AND a.id=? AND a.phase='build' AND a.state='completed'

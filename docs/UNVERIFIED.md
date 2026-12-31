@@ -174,7 +174,8 @@ or unreadable diagnostics leave the old round current without starting a repair.
 With actionable failures and no pending rerun, repeat the command at the original revision and
 confirm only one replacement starts and consumes a repair. Check that the old round retains its
 reason and LEFT entries. On another item, start a manual `/fix` during diagnosis and verify the
-prior round remains current while the manual fix runs.
+prior round remains current while the manual fix runs. If the manual fix reports a push and then
+fails, verify that Recheck still refuses a replacement even before the review records the new head.
 
 On a checks-left item with no repairs remaining, click **Recheck and resume**. Confirm the
 alert explains the item limit and points to **Raise limits** without showing JSON, a reason
