@@ -65,7 +65,7 @@ class WorkScanStoppedItemsTest extends WorkScanFixture {
     }
 
     @Test
-    void aSkippedRecoveryReadKeepsTheWatermarkAndTheSourceHealthy() throws Exception {
+    void aSkippedRecoveryReadAdvancesTheWatermarkAndKeepsTheSourceHealthy() throws Exception {
         lists(labelled(61));
         listsChanged();
         assertTrue(scanner.scan(source));
@@ -77,7 +77,7 @@ class WorkScanStoppedItemsTest extends WorkScanFixture {
             assertTrue(scanner.scan(source));
             assertEquals(1, reads(path(61)), "one try on each pass");
             assertEquals("healthy", sources.get(source).orElseThrow().health());
-            assertEquals(before, time("scan_watermark"));
+            assertTrue(time("scan_watermark").isAfter(before));
         }
     }
 
