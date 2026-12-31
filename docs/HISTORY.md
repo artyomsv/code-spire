@@ -5469,6 +5469,56 @@ If you come from an older version, follow the sections above too.
 
   The way back comes from reading the code and was not tried.
 
+## Upgrading from v0.9.3
+
+If you come from an older version, follow the sections above too.
+
+- **Stop the old orchestrator before a new one starts,** then update the run worker and the review worker. The gateway has no change that needs an order. An old orchestrator beside a new one can still store a failed message in plain text, and its repairs of a conflict fail.
+- **Migrations:** V205 to V217 of the orchestrator. The other services have none. Make a backup of the database first. There is no new setting that you must set.
+- **Keep the encryption keyset.** The first start encrypts the stored failed messages before it takes work. If that fails, the orchestrator does not start; correct the cause and start it again. Then this must print 0:
+
+  ```sql
+  SELECT count(*) FROM orchestrator.dlq_entry WHERE payload_encrypted IS FALSE;
+  ```
+
+- **Old work items can end by themselves.** The first new scan is a full one. It ends an idle item whose ticket is closed, when nothing runs for it and each of its pull requests was closed without a merge. An item with many pull requests can need a later scan. Its open decisions go, and a build that waited is removed after `SPIRE_RUN_HELD_RETENTION`. This query lists the items it can look at. To keep one, open its ticket again first:
+
+  ```sql
+  SELECT id, phase, workflow_status, reason FROM orchestrator.work_item
+   WHERE workflow_status IN ('awaiting_input', 'waiting_approval', 'suspended', 'stopped', 'failed', 'capability_unavailable');
+  ```
+
+- **A failed commit status with a description can start a paid repair** in a repository with automatic review, also a coverage report. Where that is not wanted, choose "Wait for required checks" and make sure that the branch has required checks on GitHub: without any, all checks count.
+- **To go back to v0.9.3,** let the work end and replay or discard each pending failed message first: v0.9.3 would send the encrypted text. While the new version still runs, this query must list nothing. Let such an item end or stop it: v0.9.3 can open its land approval without a look at the checks.
+
+  ```sql
+  SELECT id FROM orchestrator.work_item WHERE workflow_status = 'active' AND reason = 'review_waiting_for_checks';
+  ```
+
+  Then stop the orchestrator, set `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true` on it (chart: `orchestrator.extraEnv`), and run this before v0.9.3 starts, or its repairs of a conflict fail:
+
+  ```sql
+  ALTER TABLE orchestrator.work_review_fix DROP CONSTRAINT work_review_fix_conflict_target;
+  ```
+
+  v0.9.3 does not act on these items; a person must continue them:
+
+  ```sql
+  SELECT id, phase, reason FROM orchestrator.work_item WHERE reason IN ('draft_retry_pending', 'review_fix_checks_external');
+  ```
+
+  Write down the time at which v0.9.3 starts. Before the next update from there, stop v0.9.3, set the column that it does not write for each
+  repair it made with a merge of the base, and put the constraint back. Put the time that you wrote down in place of the example:
+
+  ```sql
+  UPDATE orchestrator.work_review_fix SET repairs_conflict = TRUE
+   WHERE base_tip IS NOT NULL AND created_at >= '1970-01-01 00:00:00+00';
+  ALTER TABLE orchestrator.work_review_fix ADD CONSTRAINT work_review_fix_conflict_target CHECK (
+    (NOT repairs_conflict OR base_tip IS NOT NULL) AND (target_kind <> 'conflict' OR repairs_conflict));
+  ```
+
+  The way back comes from reading the code and was not tried.
+
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 
 Until now two variables of the orchestrator named the harness and the model of every `/fix`, and only an API key could pay. A repository
@@ -6060,6 +6110,8 @@ job keeps its schemas between runs and tries a failed download again.
 **Upgrading.** Give the token of each factory account on GitHub the permission **Actions: Read and write** (a classic token with
 `repo` has it). Without it nothing breaks: the item goes to a person as before, and the page names the permission.
 
+Changed after 0.9.3: once for each commit, not twice for each review attempt (see "One automatic rerun round per pull request head").
+
 ## Continue gives a new review after a restart (2026-12-29)
 
 The orchestrator could stop between the round of a Continue and its wait for the checks. A webhook of the same commit then recorded
@@ -6166,8 +6218,8 @@ upgrade. A ticket checked only for closure needs one read, including when it rem
 Migration V206 keeps blocked closures in the incremental scan until a fresh read confirms
 reopening or the item finishes, leaves scope or changes generation. Listed and recovery
 checks share the read. A stopped review can now finish after its pull request closes
-without another ticket notification. For long histories, each retry now checks the full
-set in bulk. A count saved before a pause could miss a pull request that reopened meanwhile.
+without another ticket notification. Each retry starts from the
+beginning: it reads a short list of pull requests one by one and a long one in batches, and it stops at the first one that blocks. The two columns of V209 are not used: a saved count could miss a pull request that reopened meanwhile.
 
 Work items now explains external completion under **Finished** and keeps the interrupted
 phase visible. A notice during the first read of **Past decisions** triggers a fresh
@@ -6199,7 +6251,7 @@ On 2026-12-30 GitHub could not be read for about three minutes. At that moment a
 missing answer as a refusal: `review_fix_publication_failed`, a person needed, the build not pushed. The start of a build had the same
 fault. A draft and a land waited already. Now all four wait (`WorkUnreadTicket`, artyomsv/code-spire#825).
 
-Review of artyomsv/code-spire#826 identified a risk when a hold or an unavailable host or build store interrupts reads.
+After 0.9.3 (artyomsv/code-spire#827): review of artyomsv/code-spire#826 identified a risk when a hold or an unavailable host or build store interrupts reads.
 A build or delivery could be refused on its first failed read after the interruption. Each attempt now tracks both
 the first failure of the outage and the latest actual failure reading the ticket or its bound texts. A failed read
 at least three hours after the previous one starts a fresh two hours. Checks that reuse a cached failure advance

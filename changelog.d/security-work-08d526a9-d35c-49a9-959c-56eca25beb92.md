@@ -1,12 +1,9 @@
 ---
-headline: New and retained dead-letter payloads are encrypted in PostgreSQL
+headline: Failed messages are stored encrypted
+refs: artyomsv/code-spire#809
 ---
-- Stop all old orchestrators before upgrading. During rolling overlap, older writers can still insert
-  plaintext. A sweep runs every minute to encrypt late arrivals.
-  Startup encrypts retained messages across all statuses. If interrupted, restart with the same
-  keyset to resume from the last committed batch.
-- Verify that `SELECT count(*) FROM dlq_entry WHERE payload_encrypted IS FALSE` returns zero.
-  Replay and discard retain encrypted values. Historical backups may still contain plaintext.
-- Concurrent replays of the same entry wait for the first attempt. If it succeeds, the next
-  request returns a conflict. A failed send leaves the entry pending. Check for prior delivery
-  before retrying after a lost acknowledgement or database failure.
+- The messages in Settings → Dead-letter are encrypted in the database now. The first start of the new version also encrypts the old ones.
+  A backup from before still holds them in plain text.
+- Stop the old orchestrator before the update. The upgrade notes in `docs/HISTORY.md` say how to check that nothing is left in plain text.
+- When two people replay the same message at the same time, the second one is refused after the first one succeeded. When a replay ends
+  with an error, check first if the message arrived: a second replay can send it again.
