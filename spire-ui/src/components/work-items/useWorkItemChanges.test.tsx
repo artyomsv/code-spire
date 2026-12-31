@@ -56,6 +56,15 @@ function since(before: Record<string, number>, after: Record<string, number>) {
   return Object.fromEntries(Object.keys(KEYS).map(name => [name, (after[name] ?? 0) - (before[name] ?? 0)]));
 }
 
+it('does not read the ticket for an unrelated decision on a notice', async () => {
+  const reads = await showAll();
+  const before = { ...reads };
+  FakeSocket.push({ changed: ['TEST-b'] });
+  await waitFor(() => expect(since(before, reads).itemB).toBe(1));
+  expect(since(before, reads).openA).toBe(0);
+  expect(since(before, reads).openDecisions).toBe(1);
+});
+
 it('opens /api/ws/work-items', async () => {
   await showAll();
   expect(FakeSocket.latest.url).toMatch(/\/api\/ws\/work-items$/);
