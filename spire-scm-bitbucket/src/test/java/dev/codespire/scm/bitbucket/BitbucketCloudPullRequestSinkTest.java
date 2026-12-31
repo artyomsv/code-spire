@@ -1,17 +1,10 @@
 package dev.codespire.scm.bitbucket;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.github.tomakehurst.wiremock.WireMockServer;
-import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import dev.codespire.contract.port.PullRequestSink;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.scm.PullRequestRef;
-import dev.codespire.contract.scm.RepoRef;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
 import java.util.Optional;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
@@ -34,104 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@code path(...)} reads a missing node as an empty one, so the branch would simply be absent and the
  * forge would answer an error about something else. That is what most of these assert.
  */
-class BitbucketCloudPullRequestSinkTest {
-
-    private static final RepoRef REPO = new RepoRef("acme", "app");
-    private static final String PRS = "/repositories/acme/app/pullrequests";
-
-    private WireMockServer wireMock;
-    private BitbucketCloudPullRequestSink sink;
-
-    @Test
-    void batchRequiresExactlyTheRequestedEndedProposals() {
-        String answer = """
-                {"values":[{"id":7,"links":{"html":{"href":"https://test/7"}},"state":"DECLINED"},
-                           {"id":8,"links":{"html":{"href":"https://test/8"}},"state":"MERGED"}]}
-                """;
-        var url = urlEqualTo(PRS + "?state=DECLINED&state=SUPERSEDED&state=MERGED&pagelen=50&q=id%3D7+OR+id%3D8");
-        var numbers = List.of(7L, 8L);
-        wireMock.stubFor(get(url).willReturn(json(answer)));
-        var results = sink.readEndedProposals(REPO, numbers);
-        wireMock.verify(1, getRequestedFor(url));
-        assertEquals(PullRequestSink.ProposalState.CLOSED, results.get(7L).state());
-        assertEquals("https://test/7", results.get(7L).ref().url());
-        assertEquals(PullRequestSink.ProposalState.MERGED, results.get(8L).state());
-        assertEquals("https://test/8", results.get(8L).ref().url());
-
-        wireMock.stubFor(get(url).willReturn(json(answer.replace("DECLINED", "SUPERSEDED"))));
-        assertEquals(PullRequestSink.ProposalState.CLOSED, sink.readEndedProposals(REPO, numbers).get(7L).state());
-
-        for (String invalid : List.of(
-                "{\"values\":[]}",
-                answer.replace("DECLINED", "OPEN"),
-                answer.replace("MERGED", "unknown"),
-                answer.replace("id\":8", "id\":7"),
-                answer.replace("id\":8", "id\":9"),
-                answer.replace("id\":8", "id\":null"),
-                answer.replace("DECLINED\"", "DECLINED\",\"merge_commit\":{\"hash\":\"abc\"}"))) {
-            wireMock.stubFor(get(url).willReturn(json(invalid)));
-            assertTrue(sink.readEndedProposals(REPO, numbers).isEmpty(), invalid);
-        }
-    }
-
-    @BeforeEach
-    void start() {
-        wireMock = new WireMockServer(WireMockConfiguration.options().dynamicPort());
-        wireMock.start();
-        sink = new BitbucketCloudPullRequestSink(new BitbucketCloudClient(
-                new BitbucketCloudConfig(wireMock.baseUrl(), "TEST-bot",
-                        "TEST-app-password-do-not-print", "TEST-secret"),
-                new ObjectMapper()));
-    }
-
-    @AfterEach
-    void stop() {
-        wireMock.stop();
-    }
-
-    private static PullRequestSink.NewPullRequest request() {
-        return new PullRequestSink.NewPullRequest("spire/run_1", "main", "[factory] fix it", "body");
-    }
-
-    private static com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder json(String body) {
-        return aResponse().withHeader("Content-Type", "application/json").withBody(body);
-    }
-
-    private void noExistingPullRequest() {
-        wireMock.stubFor(get(urlPathEqualTo(PRS)).willReturn(json("{\"values\": []}")));
-    }
-
-    private static String opened(long id) {
-        return "{\"id\": " + id + ", \"links\": {\"html\": {\"href\": "
-                + "\"https://bitbucket.org/acme/app/pull-requests/" + id + "\"}}}";
-    }
-
-    @Test
-    void recoveryFindsOnlyTheClaimedProposalAfterClose() {
-        wireMock.stubFor(get(urlPathEqualTo(PRS)).willReturn(json("""
-                {"values":[{"id":40,"links":{"html":{"href":"https://example.test/40"}},"description":"body","state":"DECLINED"},
-                {"source":{"repository":{"uuid":"{fork}"}},"destination":{"repository":{"uuid":"{repo}"}},"id":41,"links":{"html":{"href":"https://example.test/41"}},"description":"body","state":"DECLINED"},
-                {"source":{"repository":{"uuid":"{repo}"}},"destination":{"repository":{"uuid":"{repo}"}},"id":42,"links":{"html":{"href":"https://example.test/42"}},"description":"body","state":"DECLINED"}]}
-                """)));
-        var observed = sink.recoverProposal(REPO, request()).orElseThrow();
-        assertEquals(PullRequestSink.ProposalState.CLOSED, observed.state());
-        assertEquals(42L, observed.ref().number());
-        var another = new PullRequestSink.NewPullRequest("spire/run_1", "main", "[factory] fix it", "another");
-        assertTrue(sink.recoverProposal(REPO, another).isEmpty());
-    }
-
-    @Test
-    void readsTheReturnedNumberAfterTheProposalClosed() {
-        wireMock.stubFor(get(urlEqualTo(PRS + "/42")).willReturn(json("""
-                {"id":42,"links":{"html":{"href":"https://example.test/42"}},"state":"DECLINED"}
-                """)));
-        assertEquals(PullRequestSink.ProposalState.CLOSED, sink.readProposal(REPO, 42).orElseThrow().state());
-        wireMock.stubFor(get(urlEqualTo(PRS + "/43")).willReturn(json("""
-                {"id":42,"links":{"html":{"href":"https://example.test/42"}},"state":"DECLINED"}
-                """)));
-        assertTrue(sink.readProposal(REPO, 43).isEmpty());
-    }
-
+class BitbucketCloudPullRequestSinkTest extends BitbucketCloudPullRequestFixture {
     @Test
     void namesItsScm() {
         assertEquals(ScmType.BITBUCKET_CLOUD, sink.type());
@@ -351,56 +247,5 @@ class BitbucketCloudPullRequestSinkTest {
             assertThrows(IllegalArgumentException.class, () -> sink.findByHead(REPO, nothing, "main"),
                     "head=" + nothing);
         }
-    }
-
-    private String draftResponse(Object state) {
-        var json=new ObjectMapper();var node=json.createObjectNode();node.put("id",901);node.putObject("links").putObject("html").put("href","https://forge.example.test/TEST-pull/901");
-        if(state!=null)node.set("draft",json.valueToTree(state));return node.toString();
-    }
-    private String draftList(Object state) { return "{\"values\":["+draftResponse(state)+"]}"; }
-    private PullRequestSink.NewPullRequest draftRequest() {
-        return new PullRequestSink.NewPullRequest("spire/TEST-prepared","main","TEST prepared work","TEST tracker references",true);
-    }
-    @Test void requestsTheNativeDraftState() throws Exception {
-        assertTrue(sink.supportsDrafts());noExistingPullRequest();
-        wireMock.stubFor(post(urlEqualTo(PRS)).willReturn(json(draftResponse(true))));
-        assertEquals(Boolean.TRUE,sink.open(REPO,draftRequest()).draft());
-        var sent=new ObjectMapper().readTree(wireMock.findAll(postRequestedFor(urlEqualTo(PRS))).getFirst().getBodyAsString());
-        assertTrue(sent.path("draft").isBoolean());assertTrue(sent.path("draft").booleanValue());
-    }
-    @Test void regularDeliveryDoesNotAcquireDraftSemantics() throws Exception {
-        noExistingPullRequest();wireMock.stubFor(post(urlEqualTo(PRS)).willReturn(json(draftResponse(false))));
-        assertEquals(Boolean.FALSE,sink.open(REPO,draftRequest().withDraft(false)).draft());
-        var sent=new ObjectMapper().readTree(wireMock.findAll(postRequestedFor(urlEqualTo(PRS))).getFirst().getBodyAsString());
-        assertTrue(sent.path("draft").isBoolean());org.junit.jupiter.api.Assertions.assertFalse(sent.path("draft").booleanValue());
-    }
-    @Test void anExistingDraftIsReusedWithoutAnotherPost() {
-        wireMock.stubFor(get(urlPathEqualTo(PRS)).willReturn(json(draftList(true))));
-        assertEquals(Boolean.TRUE,sink.open(REPO,draftRequest()).draft());wireMock.verify(0,postRequestedFor(urlEqualTo(PRS)));
-    }
-    @Test void anExistingRegularRequestCannotSatisfyDraftDelivery() {
-        wireMock.stubFor(get(urlPathEqualTo(PRS)).willReturn(json(draftList(false))));
-        assertEquals("draft_pr_not_observed",assertThrows(PullRequestSink.DeliveryUnavailable.class,()->sink.open(REPO,draftRequest())).getMessage());
-        wireMock.verify(0,postRequestedFor(urlEqualTo(PRS)));
-    }
-    @Test void unknownExistingDraftStateCannotAuthorizeDelivery() {
-        wireMock.stubFor(get(urlPathEqualTo(PRS)).willReturn(json(draftList(null))));
-        assertThrows(PullRequestSink.DeliveryUnavailable.class,()->sink.open(REPO,draftRequest()));wireMock.verify(0,postRequestedFor(urlEqualTo(PRS)));
-    }
-    @Test void aRegularCreateResponseCannotBeReportedAsDraft() {
-        noExistingPullRequest();wireMock.stubFor(post(urlEqualTo(PRS)).willReturn(json(draftResponse(false))));
-        assertThrows(PullRequestSink.DeliveryUnavailable.class,()->sink.open(REPO,draftRequest()));wireMock.verify(1,postRequestedFor(urlEqualTo(PRS)));
-    }
-    @Test void malformedDraftStateStaysUnknown() {
-        wireMock.stubFor(get(urlPathEqualTo(PRS)).willReturn(json(draftList("true"))));
-        org.junit.jupiter.api.Assertions.assertNull(sink.findByHead(REPO,"spire/TEST-prepared","main").orElseThrow().draft());
-    }
-    @Test void duplicateRecoveryCannotClaimARegularRequestAsDraft() {
-        wireMock.stubFor(get(urlPathEqualTo(PRS)).inScenario("TEST-draft-race").whenScenarioStateIs("Started")
-                .willSetStateTo("TEST-existing").willReturn(json("{\"values\":[]}")));
-        wireMock.stubFor(get(urlPathEqualTo(PRS)).inScenario("TEST-draft-race").whenScenarioStateIs("TEST-existing").willReturn(json(draftList(false))));
-        wireMock.stubFor(post(urlEqualTo(PRS)).willReturn(aResponse().withStatus(409).withBody("TEST duplicate request")));
-        assertThrows(PullRequestSink.DeliveryUnavailable.class,()->sink.open(REPO,draftRequest()));
-        wireMock.verify(2,getRequestedFor(urlPathEqualTo(PRS)));wireMock.verify(1,postRequestedFor(urlEqualTo(PRS)));
     }
 }

@@ -124,9 +124,6 @@ public class GitLabPullRequestSink implements PullRequestSink, PullRequestCloser
             PullRequestRef ref = read(row, "GET", path);
             Proposal result = proposal(ref, row).orElse(null);
             if (result == null || result.state() == ProposalState.OPEN) return Map.of();
-            if (result.state() == ProposalState.CLOSED
-                    && (row.hasNonNull("merge_commit_sha") || row.hasNonNull("merged_at")))
-                return Map.of();
             if (results.put(ref.number(), result) != null) return Map.of();
         }
         return results;
@@ -144,7 +141,10 @@ public class GitLabPullRequestSink implements PullRequestSink, PullRequestCloser
     private static Optional<Proposal> proposal(PullRequestRef ref, JsonNode row) {
         String state = row.path("state").asText();
         if ("opened".equals(state)) return Optional.of(Proposal.open(ref));
-        if ("closed".equals(state)) return Optional.of(new Proposal(ref, ProposalState.CLOSED, null, null));
+        if ("closed".equals(state)) {
+            if (row.hasNonNull("merge_commit_sha") || row.hasNonNull("merged_at")) return Optional.empty();
+            return Optional.of(new Proposal(ref, ProposalState.CLOSED, null, null));
+        }
         if (!"merged".equals(state)) return Optional.empty();
         return Optional.of(new Proposal(ref, ProposalState.MERGED, row.path("merge_commit_sha").asText(null),
                 row.path("merge_user").path("id").asText(null)));

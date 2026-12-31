@@ -127,8 +127,6 @@ public class BitbucketCloudPullRequestSink implements PullRequestSink, PullReque
             PullRequestRef ref = read(row, "GET", path);
             Proposal result = proposal(ref, row).orElse(null);
             if (result == null || result.state() == ProposalState.OPEN) return Map.of();
-            if (result.state() == ProposalState.CLOSED && row.hasNonNull("merge_commit"))
-                return Map.of();
             if (results.put(ref.number(), result) != null) return Map.of();
         }
         return results;
@@ -146,8 +144,10 @@ public class BitbucketCloudPullRequestSink implements PullRequestSink, PullReque
     private static Optional<Proposal> proposal(PullRequestRef ref, JsonNode row) {
         String state = row.path("state").asText();
         if ("OPEN".equals(state)) return Optional.of(Proposal.open(ref));
-        if ("DECLINED".equals(state) || "SUPERSEDED".equals(state))
+        if ("DECLINED".equals(state) || "SUPERSEDED".equals(state)) {
+            if (row.hasNonNull("merge_commit")) return Optional.empty();
             return Optional.of(new Proposal(ref, ProposalState.CLOSED, null, null));
+        }
         if (!"MERGED".equals(state)) return Optional.empty();
         return Optional.of(new Proposal(ref, ProposalState.MERGED, row.path("merge_commit").path("hash").asText(null),
                 row.path("closed_by").path("uuid").asText(null)));
