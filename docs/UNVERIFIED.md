@@ -131,11 +131,48 @@ when its post was already on its way: then the pull request shows both, and the 
 
 ## Failed checks that run again (2026-12-28)
 
-Built, not live-proven (artyomsv/code-spire#788). WireMock proves the two tries, the wait, a refusal and a lost answer. Not seen on
+Check a workflow awaiting approval, a green review gate with factory workflow reads denied and a
+refused rerun with a located test. Recheck after a refusal and keep one log unavailable for more
+than five minutes after the claim to confirm the remaining evidence decides the outcome.
+Confirm a recovered download followed by a failed lint task does not qualify for publication.
+
+Built, not live-proven (artyomsv/code-spire#788). V215 limits each work item to one round per pull request head.
+The integration tests cover competing sweeps, the wait, refusals, a lost answer and Recheck. On a live upgrade,
+check that an old try still counts, that restarting and selecting Recheck add no run on the same SHA, and that a new
+head gets its own round. Try a located service test and a failed summary in one workflow with an optional failure in another.
+Compare required-only and all-check gates. Confirm one request per included workflow, no repair charge before rerun,
+and no request when a sibling outside the gate was cancelled. Not seen on
 GitHub: that `rerun-failed-jobs` works with the token of the factory account, and how long the old result stays visible after it (2
 minutes are assumed). To settle it: a work item whose check fails on a download; its history shows `review_checks_run_again` and the
 job has a second attempt. A run older than 30 days is refused by GitHub with the same status as a missing permission, so the
 sentence on the page names the permission only.
+
+For V216, leave a workflow running after its required job turns green. Restart the factory and confirm it waits
+for the workflow, then starts one review outside the restart window without charging a repair. On partial recovery,
+check that the repair names only the remaining failure and uses its new job log. Change branch rules during the
+log read and verify that the factory discards the old decision. These scenarios still need a live pull request.
+
+On a live mixed head, confirm that a dependency download timeout and a service test remain two numbered
+targets when a verified summary repeats both failures. Check the runner disconnect and job timeout messages
+against real logs. Confirm that an unreadable log or a missing plugin version alone stays unknown, and that
+a conflicting test location wins. Check events and service logs for accidental disclosure of CI output.
+
+Keep both failures after the rerun. Correct the service test, report only the timeout and confirm one
+verification, one charge and one push despite redelivery. Keep the new head red and confirm it waits
+for its own checks. Repeat with a changed branch tip and with failed verification. Neither should push.
+Confirm a previously held repair stays unpublished during rollout.
+
+For V217, reproduce an external-only failure and a service test that recovers while a dependency
+download still times out. Confirm both items wait for input with encrypted check details, no new
+batch or push and unchanged repair usage. Repeat the sweep, pull request watch and Recheck on the
+same SHA. Push a new commit and confirm one fresh rerun and another hand-off if only CI fails.
+
+Keep the item page open through a hand-off with no rounds, Recheck and a mixed repair push.
+Delay an API response and reconnect the socket. Confirm the old wait disappears and the reviewed
+commit keeps its diagnosis while the new commit awaits fresh CI. Check a legacy round, a withheld
+job name and a credential in a log and in a check report. Inspect viewer and administrator responses,
+the page, events and service logs for disclosure. The outstanding target and the transient nature
+of the download failure on artyomsv/code-spire#697 remain unconfirmed.
 
 ## Large reviews and refused posts (2026-12-28)
 

@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
+import dev.codespire.contract.scm.ScmApiException;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.orchestrator.provider.ProviderClients;
 import dev.codespire.orchestrator.provider.ProviderRole;
@@ -11,6 +12,7 @@ import dev.codespire.orchestrator.settings.CheckLogLimit;
 import dev.codespire.secrets.SecretScrub;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.List;
 import org.jboss.logging.Logger;
@@ -29,15 +31,39 @@ public class WorkReviewChecks {
         INSUFFICIENT,
         /** Every log and annotation was read, and none names a file with a line, or a test. */
         UNLOCATED,
-        /** As one of the two above, and the forge refused to run the checks again. */
+        /** The forge refused a rerun before repair diagnostics. */
         RERUN_REFUSED,
         /** The checks pass now and no review started: the restart of skipped reviews is off, or something else refuses it. */
         NOT_RESTARTED
     }
-    /** @param logs how the fetched logs compare with the CI log limit, whatever the outcome; null when that is not known */
-    record Evidence(Outcome outcome, List<WorkReviewFixPrompt.Target> targets, CheckLogNotice logs) {
+
+    /** Numbered, classified targets may also accompany a hand-off. Only READY authorizes a checks repair. */
+    record Evidence(Outcome outcome, List<WorkReviewFixPrompt.Target> targets, CheckLogNotice logs, boolean retryable) {
+        Evidence(Outcome outcome, List<WorkReviewFixPrompt.Target> targets, CheckLogNotice logs) {
+            this(outcome, targets, logs, false);
+        }
+        static Evidence measured(Outcome outcome, List<WorkReviewFixPrompt.Target> targets, CheckLogNotice notice) {
+            if (!WorkReviewCheckRead.fits(targets)) return new Evidence(Outcome.INSUFFICIENT, List.of(), notice);
+            return new Evidence(outcome, List.copyOf(targets), notice);
+        }
+
+        Evidence retryLater() { return new Evidence(outcome, targets, logs, true); }
         Evidence(Outcome outcome, List<WorkReviewFixPrompt.Target> targets) { this(outcome, targets, null); }
         Evidence(Outcome outcome) { this(outcome, List.of()); }
+    }
+
+    static boolean readable(List<FailedCheck> failed) {
+        return !failed.isEmpty() && failed.size() < dev.codespire.contract.port.PullRequestLander.MAX_FAILED_CHECKS
+                && failed.stream().allMatch(check -> (check.commitStatus() || !check.name().isBlank()) && !check.conclusion().isBlank()
+                        && !"completed".equals(check.conclusion()));
+    }
+
+    static boolean transientFailure(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ScmApiException api) return api.isRateLimited() || api.status() >= 500 || api.status() == 408;
+            if (cause instanceof UncheckedIOException || cause instanceof java.io.IOException) return true;
+        }
+        return false;
     }
 
     @Inject WorkSourceRegistry sources;
@@ -84,7 +110,8 @@ public class WorkReviewChecks {
         } catch (RuntimeException unavailable) {
             // The type only: a forge error can quote its response.
             LOG.warnf("work item %s: the failed checks could not be read (%s)", item.workItemId(), unavailable.getClass().getSimpleName());
-            return new Evidence(Outcome.INSUFFICIENT);
+            Evidence missing = new Evidence(Outcome.INSUFFICIENT);
+            return transientFailure(unavailable) ? missing.retryLater() : missing;
         }
     }
 }
