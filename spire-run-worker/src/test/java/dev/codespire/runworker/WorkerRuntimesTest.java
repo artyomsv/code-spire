@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import dev.codespire.runtime.PublicationRuntime;
+import dev.codespire.runtime.PublisherImages;
 import dev.codespire.runtime.RegistryCredential;
 import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.RuntimeType;
@@ -122,6 +123,7 @@ class WorkerRuntimesTest {
     void dockerRemovesTheWholeUnitOfAStoredBuildAndTakesPermitsBack() {
         PublicationRuntime runtime = (PublicationRuntime) docker(with(Optional.empty()));
 
+        assertInstanceOf(PublisherImages.class, runtime);
         assertTrue(runtime.dropsKeptWork());
         assertTrue(runtime.takesBackPermits());
         assertFalse(runtime.unitOutlivesItsWork());

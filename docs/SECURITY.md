@@ -299,8 +299,8 @@ A second Docker host (deploy/README.md, "A second Docker host") moves the bounda
   is `dlq-entry:<canonical UUID>:payload`, using the row's lowercase, hyphenated UUID. The UUID, Kafka key,
   message type, original topic, reason header, follow-up identifiers, status and timestamps remain readable.
   If encryption or storage fails, the consumer logs the Kafka partition and offset when available,
-  the exception type and any SQLState, then acknowledges the record. The message
-  is lost from the database queue. There is no plaintext fallback or return to `cs.dlq`.
+  the exception type and any SQLState, and tries the same record again every five seconds. Only a record whose
+  content PostgreSQL rejects is acknowledged and lost. There is no plaintext fallback or return to `cs.dlq`.
 - **Administrator access.** Only `spire-admin` can list, replay or discard entries. `GET /api/dlq` returns
   decrypted pending messages newest first. Use `?pending=false` for all statuses. If Tink cannot authenticate a
   value, the listing shows `[Unreadable dead-letter payload]` beside its UUID. Legacy rows show

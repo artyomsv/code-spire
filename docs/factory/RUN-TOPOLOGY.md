@@ -512,6 +512,7 @@ What a worker can still owe when a run is over, and whether the drain waits for 
 | the result of a check, or a check of this worker that has no result yet | waits (`UnsentChecks`) | stored: the next worker sends it, or ends the check |
 | a publication whose end is not known, or not sent | waits (`UnsentAnswers`) | stored: the next worker settles it |
 | a permit that goes back | waits until that is reported (`DeclinedPermits`) | the permit ends by its time |
+| a background publisher image fetch (`PublisherPulls`) | waits while the fetch runs (`WorkInHand`) | an interrupted fetch fails, and a missing result times out at the original eleven-minute deadline |
 | the upload of a build to the store | waits, it is part of the build | the build is ended as any cut build |
 | the result of a seat sign-in | waits for the sign-in and one more try to send | the orchestrator ends a silent sign-in; sign in again |
 | the answer of a cancel or a hold | waits for the run it stops | stored in the claim or the row |

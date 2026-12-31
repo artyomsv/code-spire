@@ -10,6 +10,7 @@ import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.HeldPublish;
 import dev.codespire.runtime.HeldStart;
 import dev.codespire.runtime.PublicationKey;
+import dev.codespire.runtime.PublisherImages;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.RuntimeCallFailedException;
@@ -63,7 +64,7 @@ final class DockerStoredPublication {
     }
 
     /** What to do with one publication. */
-    record Asked(RunUnitSpec publication, HeldStart start, Consumer<String> lines) {
+    record Asked(RunUnitSpec publication, HeldStart start, Consumer<String> lines, HeldPublish.StoredImage image) {
         boolean hasTheBuild() {
             return StoreLink.isIn(publication.publisher());
         }
@@ -76,7 +77,7 @@ final class DockerStoredPublication {
     Finalization publish(RunHandle run, HeldPublish publish) {
         requireNames(run, publish);
         return publish(new Permit(run, publish.binding(), publish.permitId()),
-                new Asked(publish.publication(), publish.start(), publish.lines()));
+                new Asked(publish.publication(), publish.start(), publish.lines(), publish.storedImage()));
     }
 
     static void requireNames(RunHandle run, HeldPublish publish) {
@@ -117,7 +118,7 @@ final class DockerStoredPublication {
         try {
             return Optional.of(inspected(permit));
         } catch (NotFoundException absent) {
-            return asked.mayStart() ? Optional.of(made(permit, asked.publication())) : Optional.empty();
+            return asked.mayStart() ? Optional.of(made(permit, asked)) : Optional.empty();
         }
     }
 
@@ -132,10 +133,20 @@ final class DockerStoredPublication {
         return client.inspectContainerCmd(permit.containerName()).exec();
     }
 
-    private InspectContainerResponse made(Permit permit, RunUnitSpec publication) {
+    private InspectContainerResponse made(Permit permit, Asked asked) {
+        RunUnitSpec publication = asked.publication();
+        ContainerSpec publisher = publication.publisher();
+        if (asked.image() == HeldPublish.StoredImage.ALLOW_PULL) {
+            runtime.ensureImage(publisher.image()); // Repair or missing object, outside the image preflight.
+        }
         try {
-            runtime.createContainer(publication, publication.publisher(), DockerRunRuntime.DELIVERY, permit.binding(),
-                    permit.id());
+            runtime.createLocal(publication, publisher,
+                    new DockerRunRuntime.Labels(DockerRunRuntime.DELIVERY, permit.binding(), permit.id()));
+        } catch (NotFoundException missing) {
+            if (runtime.inspectPublisherImage(publisher.image()) == PublisherImages.Presence.ABSENT) {
+                throw new PublisherImages.Missing();
+            }
+            throw missing;
         } catch (ConflictException raced) {
             // Another observer of this same permit made it; its labels are read next.
         }

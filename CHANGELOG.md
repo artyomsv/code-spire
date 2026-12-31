@@ -6,6 +6,75 @@ not recorded here: their notes are on each GitHub Release.
 
 <!-- changelog:releases -->
 
+## [0.9.4] - 2026-12-31
+
+### Changed
+
+- **Failed checks run again at most once for each commit, before a repair is paid** (artyomsv/code-spire#775)
+  - With automatic review and with automatic restart of skipped reviews, failed GitHub Actions jobs that can run again do so, at most once
+    for each commit of the pull request. The app then waits for them. When all pass, the review goes on and no repair is spent. A second
+    try of the same commit does not happen, also not after Recheck or a restart. It needs the token right "Actions: Read and write", as before.
+  - A job starts no repair when its log shows only an outside cause: a failed download, a lost runner or a time limit. When its log or
+    GitHub names a place in the code or a failed test, a repair can start. When only jobs with an outside cause are left, the item waits for a person.
+  - When a repair corrected the code and only jobs with a known outside cause are left, the correction is pushed, and the new commit must
+    pass its own checks. When the repair also merged the base branch, it waits for a person.
+  - The item page lists the checks that are left, by name or by number, with the cause when it is known.
+
+### Fixed
+
+- **A new outage of the tracker gets its own two hours** (artyomsv/code-spire#829)
+  - A build or a delivery waits up to two hours for a tracker without an answer. The two hours start again when three hours or more lie
+    between two failed reads, and after a restart of the app.
+- **A specification or a plan tries again after a short fault** (artyomsv/code-spire#832)
+  - When a run that writes a specification or a plan ends with a fault that can go away, the app tries again by itself: the first time
+    after about one minute, the second time after about five minutes. Each phase has two such tries. The item holds no slot while it waits.
+    Each try can cost money. There is no try when a limit of the item is reached, when the cost of the run is not known, or when the run
+    had too little memory.
+  - On Kubernetes the app asks the image registry up to two times more after a short fault. The waits between these tries are two seconds in total at most.
+  - When an image cannot be read, the run page says what kind of fault it was. It says "missing" only when the registry said so.
+  - The work item page links the runs that wrote the specification and the plan since the item last started, with the result, the tries
+    used and the earliest time of the next one.
+  - An item that already waits after such a fault does not start again by itself.
+- **Each run worker stops using the secrets of a finished build in its log filter** (artyomsv/code-spire#739)
+  - A run worker keeps the secrets of a build in memory to hide them in its log. With several run workers, the others now drop them too,
+    when they next see in the database that the build was released. Before, they kept them until a restart.
+- **A job log that stops half way is read a second time** (artyomsv/code-spire#747)
+  - When the text of a job log takes more than five seconds after GitHub started to answer, the app asks once more, if there is time.
+    Before, a repair could wait for a person because of it. A very large log on a slow connection can fail both times.
+- **A failed status with a description can start an automatic repair** (artyomsv/code-spire#827)
+  - Some tools report a check as a commit status with a short text, for example the check for the order of database migrations. With
+    automatic review, such a failed status can now start a repair, also when no job failed. Failed jobs beside it can still run again first.
+  - This holds for each failed status with a text that counts for the review, also a coverage report. A repair costs a paid run. To leave
+    such a status out, name the required checks of the branch on GitHub and choose "Wait for required checks" in the repository settings.
+    When the branch has no required checks, all checks count.
+  - When such a status fails while a land approval is open, the app can withdraw the approval and start one repair for that commit, within
+    the limits of the item.
+  - A clash of migration numbers is repaired on the merged base branch: the migrations of the pull request get new numbers.
+  - After such a repair a land approval opens only when the checks that count pass and a new review is clear. A check that never reports keeps the
+    item waiting.
+- **A failed message is kept when the database is away** (artyomsv/code-spire#812)
+  - A message that could not be processed is shown in Settings → Dead-letter. When the database is away at that moment, the app now tries
+    every five seconds to store the message. Before, it was lost. Replay it there when the database is back.
+  - The same failed message no longer appears twice after a restart. One that an older version stored can still appear a second time.
+- **A work item ends when its ticket is closed outside the factory** (artyomsv/code-spire#810)
+  - An item that waits, is suspended or is stopped ends as **Completed** when its ticket is closed on GitHub, GitLab or Jira. Its open
+    decisions leave the list and stay in the history. This also happens to old items, on one of the first scans after the update.
+  - Nothing ends while a run works, a pull request of the item is open or was merged by hand, or the result of a push or a merge is not
+    known. The app looks again on each scan.
+  - A finished build of such an item that was not published is removed after `SPIRE_RUN_HELD_RETENTION` (7 days when not set; 0 keeps it).
+  - An administrator can start the item again after the ticket was opened again. Opening the ticket alone starts nothing. A ticket that is
+    closed again in that moment stops the start.
+  - Jira uses the category of a status, so a renamed or translated status works too.
+
+### Security
+
+- **Failed messages are stored encrypted** (artyomsv/code-spire#809)
+  - The messages in Settings → Dead-letter are encrypted in the database now. The first start of the new version also encrypts the old ones.
+    A backup from before still holds them in plain text.
+  - Stop the old orchestrator before the update. The upgrade notes in `docs/HISTORY.md` say how to check that nothing is left in plain text.
+  - When two people replay the same message at the same time, the second one is refused after the first one succeeded. When a replay ends
+    with an error, check first if the message arrived: a second replay can send it again.
+
 ## [0.9.3] - 2026-12-30
 
 ### Added

@@ -129,6 +129,13 @@ The claims of the review worker have the round since 2026-12-29, and an older ro
 older round are not used by the new one. No real worker ran two rounds at the same time. The older review itself can still reach the forge
 when its post was already on its way: then the pull request shows both, and the new round posts its own.
 
+## Limits of the automatic repair of failed checks (2026-12-31)
+
+Read in the code, not seen live. A failed commit status with a description counts as located work, so a coverage or licence status starts a
+paid repair without a try of its own (`WorkReviewCheckRead.render`). Failed jobs beside it can still run again first. After a repair of such a status, a clear review waits for the
+checks as `review_waiting_for_checks` with no limit in time (`WorkReview.check`), so a check that never reports holds the item. An item with a
+closed ticket and a merged or open pull request is read again on each scan, also with no end.
+
 ## Failed checks that run again (2026-12-28)
 
 Check a workflow awaiting approval, a green review gate with factory workflow reads denied and a
@@ -664,7 +671,8 @@ publisher then read it from the bucket. No build is published twice, also when t
 - **A second Docker host that reads the store.** Live on two Docker hosts on one PC (docs/factory/SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md), and not on two machines ("The host of a finished build", above).
 - **The upgrade and the rollback on Docker** in docs/HISTORY.md come from reading the code. A publication that an older worker had begun is tested as a row, not with that worker.
 - **Two arms on one database.** That a step of a build of the other arm fails `CHECKPOINT_MISSING`, that a retry starts from the base, and that no link is signed is tested with stand-ins and one query on a real database.
-- **A publisher image that was pruned.** The pull happens after the permit is claimed and can take longer than the permit lives. The delivery then ends as an expired permit, and the item stops. Nothing prevents this (artyomsv/code-spire#741).
+- **A publisher image that was pruned** (artyomsv/code-spire#741). `BuildStoreMessagesTest` and `WorkPublisherImagePullIT` cover the report and the orchestrator response using a simulated worker and store. `DockerPublisherImagesTest` uses a fake client to cover local inspection, authenticated pulls, timeout and failure without starting a container. `PublisherPullsTest` exercises the coordinator with a simulated daemon and the worker database, including shared pulls, interrupted writes and recovery after a lost result. `StoredPublisherImageTest` covers six simulated minutes of returned permits, a fresh claim, the whole-disk fallback, disk loss before claim, existing publishers, claim replacement, cancellation and revocation. `FailedPublisherPullTest` covers denial, a simulated ten-minute timeout, refused and ambiguous claims, competing hosts, permit replacement and fetch completion during image restoration, and recovery after a possible push. It exercises result retry and retention with a simulated object deletion. `WorkPublisherImagePullIT` also checks duplicate failure reports, charging and the hold outbox. `DockerStoredPublicationGuardsIT` covers a missing local image at creation and the allowed pull for a missing object.
+  - **Still to verify live** on an isolated Docker host with a test S3 store. After disk release, prune the publisher image before approval, delay the pull beyond one permit and verify the approved head is pushed once while another item uses the store. Repeat with denied registry access and a timeout. Check that the first successful claim while the image remains absent ends delivery without a push or extra charge, logs and reports contain no registry secrets, and the object is deleted after retention.
 - **A build whose containers and networks were all pruned during a delivery.** When its publisher was started, the end is reported as `PUBLICATION_UNKNOWN`. This is tested with a stand-in for
   the arm. When it was not started, the orchestrator ends the delivery when the permit ends, and the run worker ends its row after the stale time.
 
