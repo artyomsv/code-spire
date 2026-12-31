@@ -4,12 +4,22 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.common.TopicPartition;
 
 /** One per reader. All observations and actions run between polls on its owning thread. */
 public final class FetchRecovery {
+    public interface Observations {
+        default void ownership(Set<TopicPartition> assigned, boolean changed) {}
+        default boolean busy(TopicPartition partition) { return false; }
+        default void active(Set<TopicPartition> partitions) {}
+        default void positions(Map<TopicPartition, Long> gaps) {}
+        default boolean canRefresh(TopicPartition partition) { return true; }
+    }
+
+    static final Observations NONE = new Observations() {};
     private static final long WAIT = Duration.ofSeconds(10).toNanos();
     private static final Duration LOOKUP = Duration.ofMillis(250);
 
@@ -21,18 +31,30 @@ public final class FetchRecovery {
 
     /** Return the number of fetch positions refreshed. Never change a group offset or acknowledge a record. */
     public int sample(Consumer<?, ?> reader, long now, BooleanSupplier left) {
+        return sample(reader, now, left, NONE);
+    }
+
+    public int sample(Consumer<?, ?> reader, long now, BooleanSupplier left, Observations observations) {
         if (left.getAsBoolean()) {
+            observations.ownership(Set.of(), true);
             waiting.clear();
             return 0;
         }
         var group = reader.groupMetadata();
-        if (group.generationId() != generation || !member.equals(group.memberId())) {
+        boolean changed = group.generationId() != generation || !member.equals(group.memberId());
+        if (changed) {
             waiting.clear();
             generation = group.generationId();
             member = group.memberId();
         }
         var active = new HashSet<>(reader.assignment());
+        if (generation < 0) {
+            active.clear();
+        }
+        observations.ownership(Set.copyOf(active), changed);
         active.removeAll(reader.paused());
+        active.removeIf(observations::busy);
+        observations.active(Set.copyOf(active));
         waiting.keySet().retainAll(active);
         if (generation < 0 || active.isEmpty()) {
             waiting.clear();
@@ -40,19 +62,26 @@ public final class FetchRecovery {
         }
 
         var ends = reader.endOffsets(active, LOOKUP);
-        int refreshed = 0;
+        Map<TopicPartition, Long> gaps = new HashMap<>();
         for (var partition : active) {
             long position = reader.position(partition, Duration.ZERO);
             if (position >= ends.get(partition)) {
                 waiting.remove(partition);
                 continue;
             }
+            gaps.put(partition, position);
+        }
+        observations.positions(Map.copyOf(gaps));
+        int refreshed = 0;
+        for (var entry : gaps.entrySet()) {
+            var partition = entry.getKey();
+            long position = entry.getValue();
             var previous = waiting.get(partition);
             if (previous == null || previous.position != position) {
                 waiting.put(partition, new Waiting(position, now, false));
                 continue;
             }
-            if (previous.refreshed || now - previous.since < WAIT) {
+            if (previous.refreshed || now - previous.since < WAIT || !observations.canRefresh(partition)) {
                 continue;
             }
             // An offset already handed to SmallRye can still be in its queue or in a handler.

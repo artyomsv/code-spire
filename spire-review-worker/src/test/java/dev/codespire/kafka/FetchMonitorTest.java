@@ -19,6 +19,7 @@ class FetchMonitorTest {
         var monitor = new FetchMonitor();
         monitor.clients = mock(KafkaClientService.class);
         monitor.drain = mock(Instance.class);
+        monitor.observer = mock(Instance.class);
         when(monitor.drain.isResolvable()).thenReturn(true);
         when(monitor.drain.get()).thenReturn(channel -> channel.equals("left"));
         when(monitor.clients.getConsumerChannels()).thenReturn(Set.of("left", "slow", "control"));

@@ -238,6 +238,7 @@ mp:
       # lost summary costs one window of counts while the next message brings the limits again.
       forge-api-usage-in:
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
         topic: cs.forge-api-usage
         group:
           id: spire-orchestrator-forge-api-usage
@@ -251,6 +252,7 @@ mp:
       # corrected by the next one, 30 s later.
       run-worker-status-in:
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
         topic: cs.run-worker-status
         group:
           id: spire-orchestrator-run-worker-status
@@ -262,6 +264,7 @@ mp:
         failure-strategy: ignore
       work-integration-in:
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
         topic: cs.work-integration
         group:
           id: spire-orchestrator-work
@@ -275,6 +278,7 @@ mp:
           topic: cs.work-dlq
       repository-activity-in:
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
         topic: cs.repository-integration
         group:
           id: spire-orchestrator-work-activity
@@ -288,6 +292,7 @@ mp:
           topic: cs.work-dlq
       repository-in:
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
         topic: cs.repository-integration
         group:
           id: spire-orchestrator-repository
@@ -301,6 +306,7 @@ mp:
           topic: cs.dlq
       registry-in:
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
         topic: cs.registry-integration
         group:
           id: spire-orchestrator-registry
@@ -314,6 +320,7 @@ mp:
           topic: cs.dlq
       integration-in:
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
         topic: cs.integration
         group:
           id: spire-orchestrator-integration
@@ -329,6 +336,7 @@ mp:
           topic: cs.dlq
       results-in:
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
         topic: cs.results
         group:
           id: spire-orchestrator-results
@@ -345,6 +353,7 @@ mp:
       # What each agent image declares about itself (M3.5 part M).
       harness-image-results-in:
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
         topic: cs.harness-image-results
         group:
           id: spire-orchestrator-harness-image
@@ -363,6 +372,7 @@ mp:
           topic: cs.dlq
       harness-sign-in-results-in:
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
         topic: cs.harness-sign-in-results
         group:
           id: spire-orchestrator-harness-sign-in
@@ -383,6 +393,7 @@ mp:
       # skipped, and applying one is idempotent by attempt id (work_verify_effect.state).
       run-verifications-in:
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
         topic: cs.run-verifications
         group:
           id: spire-orchestrator-run-verifications
@@ -396,6 +407,7 @@ mp:
           topic: cs.dlq
       run-results-in:
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
         topic: cs.run-results
         group:
           id: spire-orchestrator-run-results
@@ -418,6 +430,7 @@ mp:
       # event. `ignore` is what the comment above always meant, and dlq-in below already says it.
       run-events-in:
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
         topic: cs.run-events
         group:
           id: spire-orchestrator-run-events
@@ -429,6 +442,7 @@ mp:
         failure-strategy: ignore
       events-in:
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
         topic: cs.events
         group:
           id: spire-orchestrator-view
@@ -453,6 +467,7 @@ mp:
       # leaves a run that finishes and is charged, which is a cost, never a wrong review.
       review-run-supersede-in:
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
         topic: cs.events
         group:
           id: spire-orchestrator-review-run-cancel
@@ -464,6 +479,7 @@ mp:
         failure-strategy: ignore
       dlq-in:
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
         topic: cs.dlq
         group:
           id: spire-orchestrator-dlq

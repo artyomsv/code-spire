@@ -14,6 +14,10 @@ import org.jboss.logging.Logger;
 
 @ApplicationScoped
 public class FetchMonitor {
+    public interface Observer {
+        FetchRecovery.Observations forReader(String channel, org.apache.kafka.clients.consumer.Consumer<?, ?> client);
+    }
+
     /** Only the run worker intentionally retires readers while the service stays up. */
     public interface Drain {
         boolean hasLeft(String channel);
@@ -23,6 +27,7 @@ public class FetchMonitor {
 
     @Inject KafkaClientService clients;
     @Inject Instance<Drain> drain;
+    @Inject @jakarta.enterprise.inject.Any Instance<Observer> observer;
 
     private static final class Watch {
         final AtomicBoolean pending = new AtomicBoolean();
@@ -56,7 +61,9 @@ public class FetchMonitor {
         }
         try {
             reader.runOnPollingThread(client -> {
-                int count = watch.recovery.sample(client, System.nanoTime(), () -> left(channel));
+                var observations = observer.isResolvable()
+                        ? observer.get().forReader(channel, client) : FetchRecovery.NONE;
+                int count = watch.recovery.sample(client, System.nanoTime(), () -> left(channel), observations);
                 if (count > 0) {
                     LOG.warnf("Kafka channel %s refreshed %d stationary fetch positions", channel, count);
                 }
