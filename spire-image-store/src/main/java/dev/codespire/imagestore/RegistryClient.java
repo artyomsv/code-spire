@@ -10,12 +10,15 @@ import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuil
 import org.apache.hc.client5.http.ssl.DefaultClientTlsStrategy;
 import org.apache.hc.client5.http.ssl.TlsSocketStrategy;
 import org.apache.hc.core5.http.ClassicHttpResponse;
+import org.apache.hc.core5.http.HeaderElements;
+import org.apache.hc.core5.http.HttpHeaders;
 import org.apache.hc.core5.io.CloseMode;
 import org.apache.hc.core5.util.TimeValue;
 import org.apache.hc.core5.util.Timeout;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -34,13 +37,14 @@ final class RegistryClient implements AutoCloseable {
      * @param connect  for the connection to one address
      * @param silence  how long the other side may send nothing
      * @param document for a whole request that carries a document or nothing
-     * @param layer    for the whole copy of one layer
+     * @param layer    for the whole copy of one layer. It only ends a copy that nobody watches: the caller of a save is
+     *                 asked again and again, and knows how long it can wait
      */
     record Limits(Duration lookup, Duration connect, Duration silence, Duration document, Duration layer) {
 
         /** A registry may store a layer after its last byte, and says nothing meanwhile. */
         static final Limits DEFAULT = new Limits(Duration.ofSeconds(5), Duration.ofSeconds(5), Duration.ofMinutes(1),
-                Duration.ofSeconds(30), Duration.ofMinutes(10));
+                Duration.ofSeconds(30), Duration.ofMinutes(30));
     }
 
     private static final int CONNECTIONS_FOR_ONE_HOST = 20;
@@ -102,15 +106,15 @@ final class RegistryClient implements AutoCloseable {
 
     /**
      * @param authorizationOrNull the caller answers for it: it must belong to the host of this call
-     * @throws ImageStoreException for every failure
+     * @throws ImageStoreException for every failure, and for a call after {@link #close()}
      */
     <T> T send(Call call, String authorizationOrNull, ResponseReader<T> reader) {
         HttpUriRequestBase request = request(call, authorizationOrNull);
         AtomicBoolean isLate = new AtomicBoolean();
-        ScheduledFuture<?> end = clock.schedule(() -> {
+        ScheduledFuture<?> end = endAfter(call.limit(), () -> {
             isLate.set(true);
             request.cancel();
-        }, call.limit().toNanos(), TimeUnit.NANOSECONDS);
+        });
         try {
             ClassicHttpResponse response = http.executeOpen(null, request, null);
             return reader.read(response);
@@ -123,6 +127,14 @@ final class RegistryClient implements AutoCloseable {
             // A connection whose answer was read to its end is back in the pool, and this does nothing to it. Any other is
             // cut. To close the response instead would first read the rest of the layer.
             request.cancel();
+        }
+    }
+
+    private ScheduledFuture<?> endAfter(Duration limit, Runnable end) {
+        try {
+            return clock.schedule(end, limit.toNanos(), TimeUnit.NANOSECONDS);
+        } catch (RejectedExecutionException closed) {
+            throw new ImageStoreException(ImageStoreFault.STOPPED);
         }
     }
 
@@ -139,6 +151,12 @@ final class RegistryClient implements AutoCloseable {
                 request.setHeader("Authorization", authorizationOrNull);
             }
             request.setEntity(call.body());
+            if (call.body() instanceof StreamedBody) {
+                // A registry that refuses at the headers closes the connection. Without this question the client is still
+                // sending then, and sees a broken connection in place of the answer. A registry that says nothing gets the
+                // body after some seconds.
+                request.setHeader(HttpHeaders.EXPECT, HeaderElements.CONTINUE);
+            }
             return request;
         } catch (IllegalArgumentException e) {
             // Its text holds the address.

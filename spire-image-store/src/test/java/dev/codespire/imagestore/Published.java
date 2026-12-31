@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.stream.Collectors;
 import java.util.zip.GZIPOutputStream;
 
@@ -37,6 +38,11 @@ final class Published implements PublishedParts {
     /** What the next images add to the true size of a document. */
     int addedToSize;
 
+    long addedToLayerSize;
+
+    /** How many bytes that gzip cannot make smaller the next layers have. */
+    int layerBytes;
+
     /** How many notes of a builder the next images have. A note is in the list of an image and has no platform. */
     int notes;
 
@@ -55,9 +61,9 @@ final class Published implements PublishedParts {
             List<String> descriptors = new ArrayList<>();
             List<String> diffIds = new ArrayList<>();
             for (int i = 0; i < layers; i++) {
-                byte[] tar = tar(repository + "-" + i, repository + " " + i + " for " + arch);
+                byte[] tar = tar(repository + "-" + i, bytes(repository + " " + i + " for " + arch));
                 byte[] layer = gzip(tar);
-                descriptors.add(descriptor(layerType, layer, 0, ""));
+                descriptors.add(descriptor(layerType, layer, addedToLayerSize, ""));
                 diffIds.add(quoted(Digests.of(tar)));
                 blobs.put(Digests.of(layer), new Document(repository, layer));
             }
@@ -161,7 +167,7 @@ final class Published implements PublishedParts {
         return document.content();
     }
 
-    private static String descriptor(String mediaType, byte[] content, int added, String more) {
+    private static String descriptor(String mediaType, byte[] content, long added, String more) {
         return "{\"mediaType\":\"" + mediaType + "\",\"digest\":\"" + Digests.of(content) + "\",\"size\":"
                 + (content.length + added) + more + "}";
     }
@@ -174,11 +180,14 @@ final class Published implements PublishedParts {
         return text.getBytes(StandardCharsets.UTF_8);
     }
 
-    private static byte[] tar(String name, String content) {
+    private byte[] tar(String name, byte[] content) {
         try {
+            byte[] noise = new byte[layerBytes];
+            new Random(1).nextBytes(noise);
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             TarWriter tar = new TarWriter(bytes);
-            tar.file(name.replace('/', '-'), bytes(content));
+            tar.file(name.replace('/', '-'), content);
+            tar.file("noise", noise);
             tar.end();
             return bytes.toByteArray();
         } catch (IOException e) {

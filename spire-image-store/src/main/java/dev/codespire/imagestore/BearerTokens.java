@@ -54,6 +54,10 @@ final class BearerTokens {
 
     /** Answers a refusal of the registry. Without a login the token is that of a stranger. */
     void renew(List<String> challenges) {
+        // Before the first token the registry can say it too, and then it only asks for one.
+        if (authorization != null && isTooLittle(challenges)) {
+            throw refused(challenges);
+        }
         for (String challenge : challenges) {
             if (isScheme(challenge, "Bearer")) {
                 authorization = "Bearer " + token(parameters(challenge));
@@ -66,9 +70,22 @@ final class BearerTokens {
         authorization = basic();
     }
 
+    /** What it means that the registry refuses what it just asked for. */
+    ImageStoreException refused(List<String> challenges) {
+        return loginOrNull != null && isTooLittle(challenges)
+                ? new ImageStoreException(ImageStoreFault.REFUSED_WRITE) : refused();
+    }
+
     /** Nobody gave a login for a published part, so none was refused: the part is not there for a stranger. */
-    ImageStoreException refused() {
-        return new ImageStoreException(loginOrNull == null ? ImageStoreFault.BLOCK_MISSING : ImageStoreFault.REFUSED_LOGIN);
+    private ImageStoreException refused() {
+        return new ImageStoreException(
+                loginOrNull == null ? ImageStoreFault.BLOCK_MISSING : ImageStoreFault.REFUSED_LOGIN);
+    }
+
+    /** The registry knows who is asking, and that one may not do this. */
+    private static boolean isTooLittle(List<String> challenges) {
+        return challenges.stream().anyMatch(challenge -> isScheme(challenge, "Bearer")
+                && "insufficient_scope".equals(parameters(challenge).get("error")));
     }
 
     private String token(Map<String, String> question) {

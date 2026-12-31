@@ -163,6 +163,13 @@ class ImageComposerTest {
     }
 
     @Test
+    void aLayerThatNoArchiveCanHoldIsRefused() {
+        published.addedToLayerSize = 1L << 33;
+
+        assertFault(ImageStoreFault.BLOCK_CHANGED, published.small());
+    }
+
+    @Test
     void aLayerThatIsNotGzipIsRefused() {
         published.layerType = "application/vnd.oci.image.layer.v1.tar+zstd";
 

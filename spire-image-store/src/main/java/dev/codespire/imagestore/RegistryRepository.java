@@ -103,8 +103,9 @@ final class RegistryRepository {
         });
     }
 
-    boolean hasManifest(String digest) {
-        return has("manifests/" + digest, MediaTypes.ANY_MANIFEST);
+    /** @param name a digest or a tag */
+    boolean hasManifest(String name) {
+        return has("manifests/" + name, MediaTypes.ANY_MANIFEST);
     }
 
     boolean hasBlob(String digest) {
@@ -180,7 +181,7 @@ final class RegistryRepository {
         if (second.challenges() == null) {
             return second.value();
         }
-        throw tokens.refused();
+        throw tokens.refused(second.challenges());
     }
 
     private <T> Reply<T> once(Call call, ResponseReader<T> reader) {

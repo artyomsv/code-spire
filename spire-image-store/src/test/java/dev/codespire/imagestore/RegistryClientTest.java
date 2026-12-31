@@ -75,6 +75,36 @@ class RegistryClientTest extends StandInRegistries {
         assertEquals(ImageStoreFault.UNREACHABLE, fault(() -> own().hasBlob(DIGEST)));
     }
 
+    /** The registry takes the login. To ask for a token again would change nothing. */
+    @Test
+    void aLoginThatMayNotDoThisIsARefusedWrite() {
+        registry.stubFor(any(anyUrl()).atPriority(HIGH).willReturn(challenge(",error=\"insufficient_scope\"")));
+        elsewhere.stubFor(get(tokenPath()).willReturn(token("own")));
+
+        RegistryRepository own = own();
+        assertEquals(ImageStoreFault.REFUSED_WRITE, fault(() -> own.hasBlob(DIGEST)));
+        assertEquals(1, asked(elsewhere).size());
+
+        assertEquals(ImageStoreFault.REFUSED_WRITE, fault(() -> own.hasBlob(DIGEST)));
+        assertEquals(1, asked(elsewhere).size());
+    }
+
+    @Test
+    void aPartThatAStrangersTokenMayNotReadIsBlockMissing() {
+        source.stubFor(any(anyUrl()).willReturn(challenge(",error=\"insufficient_scope\"")));
+        elsewhere.stubFor(get(tokenPath()).willReturn(token("stranger")));
+
+        assertEquals(ImageStoreFault.BLOCK_MISSING, fault(() -> published(client).manifest(DIGEST)));
+    }
+
+    @Test
+    void aCallAfterTheCloseIsStopped() {
+        RegistryClient closed = TestNetwork.client();
+        closed.close();
+
+        assertEquals(ImageStoreFault.STOPPED, fault(() -> published(closed).manifest(DIGEST)));
+    }
+
     @Test
     void aCircleOfRedirectsEnds() {
         source.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(302).withHeader("Location", "/again")));

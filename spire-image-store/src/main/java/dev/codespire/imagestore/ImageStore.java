@@ -42,19 +42,36 @@ public final class ImageStore implements AutoCloseable {
 
     /**
      * Copies the image into a registry when it is not there. It is asked for by its own digest, so nobody can put another
-     * image in its place.
+     * image in its place. A clean-up of the registry can take a part of an image and leave the rest, so the parts that it
+     * could take are asked for too, and what is missing is written again.
      *
-     * @param mayContinue asked before each layer and each document. False ends the copy as {@code STOPPED}; what is
-     *                    already copied stays, and the next try goes on from there
+     * @param mayContinue asked before each layer and each document, and during a large layer. False ends the copy as
+     *                    {@code STOPPED}; what is already copied stays, and the next try goes on from there
      * @return the name to run it by, with its digest
      */
     public String save(ComposedImage image, RegistryLogin login, BooleanSupplier mayContinue) {
+        BooleanSupplier goesOn = () -> !Thread.currentThread().isInterrupted() && mayContinue.getAsBoolean();
         RegistryRepository target = RegistryRepository.own(client, login, IMAGE, RegistryRepository.PULL_AND_PUSH);
         String name = login.address().reference(IMAGE, image.digest());
-        requireMore(mayContinue);
-        if (target.hasManifest(image.digest())) {
-            return name;
+        requireMore(goesOn);
+        if (!isWhole(image, target)) {
+            copy(image, target, goesOn);
         }
+        // Also for an image that was there: the save that wrote it can have ended before its tag.
+        if (!target.hasManifest(image.tag())) {
+            requireMore(goesOn);
+            target.putManifest(image.tag(), MediaTypes.INDEX, image.index());
+        }
+        return name;
+    }
+
+    /** The documents of the platforms have no tag of their own, so a clean-up can take them and leave the index. */
+    private static boolean isWhole(ComposedImage image, RegistryRepository target) {
+        return target.hasManifest(image.digest()) && image.platforms().stream()
+                .allMatch(platform -> target.hasManifest(Digests.of(platform.manifest())));
+    }
+
+    private void copy(ComposedImage image, RegistryRepository target, BooleanSupplier mayContinue) {
         copyLayers(image, target, mayContinue);
         for (Platform platform : image.platforms()) {
             requireMore(mayContinue);
@@ -70,9 +87,6 @@ public final class ImageStore implements AutoCloseable {
         }
         requireMore(mayContinue);
         target.putManifest(image.digest(), MediaTypes.INDEX, image.index());
-        // No question here: with the index in place the next save finds the image and would never set the tag.
-        target.putManifest(image.tag(), MediaTypes.INDEX, image.index());
-        return name;
     }
 
     private void copyLayers(ComposedImage image, RegistryRepository target, BooleanSupplier mayContinue) {
@@ -84,7 +98,7 @@ public final class ImageStore implements AutoCloseable {
                 }
                 requireMore(mayContinue);
                 if (!target.hasBlob(layer.digest())) {
-                    RegistryRepository.twice(() -> published.copy(layer, target));
+                    RegistryRepository.twice(() -> published.copy(layer, target, mayContinue));
                 }
             }
         }
@@ -114,7 +128,7 @@ public final class ImageStore implements AutoCloseable {
     }
 
     private static void requireMore(BooleanSupplier mayContinue) {
-        if (Thread.currentThread().isInterrupted() || !mayContinue.getAsBoolean()) {
+        if (!mayContinue.getAsBoolean()) {
             throw new ImageStoreException(ImageStoreFault.STOPPED);
         }
     }

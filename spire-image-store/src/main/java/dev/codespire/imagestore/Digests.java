@@ -6,6 +6,7 @@ import java.io.OutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Pattern;
 
 /** Names bytes by their sha256, and refuses bytes that are not the ones a digest names. */
@@ -14,6 +15,9 @@ final class Digests {
     private static final Pattern DIGEST = Pattern.compile("sha256:[0-9a-f]{64}");
 
     private static final int BUFFER = 64 * 1024;
+
+    /** The question may cost the caller a read of its database, so it is not asked for each buffer. */
+    private static final int BYTES_FOR_A_QUESTION = 1024 * 1024;
 
     private Digests() {
     }
@@ -37,13 +41,16 @@ final class Digests {
      * Copies exactly the bytes that the digest and the size name. The last part is written only after the check of the
      * whole, so a receiver never has all bytes of a false layer.
      *
-     * @throws ImageStoreException when the source fails or gives other bytes
+     * @param mayContinue asked after each mebibyte
+     * @throws ImageStoreException when the source fails or gives other bytes, or the caller stops
      * @throws IOException         when {@code out} fails
      */
-    static void copy(InputStream in, String digest, long size, OutputStream out) throws IOException {
+    static void copy(InputStream in, String digest, long size, OutputStream out, BooleanSupplier mayContinue)
+            throws IOException {
         MessageDigest hash = sha256();
         byte[] buffer = new byte[BUFFER];
         long left = size;
+        long nextQuestion = size - BYTES_FOR_A_QUESTION;
         while (left > 0) {
             int read = read(in, buffer, (int) Math.min(buffer.length, left));
             if (read < 0) {
@@ -55,6 +62,12 @@ final class Digests {
                 throw new ImageStoreException(ImageStoreFault.BLOCK_CHANGED);
             }
             out.write(buffer, 0, read);
+            if (left > 0 && left <= nextQuestion) {
+                nextQuestion = left - BYTES_FOR_A_QUESTION;
+                if (!mayContinue.getAsBoolean()) {
+                    throw new ImageStoreException(ImageStoreFault.STOPPED);
+                }
+            }
         }
     }
 

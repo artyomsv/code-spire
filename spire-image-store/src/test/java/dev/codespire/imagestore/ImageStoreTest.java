@@ -67,13 +67,38 @@ class ImageStoreTest extends StandInRegistries {
 
     @Test
     void anImageThatIsThereIsNotSentAgain() {
-        registry.stubFor(head(urlEqualTo(REPOSITORY + "manifests/" + composed.digest()))
-                .willReturn(aResponse().withStatus(200)));
+        has(composed.digest(), platformManifest(), composed.tag());
 
         String name = store.save(composed, login(), GO_ON);
 
         assertEquals(TestNetwork.REGISTRY + ":" + registry.httpsPort() + "/team/spire-check@" + composed.digest(), name);
-        assertEquals(List.of("HEAD " + REPOSITORY + "manifests/" + composed.digest()), asked(registry));
+        assertEquals(Stream.of(composed.digest(), platformManifest(), composed.tag())
+                .map(document -> "HEAD " + REPOSITORY + "manifests/" + document).toList(), asked(registry));
+    }
+
+    /** Without its tag the image is what a clean-up of the registry takes. */
+    @Test
+    void aTagThatWasNotWrittenIsWrittenByTheNextSave() {
+        registry.stubFor(put(urlEqualTo(REPOSITORY + "manifests/" + composed.tag())).willReturn(refusal(500)));
+        assertEquals(ImageStoreFault.UNREACHABLE, saveFails());
+        takesEverything(null);
+        has(composed.digest(), platformManifest());
+
+        store.save(composed, login(), GO_ON);
+
+        assertEquals(List.of("PUT " + REPOSITORY + "manifests/" + composed.tag()), writes());
+        assertArrayEquals(composed.index(), requests(registry).getLast().getBody());
+    }
+
+    @Test
+    void anImageThatLostAPlatformIsWrittenAgain() {
+        has(composed.digest(), composed.tag());
+
+        store.save(composed, login(), GO_ON);
+
+        assertEquals(List.of("PUT " + REPOSITORY + "manifests/" + platformManifest(),
+                "PUT " + REPOSITORY + "manifests/" + composed.digest()), manifestPuts());
+        assertEquals(1, puts(layer(0)).size());
     }
 
     /** A document that names something the registry does not have yet is refused by many registries. */
@@ -228,9 +253,23 @@ class ImageStoreTest extends StandInRegistries {
         assertEquals(List.of(), manifestPuts());
     }
 
-    /** The questions are: the start, two layers, a config, a manifest, the index. */
+    /** One layer can take many minutes. The questions are: the start, the first layer, and one for each mebibyte. */
+    @Test
+    void aStoppedCallerDoesNotWaitForALargeLayer() {
+        published.layerBytes = 3 * 1024 * 1024;
+        CheckImage large = published.small();
+        serve(published);
+        ComposedImage largeOne = store.compose(large);
+
+        assertEquals(ImageStoreFault.STOPPED, fault(() -> store.save(largeOne, login(), allows(3))));
+
+        String next = largeOne.platforms().getFirst().layers().getLast().digest();
+        assertFalse(asked(registry).contains("HEAD " + REPOSITORY + "blobs/" + next), asked(registry).toString());
+    }
+
+    /** The questions are: the start, two layers, a config, a manifest, the index, the tag. */
     @ParameterizedTest
-    @ValueSource(ints = {4, 5})
+    @ValueSource(ints = {4, 5, 6})
     void aStoppedCallerWritesNoFurtherManifest(int questions) {
         assertEquals(ImageStoreFault.STOPPED, saveFails(allows(questions)));
 
@@ -367,9 +406,13 @@ class ImageStoreTest extends StandInRegistries {
     /** The daemon closed the connection, for example. That says nothing about a registry. */
     @Test
     void aFailureOfTheReceiverOfAnArchiveIsItsOwn() {
+        ByteArrayOutputStream whole = new ByteArrayOutputStream();
+        store.writeArchive(composed, "linux", "amd64", whole);
+        // The last place with its name is the header of the layer. Its bytes begin 512 later.
+        int insideTheLayer = whole.toString(StandardCharsets.ISO_8859_1).lastIndexOf(layer(0).substring(7)) + 512 + 10;
         OutputStream closed = new OutputStream() {
 
-            private int left = 6_000;
+            private int left = insideTheLayer;
 
             @Override
             public void write(int value) throws IOException {
@@ -391,6 +434,22 @@ class ImageStoreTest extends StandInRegistries {
                 .willReturn(token("first")).willSetStateTo("one given"));
         elsewhere.stubFor(get(tokenPath()).inScenario("tokens").whenScenarioStateIs("one given")
                 .willReturn(token("second")));
+    }
+
+    /** The registry has these documents already. */
+    private void has(String... documents) {
+        for (String document : documents) {
+            registry.stubFor(head(urlEqualTo(REPOSITORY + "manifests/" + document))
+                    .willReturn(aResponse().withStatus(200)));
+        }
+    }
+
+    private String platformManifest() {
+        return Digests.of(composed.platforms().getFirst().manifest());
+    }
+
+    private List<String> writes() {
+        return asked(registry).stream().filter(request -> !request.startsWith("HEAD ")).toList();
     }
 
     private String layer(int index) {

@@ -13,7 +13,7 @@ final class TarWriter {
     private static final int LONGEST_NAME = 100;
 
     /** Eleven octal digits. */
-    private static final long LARGEST_FILE = (1L << 33) - 1;
+    static final long LARGEST_FILE = (1L << 33) - 1;
 
     private static final int CHECKSUM_AT = 148;
 

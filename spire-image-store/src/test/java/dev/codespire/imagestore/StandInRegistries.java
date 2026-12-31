@@ -98,8 +98,13 @@ abstract class StandInRegistries {
     }
 
     ResponseDefinitionBuilder challenge() {
+        return challenge("");
+    }
+
+    /** @param more what the registry says after its question */
+    ResponseDefinitionBuilder challenge(String more) {
         return refusal(401).withHeader("WWW-Authenticate",
-                "Bearer realm=\"" + at(TestNetwork.ELSEWHERE, elsewhere) + "/token\",service=\"TEST-service\"");
+                "Bearer realm=\"" + at(TestNetwork.ELSEWHERE, elsewhere) + "/token\",service=\"TEST-service\"" + more);
     }
 
     static ResponseDefinitionBuilder refusal(int status) {

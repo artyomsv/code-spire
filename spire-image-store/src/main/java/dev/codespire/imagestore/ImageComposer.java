@@ -127,6 +127,10 @@ final class ImageComposer {
                 throw changed();
             }
             Descriptor descriptor = descriptor(layer);
+            // No tool is near it, and an archive could not hold it.
+            if (descriptor.size() > TarWriter.LARGEST_FILE) {
+                throw changed();
+            }
             layers.add(new Layer(name.host(), name.repository(), descriptor.digest(), descriptor.size()));
         }
         List<String> diffIds = new ArrayList<>();

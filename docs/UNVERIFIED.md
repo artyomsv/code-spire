@@ -4772,7 +4772,5 @@ At the first use with the published tools, check these:
 - A registry with a certificate of a private authority. Only the authorities of the Java runtime are trusted, and there is
   no setting.
 - A site that reaches registries only through an HTTP proxy. The client uses none.
-- A layer of some hundred megabytes: the limit for one copy is 10 minutes, and a token may end meanwhile.
+- A layer of some hundred megabytes: the limit for one copy is 30 minutes, and a token may end meanwhile.
 - An arm64 image that runs on an arm64 node, and an archive that a daemon with the containerd image store loads.
-- The tag of a saved image. If the index is written and the tag is not, the next save finds the image and does not try again,
-  so a clean-up of the registry could remove it.
