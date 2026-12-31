@@ -49,10 +49,6 @@ record UnreadableWorkItem(String id, UUID sourceId, UUID repositoryId, String is
         return new WorkItemResource.View(id, sourceId, repositoryId, repository, issueKey, trackerUrl, generation, phase, workflowStatus,
                 REASON, null, revision, updatedAt, List.of(), List.of(), Map.of(), Map.of(), null, null, List.of(), null, null,
                 null, null, null, facts.builds(), null, List.of(), null, null, List.of(), false, false, null, null, facts.costs(),
-<<<<<<< HEAD
-                facts.preparing(), null, facts.title(), null, null, null, null, null, null, null, null);
-=======
-                facts.preparing(), null, facts.title(), null, null, null, null, null, null, null, false);
->>>>>>> spire-base-0a89192b459d65772d08c686a41aeb05c8ce1e3c
+                facts.preparing(), null, facts.title(), null, null, null, null, null, null, null, null, false);
     }
 }

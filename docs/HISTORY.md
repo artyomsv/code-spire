@@ -6536,7 +6536,6 @@ The tests check sanitized reporting, usage and payer, broker retry, retention an
 request. `DockerStoredPublicationGuardsIT` covers local creation with a missing image. A live prune between
 upload and approval still needs an isolated Docker host and test store.
 
-<<<<<<< HEAD
 ## External ticket closure after a manual merge (2026-12-31)
 
 For artyomsv/code-spire#810, direct reconciliation and scans now accept a
@@ -6550,7 +6549,7 @@ with a landing. Re-admission still requires every delivery to have closed withou
 The dashboard moves the item to **Finished** as **Completed** without **Resume**.
 After reload, the detail page distinguishes earlier external merges from deliveries
 closed without merging. Older completions keep their original explanation.
-=======
+
 ## Unchanged repository policies keep open decisions (2026-12-30)
 
 Saving identical ceiling and label pins used to advance the revision and make an
@@ -6598,4 +6597,3 @@ records which plan decisions bind written text or a preparation and why review
 permission alone cannot establish the pull request's current head. Stale plan
 and review approvals retain their stop and repair hand-off rules. Extending
 replacement to either phase remains a separate scope decision.
->>>>>>> spire-base-0a89192b459d65772d08c686a41aeb05c8ce1e3c

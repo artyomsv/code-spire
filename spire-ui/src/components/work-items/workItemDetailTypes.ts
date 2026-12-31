@@ -3,13 +3,10 @@ import type { LimitNumbers, LimitRef } from './raiseLimitsApi';
 import type { Preparation, WorkBuild, WorkControl, WorkExecution } from './workPreparationApi';
 
 export interface WorkItemDetail extends WorkItemSummary {
-<<<<<<< HEAD
   /** All deliveries verified at external closure, including earlier attempts. */
   closureDeliveries?: { number: number; url: string; merged: boolean }[] | null;
-=======
   /** History proves a stale land stop. The command also checks live evidence. */
   landRecoverable?: boolean;
->>>>>>> spire-base-0a89192b459d65772d08c686a41aeb05c8ce1e3c
   control?: WorkControl | null;
   preparation?: Preparation | null;
   /** The factory writes this item's specification and plan (M4 slice 3): readmit may regenerate them. */
