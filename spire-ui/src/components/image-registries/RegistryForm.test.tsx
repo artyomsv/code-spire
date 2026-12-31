@@ -70,6 +70,28 @@ it('shows that a test runs, and sends one request', async () => {
   expect(test).toHaveBeenCalledTimes(1);
 });
 
+it('gives the keyboard back to Test when the test ends', async () => {
+  await open([]);
+  typeARegistry();
+  press('Test');
+  await screen.findByText(PASSED);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Test' })).toHaveFocus());
+});
+
+it('leaves the keyboard where a person went while the test ran', async () => {
+  const { test } = await open([]);
+  let answer: (result: RegistryTestResult) => void = () => {};
+  test.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+  const elsewhere = document.body.appendChild(document.createElement('button'));
+  typeARegistry();
+  press('Test');
+  elsewhere.focus();
+  answer({ ok: true, cause: null });
+  await screen.findByText(PASSED);
+  expect(elsewhere).toHaveFocus();
+  elsewhere.remove();
+});
+
 it('asks for the secret of a new registry before it sends anything', async () => {
   const { add, test } = await open([]);
   typeIn('Address', 'other.example.com');

@@ -4783,6 +4783,6 @@ machine itself. Not tried either:
   stay there.
 - A run worker that opens the sealed registry. No command carries one yet.
 - The page Settings → Image registries, in a browser. Its tests use a stand-in for the API, and they cannot see the row that becomes
-  a block on a screen of 720 px or less, or hear what a screen reader says.
-- The two texts "The app saves the images that it makes for checks here" and "Saves images here". They say what the selected
-  registry is for. No image is saved there until the making of check images ships.
+  a block in a window of 1000 px or less, or hear what a screen reader says.
+- The page says what the selected registry is for ("Saves images here"), and that no check uses the images yet. The second sentence, its
+  test and this line go with Task 10 of docs/superpowers/plans/2026-12-30-verify-tool-blocks.md.

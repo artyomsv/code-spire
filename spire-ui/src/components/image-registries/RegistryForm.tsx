@@ -99,8 +99,8 @@ export default function RegistryForm({ task, onClose, ...options }: RegistryForm
         </div>
         <StatusNotes state={state} task={task} errorId={errorId} />
         <div className="prov-actions">
-          <button type="button" className="btn-ghost" disabled={isBusy} onClick={test}>{task === 'test' ? 'Testing…' : 'Test'}</button>
-          <button type="button" className="btn" disabled={isBusy} onClick={save}>{task === 'save' ? 'Saving…' : 'Save registry'}</button>
+          <button type="button" className="btn-ghost" disabled={isBusy} onClick={e => test(e.currentTarget)}>{task === 'test' ? 'Testing…' : 'Test'}</button>
+          <button type="button" className="btn" disabled={isBusy} onClick={e => save(e.currentTarget)}>{task === 'save' ? 'Saving…' : 'Save registry'}</button>
           {initial && <button type="button" className="btn-ghost" disabled={isBusy} onClick={onClose}>Cancel</button>}
         </div>
       </div>

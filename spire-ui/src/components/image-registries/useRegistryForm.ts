@@ -12,6 +12,7 @@ import {
   type RegistryTestResult,
   type RegistryValues,
 } from './imageRegistriesApi';
+import { useFocusAfterWork } from './useFocusAfterWork';
 import { missingIn, refusalText, refusedField, type RegistryField, type RegistryPlace } from './registryWords';
 
 export type FormTask = 'save' | 'test';
@@ -90,8 +91,7 @@ export function useRegistryForm({ initial, isBusy, onTask, onSaved }: RegistryFo
   const inputs = useInputs();
   const [state, setState] = useState(() => opened(initial));
   const { saved, typed } = state;
-  /** The field to put the keyboard on once, when the inputs are open again. */
-  const toCorrect = useRef<RegistryField | null>(null);
+  const focusLater = useFocusAfterWork(isBusy);
 
   // An edit was asked for in the list, so the keyboard goes to the form that it opened.
   useEffect(() => {
@@ -100,15 +100,9 @@ export function useRegistryForm({ initial, isBusy, onTask, onSaved }: RegistryFo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    if (isBusy || !toCorrect.current) return;
-    inputs[toCorrect.current].current?.focus();
-    toCorrect.current = null;
-  }, [inputs, isBusy, state.error]);
-
   const values = (): RegistryValues => ({ ...typed, secret: inputs.secret.current?.value ?? '' });
 
-  async function run(task: FormTask, work: () => Promise<Partial<RegistryFormState>>) {
+  async function run(task: FormTask, pressed: HTMLElement, work: () => Promise<Partial<RegistryFormState>>) {
     const missing = missingIn(typed, saved, state.isSecretTyped);
     if (missing) {
       setState(current => ({ ...current, ...NOTHING_SAID, ...refused(missing) }));
@@ -119,7 +113,7 @@ export function useRegistryForm({ initial, isBusy, onTask, onSaved }: RegistryFo
     onTask(task);
     setState(current => ({ ...current, ...NOTHING_SAID }));
     const found = await work().catch((failure: unknown) => afterFailure(client, saved, failure));
-    toCorrect.current = found.wrong ?? null;
+    focusLater(pressed, found.wrong ? inputs[found.wrong].current : pressed);
     setState(current => ({ ...current, ...found }));
     onTask(null);
   }
@@ -135,7 +129,7 @@ export function useRegistryForm({ initial, isBusy, onTask, onSaved }: RegistryFo
     change: (changed: Partial<RegistryPlace>) =>
       setState(current => ({ ...current, ...NOTHING_SAID, typed: { ...current.typed, ...changed } })),
     typeSecret: (secret: string) => setState(current => ({ ...current, ...NOTHING_SAID, isSecretTyped: secret.trim() !== '' })),
-    save: () => void run('save', save),
-    test: () => void run('test', async () => ({ tested: await testImageRegistry(saved?.id ?? null, values()) })),
+    save: (pressed: HTMLElement) => void run('save', pressed, save),
+    test: (pressed: HTMLElement) => void run('test', pressed, async () => ({ tested: await testImageRegistry(saved?.id ?? null, values()) })),
   };
 }

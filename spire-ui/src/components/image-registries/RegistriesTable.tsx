@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Check, TriangleAlert } from 'lucide-react';
 import SoftPill from '../work-items/SoftPill';
 import type { ImageRegistry } from './imageRegistriesApi';
@@ -10,7 +11,8 @@ interface RowProps {
   isCurrent: boolean;
   /** The registry that is being selected. */
   selectingId: string | null;
-  onSelect: (row: ImageRegistry) => void;
+  /** `pressed` is gone when the registry is selected, and then the keyboard goes to `edit`. */
+  onSelect: (row: ImageRegistry, pressed: HTMLElement, edit: HTMLElement | null) => void;
   onEdit: (row: ImageRegistry, opener: HTMLElement) => void;
   onDelete: (row: ImageRegistry) => void;
 }
@@ -39,15 +41,16 @@ function RegistryState({ row }: { row: ImageRegistry }) {
 function RowActions({ row, isBusy, isCurrent, selectingId, onSelect, onEdit, onDelete }: RowProps) {
   const name = nameOf(row);
   const isSelecting = selectingId === row.id;
+  const edit = useRef<HTMLButtonElement>(null);
   return (
     <div className="prov-actions">
       {row.selected !== true && (
-        <button type="button" className="btn-ghost sm" disabled={isBusy} onClick={() => onSelect(row)}
+        <button type="button" className="btn-ghost sm" disabled={isBusy} onClick={e => onSelect(row, e.currentTarget, edit.current)}
           aria-label={isSelecting ? `Selecting… ${name}` : `Save images here: ${name}`}>
           {isSelecting ? 'Selecting…' : 'Save images here'}
         </button>
       )}
-      <button type="button" className="btn-ghost sm" disabled={isBusy || !isCurrent} aria-label={`Edit ${name}`}
+      <button ref={edit} type="button" className="btn-ghost sm" disabled={isBusy || !isCurrent} aria-label={`Edit ${name}`}
         onClick={e => onEdit(row, e.currentTarget)}>Edit</button>
       <button type="button" className="btn-ghost sm danger" disabled={isBusy || !isCurrent} aria-label={`Delete ${name}`}
         onClick={() => onDelete(row)}>Delete</button>
@@ -71,7 +74,7 @@ export default function RegistriesTable({ rows, ...actions }: RegistriesTablePro
         <tbody>
           {rows.map(row => (
             <tr key={row.id}>
-              <td><span className="prov-name">{row.address}</span>{row.path && <div className="prov-sub">{row.path}</div>}</td>
+              <td className="registry-name"><span className="prov-name">{row.address}</span>{row.path && <div className="prov-sub">{row.path}</div>}</td>
               <td className="mono registry-user">{row.username}</td>
               <td><RegistryState row={row} /></td>
               <td className="cell-r"><RowActions row={row} {...actions} /></td>

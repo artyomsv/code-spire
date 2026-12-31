@@ -27,6 +27,12 @@ it('does not take a failed read for an empty list, and reads again on request', 
   expect(await screen.findByText(FIRST.address)).toBeInTheDocument();
 });
 
+// Task 10 of docs/superpowers/plans/2026-12-30-verify-tool-blocks.md takes this sentence and this test out: a check uses them then.
+it('says that no check uses the images yet', async () => {
+  await open([FIRST]);
+  expect(screen.getByText(/No check uses these images yet\.$/)).toHaveClass('prov-note');
+});
+
 it('shows each registry with its path, its user and its state', async () => {
   await open([FIRST, SECOND]);
   const first = rowOf(FIRST.address);
@@ -45,6 +51,14 @@ it('moves the green pill to one row only', async () => {
   expect(screen.getAllByText(PILL)).toHaveLength(1);
   expect(screen.getByRole('button', { name: `Save images here: ${FIRST_NAME}` })).toBeEnabled();
   expect(screen.getByText('other.example.com is selected.')).toBeInTheDocument();
+});
+
+it('gives the keyboard to Edit of the row that was selected', async () => {
+  await open([FIRST, SECOND]);
+  const pressed = screen.getByRole('button', { name: 'Save images here: other.example.com' });
+  pressed.focus();
+  fireEvent.click(pressed);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Edit other.example.com' })).toHaveFocus());
 });
 
 it('locks the page while one is being selected', async () => {
@@ -115,7 +129,7 @@ it('keeps the dialog with the reason when a delete is refused', async () => {
   list.mockResolvedValue([FIRST]);
   press('Delete other.example.com');
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
-  await waitFor(() => expect(within(screen.getByRole('dialog')).getByText(/Somebody else deleted it/)).toBeInTheDocument());
+  expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('Somebody else deleted it');
   await waitFor(() => expect(screen.queryByText(SECOND.address)).toBeNull());
   expect(screen.getByRole('dialog')).toBeInTheDocument();
 });
