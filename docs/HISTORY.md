@@ -6339,5 +6339,14 @@ The orchestrator and review worker sample active inputs every five seconds.
 An independent read confirms a record is available before a fetch retry or
 a stall diagnosis. After one minute without delivery the cached liveness
 check identifies the service, channel, partition and elapsed seconds.
-The [operator guidance](factory/KAFKA-RESTART-BASELINE.md#unread-backlog-on-the-orchestrator-and-review-worker)
+The [operator guidance](factory/KAFKA-RESTART-BASELINE.md#unread-backlog-on-the-orchestrator-and-both-workers)
 covers outstanding acknowledgements, timing and the remaining permit risk.
+
+## 2026-12-31 — Keep control delivery visible during drain (artyomsv/code-spire#749)
+
+The run worker now checks every enabled input every five seconds. After one minute
+of confirmed unread work, liveness and aggregate health identify the stalled partition.
+Leaving a new-work group excludes it immediately. Control, build-store notices and
+harness-image commands remain monitored. Reassignment discards old probe results.
+The acknowledgement budgets and readiness checks are unchanged. Live recovery
+remains unverified. Keep restarting the orchestrator and run worker after broker restarts.

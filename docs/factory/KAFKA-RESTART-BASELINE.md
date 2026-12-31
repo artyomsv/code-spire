@@ -267,7 +267,7 @@ No protected change or broker upgrade is required by this candidate.
 Keep the [operational workaround](RUN-TOPOLOGY.md) until live service
 delivery, process continuity and publication within budget are confirmed.
 
-## Unread backlog on the orchestrator and review worker
+## Unread backlog on the orchestrator and both workers
 
 Check both `/q/health/live` and `/q/health`. The **Kafka unread backlog** check
 reports DOWN (HTTP 503) on the first request at or after **one minute**
@@ -277,6 +277,17 @@ input contributes no failure. A different health check can still fail.
 Keep restarting the orchestrator and run worker after broker restarts
 until live acceptance establishes recovery. Check handler receipts even
 when health is UP.
+
+On the run worker, check the channel against the drain state. A worker with
+`SPIRE_RUN_BUILD_LANE=off` has no `run-commands-in` reader. During drain,
+each intentional leave immediately excludes that channel from cached backlog
+health and fetch retries. A pending availability result cannot restore it.
+The worker still watches `run-control-in`, `build-stores-in` and
+`harness-image-commands-in`. For example, `run-control-in/0/elapsedSeconds`
+at 60 means a confirmed record has waited a minute on partition 0. Check for
+the expected cancel or permit at the handler. Delivery clears that entry.
+If only aggregate health remains DOWN, inspect readiness and the other checks.
+A connector failure on close can still appear in readiness.
 
 Every five seconds the existing polling-thread sample compares the next
 read position with the isolation-aware end. For a gap, one asynchronous
@@ -301,7 +312,11 @@ partition. Until the throttled commit passes that offset, treat it as
 potentially buffered or awaiting acknowledgement and suppress both
 recovery and timing there. This covers the review worker's 30-minute
 default acknowledgement budget and the orchestrator's unbounded DLQ
-storage retry. Delayed commits can also delay detection. Keep unique
+storage retry. The run worker keeps its acknowledgement age limits of
+105 minutes for builds, 65 for reviews, 30 for control and 5 for sign-in
+at shipped settings. A waiting permit behind an outstanding record on
+that partition can therefore miss its deadline without a backlog alarm.
+Delayed commits can also delay detection. Keep unique
 Kafka client IDs and the interceptor on each incoming channel. The
 independent probe needs topic read access and adds connections and
 fetch traffic during gaps.
