@@ -55,11 +55,7 @@ class WorkReviewCheckReadLogTest {
         assertEquals(List.of(LOG_KIB * 1024), source.limits);
     }
 
-<<<<<<< HEAD
-    @Test void anExhaustedSharedLogWarnsOnceAndKeepsBothChecksWithoutDiagnostics() {
-=======
     @Test void anExhaustedSharedLogWarnsOnceAndLeavesBothTargetsWithoutDiagnostics() {
->>>>>>> spire-base-8106d8c6ab6bb564301f5605727eae67e6fcffc2
         SharedLog source = new SharedLog(null);
         assertEquals(List.of(ended("log 1", IllegalStateException.class)),
                 warningsOf(() -> assertExhausted(source)));
