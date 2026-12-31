@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.work.WorkItemEvent;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
@@ -25,7 +26,7 @@ class WorkPlanReviewIT extends WorkPlanRunFixture {
         String text = plan(2);
         if ("autonomous".equals(profile)) text = text.replace("TEST-instruction-2", "Edit Jenkinsfile.");
         saga.on(artifact(dispatched(), text));
-        var waiting = store.load(id);
+        WorkItemEvent waiting = store.load(id);
         assertState(waiting, "plan", "waiting_approval", "plan_written");
         assertEquals(waiting.draft().plan().sha256(), waiting.gate().artifact());
         assertStaleApprovalStops(id, "plan");

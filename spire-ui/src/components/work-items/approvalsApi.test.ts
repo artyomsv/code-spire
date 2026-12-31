@@ -63,3 +63,12 @@ it('requests land replacement without sending approval even if the warning is ob
   expect(path).toBe('/api/approvals/TEST-gate/refresh-land');
   expect(JSON.parse(String(request?.body))).toEqual({ expectedVersion: 11, idempotencyKey: 'TEST-key', note: 'TEST-note' });
 });
+
+it('keeps a failed refresh open with the artifact detail while a conflicting approval supersedes', async () => {
+  const body = { reason: 'artifacts_changed_requires_new_decision', detail: 'specification_changed' };
+  vi.mocked(auth.apiFetch).mockImplementation(async () => Response.json(body, { status: 409 }));
+  await expect(refreshLand(gate, 'TEST-refresh', '')).rejects.toMatchObject({
+    superseded: false, message: expect.stringMatching(/specification ticket changed.*still open/),
+  });
+  await expect(answer(gate, 'TEST-answer', true, '')).rejects.toMatchObject({ superseded: true });
+});

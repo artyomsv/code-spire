@@ -52,19 +52,20 @@ public class WorkGateAnswers {
     }
 
     Outcome answer(ResolveGate command, Measured measured, WorkActivityPoller.Interval interval) {
-        return resolve(command, measured, interval, Intent.ANSWER);
+        return resolve(command, new ChannelContext(measured, interval), Intent.ANSWER);
     }
 
     private enum Intent { ANSWER, REFRESH_LAND }
 
-    Outcome refreshLand(UUID id, long version, String key, String note, String subject) {
-        WorkGate gate = transitions.gateFromHistory(transitions.gateItem(id), id);
-        ResolveGate command = new ResolveGate(id, version, key, true, note, subject, ResolveGate.Channel.DASHBOARD,
-                gate.generation(), gate.artifact());
-        return resolve(command, null, null, Intent.REFRESH_LAND);
+    Outcome refreshLand(ResolveGate command) {
+        return resolve(command, new ChannelContext(null, null), Intent.REFRESH_LAND);
     }
 
-    private Outcome resolve(ResolveGate command, Measured measured, WorkActivityPoller.Interval interval, Intent intent) {
+    private record ChannelContext(Measured measured, WorkActivityPoller.Interval interval) {}
+
+    private Outcome resolve(ResolveGate command, ChannelContext channel, Intent intent) {
+        Measured measured = channel.measured();
+        WorkActivityPoller.Interval interval = channel.interval();
         String id = transitions.gateItem(command.gateId());
         // Here and not under the lock, because this can ask a build store over the network. The gate stays open.
         if (retryStores.refuses(id, command)) return new Outcome(503, WorkRetryStores.SILENT, transitions.require(id));
@@ -122,6 +123,10 @@ public class WorkGateAnswers {
             return (WorkItemEvent) history.getLast().payload();
         }
 
+        WorkGate superseded() {
+            return current().gate().resolve("SUPERSEDED", command.resolver(), command.channelName(), command.key(), command.note());
+        }
+
         String cause() {
             return "gate:" + command.gateId() + ":" + command.key();
         }
@@ -129,28 +134,24 @@ public class WorkGateAnswers {
 
     private Outcome apply(Connection c, Locked answer, Intent intent) throws SQLException, IOException {
         WorkGate gate = WorkGateHistory.read(answer.history(), answer.command().gateId());
-        if (intent == Intent.REFRESH_LAND && (!"land".equals(gate.phase()) || !"OPEN".equals(gate.state())))
+        if (intent == Intent.REFRESH_LAND && !WorkGateEvidence.canRefresh(gate))
             return new Outcome(409, "gate_changed", answer.current());
         Outcome refused = checkCommand(answer, gate);
         if (refused != null) return refused;
         WorkItemEvent current = answer.current();
         Instant now = clock.now();
-        if (!now.isBefore(gate.expiresAt()))
-            return persistRefusal(c, answer, expired(current, gate));
+        if (!now.isBefore(gate.expiresAt())) return persistRefusal(c, answer, expired(current, gate));
         WorkItemTransitions.Observation observed = answer.observed();
         if (observed.evidence().failure() != null) return new Outcome(503, observed.evidence().failure(), current);
-        if (WorkArtifacts.UNAVAILABLE.equals(observed.artifacts().failure()))
-            return new Outcome(503, WorkArtifacts.UNAVAILABLE, current);
+        if (WorkArtifacts.UNAVAILABLE.equals(observed.artifacts().failure())) return new Outcome(503, WorkArtifacts.UNAVAILABLE, current);
         WorkPolicy.Selection selection = transitions.select(observed, current);
         WorkGateEvidence evidence = new WorkGateEvidence(answer.history(), observed, selection);
         boolean approve = answer.command().approve();
         String conflict = evidence.conflict(approve ? WorkGateEvidence.Decision.CONTINUE : WorkGateEvidence.Decision.REJECT);
-        // A refresh may only replace or hand off a stale decision, even if the preview is now obsolete.
-        if (intent == Intent.REFRESH_LAND && !WorkGateEvidence.isFreshnessConflict(conflict))
-            return new Outcome(409, "land_refresh_unavailable", current);
+        Outcome refreshFailure = intent == Intent.REFRESH_LAND ? evidence.refreshRefusal(conflict) : null;
+        if (refreshFailure != null) return refreshFailure;
         // Reject grants no new authority. Keep the bound snapshot even if it no longer selects a profile.
-        if (!approve && conflict == null)
-            return reject(c, answer);
+        if (!approve && conflict == null) return reject(c, answer);
         WorkItemEvent checked = current.decision(observed.policy().revision(), WorkItemTransitions.authority(observed.source()),
                 selection, current.phase(), current.workflowStatus(), current.reason(), current.milestone(), gate, current.progress());
         Checked decision = new Checked(checked, now, observed.artifacts());
@@ -202,18 +203,13 @@ public class WorkGateAnswers {
         return null;
     }
 
-    private static WorkGate superseded(Locked answer) {
-        ResolveGate command = answer.command();
-        return answer.current().gate().resolve("SUPERSEDED", command.resolver(), command.channelName(), command.key(), command.note());
-    }
-
     /** A held verify result or a land decision invalidated by a freshness conflict. */
     private Outcome reopen(Connection c, Locked answer, Evaluated reopen) throws SQLException, IOException {
         Checked checked = reopen.checked();
         String reason = reopen.conflict();
         // Stopping even briefly would queue a hold. Keep the reservation until a hand-off releases it.
         WorkItemEvent previous = WorkItemLifecycle.state(answer.current(), "awaiting_input", reason,
-                WorkGateEvidence.GATE_SUPERSEDED, superseded(answer), answer.current().progress());
+                WorkGateEvidence.GATE_SUPERSEDED, answer.superseded(), answer.current().progress());
         store.appendDecision(c, answer.history(), previous, answer.cause());
         List<EventEnvelope> history = store.history(previous.workItemId());
         WorkItemEvent item = checked.waiting();
@@ -232,7 +228,7 @@ public class WorkGateAnswers {
         WorkItemEvent current = answer.current();
         boolean artifacts = WorkGateEvidence.ARTIFACTS.equals(reason);
         WorkItemEvent next = WorkItemLifecycle.state(current, artifacts ? "awaiting_input" : "stopped", reason,
-                WorkGateEvidence.GATE_SUPERSEDED, superseded(answer), current.progress().reserve(false));
+                WorkGateEvidence.GATE_SUPERSEDED, answer.superseded(), current.progress().reserve(false));
         if (!artifacts) return persistRefusal(c, answer, next);
         store.appendDecision(c, answer.history(), next, answer.cause());
         return new Outcome(409, reason, answer.observed().artifacts().detail(), next);

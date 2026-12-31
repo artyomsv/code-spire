@@ -16,17 +16,18 @@ export async function approvals(history = false, item?: string): Promise<Approva
   return response.json();
 }
 export class DecisionConflict extends Error {
-  constructor(message: string, readonly reason: string) {
+  constructor(message: string, readonly reason: string, private readonly state?: 'open') {
     super(message);
   }
 
   get superseded() {
+    if (this.state === 'open') return false;
     return this.reason.endsWith('_requires_new_decision') || ['gate_changed', 'gate_expired', 'item_not_active'].includes(this.reason);
   }
 }
 
 /** The item can already show a replacement gate. Only the answer response explains why, in the words of `explain`. */
-export async function checkAnswer(response: Response, explain = workRefusal): Promise<void> {
+export async function checkAnswer(response: Response, explain = workRefusal, action: 'answer' | 'refresh' = 'answer'): Promise<void> {
   if (response.ok) return;
   const body = await response.text();
   let reason = '', detail: string | null = null;
@@ -38,6 +39,9 @@ export async function checkAnswer(response: Response, explain = workRefusal): Pr
   const message = explain(reason, detail);
   const known = message !== reason;
   if (response.status === 409) {
+    if (action === 'refresh' && ['artifacts', 'item', 'generation', 'phase'].some(kind => reason === kind + '_changed_requires_new_decision')) {
+      throw new DecisionConflict(message + ' This decision is still open. Check the current work item before trying again.', reason, 'open');
+    }
     if (!known) throw new DecisionConflict('The decision changed or expired. Refresh approvals before deciding again.', reason);
     throw new DecisionConflict(detail ? 'The decision changed. ' + message : message, reason);
   }
@@ -52,7 +56,7 @@ export async function checkAnswer(response: Response, explain = workRefusal): Pr
 export async function refreshLand(gate: Gate, idempotencyKey: string, note: string): Promise<void> {
   const response = await apiFetch(`/api/approvals/${encodeURIComponent(gate.id)}/refresh-land`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ expectedVersion: gate.version, idempotencyKey, note }) });
-  return checkAnswer(response);
+  return checkAnswer(response, workRefusal, 'refresh');
 }
 
 export async function answer(gate: Gate, idempotencyKey: string, approve: boolean, note: string): Promise<void> {

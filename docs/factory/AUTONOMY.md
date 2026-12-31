@@ -304,6 +304,10 @@ The item and dialog check the decision against its opening event before you answ
 A warning can list several changes even if the ticket cannot be read. **Check decision again**
 repeats the read. **Request new land decision** asks the factory to replace a stale land
 decision or hand land back to you. It cannot approve, even if the warning has cleared.
+If the work or its artifacts changed, the request explains what changed and leaves
+the decision open. Check the named ticket and its registered revision before retrying.
+For a stale protected-path refusal, Retry or Deliver requests a fresh decision.
+Stop still ends the plan and releases accepted work.
 Replacement and recovery require the prepared base branch as well as the reviewed commit.
 The factory checks the base branch again before merging. Exhausted spending limits
 hand land back to you without opening a decision.

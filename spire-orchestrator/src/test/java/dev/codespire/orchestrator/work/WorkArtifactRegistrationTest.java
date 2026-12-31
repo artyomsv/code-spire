@@ -23,7 +23,7 @@ class WorkArtifactRegistrationTest extends WorkPreparedFixture {
         if ("autonomous".equals(profile))
             stubArtifact(72, 57002, plan.replace("TEST-implement this one existing task", "Edit Jenkinsfile."));
         register(id);
-        var waiting = store.load(id);
+        WorkItemEvent waiting = store.load(id);
         assertEquals(waiting.preparation().binding(), waiting.gate().artifact());
         assertStaleApprovalStops(id, "plan");
         dispatcher.drain();

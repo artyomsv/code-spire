@@ -62,7 +62,7 @@ public class WorkItemResource {
     @Consumes(MediaType.APPLICATION_JSON)
     public jakarta.ws.rs.core.Response recoverLand(@PathParam("id") String id, LandCommand input) {
         String subject = landOperator(input);
-        var result = control.recoverLand(new WorkItemControl.LandRequest(id, input.expectedRevision(), subject, input.note()));
+        WorkItemTransitions.Outcome result = control.recoverLand(new WorkItemControl.LandRequest(id, input.expectedRevision(), subject, input.note()));
         return jakarta.ws.rs.core.Response.status(result.status()).entity(result.body()).build();
     }
     @POST @Path("/{id}/stop-land") @RolesAllowed("spire-admin")
@@ -156,7 +156,31 @@ public class WorkItemResource {
                        /** What the factory pushed to it in this attempt, the oldest first; null when the history cannot be read. */
                        List<WorkPushes.Push> pushes,
                        /** Current generation only. Absent in lists and before the first draft start. */
-                       List<WorkDraftHistory.Phase> draftRetries, boolean landRecoverable) {}
+                       List<WorkDraftHistory.Phase> draftRetries, boolean landRecoverable) {
+        public View(String id, UUID sourceId, UUID repositoryId, String repository, String issueKey,
+                    String trackerUrl, long generation, String phase, String workflowStatus, String reason,
+                    Profile profile, long revision, Instant updatedAt, List<WorkPolicy.IgnoredLabel> ignoredLabels,
+                    List<Milestone> events, Map<WorkPolicy.Phase, String> effectiveModes,
+                    Map<WorkPolicy.Phase, String> admittedModes, String policyReason, Profile ceiling,
+                    List<WorkPolicy.AppliedLabel> appliedLabels, WorkPolicyLimits effectiveLimits,
+                    WorkPolicyLimits admittedLimits, WorkGate gate, WorkProgress progress,
+                    WorkPreparation preparation, List<Build> builds, WorkControl control,
+                    List<WorkSourceRegistry.Person> people, WorkPreparationAttempts.Health preparationHealth,
+                    LandView land, List<dev.codespire.orchestrator.operator.OperatorDirectory.Operator> operators,
+                    boolean generated, boolean pushObservedAfterStop,
+                    WorkRefusalAnswers.RefusalDecision refusalDecision, FactoryQueueView.Place queue, Costs costs,
+                    boolean preparing, dev.codespire.contract.scm.PullRequestRef pullRequest, String title,
+                    LimitStop limitStop, WorkAutomaticRetryView.AutomaticRetry automaticRetry, Long maxRepairs,
+                    Instant postNextAttemptAt, WorkPullRequestStates.State pullRequestState,
+                    List<WorkPushes.Push> pushes, List<WorkDraftHistory.Phase> draftRetries) {
+            this(id, sourceId, repositoryId, repository, issueKey, trackerUrl, generation, phase, workflowStatus,
+                    reason, profile, revision, updatedAt, ignoredLabels, events, effectiveModes, admittedModes,
+                    policyReason, ceiling, appliedLabels, effectiveLimits, admittedLimits, gate, progress,
+                    preparation, builds, control, people, preparationHealth, land, operators, generated,
+                    pushObservedAfterStop, refusalDecision, queue, costs, preparing, pullRequest, title, limitStop,
+                    automaticRetry, maxRepairs, postNextAttemptAt, pullRequestState, pushes, draftRetries, false);
+        }
+    }
 
     /**
      * @param message GitHub's own words when it refused, so the operator reads the cause and not a code

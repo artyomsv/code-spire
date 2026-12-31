@@ -108,6 +108,34 @@ class WorkLandGateReplacementIT extends WorkLandThreadsFixture {
                 .post("/api/approvals/" + gate.id() + "/refresh-land").then().statusCode(409).body("reason", is(reason));
     }
 
+    @Test
+    void invalidRefreshAndUnverifiedAcceptanceCannotResolveLand() throws Exception {
+        String id = atLandGate();
+        WorkGate gate = store.load(id).gate();
+        int revision = store.history(id).size();
+        given().contentType("application/json").body(new WorkGateResource.Revision(gate.version(), " ", null))
+                .post("/api/approvals/" + gate.id() + "/refresh-land").then().statusCode(400);
+        ResolveGate command = new ResolveGate(gate.id(), gate.version(), "TEST-accept", true, "TEST-note",
+                "TEST-admin", ResolveGate.Channel.DASHBOARD, gate.generation(), gate.artifact(), true);
+        assertEquals("gate_binding_mismatch", transitions.answer(command).reason());
+        assertEquals(revision, store.history(id).size());
+        assertEquals(gate, store.load(id).gate());
+    }
+
+    @Test
+    void refreshReportsArtifactDetailWithoutSupersedingTheGate() throws Exception {
+        String id = atLandGate();
+        WorkGate gate = store.load(id).gate();
+        int revision = store.history(id).size();
+        addUnusedMapping();
+        stubArtifact(71, 57001, "TEST-edited");
+        given().contentType("application/json").body(new WorkGateResource.Revision(gate.version(), "TEST-refresh", null))
+                .post("/api/approvals/" + gate.id() + "/refresh-land").then().statusCode(409)
+                .body("reason", is(WorkGateEvidence.ARTIFACTS)).body("detail", is("specification_changed"));
+        assertEquals(revision, store.history(id).size());
+        assertEquals(gate, store.load(id).gate());
+    }
+
     enum Change { POLICY_EDIT, AUTHORITY, LABEL, ACTOR }
 
     @ParameterizedTest @EnumSource(Change.class)
@@ -145,6 +173,20 @@ class WorkLandGateReplacementIT extends WorkLandThreadsFixture {
         assertEquals(opening.gate(), scanned.gate());
         openAt(HEAD, "clean", "success");
         int size = store.history(id).size();
+        assertPreview(opening, reason, size);
+        WorkItemTransitions.Outcome result = answer(opening.gate());
+        assertEquals(409, result.status());
+        assertEquals(reason, result.reason());
+        assertEquals(size + 2, store.history(id).size());
+        WorkItemEvent fresh = replacement(scanned, reason);
+        assertEquals(scanned.policy(), fresh.policy());
+        assertEquals(scanned.authority(), fresh.gate().authority());
+        assertEquals(scanned.policyRevision(), fresh.gate().policyRevision());
+        assertEquals(0, merges());
+    }
+
+    private void assertPreview(WorkItemEvent opening, String reason, int size) throws Exception {
+        String id = opening.workItemId();
         long effects = count("SELECT count(*) FROM work_land_effect WHERE work_item_id=?", id);
         for (int read = 0; read < 2; read++) {
             given().queryParam("item", id).get("/api/approvals").then().statusCode(200)
@@ -155,15 +197,6 @@ class WorkLandGateReplacementIT extends WorkLandThreadsFixture {
             assertEquals(effects, count("SELECT count(*) FROM work_land_effect WHERE work_item_id=?", id));
             assertEquals(0, merges());
         }
-        WorkItemTransitions.Outcome result = answer(opening.gate());
-        assertEquals(409, result.status());
-        assertEquals(reason, result.reason());
-        assertEquals(size + 2, store.history(id).size());
-        WorkItemEvent fresh = replacement(scanned, reason);
-        assertEquals(scanned.policy(), fresh.policy());
-        assertEquals(scanned.authority(), fresh.gate().authority());
-        assertEquals(scanned.policyRevision(), fresh.gate().policyRevision());
-        assertEquals(0, merges());
     }
 
     @Test

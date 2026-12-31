@@ -252,7 +252,7 @@ abstract class WorkPreparedFixture extends WorkFixture {
                 .body("reason", org.hamcrest.Matchers.is("gate_changed"));
         assertEquals(revision, store.history(id).size());
 
-        var answer = transitions.answer(gate.id(), gate.version(), "TEST-stale", true, null, "TEST-admin");
+        WorkItemTransitions.Outcome answer = transitions.answer(gate.id(), gate.version(), "TEST-stale", true, null, "TEST-admin");
         assertEquals(409, answer.status());
         assertEquals("policy_changed_requires_new_decision", answer.reason());
         WorkItemEvent stopped = store.load(id);

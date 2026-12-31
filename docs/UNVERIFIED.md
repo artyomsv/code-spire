@@ -4637,6 +4637,9 @@ forge and confirm neither opens a replacement.
 Retarget the pull request before replacement, recovery and merge. Confirm each
 refuses the different base branch. Check that late draft usage survives recovery
 and that exhausting the spending limit leads to a hand-off.
+Edit a specification before refresh and verify the error names it while the gate
+stays open. Check the warning after a refusal revision change and confirm that
+Stop remains final. Check that a stopped repair points to its land hand-off.
 
 Repeat with land off and with the last eligible label removed. Confirm the
 original 409 reason, supersession and a policy hand-off with neither an open

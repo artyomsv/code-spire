@@ -23,6 +23,19 @@ record WorkGateEvidence(List<EventEnvelope> history, WorkItemTransitions.Observa
 
     enum Decision { CONTINUE, REJECT }
 
+    static boolean canRefresh(WorkGate gate) {
+        return "land".equals(gate.phase()) && "OPEN".equals(gate.state());
+    }
+
+    WorkItemTransitions.Outcome refreshRefusal(String conflict) {
+        if (isFreshnessConflict(conflict)) return null;
+        String reason = conflict == null ? REFRESH_UNAVAILABLE : conflict;
+        String detail = ARTIFACTS.equals(conflict) ? observed.artifacts().detail() : null;
+        return new WorkItemTransitions.Outcome(409, reason, detail, (WorkItemEvent) history.getLast().payload());
+    }
+
+    record Live(WorkPolicyRegistry.Policy policy, WorkSourceRegistry.Source source, WorkPolicy.Selection selection) {}
+
     String conflict(Decision decision) {
         WorkItemEvent current = (WorkItemEvent) history.getLast().payload();
         WorkGate gate = current.gate();
@@ -39,12 +52,14 @@ record WorkGateEvidence(List<EventEnvelope> history, WorkItemTransitions.Observa
                 || !current.issue().ref().equals(observed.evidence().issue().ref())) return ITEM;
         if (decision == Decision.REJECT) return null;
         if (current.authority() == null) return ITEM;
-        return changes(opened, current, observed.policy(), observed.source(), live).stream().findFirst().orElse(null);
+        return changes(opened, current, new Live(observed.policy(), observed.source(), live)).stream().findFirst().orElse(null);
     }
 
     /** Keep answer precedence while reporting every known difference, even during a partial outage. */
-    static List<String> changes(WorkItemEvent opened, WorkItemEvent current, WorkPolicyRegistry.Policy policy,
-                                WorkSourceRegistry.Source source, WorkPolicy.Selection live) {
+    static List<String> changes(WorkItemEvent opened, WorkItemEvent current, Live inputs) {
+        WorkPolicyRegistry.Policy policy = inputs.policy();
+        WorkSourceRegistry.Source source = inputs.source();
+        WorkPolicy.Selection live = inputs.selection();
         WorkGate gate = opened.gate();
         List<String> reasons = new ArrayList<>();
         if (gate.policyRevision() != current.policyRevision()
@@ -52,7 +67,7 @@ record WorkGateEvidence(List<EventEnvelope> history, WorkItemTransitions.Observa
         if (current.authority() != null && !gate.authority().sameDecisionAuthority(current.authority())
                 || source != null && !gate.authority().sameDecisionAuthority(WorkItemTransitions.authority(source)))
             reasons.add(AUTHORITY);
-        var applied = opened.policy().applied();
+        List<WorkPolicy.AppliedLabel> applied = opened.policy().applied();
         if (current.policy() != null && !applied.equals(current.policy().applied())
                 || live != null && !applied.equals(live.applied())) reasons.add(LABELS);
         return List.copyOf(reasons);

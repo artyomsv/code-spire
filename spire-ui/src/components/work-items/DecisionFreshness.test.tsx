@@ -19,7 +19,8 @@ const button = (name: string) => screen.findByRole('button', { name });
 const notice = () => FakeSocket.push({ changed: [detail().id] });
 const conflict = () => new api.DecisionConflict('TEST-conflict', policy);
 
-function serve(changes: string[], incomplete = false, current = gate, revision = 1) {
+interface ServeOptions { incomplete?: boolean; current?: typeof gate; revision?: number }
+function serve(changes: string[], { incomplete = false, current = gate, revision = 1 }: ServeOptions = {}) {
   vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...detail(), revision, phase: 'land', workflowStatus: 'waiting_approval',
     reason: 'approval_required', gate: current });
   vi.mocked(api.approvals).mockResolvedValue([{ ...openGate(), gate: current,
@@ -59,7 +60,7 @@ describe.each(['DecisionBox', 'DecisionDialog'])('%s', surface => {
     notice();
     await button('Approve');
     expect(screen.queryByText(words)).toBeNull();
-    serve([reason], true, gate, 2);
+    serve([reason], { incomplete: true, revision: 2 });
     notice();
     expect(await screen.findByText(words)).toBeInTheDocument();
     expect(await button(request)).toBeEnabled();
@@ -78,6 +79,7 @@ describe.each(['DecisionBox', 'DecisionDialog'])('%s', surface => {
     show();
     expect(await screen.findByText(/approving closes this decision and stops the item/)).toBeInTheDocument();
     expect(screen.getByText(/factory policy changed/)).toBeInTheDocument();
+    if (phase === 'review') expect(screen.getByText(/follow the resulting land hand-off/)).toBeInTheDocument();
     expect(screen.queryByText(/new land decision|Retry land|Stop land|Recover land/i)).toBeNull();
     expect(api.refreshLand).not.toHaveBeenCalled();
   });
@@ -118,7 +120,7 @@ describe.each(['DecisionBox', 'DecisionDialog'])('%s', surface => {
   });
 
   it('distinguishes an unreadable ticket from confirmed drift', async () => {
-    serve([], true);
+    serve([], { incomplete: true });
     show();
     await button('Approve');
     expect(screen.getByText(/Some evidence could not be checked/)).toBeInTheDocument();
@@ -138,7 +140,7 @@ describe.each(['DecisionBox', 'DecisionDialog'])('%s', surface => {
     fireEvent.change(note(), { target: { value: 'TEST-old' } });
     fireEvent.click(refresh);
     const fresh = { ...gate, id: 'TEST-replacement', policyRevision: 2 };
-    serve([], false, fresh, 3);
+    serve([], { current: fresh, revision: 3 });
     notice();
     const review = await button('Review the new land decision');
     expect(review).toBeDisabled();

@@ -47,7 +47,7 @@ class WorkResumedReviewHeadIT extends WorkReviewChecksFixture {
     @Test
     void staleReviewPermissionOnDeliveryCannotAdvanceToLand() throws Exception {
         String id = deliverToReview(61, "autonomous-land-review-approve");
-        var waiting = store.load(id);
+        WorkItemEvent waiting = store.load(id);
         assertEquals(HEAD, waiting.progress().execution().head());
         assertEquals(waiting.preparation().binding(), waiting.gate().artifact());
         reviewResult(id);
@@ -59,7 +59,7 @@ class WorkResumedReviewHeadIT extends WorkReviewChecksFixture {
     @Test
     void staleReviewPermissionAfterContinueStartsNoRound() throws Exception {
         String id = waitingForReviewApproval();
-        var waiting = store.load(id);
+        WorkItemEvent waiting = store.load(id);
         assertEquals(HEAD, waiting.progress().execution().head());
         assertEquals(waiting.preparation().binding(), waiting.gate().artifact());
         assertStaleApprovalStops(id, "review");

@@ -148,7 +148,8 @@ public class WorkRefusalAnswers {
         if (!Objects.equals(item.gate().artifact(), WorkGate.artifactOf(item)) || !Objects.equals(observed.preparation(), item.preparation()))
             return new WorkItemTransitions.Outcome(409, "gate_binding_mismatch", item);
         // A decision a save left behind opens again first: what Retry and Deliver may do is judged on the current policy.
-        if (stale(answered)) return rebind(c, answered);
+        if (isStale(item, answered.history().size(), new WorkGateEvidence.Live(observed.policy(), observed.source(),
+                transitions.select(observed, item)))) return rebind(c, answered);
         String restriction = answered.action() == Action.RETRY ? retryRestriction(c, item) : deliveryRestriction(c, item);
         if (restriction == null && answered.action() == Action.RETRY) restriction = retryPrompt(item, observed.artifacts());
         if (restriction != null) return new WorkItemTransitions.Outcome(409, restriction, item);
@@ -173,13 +174,12 @@ public class WorkRefusalAnswers {
     }
 
     /** Whether the policy, the authority, the labels or the item moved since the refusal opened. */
-    private boolean stale(Answered answered) {
-        WorkItemEvent item = answered.item();
+    static boolean isStale(WorkItemEvent item, int revision, WorkGateEvidence.Live live) {
         WorkGate gate = item.gate();
-        var observed = answered.observed();
-        return gate.itemRevision() != answered.history().size() || gate.policyRevision() != observed.policy().revision()
-                || !gate.authority().equals(WorkItemTransitions.authority(observed.source()))
-                || !transitions.select(observed, item).equals(item.policy());
+        return gate.itemRevision() != revision
+                || live.policy() != null && gate.policyRevision() != live.policy().revision()
+                || live.source() != null && !gate.authority().equals(WorkItemTransitions.authority(live.source()))
+                || live.selection() != null && !live.selection().equals(item.policy());
     }
 
     /**
