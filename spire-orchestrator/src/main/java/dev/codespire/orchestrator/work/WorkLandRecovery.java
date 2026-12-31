@@ -1,14 +1,14 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.work.WorkControl;
 import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.contract.work.WorkPolicy;
 import dev.codespire.orchestrator.work.WorkItemControl.LandRequest;
 import dev.codespire.orchestrator.work.WorkItemTransitions.Outcome;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.NotFoundException;
-import dev.codespire.contract.work.WorkControl;
-import dev.codespire.contract.work.WorkPolicy;
 import java.io.IOException;
 import java.sql.Connection;
 import java.sql.SQLException;

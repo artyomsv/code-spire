@@ -14,6 +14,7 @@ describe('land reasons (M4)', () => {
     expect(workReason('retry_land_unavailable')).toContain('policy');
     expect(workReason('land_head_moved')).toContain('reviewed commit');
     expect(workReason('land_head_moved')).toContain('prepared base branch');
+    expect(workReason('land_item_limit_reached')).toContain('Land is waiting at an item limit');
   });
   it.each(['landed', 'pr_closed_by_human', 'land_head_moved', 'land_checks_timeout', 'land_checks_not_code', 'land_blocked', 'land_pr_draft',
     'land_merge_refused', 'land_merge_method_not_allowed', 'land_fix_attempts_exhausted', 'land_item_limit_reached', 'land_fix_review_blocked',

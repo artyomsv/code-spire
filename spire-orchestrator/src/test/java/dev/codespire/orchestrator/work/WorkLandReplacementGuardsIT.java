@@ -44,6 +44,9 @@ class WorkLandReplacementGuardsIT extends WorkContinuedLandFixture {
         refused(item, "land_head_moved");
         openAt(HEAD, "clean", "success");
         assertEquals("policy_changed_requires_new_decision", answer(item.gate()).reason());
+        retarget();
+        refused(store.load(id), "land_head_moved");
+        openAt(HEAD, "clean", "success");
         approve(id);
         retarget();
         land.drain();

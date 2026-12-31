@@ -2,8 +2,9 @@ package dev.codespire.orchestrator.work;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.BooleanNode;
-import dev.codespire.contract.work.WorkGate;
+import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.work.ResolveGate;
+import dev.codespire.contract.work.WorkGate;
 import dev.codespire.orchestrator.security.OidcSubjects;
 import io.quarkus.security.identity.SecurityIdentity;
 import jakarta.annotation.security.RolesAllowed;
@@ -96,8 +97,8 @@ public class WorkGateResource {
 
     private View view(Row row, Preview mode) {
         String itemId = row.itemId();
-        var history = store.history(itemId);
-        var gate = WorkGateHistory.read(history, row.gateId());
+        List<EventEnvelope> history = store.history(itemId);
+        WorkGate gate = WorkGateHistory.read(history, row.gateId());
         boolean explicit = "land".equals(gate.phase()) && gate.itemRevision() > 0 && gate.itemRevision() <= history.size()
                 && WorkContinuedLand.isExplicitAnswerRequired(history.subList(0, (int) gate.itemRevision()));
         boolean available = !explicit && "land".equals(gate.phase()) && channels.approvalAvailable(store.load(itemId).repositoryId());

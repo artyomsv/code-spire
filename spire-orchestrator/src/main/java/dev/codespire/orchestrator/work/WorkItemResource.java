@@ -114,26 +114,13 @@ public class WorkItemResource {
                        String policyReason, Profile ceiling, List<WorkPolicy.AppliedLabel> appliedLabels,
                        WorkPolicyLimits effectiveLimits,WorkPolicyLimits admittedLimits,WorkGate gate,WorkProgress progress,
                        WorkPreparation preparation,List<Build> builds,WorkControl control,
-                       /**
-                        * Who the ids on this item's labels are, as the tracker last observed them.
-                        * The label carries the stable provider id, which is the only thing safe to
-                        * store; a screen that shows it alone tells the operator "actor 900123".
-                        * Resolved at read time from the source's allowed people, so a renamed handle
-                        * is right on the next read and no observed name is ever persisted here.
-                        */
+                       /** Labels persist stable provider IDs. Resolve current handles from allowed people on each read. */
                        List<WorkSourceRegistry.Person> people,
-                       /**
-                        * Why the system has not composed this item's task yet, when it has tried. It sits
-                        * beside the workflow reason rather than inside it: an automatic failure written
-                        * into the item's own reason would stop the sweep from ever picking it up again.
-                        */
+                       /** Keep composition failures separate from the workflow reason so the sweep can retry. */
                        WorkPreparationAttempts.Health preparationHealth,
                        /** The latest land attempt of this generation (M4 land, spec §7.10); null until land is approved. */
                        LandView land,
-                       /**
-                        * The operators this history names (gate resolvers, command operators) as they last signed
-                        * in, so the screen shows a name and not a subject. Never an email: the directory keeps none.
-                        */
+                       /** Last sign-in names for gate resolvers and command operators. The directory keeps no email. */
                        List<dev.codespire.orchestrator.operator.OperatorDirectory.Operator> operators,
                        /** The factory writes this item's specification and plan (M4 slice 3), so readmit may regenerate them. */
                        boolean generated, boolean pushObservedAfterStop, WorkRefusalAnswers.RefusalDecision refusalDecision,
@@ -157,28 +144,23 @@ public class WorkItemResource {
                        List<WorkPushes.Push> pushes,
                        /** Current generation only. Absent in lists and before the first draft start. */
                        List<WorkDraftHistory.Phase> draftRetries, boolean landRecoverable) {
-        public View(String id, UUID sourceId, UUID repositoryId, String repository, String issueKey,
-                    String trackerUrl, long generation, String phase, String workflowStatus, String reason,
-                    Profile profile, long revision, Instant updatedAt, List<WorkPolicy.IgnoredLabel> ignoredLabels,
-                    List<Milestone> events, Map<WorkPolicy.Phase, String> effectiveModes,
-                    Map<WorkPolicy.Phase, String> admittedModes, String policyReason, Profile ceiling,
-                    List<WorkPolicy.AppliedLabel> appliedLabels, WorkPolicyLimits effectiveLimits,
-                    WorkPolicyLimits admittedLimits, WorkGate gate, WorkProgress progress,
-                    WorkPreparation preparation, List<Build> builds, WorkControl control,
-                    List<WorkSourceRegistry.Person> people, WorkPreparationAttempts.Health preparationHealth,
-                    LandView land, List<dev.codespire.orchestrator.operator.OperatorDirectory.Operator> operators,
-                    boolean generated, boolean pushObservedAfterStop,
-                    WorkRefusalAnswers.RefusalDecision refusalDecision, FactoryQueueView.Place queue, Costs costs,
-                    boolean preparing, dev.codespire.contract.scm.PullRequestRef pullRequest, String title,
-                    LimitStop limitStop, WorkAutomaticRetryView.AutomaticRetry automaticRetry, Long maxRepairs,
-                    Instant postNextAttemptAt, WorkPullRequestStates.State pullRequestState,
-                    List<WorkPushes.Push> pushes, List<WorkDraftHistory.Phase> draftRetries) {
-            this(id, sourceId, repositoryId, repository, issueKey, trackerUrl, generation, phase, workflowStatus,
-                    reason, profile, revision, updatedAt, ignoredLabels, events, effectiveModes, admittedModes,
-                    policyReason, ceiling, appliedLabels, effectiveLimits, admittedLimits, gate, progress,
-                    preparation, builds, control, people, preparationHealth, land, operators, generated,
-                    pushObservedAfterStop, refusalDecision, queue, costs, preparing, pullRequest, title, limitStop,
-                    automaticRetry, maxRepairs, postNextAttemptAt, pullRequestState, pushes, draftRetries, false);
+        public View(String id, UUID sourceId, UUID repositoryId, String repository, String issueKey, String trackerUrl, long generation,
+                 String phase, String workflowStatus, String reason, Profile profile, long revision, Instant updatedAt,
+                 List<WorkPolicy.IgnoredLabel> ignoredLabels, List<Milestone> events, Map<WorkPolicy.Phase, String> effectiveModes,
+                 Map<WorkPolicy.Phase, String> admittedModes, String policyReason, Profile ceiling,
+                 List<WorkPolicy.AppliedLabel> appliedLabels, WorkPolicyLimits effectiveLimits, WorkPolicyLimits admittedLimits, WorkGate gate,
+                 WorkProgress progress, WorkPreparation preparation, List<Build> builds, WorkControl control,
+                 List<WorkSourceRegistry.Person> people, WorkPreparationAttempts.Health preparationHealth, LandView land,
+                 List<dev.codespire.orchestrator.operator.OperatorDirectory.Operator> operators, boolean generated,
+                 boolean pushObservedAfterStop, WorkRefusalAnswers.RefusalDecision refusalDecision, FactoryQueueView.Place queue, Costs costs,
+                 boolean preparing, dev.codespire.contract.scm.PullRequestRef pullRequest, String title, LimitStop limitStop,
+                 WorkAutomaticRetryView.AutomaticRetry automaticRetry, Long maxRepairs, Instant postNextAttemptAt,
+                 WorkPullRequestStates.State pullRequestState, List<WorkPushes.Push> pushes, List<WorkDraftHistory.Phase> draftRetries) {
+            this(id, sourceId, repositoryId, repository, issueKey, trackerUrl, generation, phase, workflowStatus, reason, profile, revision,
+                 updatedAt, ignoredLabels, events, effectiveModes, admittedModes, policyReason, ceiling, appliedLabels, effectiveLimits,
+                 admittedLimits, gate, progress, preparation, builds, control, people, preparationHealth, land, operators, generated,
+                 pushObservedAfterStop, refusalDecision, queue, costs, preparing, pullRequest, title, limitStop, automaticRetry, maxRepairs,
+                 postNextAttemptAt, pullRequestState, pushes, draftRetries, false);
         }
     }
 

@@ -20,7 +20,7 @@ export const LAND_REASON_TEXTS: Record<string, string> = {
   land_merge_refused: 'GitHub refused the merge. Its message is shown with the item; fix the cause, then retry land or stop.',
   land_merge_method_not_allowed: 'This repository does not allow the saved merge method. Choose an allowed one in the land setup, then retry land or stop.',
   land_fix_attempts_exhausted: 'The checks still fail after every fix attempt the land setup allows. Look at them on GitHub, then retry land or stop.',
-  land_item_limit_reached: 'A fix would go over a limit of this item. An admin can use Raise limits to go on. Otherwise stop.',
+  land_item_limit_reached: 'Land is waiting at an item limit. An admin can use Raise limits when available, or choose Stop land.',
   land_fix_review_blocked: 'The reviewer found blockers in the fix. Read the review, then retry land or stop.',
   land_checks_failed: 'A check failed on the pull request, so the factory builds a fix on the same pull request. Land waits for your approval again after it.',
   land_conflict: 'The pull request conflicts with its base branch, so the factory merges the base in and resolves the conflicts on the same pull request. Land waits for your approval again after it.',
