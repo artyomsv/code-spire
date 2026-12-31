@@ -21,12 +21,12 @@ it('sends an edit with the revision that was read', async () => {
   expect(bodyOf(fetch.mock.calls[0][1])).toEqual({ ...VALUES, revision: 7 });
 });
 
-it('selects and deletes by the id alone', async () => {
+it('selects by the id alone, and deletes with the revision that was shown', async () => {
   const fetch = answering(200, '[]');
   await selectImageRegistry('TEST-1');
-  await deleteImageRegistry('TEST-1');
+  await deleteImageRegistry('TEST-1', 7);
   expect(fetch).toHaveBeenNthCalledWith(1, `${PATH}/TEST-1/selected`, { method: 'PUT' });
-  expect(fetch).toHaveBeenNthCalledWith(2, `${PATH}/TEST-1`, { method: 'DELETE' });
+  expect(fetch).toHaveBeenNthCalledWith(2, `${PATH}/TEST-1?revision=7`, { method: 'DELETE' });
 });
 
 it('names the saved registry in a test only when there is one', async () => {

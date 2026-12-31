@@ -158,7 +158,6 @@ const ROUTES: ReadonlyArray<{ path: string; title: string; nav: string }> = [
   { path: '/settings/ai-providers', title: 'AI providers', nav: 'AI providers' },
   { path: '/settings/ai-providers?tab=models', title: 'AI providers', nav: 'AI providers' },
   { path: '/settings/ai-providers?tab=harnesses', title: 'AI providers', nav: 'AI providers' },
-  { path: '/settings/image-registries', title: 'Image registries', nav: 'Image registries' },
   { path: '/settings/prompts', title: 'Prompts', nav: 'Prompts' },
   { path: '/settings/dlq', title: 'Dead-letter', nav: 'Dead-letter' },
 ];
@@ -390,7 +389,7 @@ describe('App — what a viewer may see', () => {
     // exercise the gate at all.
     await waitFor(() => expect(within(rail()).queryByText('Configure')).not.toBeInTheDocument());
     expect(within(rail()).getByText('Reviews')).toBeInTheDocument();
-    for (const label of ['General', 'Context', 'Profiles', 'Accounts', 'Repositories', 'AI providers', 'Image registries', 'Prompts', 'Dead-letter']) {
+    for (const label of ['General', 'Context', 'Profiles', 'Accounts', 'Repositories', 'AI providers', 'Prompts', 'Dead-letter']) {
       expect(within(rail()).queryByText(label)).not.toBeInTheDocument();
     }
   });
@@ -411,15 +410,15 @@ describe('App — what a viewer may see', () => {
    * back button arrives at a settings path without ever passing the rail. Said plainly rather than
    * redirected: a silent bounce to another screen is indistinguishable from a broken link.
    */
-  it.each(['/settings/general', '/settings/accounts', '/settings/ai-providers', '/settings/image-registries', '/settings/dlq', '/settings/profiles'])(
+  it.each(['/settings/general', '/settings/accounts', '/settings/ai-providers', '/settings/dlq', '/settings/profiles'])(
     'tells a viewer at %s that the page is not theirs',
     async (path) => {
       renderAt(path);
 
       expect(await screen.findByText('Not available to your role')).toBeInTheDocument();
       // The screen itself must not have mounted — a guard that renders the page and then covers it
-      // has already fired its requests. Accounts adds an account, AI providers a provider, Image registries saves one.
-      expect(screen.queryByRole('button', { name: /add (account|provider)|save registry/i })).not.toBeInTheDocument();
+      // has already fired its requests. Both names: Accounts adds an account, AI providers adds a provider.
+      expect(screen.queryByRole('button', { name: /add (account|provider)/i })).not.toBeInTheDocument();
     },
   );
 

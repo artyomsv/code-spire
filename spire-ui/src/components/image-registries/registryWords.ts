@@ -1,4 +1,5 @@
 import type { ImageRegistry, RegistryTestResult, RegistryValues } from './imageRegistriesApi';
+import { isBlank, strip } from './javaText';
 
 // The words of the page Image registries. The server sends names, never sentences, and a name that is not listed here gets
 // an honest general sentence.
@@ -83,10 +84,19 @@ export function nameOf(registry: Pick<ImageRegistry, 'address' | 'path'>): strin
   return registry.path ? `${registry.address}/${registry.path}` : registry.address;
 }
 
+/** How a delete starts when somebody else changed the registry after the dialog opened. */
+export const NOT_DELETED = 'Somebody else changed this registry, so it was not deleted.';
+
+/** What the registry is now, so that a second Delete is a decision about that. */
+export function changedBeforeDelete(current: ImageRegistry): string {
+  return `${NOT_DELETED} It is now ${nameOf(current)}, and the app signs in as ${current.username}. `
+    + `Press Delete again to delete it as it is now.`;
+}
+
 /** The form in which the server compares two logins: it takes off what a browser puts around an address. */
 function cleaned({ address, path, username }: RegistryPlace): string {
-  const host = address.trim().toLowerCase().replace(/^https:\/\//, '').replace(/\/$/, '');
-  return JSON.stringify([host, path.trim().replace(/\/$/, '').replace(/^\//, ''), username.trim()]);
+  const host = strip(address).toLowerCase().replace(/^https:\/\//, '').replace(/\/$/, '');
+  return JSON.stringify([host, strip(path).replace(/\/$/, '').replace(/^\//, ''), strip(username)]);
 }
 
 /** Whether the saved secret may not be used for what is typed, or cannot be used at all. */
@@ -96,7 +106,7 @@ export function needsSecret(typed: RegistryPlace, saved: ImageRegistry | null): 
 
 /** What the page can refuse without the server, by the name that the server would give. */
 export function missingIn(typed: RegistryPlace, saved: ImageRegistry | null, isSecretTyped: boolean): string | null {
-  if (!typed.address.trim()) return 'registry_address_invalid';
-  if (!typed.username.trim()) return 'registry_username_invalid';
+  if (isBlank(typed.address)) return 'registry_address_invalid';
+  if (isBlank(typed.username)) return 'registry_username_invalid';
   return needsSecret(typed, saved) && !isSecretTyped ? 'registry_secret_required' : null;
 }

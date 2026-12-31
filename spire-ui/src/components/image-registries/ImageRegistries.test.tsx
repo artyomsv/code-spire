@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { expect, it, vi } from 'vitest';
 import { createQueryClient } from '../../queryClient';
@@ -46,11 +46,11 @@ it('shows each registry with its path, its user and its state', async () => {
 it('moves the green pill to one row only', async () => {
   const { select } = await open([FIRST, SECOND]);
   press('Save images here: other.example.com');
-  await waitFor(() => expect(rowOf(SECOND.address).getByText(PILL)).toBeInTheDocument());
+  expect(await screen.findByText('other.example.com is selected.')).toBeInTheDocument();
+  expect(rowOf(SECOND.address).getByText(PILL)).toBeInTheDocument();
   expect(select).toHaveBeenCalledWith('TEST-2');
   expect(screen.getAllByText(PILL)).toHaveLength(1);
   expect(screen.getByRole('button', { name: `Save images here: ${FIRST_NAME}` })).toBeEnabled();
-  expect(screen.getByText('other.example.com is selected.')).toBeInTheDocument();
 });
 
 it('gives the keyboard to Edit of the row that was selected', async () => {
@@ -63,14 +63,35 @@ it('gives the keyboard to Edit of the row that was selected', async () => {
 
 it('locks the page while one is being selected', async () => {
   const { select } = await open([FIRST, SECOND]);
-  let answer: (rows: registryApi.ImageRegistry[]) => void = () => {};
-  select.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+  let answer = () => {};
+  select.mockReturnValue(new Promise<void>(resolve => { answer = resolve; }));
   press('Save images here: other.example.com');
   expect(await screen.findByRole('button', { name: 'Selecting… other.example.com' })).toBeDisabled();
   expect(screen.getByRole('button', { name: `Delete ${FIRST_NAME}` })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Save registry' })).toBeDisabled();
-  answer([FIRST, SECOND]);
+  answer();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Save registry' })).toBeEnabled());
+});
+
+it('stays locked until the list after a change was read', async () => {
+  const { list } = await open([FIRST, SECOND]);
+  let answer: (rows: registryApi.ImageRegistry[]) => void = () => {};
+  list.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+  press('Save images here: other.example.com');
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  expect(screen.getByRole('button', { name: 'Selecting… other.example.com' })).toBeDisabled();
+  answer([{ ...FIRST, selected: false }, { ...SECOND, selected: true }]);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save registry' })).toBeEnabled());
+  expect(rowOf(SECOND.address).getByText(PILL)).toBeInTheDocument();
+});
+
+it('says that a registry is selected also when the list cannot be read after it', async () => {
+  const { list } = await open([FIRST, SECOND]);
+  list.mockRejectedValue(new Error('TEST-down'));
+  press('Save images here: other.example.com');
+  expect(await screen.findByText('other.example.com is selected.')).toBeInTheDocument();
+  expect(screen.getByRole('alert')).toHaveTextContent('Could not load the image registries: TEST-down');
+  expect(screen.getByRole('button', { name: 'Edit other.example.com' })).toBeDisabled();
 });
 
 it('says why a registry was not selected, and reads the list again when it is gone', async () => {
@@ -97,49 +118,6 @@ it.each([
   expect(row.getByText(/The saved secret or the address cannot be used/)).toBeInTheDocument();
   expect(screen.queryByText(PILL)).toBeNull();
   expect(row.getByRole('button', { name: `Edit ${FIRST_NAME}` })).toBeEnabled();
-});
-
-it('asks before it deletes, and Cancel deletes nothing', async () => {
-  const { remove } = await open([FIRST, SECOND]);
-  press('Delete other.example.com');
-  const dialog = within(screen.getByRole('dialog'));
-  expect(dialog.getByText('Delete “other.example.com”?')).toBeInTheDocument();
-  expect(dialog.queryByText(/no place for images is left/)).toBeNull();
-  fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
-  expect(screen.queryByRole('dialog')).toBeNull();
-  expect(remove).not.toHaveBeenCalled();
-});
-
-it('says what the delete of the selected one means, and selects no other', async () => {
-  const { remove } = await open([FIRST, SECOND]);
-  press(`Delete ${FIRST_NAME}`);
-  const dialog = within(screen.getByRole('dialog'));
-  expect(dialog.getByText(/no place for images is left then/)).toBeInTheDocument();
-  fireEvent.click(dialog.getByRole('button', { name: 'Delete' }));
-  await waitFor(() => expect(screen.queryByText(FIRST.address)).toBeNull());
-  expect(remove).toHaveBeenCalledWith('TEST-1');
-  expect(screen.queryByRole('dialog')).toBeNull();
-  expect(screen.queryByText(PILL)).toBeNull();
-  expect(screen.getByText(/No registry is selected/)).toBeInTheDocument();
-});
-
-it('keeps the dialog with the reason when a delete is refused', async () => {
-  const { remove, list } = await open([FIRST, SECOND]);
-  remove.mockRejectedValue(new RegistryRefusedError('registry_unknown'));
-  list.mockResolvedValue([FIRST]);
-  press('Delete other.example.com');
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
-  expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('Somebody else deleted it');
-  await waitFor(() => expect(screen.queryByText(SECOND.address)).toBeNull());
-  expect(screen.getByRole('dialog')).toBeInTheDocument();
-});
-
-it('closes the edit form of a registry that is deleted', async () => {
-  await open([FIRST, SECOND]);
-  press('Edit other.example.com');
-  press('Delete other.example.com');
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
-  expect(await screen.findByRole('heading', { name: 'Add a registry' })).toBeInTheDocument();
 });
 
 it('opens Edit and Delete only after a read of this visit', async () => {

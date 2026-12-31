@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { invalidateLive, writeLive } from '../../liveCache';
+import { invalidateLive } from '../../liveCache';
 import {
   addImageRegistry,
   changeImageRegistry,
   imageRegistriesKey,
-  listImageRegistries,
+  readRegistriesAgain,
   RegistryRefusedError,
   testImageRegistry,
   type ImageRegistry,
   type RegistryTestResult,
   type RegistryValues,
 } from './imageRegistriesApi';
+import { isBlank } from './javaText';
 import { useFocusAfterWork } from './useFocusAfterWork';
 import { missingIn, refusalText, refusedField, type RegistryField, type RegistryPlace } from './registryWords';
 
@@ -38,7 +39,8 @@ export interface RegistryFormOptions {
   /** What the page works on, in this form or in the list. */
   isBusy: boolean;
   onTask: (task: FormTask | null) => void;
-  onSaved: (rows: ImageRegistry[]) => void;
+  /** The work is over when the list that shows the change was read. */
+  onSaved: () => Promise<void>;
 }
 
 const NOTHING_SAID = { tested: null, error: null, wrong: null } as const;
@@ -57,9 +59,7 @@ function refused(reason: string): Partial<RegistryFormState> {
 /** What is typed stays. The next save is a decision made with the new values on screen. */
 async function readAgain(client: QueryClient, id: string): Promise<Partial<RegistryFormState>> {
   try {
-    const rows = await listImageRegistries();
-    writeLive(client, imageRegistriesKey, rows);
-    const current = rows.find(row => row.id === id);
+    const current = (await readRegistriesAgain(client)).find(row => row.id === id);
     return current ? { saved: current, isStale: true } : refused('registry_unknown');
   } catch (unread) {
     return { error: `${refusalText('registry_changed')} ${messageOf(unread)}` };
@@ -119,7 +119,8 @@ export function useRegistryForm({ initial, isBusy, onTask, onSaved }: RegistryFo
   }
 
   async function save(): Promise<Partial<RegistryFormState>> {
-    onSaved(saved ? await changeImageRegistry(saved.id, saved.revision, values()) : await addImageRegistry(values()));
+    await (saved ? changeImageRegistry(saved.id, saved.revision, values()) : addImageRegistry(values()));
+    await onSaved();
     return {};
   }
 
@@ -128,7 +129,7 @@ export function useRegistryForm({ initial, isBusy, onTask, onSaved }: RegistryFo
     inputs,
     change: (changed: Partial<RegistryPlace>) =>
       setState(current => ({ ...current, ...NOTHING_SAID, typed: { ...current.typed, ...changed } })),
-    typeSecret: (secret: string) => setState(current => ({ ...current, ...NOTHING_SAID, isSecretTyped: secret.trim() !== '' })),
+    typeSecret: (secret: string) => setState(current => ({ ...current, ...NOTHING_SAID, isSecretTyped: !isBlank(secret) })),
     save: (pressed: HTMLElement) => void run('save', pressed, save),
     test: (pressed: HTMLElement) => void run('test', pressed, async () => ({ tested: await testImageRegistry(saved?.id ?? null, values()) })),
   };

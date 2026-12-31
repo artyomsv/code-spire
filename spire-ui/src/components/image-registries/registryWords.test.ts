@@ -52,6 +52,15 @@ it('keeps the saved secret for the same login in another spelling', () => {
   expect(needsSecret(typed, FIRST)).toBe(false);
 });
 
+it('cleans a login as the server does, also where JavaScript would trim more or less', () => {
+  expect(needsSecret({ ...FIRST, username: 'TEST-robot\u00a0' }, FIRST)).toBe(true);
+  expect(needsSecret({ ...FIRST, path: '\u00a0spired/checks' }, FIRST)).toBe(true);
+  expect(needsSecret({ ...FIRST, address: 'registry.example.com\ufeff' }, FIRST)).toBe(true);
+  expect(needsSecret({ ...FIRST, username: 'TEST-robot\u001c' }, FIRST)).toBe(false);
+  expect(missingIn({ ...FIRST, address: '\u001c' }, null, true)).toBe('registry_address_invalid');
+  expect(missingIn({ ...FIRST, username: '\u001c' }, null, true)).toBe('registry_username_invalid');
+});
+
 it('needs a secret for a new registry and for one whose secret cannot be used', () => {
   expect(needsSecret(FIRST, null)).toBe(true);
   expect(needsSecret(FIRST, { ...FIRST, secretSet: false })).toBe(true);

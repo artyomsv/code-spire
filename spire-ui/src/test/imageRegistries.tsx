@@ -1,9 +1,10 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import ImageRegistries from '../components/image-registries/ImageRegistries';
 import * as registryApi from '../components/image-registries/imageRegistriesApi';
 import type { ImageRegistry } from '../components/image-registries/imageRegistriesApi';
-import { renderWithQuery } from './queryWrapper';
+import { createQueryClient } from '../queryClient';
 
 export const FIRST: ImageRegistry = {
   id: 'TEST-1', address: 'registry.example.com', path: 'spired/checks', username: 'TEST-robot', secretSet: true,
@@ -19,20 +20,23 @@ export const typeIn = (name: string, value: string) => fireEvent.change(field(na
 export const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 export const rowOf = (text: string) => within(screen.getByText(text).closest('tr') as HTMLElement);
 
-/** Opens the page on these registries. Each call of the API answers as the server does for a change that it accepts. */
+/** Opens the page on these registries. The calls share one list, as on the server: what a change did is seen in the next read. */
 export async function open(rows: ImageRegistry[]) {
+  let saved = rows;
   const spies = {
-    list: vi.spyOn(registryApi, 'listImageRegistries').mockResolvedValue(rows),
-    add: vi.spyOn(registryApi, 'addImageRegistry').mockResolvedValue([...rows, SECOND]),
-    change: vi.spyOn(registryApi, 'changeImageRegistry').mockResolvedValue(rows),
+    list: vi.spyOn(registryApi, 'listImageRegistries').mockImplementation(async () => saved),
+    add: vi.spyOn(registryApi, 'addImageRegistry').mockImplementation(async () => { saved = [...saved, SECOND]; }),
+    change: vi.spyOn(registryApi, 'changeImageRegistry').mockResolvedValue(undefined),
     select: vi.spyOn(registryApi, 'selectImageRegistry')
-      .mockImplementation(async id => rows.map(row => ({ ...row, selected: row.id === id }))),
-    remove: vi.spyOn(registryApi, 'deleteImageRegistry').mockImplementation(async id => rows.filter(row => row.id !== id)),
+      .mockImplementation(async id => { saved = saved.map(row => ({ ...row, selected: row.id === id })); }),
+    remove: vi.spyOn(registryApi, 'deleteImageRegistry')
+      .mockImplementation(async id => { saved = saved.filter(row => row.id !== id); }),
     test: vi.spyOn(registryApi, 'testImageRegistry').mockResolvedValue({ ok: true, cause: null }),
   };
-  const view = renderWithQuery(<ImageRegistries />);
+  const client = createQueryClient();
+  const view = render(<QueryClientProvider client={client}><ImageRegistries /></QueryClientProvider>);
   await screen.findByText(rows.length > 0 ? rows[0].address : 'No image registry yet');
-  return { ...spies, view };
+  return { ...spies, client, view };
 }
 
 export function typeARegistry() {

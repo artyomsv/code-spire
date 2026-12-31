@@ -151,6 +151,14 @@ it.each([
   await waitFor(() => expect(change).toHaveBeenCalledWith('TEST-1', 3, expect.objectContaining({ secret: 'TEST-secret-new' })));
 });
 
+it('sends a secret of a no-break space, which is a secret for the server', async () => {
+  const { add } = await open([]);
+  typeARegistry();
+  typeIn('Secret', '\u00a0');
+  press('Save registry');
+  await waitFor(() => expect(add).toHaveBeenCalledWith({ ...NEW_VALUES, secret: '\u00a0' }));
+});
+
 it('lets every field of an unusable registry be changed, and asks for its secret', async () => {
   const { change } = await open([{ ...FIRST, secretSet: false }]);
   press(`Edit ${FIRST_NAME}`);

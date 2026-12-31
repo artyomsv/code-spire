@@ -1,5 +1,7 @@
+import type { QueryClient } from '@tanstack/react-query';
 import { errorMessage } from '../../apiError';
 import { apiFetch } from '../../auth';
+import { invalidateLive } from '../../liveCache';
 import { refusalText } from './registryWords';
 
 // Image registries (Settings -> Image registries): the logins of the registries where the app may save images, and the
@@ -16,7 +18,7 @@ export interface ImageRegistry {
   secretSet: boolean;
   /** Whether this is the one place where the app saves its images. */
   selected: boolean;
-  /** Goes back with an edit. The server refuses an edit of a registry that somebody else changed since. */
+  /** Goes back with an edit and with a delete. The server refuses both when somebody else changed the registry since. */
   revision: number;
 }
 
@@ -69,32 +71,43 @@ async function fail(res: Response, fallback: string): Promise<never> {
   throw new Error(await errorMessage(res, fallback));
 }
 
-/** Every call but a test answers with the whole list, because one change can move the selection. */
-async function listIn(res: Response, fallback: string): Promise<ImageRegistry[]> {
+/** The server answers a change with the whole list. That list is not given to the caller, because it can come late. */
+async function done(res: Response, fallback: string): Promise<void> {
+  if (!res.ok) await fail(res, fallback);
+}
+
+export async function listImageRegistries(): Promise<ImageRegistry[]> {
+  const res = await apiFetch(PATH);
+  const fallback = 'Failed to load the image registries';
   if (!res.ok) return fail(res, fallback);
   const rows: unknown = await res.json();
   if (!Array.isArray(rows)) throw new Error(`${fallback}: the answer is not a list`);
   return rows as ImageRegistry[];
 }
 
-export async function listImageRegistries(): Promise<ImageRegistry[]> {
-  return listIn(await apiFetch(PATH), 'Failed to load the image registries');
+/** Reads the list that the page shows once more, and gives it. It throws when the list cannot be read. */
+export async function readRegistriesAgain(client: QueryClient): Promise<ImageRegistry[]> {
+  await invalidateLive(client, imageRegistriesKey);
+  const read = client.getQueryState<ImageRegistry[]>(imageRegistriesKey);
+  if (read?.error) throw read.error;
+  return read?.data ?? [];
 }
 
-export async function addImageRegistry(values: RegistryValues): Promise<ImageRegistry[]> {
-  return listIn(await send(PATH, 'POST', values), 'Failed to save the registry');
+export async function addImageRegistry(values: RegistryValues): Promise<void> {
+  return done(await send(PATH, 'POST', values), 'Failed to save the registry');
 }
 
-export async function changeImageRegistry(id: string, revision: number, values: RegistryValues): Promise<ImageRegistry[]> {
-  return listIn(await send(pathOf(id), 'PUT', { ...values, revision }), 'Failed to save the registry');
+export async function changeImageRegistry(id: string, revision: number, values: RegistryValues): Promise<void> {
+  return done(await send(pathOf(id), 'PUT', { ...values, revision }), 'Failed to save the registry');
 }
 
-export async function selectImageRegistry(id: string): Promise<ImageRegistry[]> {
-  return listIn(await apiFetch(`${pathOf(id)}/selected`, { method: 'PUT' }), 'Failed to select the registry');
+export async function selectImageRegistry(id: string): Promise<void> {
+  return done(await apiFetch(`${pathOf(id)}/selected`, { method: 'PUT' }), 'Failed to select the registry');
 }
 
-export async function deleteImageRegistry(id: string): Promise<ImageRegistry[]> {
-  return listIn(await apiFetch(pathOf(id), { method: 'DELETE' }), 'Failed to delete the registry');
+/** @param revision the one that the person saw, so that a login that was saved meanwhile is not deleted */
+export async function deleteImageRegistry(id: string, revision: number): Promise<void> {
+  return done(await apiFetch(`${pathOf(id)}?revision=${revision}`, { method: 'DELETE' }), 'Failed to delete the registry');
 }
 
 /** Tries a login and saves nothing in the app. `id` names the registry whose saved secret an empty one means. */
