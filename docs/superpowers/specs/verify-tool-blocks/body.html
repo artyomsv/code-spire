@@ -141,14 +141,14 @@ function draw() {
   $('title').textContent = now[2]; $('screen').innerHTML = VIEWS[S.screen]();
 }
 const swap = (i, j) => { [S.checks[i], S.checks[j]] = [S.checks[j], S.checks[i]]; S.picker = null; };
-const ACT = {
+const ACT = new Map(Object.entries({
   set: d => { S[d.key] = d.v; }, pick: d => { S.picker = S.picker === +d.i ? null : +d.i; },
   tool: d => { const t = S.checks[d.i].tools, k = t.indexOf(d.id); k < 0 ? t.push(d.id) : t.splice(k, 1); },
   up: d => swap(+d.i, +d.i - 1), down: d => swap(+d.i, +d.i + 1), del: d => { S.checks.splice(d.i, 1); S.picker = null; },
   new: () => { S.checks.push({ cmd: '', tools: [] }); S.picker = S.checks.length - 1; }, cacheOn: () => { S.cacheOn = !S.cacheOn; },
   fill: () => { S.cache = 'filling'; }, drop: () => { S.cache = 'none'; }, fillcmd: () => { S.fill = !S.fill; },
-  row: d => { S.openRow = S.openRow === +d.i ? null : +d.i; }, reg: () => { S.regForm = true; }, test: () => { S.tested = true; } };
-document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b) return; ACT[b.dataset.act](b.dataset); const id = b.id; draw(); if (id) $(id)?.focus(); });
+  row: d => { S.openRow = S.openRow === +d.i ? null : +d.i; }, reg: () => { S.regForm = true; }, test: () => { S.tested = true; } }));
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); const act = b && ACT.get(b.dataset.act); if (!act) return; act(b.dataset); const id = b.id; draw(); if (id) $(id)?.focus(); });
 document.addEventListener('input', e => { const i = e.target.dataset.cmd; if (i !== undefined) S.checks[i].cmd = e.target.value; });
 document.addEventListener('change', e => { if (e.target.dataset.cmd !== undefined) draw(); });
 const route = () => { const h = location.hash.slice(1); if (SCREENS.some(s => s[0] === h)) S.screen = h; draw(); };
