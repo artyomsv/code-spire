@@ -111,6 +111,50 @@ class StoredPublisherImageTest extends StoredPublisherImageCase {
     }
 
     @Test
+    void aReplacementBetweenClaimAndReloadCannotBePublishedByTheOldHandler() {
+        host.presence = Presence.PRESENT;
+        PublishWorkRun replacement = later(first);
+        worker.publications = new WorkPublicationClaims() {
+            @Override boolean claim(PublishWorkRun request, PermitTries tries) {
+                assertTrue(publications.claim(request, tries));
+                assertTrue(declined.giveBackUnstarted(request));
+                assertTrue(publications.claim(replacement));
+                return true;
+            }
+        };
+        worker.publish(first);
+        assertEquals(replacement, rowOf(build).permit());
+        assertEquals("publishing", rowOf(build).state());
+        assertEquals(0, publisherCalls);
+        assertTrue(host.marks.isEmpty());
+    }
+
+    @Test
+    void aFreshPermitObservesItsExistingPublisherEvenAfterTheTagWasPruned() {
+        host.isPublisherGone = false;
+        host.isPublisherHere = true;
+        worker.publish(first);
+        assertEquals(first, rowOf(build).permit());
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
+        assertEquals(1, publisherCalls);
+        assertTrue(host.marks.isEmpty());
+        assertTrue(inspected.isEmpty());
+        assertTrue(fetched.isEmpty());
+    }
+
+    @Test
+    void cancellationDuringInspectionPreventsReservationAndDecline() {
+        inspecting = () -> assertTrue(claims.claim(build.runId(), RunDispatcher.CANCEL_SLOT));
+        worker.publish(first);
+        assertEquals(List.of("TEST-image"), inspected);
+        assertEquals("ready", rowOf(build).state());
+        assertFalse(declined.isDeclined(first));
+        assertTrue(worker.pulls.current(first, "TEST-image").isEmpty());
+        assertTrue(fetched.isEmpty());
+        assertEquals(0, publisherCalls);
+    }
+
+    @Test
     void aClaimThatWinsDuringInspectionPreventsDeclineAndFetch() {
         inspecting = () -> assertTrue(publications.claim(first));
         worker.publish(first);

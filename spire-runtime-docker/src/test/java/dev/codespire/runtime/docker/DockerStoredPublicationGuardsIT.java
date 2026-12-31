@@ -80,6 +80,28 @@ class DockerStoredPublicationGuardsIT {
     }
 
     @Test
+    void aMissingObjectPublisherCanPullBeforeCreation() {
+        nothingIsHere("guard-pull");
+        // Leave existing tags alone, including the image shared with the other tests.
+        String image = List.of("alpine:3.21.3", "alpine:3.21.4", "alpine:3.22.1", "alpine:3.22.2").stream()
+                .filter(tag -> units.runtime.inspectPublisherImage(tag) == PublisherImages.Presence.ABSENT)
+                .findFirst().orElseThrow();
+        ContainerSpec publisher = new ContainerSpec(image, List.of("sh", "-c", "echo TEST-missing"), LINK, List.of());
+        try {
+            Finalization end = units.runtime.publishHeld(run, new HeldPublish(StoredUnits.KEY, permit,
+                    publication(run.runId(), publisher), lines::add, MAY_START, HeldPublish.StoredImage.ALLOW_PULL));
+            assertTrue(end.salvaged(), end.detail());
+            assertEquals(List.of("TEST-missing"), lines);
+            assertEquals(PublisherImages.Presence.PRESENT, units.runtime.inspectPublisherImage(image));
+        } finally {
+            units.removeContainers(run.runId());
+            if (units.runtime.inspectPublisherImage(image) == PublisherImages.Presence.PRESENT) {
+                units.runtime.client().removeImageCmd(image).exec();
+            }
+        }
+    }
+
+    @Test
     void aPruneBeforeCreationCannotStartOrPullUnderTheClaim() {
         nothingIsHere("guard-pruned");
         ContainerSpec missing = new ContainerSpec("example.invalid/test-publisher:" + permit,

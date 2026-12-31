@@ -77,6 +77,14 @@ class HeldPublicationRowTest extends HeldBuildCase {
     }
 
     @Test
+    void anImageFailureCannotEndTheSameLeaseAndIssuanceOnAnotherHost() throws SQLException {
+        byte[] result = runs.encode(held.runId(), "final", superseded(held));
+        execute("UPDATE runworker.work_run SET published_on='docker:TEST-other' WHERE run_id=?", held.runId());
+        assertFalse(places.endsOwnedUnstarted(permit, result, leases.ownerId()));
+        assertEquals("publishing", rowOf(held).state());
+    }
+
+    @Test
     void anImageFailureCannotOverwriteAStartOrEndAnotherOwnersClaim() {
         byte[] result = runs.encode(held.runId(), "final", superseded(held));
         assertFalse(places.endsOwnedUnstarted(permit, result, "TEST-wrong-owner"));
