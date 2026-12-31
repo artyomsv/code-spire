@@ -88,7 +88,7 @@ class StoredPublisherImageTest extends StoredPublisherImageCase {
         pruned = true;
         worker.publications = new WorkPublicationClaims() {
             @Override boolean claim(PublishWorkRun request, PermitTries tries) {
-                host.isWhole = false;
+                StoredPublisherImageTest.this.host.isWhole = false;
                 return publications.claim(request, tries);
             }
         };
