@@ -1,12 +1,7 @@
 ---
-headline: Dead letters stay available for manual replay after a database outage
+headline: A failed message is kept when the database is away
+refs: artyomsv/code-spire#812
 ---
-- The orchestrator retries storage every five seconds during an outage. After database access
-  returns, inspect the pending result in Settings → Dead-letter and replay it manually.
-- If Kafka delivers the same dead letter again after storage, the dashboard keeps the original
-  entry, timestamps and decision. Separate Kafka records with identical content still appear separately.
-- When PostgreSQL rejects a dead letter's content, the orchestrator skips it and continues.
-  Retry and rejection logs identify the Kafka topic, partition, offset, exception class and
-  SQLSTATE when available. They omit record contents and database error messages.
-- Waiting more than 60 seconds for dead-letter storage no longer makes the messaging channel
-  unhealthy. Database outages still affect readiness.
+- A message that could not be processed is shown in Settings → Dead-letter. When the database is away at that moment, the app now tries
+  every five seconds to store the message. Before, it was lost. Replay it there when the database is back.
+- The same failed message no longer appears twice after a restart.
