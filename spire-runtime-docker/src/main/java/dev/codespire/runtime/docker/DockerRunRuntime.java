@@ -162,27 +162,17 @@ public final class DockerRunRuntime implements PublicationRuntime, PublisherImag
 
     /** @param agentTaskLimit how many processes and threads an agent or a check command may have */
     public DockerRunRuntime(RegistryCredential registry, String egressImage, long agentTaskLimit) {
-        this(newClient(), registry, new Settings(egressImage, agentTaskLimit));
-    }
-
-    private static DockerClient newClient() {
+        this.registry = registry;
+        this.agentTaskLimit = agentTaskLimit;
         DefaultDockerClientConfig config = DefaultDockerClientConfig.createDefaultConfigBuilder().build();
         DockerHttpClient http = new ApacheDockerHttpClient.Builder()
                 .dockerHost(config.getDockerHost())
                 .sslConfig(config.getSSLConfig())
                 .build();
-        return DockerClientImpl.getInstance(config, http);
-    }
-
-    record Settings(String egressImage, long agentTaskLimit) {}
-
-    DockerRunRuntime(DockerClient client, RegistryCredential registry, Settings settings) {
-        this.client = client;
-        this.registry = registry;
+        this.client = DockerClientImpl.getInstance(config, http);
         this.images = new DockerImages(client, registry);
-        this.agentTaskLimit = settings.agentTaskLimit();
         this.kill = new ContainerKill(client);
-        this.networks = new DockerRunNetworks(client, java.util.Objects.requireNonNull(settings.egressImage(), "egressImage"));
+        this.networks = new DockerRunNetworks(client, java.util.Objects.requireNonNull(egressImage, "egressImage"));
     }
 
     DockerClient client() {

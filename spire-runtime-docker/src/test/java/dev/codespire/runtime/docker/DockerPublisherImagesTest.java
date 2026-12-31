@@ -48,32 +48,30 @@ class DockerPublisherImagesTest {
     private String tag;
     private long timeoutSeconds;
 
-    private final PublisherImages runtime = new DockerRunRuntime(client(),
-            new RegistryCredential(HOST, "TEST-user", SECRET),
-            new DockerRunRuntime.Settings(DockerRunRuntime.DEFAULT_EGRESS_IMAGE, TaskLimits.STANDARD));
+    private final PublisherImages images = new DockerImages(client(), new RegistryCredential(HOST, "TEST-user", SECRET));
 
     @Test
     void presentImageNeedsOnlyLocalInspectionEvenIfItArrivedBeforeFetch() {
         present = true;
-        assertEquals(Presence.PRESENT, runtime.inspectPublisherImage(IMAGE));
+        assertEquals(Presence.PRESENT, images.inspectPublisherImage(IMAGE));
         assertEquals(List.of(IMAGE), inspected);
-        assertEquals(Fetch.READY, runtime.fetchPublisherImage(IMAGE));
+        assertEquals(Fetch.READY, images.fetchPublisherImage(IMAGE));
         assertEquals(List.of(IMAGE, IMAGE), inspected);
         assertTrue(pulls.isEmpty());
     }
 
     @Test
     void onlyNotFoundMeansAbsentAndNeitherInspectionPulls() {
-        assertEquals(Presence.ABSENT, runtime.inspectPublisherImage(IMAGE));
+        assertEquals(Presence.ABSENT, images.inspectPublisherImage(IMAGE));
         daemonDown = true;
-        assertEquals(Presence.INSPECTION_FAILED, runtime.inspectPublisherImage(IMAGE));
-        assertEquals(Fetch.INSPECTION_FAILED, runtime.fetchPublisherImage(IMAGE));
+        assertEquals(Presence.INSPECTION_FAILED, images.inspectPublisherImage(IMAGE));
+        assertEquals(Fetch.INSPECTION_FAILED, images.fetchPublisherImage(IMAGE));
         assertTrue(pulls.isEmpty());
     }
 
     @Test
     void privatePullUsesMatchingAuthAndRechecksTheExactTag() {
-        assertEquals(Fetch.READY, runtime.fetchPublisherImage(IMAGE));
+        assertEquals(Fetch.READY, images.fetchPublisherImage(IMAGE));
         assertEquals(List.of(REPO), pulls);
         assertEquals("TEST-1", tag);
         assertEquals(HOST, auth.getRegistryAddress());
@@ -86,7 +84,7 @@ class DockerPublisherImagesTest {
     @Test
     void anotherRegistryGetsTheWholeDigestAndNoPrivateCredential() {
         String digest = "other.example.invalid/team/publisher@sha256:" + "0".repeat(64);
-        assertEquals(Fetch.READY, runtime.fetchPublisherImage(digest));
+        assertEquals(Fetch.READY, images.fetchPublisherImage(digest));
         assertEquals(List.of(digest), pulls);
         assertEquals(List.of(digest, digest), inspected);
         assertNull(auth);
@@ -96,7 +94,7 @@ class DockerPublisherImagesTest {
     @Test
     void completionWithoutTheRequestedImageIsNotSuccess() {
         completion = Completion.MISSING;
-        assertEquals(Fetch.STILL_MISSING, runtime.fetchPublisherImage(REPO));
+        assertEquals(Fetch.STILL_MISSING, images.fetchPublisherImage(REPO));
         assertEquals("latest", tag);
         assertEquals(List.of(REPO, REPO), inspected);
     }
@@ -109,7 +107,7 @@ class DockerPublisherImagesTest {
         StreamHandler listener = new StreamHandler(log, new SimpleFormatter());
         root.addHandler(listener);
         try {
-            assertEquals(Fetch.PULL_FAILED, runtime.fetchPublisherImage(IMAGE));
+            assertEquals(Fetch.PULL_FAILED, images.fetchPublisherImage(IMAGE));
         } finally {
             root.removeHandler(listener);
             listener.close();
@@ -126,13 +124,13 @@ class DockerPublisherImagesTest {
         response = new ObjectMapper().readValue("""
                 {"errorDetail":{"message":"TEST-denied"},"error":"TEST-denied"}
                 """, PullResponseItem.class);
-        assertEquals(Fetch.PULL_FAILED, runtime.fetchPublisherImage(IMAGE));
+        assertEquals(Fetch.PULL_FAILED, images.fetchPublisherImage(IMAGE));
     }
 
     @Test
     void timeoutIsDistinctAndBounded() {
         completion = Completion.TIMEOUT;
-        assertEquals(Fetch.TIMED_OUT, runtime.fetchPublisherImage(IMAGE));
+        assertEquals(Fetch.TIMED_OUT, images.fetchPublisherImage(IMAGE));
         assertEquals(600, timeoutSeconds);
         assertEquals(List.of(IMAGE), inspected);
     }
@@ -141,7 +139,7 @@ class DockerPublisherImagesTest {
     void interruptionRestoresTheThreadFlag() {
         completion = Completion.INTERRUPTED;
         try {
-            assertEquals(Fetch.INTERRUPTED, runtime.fetchPublisherImage(IMAGE));
+            assertEquals(Fetch.INTERRUPTED, images.fetchPublisherImage(IMAGE));
             assertTrue(Thread.currentThread().isInterrupted());
         } finally {
             Thread.interrupted();
