@@ -5481,7 +5481,7 @@ If you come from an older version, follow the sections above too.
   SELECT count(*) FROM orchestrator.dlq_entry WHERE payload_encrypted IS FALSE;
   ```
 
-- **Old work items can end by themselves.** The first new scan is a full one. It ends an idle item whose ticket is closed, when nothing runs for it and each of its pull requests was closed without a merge. An item with many pull requests can need a later scan. Its open decisions go, and a build that waited is removed after `SPIRE_RUN_HELD_RETENTION`. This query lists the items it can look at. To keep one, open its ticket again first:
+- **Old work items can end by themselves.** The first new scan is a full one. It ends an idle item whose ticket is closed, when nothing runs for it and each of its pull requests was closed without a merge. An item can need a later scan, for example when it has many pull requests or when GitHub does not answer. Its open decisions go, and a build that waited is removed after `SPIRE_RUN_HELD_RETENTION`. This query lists the items it can look at. To keep one, open its ticket again first:
 
   ```sql
   SELECT id, phase, workflow_status, reason FROM orchestrator.work_item
@@ -5507,7 +5507,7 @@ If you come from an older version, follow the sections above too.
   SELECT id, phase, reason FROM orchestrator.work_item WHERE reason IN ('draft_retry_pending', 'review_fix_checks_external');
   ```
 
-  Write down the time at which v0.9.3 starts. Before the next update from there, stop v0.9.3, set the column that it does not write for each
+  Write down the answer of `SELECT now();` in this database just before v0.9.3 starts. Before the next update from there, stop v0.9.3, set the column that it does not write for each
   repair it made with a merge of the base, and put the constraint back. Put the time that you wrote down in place of the example:
 
   ```sql
