@@ -37,9 +37,13 @@ abstract class WorkReviewRecheckFixture extends WorkReviewChecksFixture {
     }
 
     RunResult.RunFailed noCheckpoint(String id) throws Exception {
+        return noCheckpoint(id, Map.of("INPUT", 7L));
+    }
+
+    RunResult.RunFailed noCheckpoint(String id, Map<String, Long> usage) throws Exception {
         RunCommand.ExecuteWorkRun first = mixedDispatch(id);
         RunResult.RunFailed failed = new RunResult.RunFailed(first.runId(), "PUBLISHER_FAILED",
-                "The held build produced no observed checkpoint", true, Map.of("INPUT", 7L), List.of())
+                "The held build produced no observed checkpoint", true, usage, List.of())
                 .withPayer(first.execution().payer())
                 .withFacts(RunFailureFacts.NONE.withPushed(false))
                 .withStepSummary(new StepSummary(List.of(), List.of(), List.of("LEFT T2: TEST no location")));
