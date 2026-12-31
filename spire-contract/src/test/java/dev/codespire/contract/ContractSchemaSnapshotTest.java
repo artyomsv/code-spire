@@ -174,6 +174,7 @@ class ContractSchemaSnapshotTest {
             dev.codespire.contract.work.WorkVerification.CheckResult.class, dev.codespire.contract.work.WorkLanding.class,
             dev.codespire.contract.work.WorkDraftBinding.class, dev.codespire.contract.work.WorkItemEvent.class,
             dev.codespire.contract.work.WorkItemEvent.Authority.class,
+            dev.codespire.contract.work.WorkItemEvent.ClosureDelivery.class,
             dev.codespire.contract.work.WorkDraft.class, dev.codespire.contract.work.StepSummary.class,
             dev.codespire.contract.work.WorkSteps.class, dev.codespire.contract.work.WorkSteps.StepResult.class,
             // An admin's raise rides every later event of its item, with two sets of numbers.
