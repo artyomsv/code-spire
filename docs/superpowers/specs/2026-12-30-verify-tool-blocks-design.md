@@ -93,8 +93,8 @@ A repository's own wrapper (`./mvnw`, `./gradlew`) still works and needs only a 
 
 ## Making an image
 
-1. The orchestrator sorts the tools of a check and takes a hash of the base digest, the block digests and the format version. That hash is
-   the image's name, so the same tools give the same image for every repository.
+1. The orchestrator sorts the tools of a check and takes a hash of the format version, the base digest and, for each block, its
+   image by digest, its `PATH` entries and its environment. That hash is the image's name, so the same tools give the same image for every repository.
 2. The run worker looks for the image. When it is there, it is used.
 3. When it is missing, the worker writes a new image that points to the existing layers. No container and no command runs.
    - **Kubernetes:** the worker copies the missing layers to the selected registry over its HTTPS API and uploads the image there. A

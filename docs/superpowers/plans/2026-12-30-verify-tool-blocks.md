@@ -54,7 +54,7 @@
 
 **Before Task 2:** bring this branch up to `origin/master`.
 
-**Pull requests:** A = Tasks 2 and 3. B = Tasks 4 to 6. C = Tasks 7 to 11. A and B change nothing that an operator can use in a build, so master stays releasable after each one.
+**Pull requests:** A = Task 2, and Task 3 steps 1 to 4 and 7. After A is merged, a person does Task 3 step 5: the publish. B = Task 3 step 6 (the published digests) and Tasks 4 to 6. C = Tasks 7 to 11. A and B change nothing that an operator can use in a build, so master stays releasable after each one.
 
 ---
 
@@ -109,13 +109,12 @@ final class ToolChoice {
     assertEquals(Optional.of("tool_needs:maven39:JDK"), refusal("maven39"));
     assertEquals(Optional.empty(), refusal("jdk21", "maven39"));
 }
-@Test void theShippedCatalogNamesEveryImageByDigest();        // regex ^[^@]+@sha256:[0-9a-f]{64}$
-@Test void everyPathOfABlockIsBelowItsOwnFolder();            // starts with /opt/spire/tools/
+@Test void theShippedCatalogHasNoToolYet();                   // and theShippedCatalogHasNoBaseYet: pull request B changes both
 @Test void noListOfToolsIsTheAgentImage();                    // image(List.of()) == CheckImage.AGENT
 @Test void anotherBaseOrBlockDigestGivesAnotherKey();
 ```
 
-- [ ] **Step 2: Implement.** `key()` is SHA-256 over `v1`, the base and the sorted block images, each with its length in front, as `WorkPreparation.binding()` does. The unit tests use a test catalog with `TEST` digests; `check-tools.yaml` ships an empty `tools` list and no base until Task 3 fills it, and `theShippedCatalog…` accepts an empty list. `fault` is null, or one sentence that the picker shows beside a version with a security fault.
+- [ ] **Step 2: Implement.** `key()` is SHA-256 over `v1`, the base and, for each block in id order, its image, its `PATH` entries in their order, and its environment names and values in name order. Each part has its length in front and each list its count, as `WorkPreparation.binding()` does. The unit tests use a test catalog with `TEST` digests; `check-tools.yaml` ships an empty `tools` list and no base until Task 3 fills it, and `theShippedCatalogHasNoToolYet` and `theShippedCatalogHasNoBaseYet` say so. `fault` is null, or one sentence that the picker shows beside a version with a security fault.
 - [ ] **Step 3: Push; CI is green** with the three test classes in the `testFast` log.
 - [ ] **Step 4: Commit** `Add the catalog of check tools and its rules`.
 
@@ -132,7 +131,7 @@ final class ToolChoice {
 - [ ] **Step 3: First set.** JDK 17, 21, 25 (Temurin), GraalVM Community 21 as a JDK, Maven 3.9, Gradle 8 and 9, the Kotlin compiler, Node 22 and 24 (npm is inside), Yarn 4, pnpm. Read the newest patch version and its checksum from the vendor's page on the day of the work, never from memory. Read each licence; leave out a tool that forbids redistribution and say so in the README.
 - [ ] **Step 4: Write `tools.yml`.** On a pull request that touches `deploy/tools/`: build for amd64, run `check-block.sh` and one stacked smoke test with `./mvnw -version` on JDK only. By hand from master: build both architectures on native runners, scan with the pinned Trivy action, push, sign with cosign as `release.yml` does, and print the digests as a ready `check-tools.yaml`. It refuses a tag that exists.
 - [ ] **Step 5: Publish.** This needs the operator: merge pull request A, run `tools.yml` by hand, and make the new packages public on GHCR.
-- [ ] **Step 6: Put the printed digests into `check-tools.yaml`** in pull request B. Change `theShippedCatalogNamesEveryImageByDigest` so that an empty list fails.
+- [ ] **Step 6: Put the printed digests into `check-tools.yaml`** in pull request B. Replace `theShippedCatalogHasNoToolYet` and `theShippedCatalogHasNoBaseYet` with tests that name the published tools and the base.
 - [ ] **Step 7: Commit** `Publish tool blocks for checks`, and the changelog fragment `internal-check-tool-blocks.md`.
 
 ### Task 4: Compose an image and save it in a registry
