@@ -41,9 +41,13 @@ export function summarize(rows) {
   const attempts = outages.map((seconds, i) => ({
     number: i + 1, seconds, outcome: 'unrun', stoppedMs: null, firstDeliveryMs: null, fetch: null
   }))
+  const repair = rows.find(row => row.event === 'repair')
+  let receipts, publications
   let current, verified = false, logging = false
   for (const row of rows) {
     if (row.event === 'attempt') {
+      receipts = []
+      publications = []
       current = attempts[row.number - 1]
       if (row.fresh) verified = logging = false
       current.outcome = 'incomplete'
@@ -57,7 +61,9 @@ export function summarize(rows) {
         if (logging) current.fetch = []
         break
       case 'startRequested': current.stoppedMs = row.stoppedMs; break
+      case 'published': publications.push(row); break
       case 'received':
+        receipts.push(row)
         if (row.marker === 'TEST-' + current.number + '-after')
           current.firstDeliveryMs ??= row.deliveryMs
         break
@@ -66,6 +72,16 @@ export function summarize(rows) {
         current.outcome = row.outcome
         if (row.outcome === 'success' && (!verified || !Number.isFinite(current.stoppedMs) ||
             !Number.isFinite(current.firstDeliveryMs))) current.outcome = 'incomplete'
+        if (repair) {
+          const phases = repair.backlog ? ['before', 'queued', 'after'] : ['before', 'after']
+          const first = publications[0]?.offset
+          current.contiguous = [publications, receipts].every(series =>
+            series.length === phases.length && series.every(({marker, offset}, index) =>
+              marker === 'TEST-' + current.number + '-' + phases[index] &&
+              Number.isSafeInteger(offset) && offset >= 0 && offset === first + index))
+          current.withinPermit = Number.isFinite(current.firstDeliveryMs) ? current.firstDeliveryMs < 30000 : null
+          if (!current.contiguous && current.outcome === 'success') current.outcome = 'sequence-mismatch'
+        }
         current = undefined
         break
     }

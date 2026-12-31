@@ -67,3 +67,16 @@ test('unrun, unverified, incomplete and incompatible trials cannot pass', () => 
     assert.equal(summarize([attempt(1), ...rows]).successes, 0)
   }
 })
+
+test('repaired delivery requires an uninterrupted sequence and measures the permit boundary separately', () => {
+  const series = ['before', 'queued', 'after'].flatMap((phase, i) =>
+    ['received', 'published'].map(event => ({event, marker: 'TEST-1-' + phase, offset: i, deliveryMs: 30000})))
+  const report = entries => summarize([{event: 'repair', backlog: true}, attempt(1), verified,
+    ...stop, ...entries, success]).attempts[0]
+  assert.equal(report(series).outcome, 'success')
+  assert.equal(report(series).withinPermit, false)
+  assert.equal(report(series.map(row => ({...row, deliveryMs: 29999}))).withinPermit, true)
+  assert.equal(report(series.filter((_, i) => i !== 2)).outcome, 'sequence-mismatch')
+  assert.equal(report([...series, series[2]]).outcome, 'sequence-mismatch')
+  assert.equal(report(series.map(row => row.offset === 2 ? {...row, offset: 3} : row)).outcome, 'sequence-mismatch')
+})

@@ -58,6 +58,13 @@ async function marker(io, name, before) {
 export async function attempt(io, number, seconds) {
   const before = await marker(io, 'TEST-' + number + '-before', true)
   if (before !== 'confirmed') return before
+  if (io.backlog) {
+    await io.request('hold', 'held', 10000)
+    const name = 'TEST-' + number + '-queued'
+    const queued = await io.request(name, 'published', 30000)
+    if (queued.marker !== name || !Number.isSafeInteger(queued.offset) || queued.offset < 0)
+      return 'queued-publication-unconfirmed'
+  }
   io.log({event: 'stopRequested'})
   await io.stop()
   const stopped = io.now()
@@ -68,6 +75,7 @@ export async function attempt(io, number, seconds) {
   await ready(io)
   io.log({event: 'ready', recoveryMs: io.now() - stopped})
   await io.request('sample', 'snapshot', 17000)
+  if (io.backlog) await io.request('release', 'released', 10000)
   const after = await marker(io, 'TEST-' + number + '-after', false)
   return after === 'confirmed' ? 'success' : after
 }

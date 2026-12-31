@@ -10,7 +10,7 @@ function fixture(fault) {
     const trial = ++trials
     let marker, offset = -1, polls = 0
     return {
-      log, now: () => time,
+      backlog: fault === 'backlog', log, now: () => time,
       sleep(ms) { time += ms },
       open() {
         log({event: 'open', trial})
@@ -22,6 +22,7 @@ function fixture(fault) {
       close() { log({event: 'close', trial}) },
       request(input, event, timeout) {
         assert.ok(timeout > 0 && timeout <= 30000)
+        if (event === 'held' || event === 'released') return log({event})
         if (event === 'published') {
           if (fault === 'publish' && input.endsWith('after')) throw Error('no ack')
           marker = input
@@ -101,4 +102,12 @@ test('readiness retries have a finite deadline', async () => {
   await assert.rejects(ready({now: () => time, ready: () => false, sleep(ms) { time += ms }}),
     /readiness-timeout/)
   assert.equal(time, 90000)
+})
+
+test('backlog mode queues a distinct marker before the outage and releases after readiness', async () => {
+  const f = fixture('backlog')
+  assert.equal(await f.execute([240]), true)
+  assert.deepEqual(f.events.filter(e => ['published', 'held', 'released', 'stop', 'ready'].includes(e.event))
+    .map(e => e.event === 'published' ? e.marker : e.event),
+    ['TEST-1-before', 'held', 'TEST-1-queued', 'stop', 'ready', 'released', 'TEST-1-after'])
 })

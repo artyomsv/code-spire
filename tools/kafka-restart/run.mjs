@@ -10,9 +10,11 @@ import {ready, run} from './runner.mjs'
 import {matrix, runtimeFor, checkClient, checkBroker, summarize} from './matrix.mjs'
 
 const revision = '2860d2292b24430562032cbee1fee33d33801590'
-const pairs = process.argv[2] === '--matrix' ? matrix : matrix.slice(0, 1)
-if (process.argv.length > 2 && (pairs.length === 1 || process.argv.length !== 3))
-  throw Error('usage: node run.mjs [--matrix]')
+const backlog = process.argv[2] === '--backlog'
+const repair = backlog || process.argv[2] === '--repair'
+const pairs = repair ? [{...matrix[0], id: backlog ? 'backlog' : 'repair'}] : process.argv[2] === '--matrix' ? matrix : matrix.slice(0, 1)
+if (process.argv.length > 2 && ((!repair && pairs.length === 1) || process.argv.length !== 3))
+  throw Error('usage: node run.mjs [--matrix|--repair|--backlog]')
 const address = '127.0.0.1:34992'
 const dir = import.meta.dirname
 const scratch = mkdtempSync(join(tmpdir(), 'restart-'))
@@ -65,7 +67,10 @@ async function build(runtime, requested, log) {
   // One long classpath argument can exceed the Linux per-argument limit.
   const args = join(scratch, 'classpath.args')
   writeFileSync(args, '-cp ' + JSON.stringify(scratch + delimiter + classpath))
-  await command('javac', ['-proc:none', '@' + args, '-d', scratch, join(dir, 'Probe.java')], 60000)
+  const sources = [join(dir, 'Probe.java')]
+  if (repair) sources.push(join(dir, 'RepairProbe.java'),
+    join(dir, '../../kafka/src/main/java/dev/codespire/kafka/FetchRecovery.java'))
+  await command('javac', ['-proc:none', '@' + args, '-d', scratch, ...sources], 60000)
   return {classpath: '@' + args, expected}
 }
 
@@ -89,7 +94,7 @@ function trial({classpath, expected}, broker, imageId, log) {
     })
   }
   return {
-    log, sleep: ms => sleep(ms, undefined, {signal}), request, now: () => performance.now(),
+    backlog, log, sleep: ms => sleep(ms, undefined, {signal}), request, now: () => performance.now(),
     stop: () => docker('stop', '--time', '15', name),
     start: () => docker('start', name),
     async ready(timeout) {
@@ -112,7 +117,7 @@ function trial({classpath, expected}, broker, imageId, log) {
       log(running)
       checkBroker(broker, imageId, running)
       child = spawn('java', ['-Djava.util.logging.manager=org.jboss.logmanager.LogManager',
-        classpath, 'Probe', address], {stdio: ['pipe', 'pipe', 'ignore']})
+        classpath, repair ? 'RepairProbe' : 'Probe', address], {stdio: ['pipe', 'pipe', 'ignore']})
       child.on('error', () => fail('spawn'))
       child.stdin.on('error', () => fail('stdin'))
       child.on('exit', () => fail('probe-exit'))
@@ -164,6 +169,8 @@ try {
       write({pair: pair.id, ...row})
     }
     const image = 'redpandadata/redpanda:' + pair.broker
+    if (repair) log({event: 'repair', backlog, source: await command('git', ['hash-object',
+      join(dir, '../../kafka/src/main/java/dev/codespire/kafka/FetchRecovery.java')])})
     log({event: 'baseline', revision, image, requested: pair.client, address,
       topic: 'TEST-restart', partition: 0, group: 'TEST-restart-group'})
     try {

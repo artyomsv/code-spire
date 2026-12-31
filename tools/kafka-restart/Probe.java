@@ -23,6 +23,8 @@ public final class Probe {
     static final Duration LIMIT = Duration.ofSeconds(5);
     static volatile Map<String,Object> observation = Map.of();
     static volatile boolean logging;
+    static java.util.function.Consumer<KafkaConsumer<String, String>> check;
+    static volatile boolean hold;
     static final Map<String,Long> sent = new java.util.concurrent.ConcurrentHashMap<>();
 
     static synchronized void emit(String event, Map<String,?> fields) {
@@ -76,12 +78,22 @@ public final class Probe {
             long polls = 0, deliveries = 0, nextReport = 0;
             String marker = "missing";
             long offset = -1;
+            boolean holding = false;
             while (true) {
+                if (hold && !consumer.assignment().isEmpty()) {
+                    consumer.pause(consumer.assignment());
+                    if (!holding) emit("held", Map.of());
+                    holding = true;
+                } else if (!hold && holding) {
+                    consumer.resume(consumer.paused());
+                    holding = false;
+                    emit("released", Map.of());
+                }
                 var records = consumer.poll(Duration.ofMillis(500));
                 polls++;
                 for (var record : records) {
                     deliveries++;
-                    marker = record.value() != null && record.value().matches("TEST-[0-9]+-(before|after)")
+                    marker = record.value() != null && record.value().matches("TEST-[0-9]+-(before|queued|after)")
                             ? record.value() : "unexpected";
                     offset = record.offset();
                     var start = sent.get(marker);
@@ -93,6 +105,7 @@ public final class Probe {
                         emit("commitError", Map.of("type", e.getClass().getSimpleName()));
                     }
                 }
+                if (check != null) check.accept(consumer);
                 var state = new LinkedHashMap<String,Object>();
                 state.put("observed", Instant.now().toString());
                 state.put("polls", polls);
@@ -166,6 +179,8 @@ public final class Probe {
                         Thread.ofPlatform().daemon().start(() -> poll(args[0]));
                         emit("initialized", Map.of());
                     }
+                    case "hold" -> hold = true;
+                    case "release" -> hold = false;
                     case "sample" -> snapshot(admin);
                     default -> {
                         if (!command.startsWith("TEST-")) throw new IllegalArgumentException();
