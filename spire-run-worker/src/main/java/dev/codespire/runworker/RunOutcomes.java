@@ -3,6 +3,8 @@ package dev.codespire.runworker;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.review.ReviewRunBinding;
+import dev.codespire.harness.FailureCause;
 import dev.codespire.harness.HarnessAdapter;
 import dev.codespire.harness.ReportedFailure;
 import dev.codespire.harness.RunEventSummary;
@@ -61,7 +63,7 @@ final class RunOutcomes {
         logDropped(launch.command(), observed.seen());
         warnOmittedPaths(launch.command(), outcome);
         RunEventSummary summary = observed.seen().summary();
-        TerminalOutcome terminal = launch.adapter().classify(finalization.exitCode(), summary);
+        TerminalOutcome terminal = classify(launch, observed, summary);
         if (!terminal.succeeded() && outcome.pushedRef().isEmpty() && !outcome.refused()) {
             // The agent failed and nothing reached the remote. A run that DID push before failing
             // is reported as finished, because the work is on the branch either way.
@@ -69,13 +71,26 @@ final class RunOutcomes {
             // Its usage rides along regardless: an agent that ran and then failed spent exactly
             // as much as one that ran and succeeded, and this failure is the only record of it
             // the orchestrator will ever see.
-            return agentFailure(launch, new Blame(terminal.cause().orElseThrow().name(),
+            FailureCause cause = terminal.cause().orElseThrow();
+            return agentFailure(launch, new Blame(cause.name(),
                     failures.vendorText(launch.command(), terminal.detail()) + finalization.beyondTheExit(),
                     terminal.reported()), observed)
                     .withUsage(usageOf(launch.adapter(), summary));
         }
         return new RunResult.RunFinished(launch.command().runId(), outcome.pushedRef().orElse(null),
                 outcome.changedPaths(), outcome.blocked(), usageOf(launch.adapter(), summary), false, List.of());
+    }
+
+    /** Only review rounds distinguish a safety refusal. Other runs keep their original exit and retry semantics. */
+    private static TerminalOutcome classify(RunLauncher.Launch launch, Observed observed, RunEventSummary summary) {
+        RunCommand.ExecuteReviewRun review = ReviewWrappers.reviewOf(launch.wrapper());
+        int exit = observed.finalization().exitCode();
+        if (review != null && (review.review().kind() == ReviewRunBinding.Kind.REVIEW
+                || review.review().kind() == ReviewRunBinding.Kind.RECONCILE)) {
+            return launch.adapter().classifyReview(exit, summary,
+                    observed.modelProxy().errorDigestOn(launch.modelCallPaths()));
+        }
+        return launch.adapter().classify(exit, summary);
     }
 
     /**

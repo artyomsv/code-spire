@@ -4,8 +4,10 @@ import dev.codespire.orchestrator.review.restart.ReviewRestart.EndReason;
 import dev.codespire.orchestrator.review.restart.ReviewRestart.State;
 
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * One review's restart row in memory, with the real store's guards: a row is replaced only by a later round's, and a
@@ -13,6 +15,7 @@ import java.util.Optional;
  */
 class InMemoryRestarts extends ReviewRestartStore {
 
+    final Set<String> spentHeads = new HashSet<>();
     ReviewRestart row;
     EndReason reason;
     Boolean startsWaiting;
@@ -27,8 +30,14 @@ class InMemoryRestarts extends ReviewRestartStore {
     }
 
     @Override
-    public void schedule(ReviewRestart restart) {
-        replace(restart, State.SCHEDULED, null);
+    public boolean schedule(ReviewRestart restart) {
+        return replace(restart, State.SCHEDULED, null);
+    }
+
+    @Override
+    public boolean scheduleSafety(ReviewRestart restart) {
+        if (spentHeads.contains(restart.head()) || !schedule(restart)) return false;
+        return spentHeads.add(restart.head());
     }
 
     @Override
@@ -36,11 +45,12 @@ class InMemoryRestarts extends ReviewRestartStore {
         replace(restart, State.ENDED, ended);
     }
 
-    private void replace(ReviewRestart restart, State state, EndReason ended) {
-        if (row != null && row.round() >= restart.round()) return;
+    private boolean replace(ReviewRestart restart, State state, EndReason ended) {
+        if (row != null && row.round() >= restart.round()) return false;
         row = at(restart, state);
         reason = ended;
         startsWaiting = null;
+        return true;
     }
 
     @Override

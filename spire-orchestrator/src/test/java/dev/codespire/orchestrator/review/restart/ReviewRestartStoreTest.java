@@ -16,24 +16,33 @@ import org.junit.jupiter.api.Test;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The restart row's SQL against the real schema (V139), and the two reads that show it: the review page and the bell.
- * Sequential calls: these prove the SQL predicates, not concurrency.
+ * V219 adds the per-head safety allowance, claimed in the same transaction as the restart.
  */
 @QuarkusTest
 class ReviewRestartStoreTest {
 
+    private static final ReviewRestarts.Policy SAFETY =
+            new ReviewRestarts.Policy(Duration.ZERO, FailureOutlook.PROMPT_SAFETY_REFUSED);
     private static final String HEAD = "TESTSHA";
     private static final Instant SINCE = Instant.EPOCH;
 
@@ -56,7 +65,82 @@ class ReviewRestartStoreTest {
 
     @AfterEach
     void removeRestart() throws SQLException {
+        execute("DELETE FROM review_safety_restart WHERE review_id = ?", reviewId);
         execute("DELETE FROM review_restart WHERE review_id = ?", reviewId);
+    }
+
+    @Test
+    void competingRefusalsWriteOneScheduleAndRememberItsRound() throws Exception {
+        CyclicBarrier ready = new CyclicBarrier(2);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            Future<Boolean> first = pool.submit(() -> awaitAndSchedule(ready, 2));
+            Future<Boolean> second = pool.submit(() -> awaitAndSchedule(ready, 3));
+            boolean won = first.get(15, TimeUnit.SECONDS);
+            assertEquals(!won, second.get(15, TimeUnit.SECONDS));
+            assertEquals(won ? 2 : 3, row().round());
+        }
+        int origin = row().round();
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT round FROM review_safety_restart WHERE review_id = ? AND head_commit = ?")) {
+            statement.setString(1, reviewId);
+            statement.setString(2, HEAD);
+            try (ResultSet rows = statement.executeQuery()) {
+                assertTrue(rows.next());
+                assertEquals(origin, rows.getInt(1));
+                assertFalse(rows.next());
+            }
+        }
+    }
+
+    private boolean awaitAndSchedule(CyclicBarrier ready, int round) throws Exception {
+        ready.await(10, TimeUnit.SECONDS);
+        return store.scheduleSafety(restart(round, 1));
+    }
+
+    @Test
+    void aLostOrFailedScheduleRollsBackTheClaim() {
+        store.scheduleEnded(restart(2, 1), EndReason.CANCELLED);
+        assertFalse(store.scheduleSafety(restart(1, 1)));
+        assertFalse(store.scheduleSafety(restart(2, 1)));
+        assertEquals(State.ENDED, row().state());
+        // V139 rejects number zero after the allowance insert.
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> store.scheduleSafety(restart(3, 0)));
+        assertTrue(failure.getMessage().contains(reviewId + " round 3"));
+        assertTrue(failure.getMessage().contains("Check the stored restart before retrying"));
+        assertEquals(2, row().round());
+        assertTrue(store.scheduleSafety(restart(3, 1)));
+    }
+
+    @Test
+    void aFreshServiceAfterManualResetStillHonoursTheAllowanceForThisReviewOnly() throws SQLException {
+        assertTrue(store.scheduleSafety(restart(2, 1)));
+        ReviewRestarts fresh = new ReviewRestarts();
+        fresh.store = new ReviewRestartStore();
+        fresh.store.dataSource = dataSource;
+        fresh.forget(reviewId);
+        RestartFakes ports = new RestartFakes() {};
+        ports.state = RestartFakes.reviewing(HEAD, 3, "rerun");
+        fresh.lifecycle = ports.lifecycle();
+        fresh.settings = ports.settings();
+        fresh.projection = ports.projection();
+        assertTrue(fresh.schedule(reviewId, HEAD, SAFETY).isEmpty());
+        assertTrue(store.find(reviewId).isEmpty());
+        assertTrue(ports.history.isEmpty());
+        ports.state = RestartFakes.reviewing(RestartFakes.NEXT_HEAD, 4, "push");
+        assertTrue(fresh.schedule(reviewId, RestartFakes.NEXT_HEAD, SAFETY).isPresent());
+        ports.state = RestartFakes.reviewing(HEAD, 5, "push");
+        assertTrue(fresh.schedule(reviewId, HEAD, SAFETY).isEmpty());
+        assertEquals(4, row().round());
+
+        String other = ReviewFixtures.reviewIdFor(ReviewFixtures.newPr());
+        try {
+            assertTrue(fresh.schedule(other, HEAD, SAFETY).isPresent());
+        } finally {
+            execute("DELETE FROM review_safety_restart WHERE review_id = ?", other);
+            execute("DELETE FROM review_restart WHERE review_id = ?", other);
+        }
     }
 
     @Test

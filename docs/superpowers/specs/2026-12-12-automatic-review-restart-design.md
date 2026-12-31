@@ -72,6 +72,7 @@ The operator decided: only failures that can go away; failures that need a perso
 | Failure | Starts again |
 |---|---|
 | Harness run: `MODEL_UNAVAILABLE` (and its alias `NO_MODEL_RESPONSE`), `ARTIFACT_MISSING`, `SALVAGE_FAILED`, `SANDBOX_LOST`, `RUNTIME_UNAVAILABLE`, `IMAGE_UNAVAILABLE`, `CLONE_FAILED`, `WORKER_FAILED` | yes |
+| Harness review or reconciliation: `PROMPT_SAFETY_REFUSED` (2026-12-31) | once per review and commit, subject to the failed-review settings |
 | Harness run: every other cause, among them `CREDENTIAL_REJECTED`, `CREDENTIAL_RATE_LIMITED`, `ALL_CREDENTIALS_EXHAUSTED`, `AGENT_FAILED`, `AGENT_TIMEOUT`, `BLOCKED_EGRESS`, `BAD_COMMAND`, `CANCELLED`, `DISPATCH_UNCERTAIN`, `UNCLASSIFIED` | no |
 | API review before its posting step, or the worker's prepare step of a harness review: retryable, and the quick attempts are used up or no reviewer account is usable now | yes |
 | The same steps: not retryable | no |
@@ -105,10 +106,23 @@ The operator decided: only failures that can go away; failures that need a perso
 
 ## 6. Behaviour
 
+**When the vendor rejects the review prompt.** The failed round ends at `harness-review` without a quick retry.
+With failed-review restarts enabled, the first eligible refusal schedules one restart after the configured interval.
+It counts toward the ordinary maximum and must fit the time window. Other restarts count toward the maximum
+without spending this allowance. Review and reconciliation share it. Scheduling spends it even if someone
+cancels the restart, switches restarts off or selects **Re-run**. The record survives service restarts and a
+return to the same commit. A different commit has its own allowance.
+
+On the first due sweep, the same commit can start a new paid round if the failed round still stands and the
+usual gates pass. A second rejection leaves the review failed with no pending restart. Comment `/review` or
+select **Re-run** to try again manually. The page shows a due time only for a scheduled restart.
+
 **Scheduling.** Only the saga's own failure path schedules a restart, when a review fails terminally for a cause in
 section 5 and the switch is on. It is due one interval later. A refusal ends the aggregate with the same event, so a
 restart is never scheduled from that event. The row is written before the aggregate ends, keyed by the review and its
-failed round, so a redelivered failure finds its row and schedules nothing new. The quick retries of API reviews come
+failed round, so a redelivered failure finds its row and schedules nothing new. If that same round and commit are still
+reviewing when the sweep claims the restart, it waits another interval within the original window.
+The quick retries of API reviews come
 first, and a restarted round gets all of them again: its header sets the attempt back to 1.
 
 **The count and the window.** Both belong to one commit of one pull request. The window starts at that commit's first
@@ -132,6 +146,8 @@ later, inside the window, and does not use up a restart **(call)**.
 claim is recovered by the sweep, and never admits a second round for one failure. The aggregate accepts the restart only
 while it is failed on that commit in that round, and the new round carries its own trigger, so a recovery never takes a
 person's Re-run for its own.
+Under the round lock the claimant checks that the persisted row still matches its claim, including the lease
+deadline. A delayed claimant whose lease another sweep took over cannot send that round again.
 
 **Late results of the failed round.** Harness and agent results name their round and are dropped. A plain API result does
 not: a redelivered one of the failed round can fail the new round, as it can after a Re-run today. It is accepted here,

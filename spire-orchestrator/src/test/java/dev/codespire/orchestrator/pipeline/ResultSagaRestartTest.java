@@ -3,17 +3,26 @@ package dev.codespire.orchestrator.pipeline;
 import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
 import dev.codespire.contract.event.ReviewFailurePhase;
+import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.review.ReviewRunBinding;
+import dev.codespire.contract.review.ReviewRunBinding.Kind;
 import dev.codespire.orchestrator.policy.ReviewPolicy;
+import dev.codespire.orchestrator.review.restart.FailureOutlook;
+import dev.codespire.orchestrator.review.restart.RestartFakes;
 import dev.codespire.orchestrator.review.restart.ReviewRestart;
 import dev.codespire.orchestrator.review.restart.ReviewRestarts;
+import dev.codespire.orchestrator.review.run.RealHarnessResults;
 import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.COMMIT;
@@ -40,6 +49,7 @@ class ResultSagaRestartTest {
     /** For each read of the current run's token: whether the round lock was held. */
     private final List<Boolean> readUnderLock = new ArrayList<>();
     private boolean lockHeld;
+    private final List<FailureOutlook> outlooks = new ArrayList<>();
     /** How long each offered restart has to wait at least. */
     private final List<Duration> waits = new ArrayList<>();
     private final List<Boolean> offeredUnderLock = new ArrayList<>();
@@ -95,6 +105,54 @@ class ResultSagaRestartTest {
         assertTrue(projection.terminalFailures.isEmpty(), projection.terminalFailures.toString());
     }
 
+    @Test
+    void aSafetyRefusalOffersOnlyTheLimitedRestartBeforeSettlingTheFailedRound() {
+        ReviewFailed failed = new ReviewFailed(REVIEW_ID, COMMIT, "harness-review", "TEST-error", false, 1);
+        saga(3).acceptHarnessFailure(failed, FailureOutlook.ofRunCause("PROMPT_SAFETY_REFUSED"));
+
+        assertEquals(List.of(FailureOutlook.PROMPT_SAFETY_REFUSED), outlooks);
+        assertEquals(List.of(0), recordedWhenOffered);
+        assertEquals(List.of(Duration.ZERO), waits);
+        assertEquals(List.of(new RecordCommand.RecordFailure(COMMIT, "harness-review", false)), recorded);
+        assertEquals(List.of("Failed at harness-review."), projection.terminalFailures);
+        assertTrue(projection.retries.isEmpty());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Kind.class, names = {"REVIEW", "RECONCILE"})
+    void bothHarnessKindsShareOneRestartEvenAfterAManualRun(Kind first) {
+        ResultSaga saga = saga(3);
+        AtomicInteger round = new AtomicInteger(1);
+        saga.lifecycle = HarnessSagaFakes.lifecycle(recorded, round::get);
+        ReviewRestarts restarts = RestartFakes.scheduling(saga.lifecycle);
+        saga.terminalFailures = SagaRepositoryFakes.terminalFailures(restarts);
+
+        refuse(saga, first, round.get());
+        refuse(saga, first == Kind.REVIEW ? Kind.RECONCILE : Kind.REVIEW, round.incrementAndGet());
+        restarts.forget(REVIEW_ID);
+        refuse(saga, first, round.incrementAndGet());
+
+        assertEquals(List.of("Failed at harness-review.", "Failed terminally at harness-review.",
+                "Failed terminally at harness-review."), projection.terminalFailures);
+        assertEquals(3, recorded.size());
+        assertTrue(projection.retries.isEmpty());
+    }
+
+    private static void refuse(ResultSaga saga, Kind kind, int round) {
+        ReviewRunBinding binding = new ReviewRunBinding(REVIEW_ID, kind, HarnessSagaFakes.PR, COMMIT, "TEST-slot", round);
+        RealHarnessResults.inRound(saga, HarnessSagaFakes.commands(new ArrayList<>()), round)
+                .accept(new RunResult.RunFailed("TEST-run-" + round, "PROMPT_SAFETY_REFUSED", "TEST-detail",
+                        false, null, List.of()), binding);
+    }
+
+    @Test
+    void anAgentFailureCannotRestartFromItsDetail() {
+        ReviewFailed failed = new ReviewFailed(REVIEW_ID, COMMIT, "harness-review", "PROMPT_SAFETY_REFUSED", false, 1);
+        saga(3).acceptHarnessFailure(failed, FailureOutlook.ofRunCause("AGENT_FAILED"));
+        assertTrue(offered.isEmpty());
+        assertEquals(List.of("Failed terminally at harness-review."), projection.terminalFailures);
+    }
+
     private static ReviewFailed refused(String runToken) {
         return new ReviewFailed(REVIEW_ID, COMMIT, ReviewFailurePhase.POST_REFUSED, "TEST-limit", true, 1)
                 .withPosting(runToken, 3600);
@@ -148,9 +206,10 @@ class ResultSagaRestartTest {
     private ReviewRestarts scheduling() {
         return new ReviewRestarts() {
             @Override
-            public Optional<ReviewRestart> schedule(String reviewId, String commit, Duration atLeast) {
+            public Optional<ReviewRestart> schedule(String reviewId, String commit, Policy policy) {
+                outlooks.add(policy.outlook());
                 offered.add(commit);
-                waits.add(atLeast);
+                waits.add(policy.atLeast());
                 offeredUnderLock.add(lockHeld);
                 recordedWhenOffered.add(recorded.size() + projection.terminalFailures.size());
                 return Optional.of(new ReviewRestart(new ReviewRestart.Failure(reviewId, commit, 1), 1, Instant.EPOCH,

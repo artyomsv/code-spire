@@ -83,9 +83,12 @@ class WorkReviewCheckReadLogTest {
         assertNull(evidence.logs());
         assertEquals(WorkReviewChecks.Outcome.INSUFFICIENT, evidence.outcome());
         // The checks stay named for the person who takes over. Without a location they start no repair.
-        assertEquals(List.of("build", "other"), evidence.targets().stream().map(WorkReviewFixPrompt.Target::location).toList());
-        assertEquals(List.of(CheckDiagnostics.UNAVAILABLE, CheckDiagnostics.UNAVAILABLE),
-                evidence.targets().stream().map(WorkReviewFixPrompt.Target::message).toList());
+        assertEquals(List.of(
+                new WorkReviewFixPrompt.Target(1, "check:1", "BLOCKER", "build",
+                        CheckDiagnostics.UNAVAILABLE, null, true, CheckCause.UNKNOWN),
+                new WorkReviewFixPrompt.Target(2, "check:2", "BLOCKER", "other",
+                        CheckDiagnostics.UNAVAILABLE, null, true, CheckCause.UNKNOWN)),
+                evidence.targets());
     }
 
     private static void assertLocatedByAnnotation(SharedLog source) {

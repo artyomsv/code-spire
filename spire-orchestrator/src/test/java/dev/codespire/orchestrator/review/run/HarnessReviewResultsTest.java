@@ -97,6 +97,8 @@ class HarnessReviewResultsTest {
         fixture.currentRun = 2;
 
         fixture.results().accept(answer(ONE_FINDING, ROUND_ONE), ROUND_ONE);
+        fixture.results().accept(failed("PROMPT_SAFETY_REFUSED"), RECONCILE_ONE);
+        assertTrue(fixture.outlooks.isEmpty());
 
         assertTrue(fixture.finishes.isEmpty(), fixture.finishes.toString());
         assertTrue(fixture.outcomes.isEmpty(), fixture.outcomes.toString());

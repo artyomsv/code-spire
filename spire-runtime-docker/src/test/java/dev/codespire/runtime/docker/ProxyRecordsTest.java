@@ -8,6 +8,7 @@ import com.github.dockerjava.api.model.Container;
 import com.github.dockerjava.api.model.Frame;
 import com.github.dockerjava.api.model.StreamType;
 import dev.codespire.runtime.EgressAttempt;
+import dev.codespire.runtime.ModelProxyReport;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.InvocationHandler;
@@ -16,6 +17,8 @@ import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -105,6 +108,34 @@ class ProxyRecordsTest {
             reader.onNext(new Frame(StreamType.STDOUT, lines.getBytes(StandardCharsets.UTF_8)));
             reader.onComplete();
             return reader;
+        }
+    }
+
+    @Test
+    void aTimedOutModelLogKeepsCountsButCannotConfirmTheLastError() {
+        String digest = "a".repeat(64);
+        String lines = "spire-model GET /account -> 401\nspire-model POST /model -> 400 error=" + digest + "\n";
+        for (boolean complete : List.of(false, true)) {
+            DockerClient client = fake(DockerClient.class, (daemon, call, parameters) ->
+                    fake(LogContainerCmd.class, (command, method, args) -> {
+                        if (!method.getName().equals("exec")) {
+                            return command;
+                        }
+                        @SuppressWarnings("unchecked")
+                        ResultCallback<Frame> reader = (ResultCallback<Frame>) args[0];
+                        reader.onNext(new Frame(StreamType.STDOUT, lines.getBytes(StandardCharsets.UTF_8)));
+                        return new ResultCallback.Adapter<Frame>() {
+                            @Override
+                            public boolean awaitCompletion(long timeout, TimeUnit unit) {
+                                return complete;
+                            }
+                        };
+                    }));
+
+            ModelProxyReport report = new ModelProxyContainer(client).reportOf("TEST-model");
+            assertEquals(2, report.requests());
+            assertEquals(Map.of("/account", 1), report.unauthorized());
+            assertEquals(complete ? digest : "", report.errorDigestOn(Set.of("/model")));
         }
     }
 
