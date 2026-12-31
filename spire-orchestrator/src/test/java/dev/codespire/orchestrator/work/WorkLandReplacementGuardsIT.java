@@ -88,7 +88,9 @@ class WorkLandReplacementGuardsIT extends WorkContinuedLandFixture {
         refused(item, "land_head_moved");
         openAt(HEAD, "clean", "success");
         reviews.updateStatus(review, "reviewing");
+        int revision = store.history(item.workItemId()).size();
         refused(item, "land_review_required");
+        assertEquals(revision, store.history(item.workItemId()).size());
     }
 
     @Test

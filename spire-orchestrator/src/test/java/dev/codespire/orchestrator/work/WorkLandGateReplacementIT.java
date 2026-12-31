@@ -136,6 +136,18 @@ class WorkLandGateReplacementIT extends WorkLandThreadsFixture {
         assertEquals(gate, store.load(id).gate());
     }
 
+    @Test
+    @TestSecurity(user = "TEST-viewer", roles = "spire-viewer")
+    void viewerCannotRefreshLand() throws Exception {
+        String id = atLandGate();
+        WorkGate gate = store.load(id).gate();
+        int revision = store.history(id).size();
+        given().contentType("application/json").body(new WorkGateResource.Revision(gate.version(), "TEST-viewer", null))
+                .post("/api/approvals/" + gate.id() + "/refresh-land").then().statusCode(403);
+        assertEquals(revision, store.history(id).size());
+        assertEquals(gate, store.load(id).gate());
+    }
+
     enum Change { POLICY_EDIT, AUTHORITY, LABEL, ACTOR }
 
     @ParameterizedTest @EnumSource(Change.class)
