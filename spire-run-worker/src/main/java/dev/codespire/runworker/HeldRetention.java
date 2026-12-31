@@ -91,8 +91,7 @@ public class HeldRetention {
                 return found;
             }
             leases.release(id);
-            LiveSecrets.forget(id);
-            LiveSecrets.forget(id + WorkRunWorker.PUBLICATION_SECRETS);
+            LiveSecrets.forgetBuild(id);
             return found;
         } catch (RuntimeException failure) {
             // Class only: a message can quote the unit's decrypted environment.

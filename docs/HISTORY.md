@@ -6324,6 +6324,19 @@ failure and see when to re-admit or stop. V213 sends change notices for dispatch
 attempt state so an open page follows the same snapshot without polling. Older results
 keep their recorded outcome even when the cause was never stored.
 
+A run worker now drops the publication credentials from its log filter when it releases
+a retired build (artyomsv/code-spire#677). Retirement, publication and the retention
+sweep share the same cleanup for the build credentials, store link and data key, and
+publication credentials. Handing back a permit still drops only its publication credentials.
+On each heartbeat, even with no leases, the worker checks its locally registered run IDs
+in one database read. It drops the log filter entries for committed releases only. A
+failed read leaves every entry in place for the next tick and does not affect liveness.
+Tests cover the release marker, retries and heartbeat writes. `TwoWorkersSecretsTest`
+covers an idle worker dropping all three entries on the first heartbeat that sees
+another worker's committed release while a second held build stays protected.
+Dropping references does not guarantee immediate erasure from JVM memory. This
+cleanup has not been verified live.
+
 ## Automatic review repairs migration collisions reported by commit status (2026-12-30)
 
 The GitHub review rollup used to discard the explanation that REST returned for a failed commit status.

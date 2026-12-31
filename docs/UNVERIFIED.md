@@ -1271,6 +1271,21 @@ of its own when the topic has a partition for it (artyomsv/code-spire#679). Two 
 `TwoWorkersBuildTest` and `TwoWorkersWatchdogTest`. On a real cluster `TwoWorkersOnKindIT` sweeps beside a check that has just made its Secret. There the
 answer of the database is a stand-in.
 
+`WorkRunWorkerTest` covers immediate local cleanup when a worker removes a retired build.
+`LiveSecretsTest` covers store and publication entries held alone, repeated cleanup and
+continued log protection for another build and a check of the same run.
+`LeaseHeartbeatLivenessTest` covers idle ticks, batched reads and retries after a failed
+read or close. Only heartbeat writes count for liveness. `ReleasedBuildSecretsTest` uses
+PostgreSQL to check visibility before and after commit. Finished but held builds,
+pending removals, missing rows, active runs, checks and sign-ins keep their protection.
+
+`TwoWorkersSecretsTest` uses two workers with distinct lease owners on one PostgreSQL
+database. After the second worker commits the release, the first still scrubs all three
+entries until its first idle heartbeat. A separate held build stays protected across
+both heartbeats. The workers share a JVM and a fake runtime. This cleanup has not been
+verified live.
+Cleanup removes references from the log filter. JVM memory may still contain the values.
+
 **What is open.**
 - **On one Docker daemon two workers ran live once,** on 2026-12-26 with two names (docs/factory/SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md): each build was checked by the other one. That a removal of one waits for a use by the other was not seen by itself.
   On Kubernetes two ran live too, and one checked and delivered what the other one had built. No worker was killed on Kubernetes while it had a check.
@@ -1292,7 +1307,6 @@ answer of the database is a stand-in.
   creating its unit, the wrong worker remembers the cancel. The unit then runs until its own time limit.
 - **Two Docker hosts on v0.6.1 or older left volumes behind.** A run worker that did not find a finished build of its arm recorded it as removed, and the volumes stayed on the other host. Since
   artyomsv/code-spire#680 the row names the host. Nothing finds the volumes that stayed before that.
-- **A secret stays in memory.** When one worker releases a held build, another one that worked on it keeps the credentials for its log filter until it stops.
 
 **What would settle it.** The kill of a run worker that checks, beside a living one, on a cluster and on a Docker host with several partitions; and a check in one of them
 while the other one sweeps on that Docker host.
