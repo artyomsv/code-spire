@@ -126,6 +126,15 @@ class FailedReviewRestartTest extends RestartFakes {
     }
 
     @Test
+    void anUnsettledRoundCannotKeepItsClaimPastTheWindow() {
+        state = reviewing(HEAD, 1, null);
+        now = NOW.plus(Duration.ofHours(24));
+        resume();
+        assertEquals(EndReason.WINDOW, store.reason);
+        assertTrue(recorded.isEmpty());
+    }
+
+    @Test
     void aRestartPutOffPastItsWindowEnds() {
         hasAccount = false;
         now = NOW.plus(Duration.ofHours(24));

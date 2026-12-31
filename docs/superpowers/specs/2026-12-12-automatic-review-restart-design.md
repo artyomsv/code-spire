@@ -120,7 +120,9 @@ select **Re-run** to try again manually. The page shows a due time only for a sc
 **Scheduling.** Only the saga's own failure path schedules a restart, when a review fails terminally for a cause in
 section 5 and the switch is on. It is due one interval later. A refusal ends the aggregate with the same event, so a
 restart is never scheduled from that event. The row is written before the aggregate ends, keyed by the review and its
-failed round, so a redelivered failure finds its row and schedules nothing new. The quick retries of API reviews come
+failed round, so a redelivered failure finds its row and schedules nothing new. If that same round and commit are still
+reviewing when the sweep claims the restart, it waits another interval within the original window.
+The quick retries of API reviews come
 first, and a restarted round gets all of them again: its header sets the attempt back to 1.
 
 **The count and the window.** Both belong to one commit of one pull request. The window starts at that commit's first

@@ -32,7 +32,8 @@ class TerminalFailures {
      */
     String settle(ReviewFailed failed, FailureOutlook outlook, Attempts attempts) {
         boolean restarted = outlook != FailureOutlook.STAYS
-                && restarts.schedule(failed.reviewId(), failed.commit(), forgeWait(failed), outlook).isPresent();
+                && restarts.schedule(failed.reviewId(), failed.commit(),
+                        new ReviewRestarts.Policy(forgeWait(failed), outlook)).isPresent();
         return restarted ? "Failed at " + failed.phase() + "." : note(failed, attempts);
     }
 

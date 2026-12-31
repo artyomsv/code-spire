@@ -38,7 +38,7 @@ evidence would settle it**.
 **Automated coverage.** Worker tests replay the refusal message through the Codex adapter on a fake runtime.
 `SafetyRestartSweepTest` drives the result consumers and sweep against PostgreSQL, moving persisted
 deadlines and supplying worker replies. It covers both kinds, manual recovery, cancellation, changed
-settings and admission gates, newer rounds, expired claims before and after admission, and the charge
+settings and admission gates, newer rounds, delayed failure settlement, expired claims before and after admission, and the charge
 rows for replayed and distinct calls. It captures outgoing commands in process.
 
 **Pending live checks.** Observe a vendor refusal during review and reconciliation. Check that the

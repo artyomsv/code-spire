@@ -206,11 +206,10 @@ class ResultSagaRestartTest {
     private ReviewRestarts scheduling() {
         return new ReviewRestarts() {
             @Override
-            public Optional<ReviewRestart> schedule(String reviewId, String commit, Duration atLeast,
-                                                    FailureOutlook outlook) {
-                outlooks.add(outlook);
+            public Optional<ReviewRestart> schedule(String reviewId, String commit, Policy policy) {
+                outlooks.add(policy.outlook());
                 offered.add(commit);
-                waits.add(atLeast);
+                waits.add(policy.atLeast());
                 offeredUnderLock.add(lockHeld);
                 recordedWhenOffered.add(recorded.size() + projection.terminalFailures.size());
                 return Optional.of(new ReviewRestart(new ReviewRestart.Failure(reviewId, commit, 1), 1, Instant.EPOCH,

@@ -7,7 +7,6 @@ import dev.codespire.orchestrator.review.agents.ReviewAgentSettings;
 import dev.codespire.orchestrator.repository.BlockApprovalAt;
 import dev.codespire.orchestrator.repository.RepositoryRegistry;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStore;
-import dev.codespire.orchestrator.review.restart.FailureOutlook;
 import dev.codespire.orchestrator.review.restart.ReviewRestart;
 import dev.codespire.orchestrator.review.restart.ReviewRestarts;
 import dev.codespire.orchestrator.settings.ReviewMaxAgents;
@@ -83,8 +82,7 @@ final class SagaRepositoryFakes {
     static ReviewRestarts restarts(List<String> asked, Optional<ReviewRestart> scheduled) {
         return new ReviewRestarts() {
             @Override
-            public Optional<ReviewRestart> schedule(String reviewId, String commit, java.time.Duration atLeast,
-                                                    FailureOutlook outlook) {
+            public Optional<ReviewRestart> schedule(String reviewId, String commit, Policy policy) {
                 asked.add(commit);
                 return scheduled;
             }

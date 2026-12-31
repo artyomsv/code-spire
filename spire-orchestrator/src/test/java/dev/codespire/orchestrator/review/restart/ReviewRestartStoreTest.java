@@ -38,6 +38,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @QuarkusTest
 class ReviewRestartStoreTest {
 
+    private static final ReviewRestarts.Policy SAFETY =
+            new ReviewRestarts.Policy(Duration.ZERO, FailureOutlook.PROMPT_SAFETY_REFUSED);
     private static final String HEAD = "TESTSHA";
     private static final Instant SINCE = Instant.EPOCH;
 
@@ -118,19 +120,18 @@ class ReviewRestartStoreTest {
         fresh.lifecycle = ports.lifecycle();
         fresh.settings = ports.settings();
         fresh.projection = ports.projection();
-        assertTrue(fresh.schedule(reviewId, HEAD, Duration.ZERO, FailureOutlook.PROMPT_SAFETY_REFUSED).isEmpty());
+        assertTrue(fresh.schedule(reviewId, HEAD, SAFETY).isEmpty());
         assertTrue(store.find(reviewId).isEmpty());
         assertTrue(ports.history.isEmpty());
         ports.state = RestartFakes.reviewing(RestartFakes.NEXT_HEAD, 4, "push");
-        assertTrue(fresh.schedule(reviewId, RestartFakes.NEXT_HEAD, Duration.ZERO,
-                FailureOutlook.PROMPT_SAFETY_REFUSED).isPresent());
+        assertTrue(fresh.schedule(reviewId, RestartFakes.NEXT_HEAD, SAFETY).isPresent());
         ports.state = RestartFakes.reviewing(HEAD, 5, "push");
-        assertTrue(fresh.schedule(reviewId, HEAD, Duration.ZERO, FailureOutlook.PROMPT_SAFETY_REFUSED).isEmpty());
+        assertTrue(fresh.schedule(reviewId, HEAD, SAFETY).isEmpty());
         assertEquals(4, row().round());
 
         String other = ReviewFixtures.reviewIdFor(ReviewFixtures.newPr());
         try {
-            assertTrue(fresh.schedule(other, HEAD, Duration.ZERO, FailureOutlook.PROMPT_SAFETY_REFUSED).isPresent());
+            assertTrue(fresh.schedule(other, HEAD, SAFETY).isPresent());
         } finally {
             execute("DELETE FROM review_safety_restart WHERE review_id = ?", other);
             execute("DELETE FROM review_restart WHERE review_id = ?", other);

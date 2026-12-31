@@ -94,6 +94,14 @@ class ReviewRestartsTest extends RestartFakes {
 
     /** A crash after the row and before the aggregate's end redelivers the failure: the same restart, not the next one. */
     @Test
+    void aLastingFailureCannotReuseAnExistingSchedule() {
+        ReviewRestart first = schedule(HEAD).orElseThrow();
+        ReviewRestarts.Policy stays = new ReviewRestarts.Policy(Duration.ZERO, FailureOutlook.STAYS);
+        assertTrue(restarts().schedule(REVIEW_ID, HEAD, stays).isEmpty());
+        assertEquals(first, store.row);
+    }
+
+    @Test
     void aRedeliveredFailureKeepsItsRestart() {
         ReviewRestart first = schedule(HEAD).orElseThrow();
         now = NOW.plusSeconds(60);
@@ -122,12 +130,14 @@ class ReviewRestartsTest extends RestartFakes {
     @Test
     void aRestartWaitsAtLeastAsLongAsTheForgeAsks() {
         assertEquals(NOW.plus(Duration.ofHours(1)),
-                restarts().schedule(REVIEW_ID, HEAD, Duration.ofHours(1), FailureOutlook.CAN_GO_AWAY).orElseThrow().dueAt());
+                restarts().schedule(REVIEW_ID, HEAD,
+                new ReviewRestarts.Policy(Duration.ofHours(1), FailureOutlook.CAN_GO_AWAY)).orElseThrow().dueAt());
         assertEquals(NOW.plus(Duration.ofHours(1)), store.row.dueAt());
 
         store.row = null;
         assertEquals(NOW.plus(Duration.ofMinutes(15)),
-                restarts().schedule(REVIEW_ID, HEAD, Duration.ofMinutes(1), FailureOutlook.CAN_GO_AWAY).orElseThrow().dueAt());
+                restarts().schedule(REVIEW_ID, HEAD,
+                new ReviewRestarts.Policy(Duration.ofMinutes(1), FailureOutlook.CAN_GO_AWAY)).orElseThrow().dueAt());
     }
 
     /** A review that ended before the correction: its last round gets the restart it never had, once. */
@@ -197,7 +207,8 @@ class ReviewRestartsTest extends RestartFakes {
             }
         };
         assertEquals(Optional.of(winner),
-                scheduler.schedule(REVIEW_ID, HEAD, Duration.ZERO, FailureOutlook.PROMPT_SAFETY_REFUSED));
+                scheduler.schedule(REVIEW_ID, HEAD,
+                new ReviewRestarts.Policy(Duration.ZERO, FailureOutlook.PROMPT_SAFETY_REFUSED)));
         assertTrue(history.isEmpty());
     }
 
@@ -235,11 +246,13 @@ class ReviewRestartsTest extends RestartFakes {
     }
 
     private Optional<ReviewRestart> safety(String head) {
-        return restarts().schedule(REVIEW_ID, head, Duration.ZERO, FailureOutlook.PROMPT_SAFETY_REFUSED);
+        return restarts().schedule(REVIEW_ID, head,
+                new ReviewRestarts.Policy(Duration.ZERO, FailureOutlook.PROMPT_SAFETY_REFUSED));
     }
 
     private Optional<ReviewRestart> schedule(String head) {
-        return restarts().schedule(REVIEW_ID, head, Duration.ZERO, FailureOutlook.CAN_GO_AWAY);
+        return restarts().schedule(REVIEW_ID, head,
+                new ReviewRestarts.Policy(Duration.ZERO, FailureOutlook.CAN_GO_AWAY));
     }
 
     private ReviewRestarts restarts() {
