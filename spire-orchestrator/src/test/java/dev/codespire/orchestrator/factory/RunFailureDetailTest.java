@@ -8,6 +8,8 @@ import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import javax.sql.DataSource;
 import java.util.List;
@@ -59,6 +61,24 @@ class RunFailureDetailTest {
                 .body("failure.sessionId", equalTo("TEST-session"))
                 .body("failure.requestId", equalTo("TEST-request"))
                 .body("failure.pushed", equalTo(false))
+                .body("failure.agentMayHaveSpent", equalTo(true));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ReviewRunBinding.Kind.class, names = {"REVIEW", "RECONCILE"})
+    void aReviewSafetyRefusalKeepsItsOwnCauseAndTitle(ReviewRunBinding.Kind kind) {
+        String runId = queueReview(kind);
+        runs.apply(new RunResult.RunFailed(runId, "PROMPT_SAFETY_REFUSED", "exit 1", false, null, List.of())
+                .withFacts(new RunFailureFacts(null, "TEST refusal", null, null, false)));
+
+        given().get("/api/runs/{runId}", runId).then().statusCode(200)
+                .body("status", equalTo("failed"))
+                .body("failureCause", equalTo("PROMPT_SAFETY_REFUSED"))
+                .body("failureDetail", equalTo("exit 1"))
+                .body("failure.code", equalTo("PROMPT_SAFETY_REFUSED"))
+                .body("failure.title", equalTo("The vendor's safety filter rejected the review prompt"))
+                .body("failure.reportedCode", nullValue())
+                .body("failure.message", equalTo("TEST refusal"))
                 .body("failure.agentMayHaveSpent", equalTo(true));
     }
 

@@ -41,6 +41,11 @@ class FailureOutlookTest {
     }
 
     @Test
+    void safetyRefusalsHaveTheirOwnReviewLimit() {
+        assertEquals(FailureOutlook.PROMPT_SAFETY_REFUSED, FailureOutlook.ofRunCause("PROMPT_SAFETY_REFUSED"));
+    }
+
+    @Test
     void aMissingRunCauseStays() {
         assertEquals(FailureOutlook.STAYS, FailureOutlook.ofRunCause(null));
     }

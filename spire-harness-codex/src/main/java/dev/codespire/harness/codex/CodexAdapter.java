@@ -340,6 +340,11 @@ public final class CodexAdapter implements HarnessAdapter {
         return CodexOutcomes.of(exitCode, seen);
     }
 
+    @Override
+    public TerminalOutcome classifyReview(int exitCode, RunEventSummary seen, String vendorErrorDigest) {
+        return CodexOutcomes.review(classify(exitCode, seen), vendorErrorDigest);
+    }
+
     /**
      * The LAST usage report wins, unless the sequence disproves that reading.
      *

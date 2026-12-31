@@ -27,7 +27,19 @@ import java.util.UUID;
  * The restart tests' fakes: no CDI container, no database. The aggregate is the real {@link ReviewLifecycle} decider
  * over an in-memory state, so its guard is the real one. The clock is the epoch, an obviously synthetic time.
  */
-abstract class RestartFakes {
+public abstract class RestartFakes {
+
+    /** The real scheduler with an in-memory store for a saga test spanning multiple rounds. */
+    public static ReviewRestarts scheduling(ReviewLifecycleService lifecycle) {
+        RestartFakes ports = new RestartFakes() {};
+        ReviewRestarts restarts = new ReviewRestarts();
+        restarts.store = ports.store;
+        restarts.settings = ports.settings();
+        restarts.lifecycle = lifecycle;
+        restarts.projection = ports.projection();
+        restarts.clock = ports.clock();
+        return restarts;
+    }
 
     static final RepoRef REPO = new RepoRef("TEST-owner", "TEST-repo");
     static final String REVIEW_ID = ReviewIds.reviewId(REPO, 7L);

@@ -420,6 +420,39 @@ keeps the commit and can be refused before it starts a run. That page asks for i
 one unknown kind refuses the request. The publisher of an ordinary run that
 ends with no bundle prints `{"event":"nothing_to_publish"}` beside its agent as well as after it.
 
+**Review prompt safety refusals.** For harness `REVIEW` and `RECONCILE` runs, `RunFailed.cause` can carry
+`PROMPT_SAFETY_REFUSED` when the vendor's safety filter rejects the review prompt.
+Codex requires the last completed model call to return HTTP 400 with a message fingerprint
+matching the last reported error. A later account check has no effect. A later successful model
+call rules out confirmation. A capped or timed-out log still supplies request counts but cannot
+confirm a refusal. An unconfirmed refusal remains an agent failure even before
+any output, so it cannot trigger a no-response restart. Like `AGENT_FAILED`, a confirmed refusal
+has `retryable=false` and `agentMayHaveSpent=true` because earlier calls may have incurred charges.
+The shared transient failure policy excludes this cause. The existing rules for scrubbing `facts` and
+`detail` apply even when the vendor supplies no error code.
+
+For this cause, `HarnessReviewResults` includes the contract description, manual recovery
+instructions and any scrubbed detail in `ReviewFailed.error`. The review page shows that error
+even if it cannot load the linked run. To try again, comment `/review` on the pull request
+or select **Re-run** on the review page as an administrator. The page shows a restart time
+only when the current review's `restart.state` is `scheduled`.
+
+The saga uses the cause alone to offer a restart before recording terminal failure at
+`harness-review`. There is no quick retry. With failed-review restarts enabled and room in
+the configured maximum and time window, scheduling consumes one allowance shared by
+`REVIEW` and `RECONCILE` for that review ID and commit (V219). Cancellation and manual
+Re-run preserve that record. The first eligible sweep at or after the due time requests
+`RestartReview{commit,round}` for the failed round. Acceptance advances the round with
+trigger `auto-restart`. Each paid call uses its sending round's call slot. A redelivered
+failure keeps that slot and cannot fail the new round.
+
+The Codex adapter checks the last vendor error on a failed execution, including the message
+inside a vendor error envelope. It requires the specific usage policy refusal. Agent output
+quoting that message has no effect. The worker uses the review binding for both trusted and
+fork commands. Credential rejection, rate limits and blocked egress still take precedence.
+For builds, `/fix`, generated drafts and `FOLLOWUP`, the same refusal keeps the original wire
+cause of `HARNESS_EXIT_NONZERO` after output or `NO_MODEL_RESPONSE` before output.
+
 **A vendor limit on a run's credential (PR #485, 2026-12-02).** The model proxy writes one more log line kind,
 `spire-limit <route> <status> at=<epochSeconds> [<name>=<number> ...]`: for every 429, and for another status only when
 it carries `x-codex-*` numbers that differ from the last line written. A pair is `retry-after`, `retry-after-ms` or an

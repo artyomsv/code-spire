@@ -134,7 +134,7 @@ class ReadOnlyRunLauncherTest {
     }
 
     /** A fork review (step 8): the same unit and result path, so the answer comes back as the review's artifact. */
-    private static RunCommand.ExecuteUntrustedReviewRun fork() {
+    static RunCommand.ExecuteUntrustedReviewRun fork() {
         RunCommand.ExecuteReviewRun base = ReviewRunDispatcherTest.REVIEW;
         RunCommand.ExecuteRun trusted = base.execution();
         String branch = dev.codespire.contract.review.PullRefs.localBranch(7);

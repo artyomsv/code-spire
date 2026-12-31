@@ -17,6 +17,7 @@ import java.util.Set;
 public enum FailureOutlook {
 
     CAN_GO_AWAY,
+    PROMPT_SAFETY_REFUSED,
     STAYS;
 
     /**
@@ -34,6 +35,8 @@ public enum FailureOutlook {
 
     /** A harness review run's failure, by the cause on the wire. */
     public static FailureOutlook ofRunCause(String cause) {
-        return RunFailurePolicy.classify(cause).transientFailure() ? CAN_GO_AWAY : STAYS;
+        RunFailurePolicy.Outcome outcome = RunFailurePolicy.classify(cause);
+        if (outcome.cause() == RunFailureCause.PROMPT_SAFETY_REFUSED) return PROMPT_SAFETY_REFUSED;
+        return outcome.transientFailure() ? CAN_GO_AWAY : STAYS;
     }
 }

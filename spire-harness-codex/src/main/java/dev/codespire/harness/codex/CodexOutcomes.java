@@ -9,7 +9,11 @@ import dev.codespire.harness.RunEvent;
 import dev.codespire.harness.RunEventSummary;
 import dev.codespire.harness.TerminalOutcome;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -25,6 +29,10 @@ final class CodexOutcomes {
 
     /** How much of an error is worth reading in one line of a failure. */
     private static final int MAX_ERROR_CHARS = 400;
+
+    /** The vendor supplied no code for this refusal. Only its full error message identifies it. */
+    private static final String SAFETY_REFUSAL = "Invalid prompt: your prompt was flagged as potentially violating "
+            + "our usage policy. Please try again with a different prompt";
 
     private static final Pattern SESSION_ID = Pattern.compile("[A-Za-z0-9-]{1,64}");
 
@@ -74,15 +82,27 @@ final class CodexOutcomes {
                     new ReportedFailure(LOGIN_FAILED_CODE, "Codex could not sign in with the run's credential.", ""));
         }
         ReportedFailure reported = reported(seen);
-        if (!seen.sawAnyOutput()) {
-            // Distinct and nameable: the model spent its whole budget and said nothing. Reported as
-            // a generic non-zero exit it reads as an infrastructure fault, and the operator looks
-            // in the wrong place.
-            return TerminalOutcome.failure(FailureCause.NO_MODEL_RESPONSE,
-                    "exit " + exitCode + ", no output" + joined(reported), reported);
+        FailureCause cause = seen.sawAnyOutput() ? FailureCause.HARNESS_EXIT_NONZERO : FailureCause.NO_MODEL_RESPONSE;
+        String detail = "exit " + exitCode + (seen.sawAnyOutput() ? "" : ", no output") + joined(reported);
+        return TerminalOutcome.failure(cause, detail, reported);
+    }
+
+    /** A forged refusal must not buy a restart through the no-response rule either. */
+    static TerminalOutcome review(TerminalOutcome exit, String vendorErrorDigest) {
+        if (exit.succeeded() || !SAFETY_REFUSAL.equals(exit.reported().message().strip())) return exit;
+        FailureCause cause = confirmed(vendorErrorDigest)
+                ? FailureCause.PROMPT_SAFETY_REFUSED : FailureCause.HARNESS_EXIT_NONZERO;
+        return TerminalOutcome.failure(cause, exit.detail(), exit.reported());
+    }
+
+    private static boolean confirmed(String vendorErrorDigest) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(SAFETY_REFUSAL.getBytes(StandardCharsets.UTF_8)))
+                    .equals(vendorErrorDigest);
+        } catch (NoSuchAlgorithmException unavailable) {
+            return false;
         }
-        return TerminalOutcome.failure(FailureCause.HARNESS_EXIT_NONZERO,
-                "exit " + exitCode + joined(reported), reported);
     }
 
     /** What Codex reported, in parts: its last error, and the session a report to the vendor names. */

@@ -33,6 +33,32 @@ evidence would settle it**.
 
 ---
 
+## Review prompt safety refusals (2026-12-30)
+
+**Automated coverage.** Worker tests replay the refusal message through the Codex adapter on a fake runtime.
+`SafetyRestartSweepTest` drives the result consumers and sweep against PostgreSQL, moving persisted
+deadlines and supplying worker replies. It covers both kinds, manual recovery, cancellation, changed
+settings and admission gates, newer rounds, delayed failure settlement, expired claims before and after admission, and the charge
+rows for replayed and distinct calls. It captures outgoing commands in process.
+
+**Pending live checks.** Observe a vendor refusal during review and reconciliation. On Docker
+and Kubernetes, check that a later account check preserves confirmation and that an incomplete
+proxy log retains request counts without confirming a refusal. Check that the
+upgraded model proxy logs only a SHA-256 fingerprint of the error message on a completed HTTP 400
+response (plain text or a simple JSON error envelope up to 4096 bytes). Verify that the
+upgraded worker sends `PROMPT_SAFETY_REFUSED`, that the orchestrator stores it and that run
+details explain the safety filter rejection without exposing credentials. On each review page, check
+that the error still explains both `/review` and **Re-run** when run details are unavailable.
+With no restart scheduled, verify that no restart time appears and an administrator can
+confirm **Re-run** on the open pull request. Live automatic recovery remains unverified.
+With failed-review restarts enabled and a maximum above one, check that the first refusal schedules
+one restart at the configured interval. Check that the first eligible sweep starts one round on the
+same commit and that a successful answer posts normally. Check broker redelivery and process loss
+around dispatch, including loss after a broker acknowledgement but before the restart row is marked
+started. Compare worker starts and ledger entries for each paid call. Verify that a second refusal on the same commit leaves the
+review failed without a pending time, including after **Re-run**, an orchestrator restart or a switch
+between review and reconciliation. Check that a new commit has its own allowance.
+
 ## Dead-letter storage during an outage and after a restart (2026-12-30)
 
 The PostgreSQL tests supply Kafka metadata directly. They do not force a broker redelivery during

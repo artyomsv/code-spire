@@ -45,33 +45,74 @@ public class ReviewRestartStore {
     }
 
     /** Records a failed round's restart, replacing an earlier round's; a row of the same or a later round is kept. */
-    public void schedule(ReviewRestart restart) {
-        upsert(restart, null);
+    public boolean schedule(ReviewRestart restart) {
+        return update(UPSERT, parameters(restart, null)) == 1;
     }
 
     /** Records that a failed round is not restarted, and why, replacing an earlier round's row. */
     public void scheduleEnded(ReviewRestart restart, EndReason reason) {
-        upsert(restart, reason);
+        update(UPSERT, parameters(restart, reason));
     }
 
-    private void upsert(ReviewRestart restart, EndReason ended) {
-        update("""
+    /** Only the transaction that writes the pending row may spend this head's allowance. */
+    public boolean scheduleSafety(ReviewRestart restart) {
+        try (Connection connection = dataSource.getConnection()) {
+            return scheduleSafety(connection, restart);
+        } catch (SQLException failure) {
+            throw new IllegalStateException("Could not schedule the safety restart for review " + restart.reviewId()
+                    + " round " + restart.round() + ". Check the stored restart before retrying.", failure);
+        }
+    }
+
+    private static boolean scheduleSafety(Connection connection, ReviewRestart restart) throws SQLException {
+        connection.setAutoCommit(false);
+        try {
+            if (!claimSafety(connection, restart) || update(connection, UPSERT, parameters(restart, null)) != 1) {
+                connection.rollback();
+                return false;
+            }
+            connection.commit();
+            return true;
+        } catch (SQLException | RuntimeException failure) {
+            connection.rollback();
+            throw failure;
+        }
+    }
+
+    private static boolean claimSafety(Connection connection, ReviewRestart restart) throws SQLException {
+        return update(connection, """
+                INSERT INTO review_safety_restart (review_id, head_commit, round) VALUES (?, ?, ?)
+                ON CONFLICT (review_id, head_commit) DO NOTHING
+                """, statement -> bindFailure(statement, restart)) == 1;
+    }
+
+    private static final String UPSERT = """
                 INSERT INTO review_restart (review_id, head_commit, round, number, series_since, due_at, state, end_reason)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (review_id) DO UPDATE SET head_commit = EXCLUDED.head_commit, round = EXCLUDED.round,
                        number = EXCLUDED.number, series_since = EXCLUDED.series_since, due_at = EXCLUDED.due_at,
                        state = EXCLUDED.state, end_reason = EXCLUDED.end_reason, starts_waiting = NULL
                  WHERE review_restart.round < EXCLUDED.round
-                """, statement -> {
-            statement.setString(1, restart.reviewId());
-            statement.setString(2, restart.head());
-            statement.setInt(3, restart.round());
-            statement.setInt(4, restart.number());
-            statement.setTimestamp(5, Timestamp.from(restart.since()));
-            statement.setTimestamp(6, Timestamp.from(restart.dueAt()));
-            statement.setString(7, stored(ended == null ? State.SCHEDULED : State.ENDED));
-            statement.setString(8, ended == null ? null : stored(ended));
-        });
+                """;
+
+    private static Binder parameters(ReviewRestart restart, EndReason ended) {
+        return statement -> bindRestart(statement, restart, ended);
+    }
+
+    private static void bindFailure(PreparedStatement statement, ReviewRestart restart) throws SQLException {
+        statement.setString(1, restart.reviewId());
+        statement.setString(2, restart.head());
+        statement.setInt(3, restart.round());
+    }
+
+    private static void bindRestart(PreparedStatement statement, ReviewRestart restart, EndReason ended)
+            throws SQLException {
+        bindFailure(statement, restart);
+        statement.setInt(4, restart.number());
+        statement.setTimestamp(5, Timestamp.from(restart.since()));
+        statement.setTimestamp(6, Timestamp.from(restart.dueAt()));
+        statement.setString(7, stored(ended == null ? State.SCHEDULED : State.ENDED));
+        statement.setString(8, ended == null ? null : stored(ended));
     }
 
     /**
@@ -197,10 +238,16 @@ public class ReviewRestartStore {
         return value.name().toLowerCase(Locale.ROOT);
     }
 
-    private int update(String sql, Binder binder) {
-        try (Connection connection = dataSource.getConnection(); PreparedStatement statement = connection.prepareStatement(sql)) {
+    private static int update(Connection connection, String sql, Binder binder) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
             binder.bind(statement);
             return statement.executeUpdate();
+        }
+    }
+
+    private int update(String sql, Binder binder) {
+        try (Connection connection = dataSource.getConnection()) {
+            return update(connection, sql, binder);
         } catch (SQLException failure) {
             throw new IllegalStateException("Review restart write failed", failure);
         }

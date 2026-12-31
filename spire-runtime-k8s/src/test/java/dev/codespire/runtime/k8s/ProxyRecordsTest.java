@@ -12,6 +12,8 @@ import org.junit.jupiter.api.Test;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import static dev.codespire.runtime.k8s.MockUnits.NAMESPACE;
@@ -97,6 +99,22 @@ class ProxyRecordsTest {
         for (String read : logReads) {
             assertTrue(read.endsWith("&limitBytes=" + ProxyRecords.MAX_LOG_CHARS), read);
         }
+    }
+
+    @Test
+    void aCappedModelLogKeepsCountsButCannotConfirmTheLastError() {
+        String digest = "a".repeat(64);
+        String prefix = "spire-model GET /account -> 401\nspire-model POST /model -> 400 error=" + digest + "\n";
+        answerEveryRead("TEST-run-complete", 200, prefix);
+        assertEquals(digest, records().modelProxy("TEST-run-complete").errorDigestOn(Set.of("/model")));
+
+        // The API cuts the final line at its byte limit, below the parser's character limit.
+        String tail = "é".repeat((ProxyRecords.MAX_LOG_CHARS - prefix.length()) / 2 + 1);
+        answerEveryRead("TEST-run-cut", 200, prefix + tail);
+        ModelProxyReport report = records().modelProxy("TEST-run-cut");
+        assertEquals(2, report.requests());
+        assertEquals(Map.of("/account", 1), report.unauthorized());
+        assertEquals("", report.errorDigestOn(Set.of("/model")));
     }
 
     @Test

@@ -29,6 +29,8 @@ class WorkDraftFailureIT extends WorkPlanRunFixture {
     @CsvSource({
             "spec,IMAGE_UNAVAILABLE,IMAGE_UNAVAILABLE,true",
             "plan,provider_error,MODEL_UNAVAILABLE,true",
+            "spec,HARNESS_EXIT_NONZERO,AGENT_FAILED,false",
+            "plan,NO_MODEL_RESPONSE,MODEL_UNAVAILABLE,true",
             "spec,CREDENTIAL_REJECTED,CREDENTIAL_REJECTED,false",
             "plan,CREDENTIAL_REJECTED,CREDENTIAL_REJECTED,false",
             "spec,'  Out_Of_Memory  ',SANDBOX_LOST,false",
