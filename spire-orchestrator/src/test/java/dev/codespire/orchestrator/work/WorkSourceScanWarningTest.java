@@ -16,6 +16,7 @@ class WorkSourceScanWarningTest extends WorkFixture {
     private static final String PRIVATE = "TEST-ticket TEST-user@example.invalid Bearer TEST-work-token " + SECRET;
     private static final String UNKNOWN = WorkSourceScanner.UNKNOWN_FAILURE;
 
+    @jakarta.inject.Inject WorkTitleAccess access;
     @jakarta.inject.Inject WorkScanWaits waits;
     @jakarta.inject.Inject WorkIdleItems idle;
     @jakarta.inject.Inject WorkScanBatch batch;
@@ -100,6 +101,41 @@ class WorkSourceScanWarningTest extends WorkFixture {
         assertEquals(1, pendingCount());
     }
 
+    @Test void aRefusalWithoutAListCheckKeepsTheCandidate() throws Exception {
+        WorkSourceScanner subject = new WorkSourceScanner();
+        configureClient(subject, () -> new Client(() -> new WorkPage<>(List.of(issue), "TEST-next"),
+                new WorkSource.Fetch.Unavailable(PRIVATE, WorkSource.Fetch.Refusal.NOT_FOUND, null)));
+        assertUnavailable(subject, "did not confirm access");
+        assertEquals(3, count("SELECT scan_spent FROM work_source WHERE id=?", source));
+        assertEquals(1, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND position=0 AND failures=0", source));
+    }
+
+    @Test void aProbeThatOutlivesTheObservationCannotAdvanceTheBatch() throws Exception {
+        WorkSourceScanner subject = new WorkSourceScanner();
+        var release = new CompletableFuture<Void>();
+        var worker = new CompletableFuture<Thread>();
+        var pages = new java.util.concurrent.atomic.AtomicInteger();
+        Client tracker = new Client(() -> {
+            if (pages.incrementAndGet() == 1) return new WorkPage<>(List.of(issue), "TEST-next");
+            worker.complete(Thread.currentThread());
+            release.join(); // The tracker ignores cancellation and eventually confirms access.
+            return new WorkPage<>(List.of(), null);
+        }, new WorkSource.Fetch.Unavailable(PRIVATE, WorkSource.Fetch.Refusal.GONE, null));
+        configureClient(subject, () -> access.watched(sources.get(source).orElseThrow(), () -> tracker));
+
+        try {
+            assertUnavailable(subject, "did not confirm access");
+            assertEquals(4, count("SELECT scan_spent FROM work_source WHERE id=?", source));
+            assertEquals(2, pages.get());
+        } finally {
+            release.complete(null);
+        }
+        assertTrue(worker.get(5, TimeUnit.SECONDS).join(java.time.Duration.ofSeconds(5)));
+        assertEquals(1, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND position=0 AND failures=0", source));
+        assertEquals(CURSOR, sources.get(source).orElseThrow().cursor());
+        assertEquals(0, count("SELECT count(*) FROM work_scan_seen WHERE source_id=?", source));
+    }
+
     @Test void successfulCheckpointIsQuiet() {
         WorkSourceScanner subject = new WorkSourceScanner();
         configure(subject, () -> new WorkPage<>(List.of(), "TEST-next"));
@@ -180,6 +216,10 @@ class WorkSourceScanWarningTest extends WorkFixture {
     }
 
     private void configure(WorkSourceScanner subject, Supplier<WorkPage<WorkIssueLocation>> page) {
+        configureClient(subject, () -> new Client(page, null));
+    }
+
+    private void configureClient(WorkSourceScanner subject, Supplier<WorkSource> clientFactory) {
         subject.dataSource = dataSource;
         subject.policies = policies;
         subject.store = store;
@@ -199,13 +239,14 @@ class WorkSourceScanWarningTest extends WorkFixture {
                 return sources.get(c, id, lock);
             }
             @Override public void health(UUID id, String health) { sources.health(id, health); }
-            @Override public WorkSource client(Source current) { return new Client(page); }
+            @Override public WorkSource client(Source current) { return clientFactory.get(); }
         };
     }
 
-    private record Client(Supplier<WorkPage<WorkIssueLocation>> page) implements WorkSource {
+    private record Client(Supplier<WorkPage<WorkIssueLocation>> page, WorkSource.Fetch refusal) implements WorkSource {
         @Override public WorkPage<WorkIssueLocation> candidates(String cursor) { return page.get(); }
         @Override public Fetch fetch(WorkIssueLocation issue) {
+            if (refusal != null) return refusal;
             WorkIssueRef ref = issue.ref();
             WorkIssueRef other = new WorkIssueRef(ref.type(), ref.origin(), ref.projectId(), "TEST-other");
             WorkIssueLocation changed = new WorkIssueLocation(other, issue.issueKey(), issue.link());

@@ -57,6 +57,51 @@ class WorkScanAccessTest extends WorkScanFixture {
     }
 
     @Test
+    void aTemporaryTicketFailureUsesOneTryAndSucceedsOnRetry() throws Exception {
+        lists(labelled(61));
+        var outage = forge.stubFor(get(urlEqualTo(path(61))).willReturn(aResponse().withStatus(503)));
+        forge.resetRequests();
+        assertFalse(scanner.scan(source));
+        assertEquals(1, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND failures=1", source));
+        assertEquals(1, reads(path(61)));
+        forge.removeStub(outage);
+        assertTrue(scanner.scan(source));
+        assertEquals(1, reads(list(1)));
+        assertNotNull(store.load(id(61)));
+        assertEquals(0, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?", source));
+    }
+
+    @Test
+    void aSecondRefusalOnTheRecoveryClientNeedsItsOwnCheck() throws Exception {
+        lists(labelled(61), labelled(62));
+        assertTrue(scanner.scan(source));
+        stop(id(61));
+        stop(id(62));
+        listsChanged();
+        var denied = forge.stubFor(get(urlPathMatching("/repos/" + scope + "/issues/6[12]")).willReturn(aResponse().withStatus(403)));
+        long spent = count("SELECT scan_spent FROM work_source WHERE id=?", source);
+        forge.resetRequests();
+
+        // The first general denial follows ordinary recovery policy. The second has no list answer.
+        assertFalse(scanner.scan(source));
+        assertEquals(1, reads(list(1)));
+        assertEquals(2, reads(path(61)) + reads(path(62)));
+        assertEquals(5, forge.getAllServeEvents().size());
+        assertEquals(spent + 5, count("SELECT scan_spent FROM work_source WHERE id=?", source));
+        assertEquals(1, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND stopped AND failures=0", source));
+        String before = checkpoint();
+        var outage = forge.stubFor(get(urlEqualTo(list(1))).willReturn(aResponse().withStatus(503)));
+        refused(before);
+        assertEquals(2, reads(list(1)));
+        assertEquals(spent + 8, count("SELECT scan_spent FROM work_source WHERE id=?", source));
+
+        forge.removeStub(denied);
+        forge.removeStub(outage);
+        assertTrue(scanner.scan(source));
+        assertEquals(0, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?", source));
+    }
+
+    @Test
     void aRefusedSourceKeepsThePageIncludingAnEarlierFailedTicket() throws Exception {
         listsWithNext(1, labelled(60));
         listsWithNext(2, labelled(61), labelled(62));

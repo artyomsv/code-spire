@@ -197,9 +197,18 @@ public class WorkSourceScanner {
         WorkSourceRegistry.Source source = check.source();
         WorkScanBatch.Candidate candidate = check.candidate();
         if (observation.retryAt() != null) return rateLimited(source, observation.retryAt());
-        if (observation.reading().access().sourceRefused()) {
+        var access = observation.reading().access();
+        if (access.probeRetryAt() != null) {
+            clients.drop(source.id());
+            return rateLimited(source, access.probeRetryAt());
+        }
+        if (access.sourceRefused()) {
             clients.drop(source.id());
             return unavailable(source.id(), "The tracker refused access to the source");
+        }
+        if (access.ticket() != WorkSource.Fetch.Refusal.NONE && access.check() != WorkTitleAccess.Check.LISTED) {
+            clients.drop(source.id());
+            return unavailable(source.id(), "The tracker did not confirm access to the source");
         }
         if (observation.failure() != null) {
             batch.setAside(source, candidate);

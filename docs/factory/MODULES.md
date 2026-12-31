@@ -372,6 +372,14 @@ for pending work fails with an access refusal, the scan hides all source titles,
 cursors intact, including for stopped items. The next scan opens a fresh client and resumes at
 the same ticket when access returns.
 
+If the list check times out, fails temporarily or is suppressed because the client already
+checked another refusal, the scan reports `scan_unavailable` and retries the same ticket with
+a fresh client. A missing check has the same effect. Each check sent costs one request even
+if the observation times out during it. A suppressed check costs nothing. A late answer
+cannot advance the queue. A rate limit on the ticket or the check goes through `WorkScanWaits`
+with the tracker's retry time. The scan sends nothing while a rate or budget wait is active.
+An ordinary ticket failure such as HTTP 503 still uses the existing retry allowance.
+
 **Blocked closures get another read.** A matching closed ticket that cannot complete its
 item leaves one request in `work_closure_recheck` per source, item and generation (V206).
 The last page of an incremental pass adds these requests, even on an empty list. Listed

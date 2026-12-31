@@ -80,8 +80,16 @@ class WorkTitleAccess {
 
     record Fetched(WorkSource.Fetch answer, Access access) {}
 
-    static Fetched fetch(WorkSource client, WorkIssueLocation issue, Runnable countProbe) {
-        if (client instanceof Watched watched) return watched.fetchWithAccess(issue, countProbe);
+    /** The observer can stop waiting between a ticket refusal and the answer to its list request. */
+    interface Probe {
+        Probe UNCOUNTED = new Probe() {};
+        default void refused(WorkSource.Fetch.Refusal ticket) {}
+        default void sending() {}
+        default boolean cancelled() { return false; }
+    }
+
+    static Fetched fetch(WorkSource client, WorkIssueLocation issue, Probe probe) {
+        if (client instanceof Watched watched) return watched.fetchWithAccess(issue, probe);
         WorkSource.Fetch answer = client.fetch(issue);
         return new Fetched(answer, answer instanceof WorkSource.Fetch.Unavailable unavailable
                 ? new Access(unavailable.refusal(), Check.NONE, null) : Access.NONE);
@@ -187,15 +195,16 @@ class WorkTitleAccess {
         }
 
         @Override public Fetch fetch(WorkIssueLocation issue) {
-            return fetchWithAccess(issue, () -> {}).answer();
+            return fetchWithAccess(issue, Probe.UNCOUNTED).answer();
         }
 
-        private Fetched fetchWithAccess(WorkIssueLocation issue, Runnable countProbe) {
+        private Fetched fetchWithAccess(WorkIssueLocation issue, Probe probe) {
             Read read = begin();
             Fetch answer = tracker.fetch(issue);
             if (answer instanceof Fetch.Unavailable unavailable && unavailable.accessLost()) {
+                probe.refused(unavailable.refusal());
                 mark(refused(read), REFUSE_TICKET, Tickets.of(issue));
-                return new Fetched(answer, askTheList(unavailable.refusal(), countProbe));
+                return new Fetched(answer, askTheList(unavailable.refusal(), probe));
             }
             if (!(answer instanceof Fetch.Found found)) return new Fetched(answer, Access.NONE);
             mark(read, SEE_TICKETS, Tickets.of(issue));
@@ -208,17 +217,20 @@ class WorkTitleAccess {
         }
 
         /** Only whether the source is refused too: a row in the answer does not undo the refusal of the ticket itself. */
-        private Access askTheList(Fetch.Refusal ticket, Runnable countProbe) {
+        private Access askTheList(Fetch.Refusal ticket, Probe probe) {
             if (!listAsked.compareAndSet(false, true)) return new Access(ticket, Check.SUPPRESSED, null);
-            countProbe.run();
+            Read read = begin();
+            probe.sending();
             try {
-                var page = ofSource(begin(), () -> tracker.listedIssues(null));
+                var page = tracker.listedIssues(null);
                 return new Access(ticket, page == null ? Check.INCONCLUSIVE : Check.LISTED, null);
             } catch (RuntimeException failure) {
                 LOG.debugf("The ticket list of work source %s gave no answer after a refused ticket", source.id());
                 Instant retryAt = WorkSourceException.retryAtOf(failure);
                 if (retryAt != null) return new Access(ticket, Check.LIMITED, retryAt);
-                return new Access(ticket, accessLost(failure) ? Check.REFUSED : Check.INCONCLUSIVE, null);
+                if (!accessLost(failure)) return new Access(ticket, Check.INCONCLUSIVE, null);
+                if (!probe.cancelled()) mark(refused(read), REFUSE_SOURCE, null);
+                return new Access(ticket, Check.REFUSED, null);
             }
         }
 

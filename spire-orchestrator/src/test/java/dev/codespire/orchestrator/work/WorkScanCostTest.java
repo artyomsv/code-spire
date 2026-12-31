@@ -12,6 +12,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -20,6 +22,71 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorkScanCostTest extends WorkScanFixture {
     private static final int SHARE = WorkScanWaits.scanShare(WorkSourceType.GITHUB);
     @Inject WorkScanWaits waits;
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aLimitOnTheTicketOrItsProbeWaitsAtTheSameCandidate(boolean probe) throws Exception {
+        listsWithNext(1);
+        listsWithNext(2, labelled(61));
+        assertTrue(scanner.scan(source));
+        var limit = aResponse().withStatus(429).withHeader("Retry-After", "1200");
+        var ticket = forge.stubFor(get(urlEqualTo(path(61))).willReturn(probe ? aResponse().withStatus(410) : limit));
+        var listLimit = forge.stubFor(get(urlEqualTo(list(1))).willReturn(limit));
+        forge.resetRequests();
+
+        assertFalse(scanner.scan(source));
+        assertEquals(WorkRateWait.REASON, sources.get(source).orElseThrow().health());
+        assertEquals(1, count("SELECT count(*) FROM work_source WHERE id=? AND scan_requested AND scan_cursor='2'"
+                + " AND scan_resume_at BETWEEN now()+interval '19 minutes' AND now()+interval '21 minutes'", source));
+        assertFalse(scanner.scan(source));
+        assertEquals(1, reads(path(61)));
+        assertEquals(probe ? 1 : 0, reads(list(1)));
+        assertEquals(probe ? 4 : 3, forge.getAllServeEvents().size());
+        assertEquals(2 + forge.getAllServeEvents().size(), count("SELECT scan_spent FROM work_source WHERE id=?", source));
+        assertEquals(1, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND failures=0", source));
+
+        forge.removeStub(ticket);
+        forge.removeStub(listLimit);
+        execute("UPDATE work_source SET scan_resume_at=now()-interval '1 second' WHERE id=?", source);
+        assertTrue(scanner.scan(source));
+        assertNotNull(store.load(id(61)));
+        assertEquals("3", sources.get(source).orElseThrow().cursor());
+        assertEquals(probe ? 2 : 1, reads("/repos/" + scope));
+        assertEquals(2 + forge.getAllServeEvents().size(), count("SELECT scan_spent FROM work_source WHERE id=?", source));
+    }
+
+    @Test
+    void anInconclusiveProbeSpendsTheLastRequestAndNextWindowChecksAgain() throws Exception {
+        listsWithNext(1);
+        listsWithNext(2, labelled(61), labelled(62));
+        assertTrue(scanner.scan(source));
+        var ticket = forge.stubFor(get(urlEqualTo(path(61))).willReturn(aResponse().withStatus(404)));
+        var outage = forge.stubFor(get(urlEqualTo(list(1))).willReturn(aResponse().withStatus(503)));
+        executeWith("UPDATE work_source SET scan_spent=?,scan_spent_since=now() WHERE id=?", SHARE - 4, source);
+        forge.resetRequests();
+
+        assertFalse(scanner.scan(source));
+        assertEquals(SHARE, count("SELECT scan_spent FROM work_source WHERE id=?", source));
+        assertFalse(scanner.scan(source));
+        assertEquals(4, forge.getAllServeEvents().size());
+        assertEquals(1, reads(list(1)));
+        assertEquals(1, count("SELECT count(*) FROM work_source WHERE id=? AND scan_resume_at>now()", source));
+
+        execute("UPDATE work_source SET scan_resume_at=NULL,scan_spent_since=now()-interval '6 minutes' WHERE id=?", source);
+        assertFalse(scanner.scan(source));
+        assertEquals(2, reads(list(1)));
+        assertEquals(2, reads(path(61)));
+        assertEquals(0, reads(path(62)));
+        assertEquals(7, forge.getAllServeEvents().size());
+        assertEquals(3, count("SELECT scan_spent FROM work_source WHERE id=?", source));
+        assertEquals(2, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND failures=0", source));
+
+        forge.removeStub(ticket);
+        forge.removeStub(outage);
+        assertTrue(scanner.scan(source));
+        assertNotNull(store.load(id(61)));
+        assertNotNull(store.load(id(62)));
+    }
 
     @Test
     void oneClientServesAPageAndItsTickets() throws Exception {
