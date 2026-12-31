@@ -331,6 +331,11 @@ settled. A stopped review can retain its observer attempt once the pull request 
 `TICKET_CLOSED_EXTERNALLY` records `completed` with reason `ticket_closed_externally`.
 The event's `closureDeliveries` list records each number, URL and merged flag. Older
 events replay with an empty list. These observations never establish a factory landing.
+The detail view returns the current event's `closureDeliveries` alongside the newest
+pull request. The dashboard uses the same detail query on reload and on change notices.
+It shows the saved outcomes in the status box and Deliver summary. The pull request
+card matches both number and URL before overriding a stale periodic read. Land identifies
+external merges without another forge read.
 The transaction releases the slot, supersedes open decisions and keeps the phase, attempts,
 draft and preparation. It schedules no execution or ticket writes. Label and policy
 observations leave the completion intact. This operation is separate from admission and land.

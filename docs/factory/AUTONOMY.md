@@ -506,6 +506,11 @@ decisions. External completion preserves the phase history and sends no merge, t
 or post-land comment. A factory land keeps its recorded merge and the ticket actions chosen
 by the repository's land rule, even when the tracker reports that close back to the factory.
 
+The item moves to **Finished** as **Completed** and no longer offers **Resume**.
+The detail page explains that the ticket closed outside the factory. It lists the
+pull requests merged outside the factory and those closed without merging, including
+earlier deliveries. Older completions without saved outcomes keep the ticket explanation alone.
+
 ### Preview recovery after takeover
 
 As an administrator, open **Recheck and resume** on a suspended item. Check the pull request number,

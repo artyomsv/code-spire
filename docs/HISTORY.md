@@ -6545,3 +6545,7 @@ On GitHub, GitLab and Bitbucket Cloud, large histories use one request per group
 of up to 50 deliveries. A paused scan rechecks earlier groups on retry.
 The closure event saves their numbers, URLs and outcomes without crediting the factory
 with a landing. Re-admission still requires every delivery to have closed without a merge.
+
+The dashboard moves the item to **Finished** as **Completed** without **Resume**.
+After reload, the detail page distinguishes earlier external merges from deliveries
+closed without merging. Older completions keep their original explanation.

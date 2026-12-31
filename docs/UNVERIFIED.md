@@ -41,6 +41,9 @@ changing its recheck. Verify that artyomsv/code-spire#645 appears under **Finish
 as **Completed** with no **Resume**. After reload, check that the detail page explains
 the external ticket closure and identifies artyomsv/code-spire#652 as merged outside
 the factory. The live result and dashboard presentation remain unverified.
+Check that **Deliver** and **Land** agree about the external merge and that neither
+credits the factory. On a mixed test item, reload and verify that the closed, unmerged
+pull request is identified separately from the earlier merge.
 
 On each supported forge, also check a test item with merged and unmerged deliveries
 in two batches. Verify one request per batch. Rate-limit the second request and
