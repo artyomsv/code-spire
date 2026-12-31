@@ -1,0 +1,185 @@
+package dev.codespire.checktools;
+
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
+import dev.codespire.contract.work.ToolBlock;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * The tools this release knows, read from {@code check-tools.yaml}. The file ships with the release, so a release says
+ * exactly which bytes a tool name means. Reading is strict: a mistake in the file stops the read and names the entry.
+ */
+public final class ToolCatalog {
+
+    private static final String RESOURCE = "/check-tools.yaml";
+
+    private static final Set<String> FILE_FIELDS = Set.of("base", "tools");
+
+    private static final Set<String> TOOL_FIELDS =
+            Set.of("id", "label", "group", "kind", "needs", "image", "path", "environment", "fault");
+
+    private static final ObjectMapper MAPPER =
+            new ObjectMapper(new YAMLFactory()).enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+
+    private final String base;
+    private final List<Tool> tools;
+
+    private ToolCatalog(String base, List<Tool> tools) {
+        this.base = base;
+        this.tools = List.copyOf(tools);
+    }
+
+    /** The catalog of this release. */
+    public static ToolCatalog shipped() {
+        try (InputStream file = ToolCatalog.class.getResourceAsStream(RESOURCE)) {
+            if (file == null) throw new IllegalStateException("The tool catalog is not in the application");
+            return parse(file);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Cannot read the tool catalog", e);
+        }
+    }
+
+    static ToolCatalog parse(InputStream file) {
+        JsonNode root = tree(file);
+        if (!root.isObject()) throw invalid("the file", "is not a map with 'base' and 'tools'");
+        refuseUnknownFields(root, FILE_FIELDS, "the file");
+        JsonNode entries = root.get("tools");
+        if (entries == null || !entries.isArray()) throw invalid("the file", "has no list 'tools'");
+
+        List<Tool> tools = new ArrayList<>();
+        Set<String> ids = new HashSet<>();
+        for (int index = 0; index < entries.size(); index++) {
+            Tool tool = tool(entries.get(index), "entry " + (index + 1));
+            if (!ids.add(tool.id())) throw invalid("tool '" + tool.id() + "'", "is listed twice");
+            tools.add(tool);
+        }
+
+        String base = optionalText(root, "base", "the file");
+        if (base == null && !tools.isEmpty()) throw invalid("the file", "lists tools and has no 'base'");
+        if (base != null && !ToolBlock.isPinned(base)) throw invalid("'base'", "has no image digest");
+        return new ToolCatalog(base, tools);
+    }
+
+    /** The image every tool block fits on, by digest; null while the catalog lists no tool. */
+    public String base() {
+        return base;
+    }
+
+    /** The tools, in the order of the file. */
+    public List<Tool> tools() {
+        return tools;
+    }
+
+    public Optional<Tool> find(String id) {
+        return tools.stream().filter(tool -> tool.id().equals(id)).findFirst();
+    }
+
+    private static JsonNode tree(InputStream file) {
+        try {
+            return MAPPER.readTree(file);
+        } catch (JsonProcessingException e) {
+            // The file is our own, so the parser's words are safe to repeat.
+            throw invalid("line " + (e.getLocation() == null ? "?" : e.getLocation().getLineNr()),
+                    "cannot be read: " + e.getOriginalMessage());
+        } catch (IOException e) {
+            throw new UncheckedIOException("Cannot read the tool catalog", e);
+        }
+    }
+
+    private static Tool tool(JsonNode entry, String position) {
+        if (!entry.isObject()) throw invalid(position, "is not a map");
+        JsonNode id = entry.get("id");
+        String name = id != null && id.isTextual() ? "tool '" + id.textValue() + "'" : position;
+        refuseUnknownFields(entry, TOOL_FIELDS, name);
+
+        String toolId = text(entry, "id", name);
+        String image = text(entry, "image", name);
+        if (!ToolBlock.isPinned(image)) throw invalid(name, "has an image without a digest");
+        if (absent(entry, "path")) throw invalid(name, "has no 'path'");
+        ToolBlock block = new ToolBlock(toolId, image, texts(entry, "path", name), environment(entry, name));
+        return new Tool(toolId, text(entry, "label", name), text(entry, "group", name),
+                kind(text(entry, "kind", name), name), needs(entry, name), block, optionalText(entry, "fault", name));
+    }
+
+    private static void refuseUnknownFields(JsonNode node, Set<String> known, String name) {
+        for (Iterator<String> fields = node.fieldNames(); fields.hasNext(); ) {
+            String field = fields.next();
+            if (!known.contains(field)) throw invalid(name, "has an unknown property '" + field + "'");
+        }
+    }
+
+    private static boolean absent(JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        return value == null || value.isNull();
+    }
+
+    private static String text(JsonNode node, String field, String name) {
+        String value = optionalText(node, field, name);
+        if (value == null) throw invalid(name, "has no '" + field + "'");
+        return value;
+    }
+
+    private static String optionalText(JsonNode node, String field, String name) {
+        if (absent(node, field)) return null;
+        return requireText(node.get(field), field, name);
+    }
+
+    private static String requireText(JsonNode value, String field, String name) {
+        if (!value.isTextual() || value.textValue().isBlank())
+            throw invalid(name, "needs text in '" + field + "'");
+        return value.textValue();
+    }
+
+    private static List<String> texts(JsonNode node, String field, String name) {
+        if (absent(node, field)) return List.of();
+        JsonNode list = node.get(field);
+        if (!list.isArray()) throw invalid(name, "needs a list in '" + field + "'");
+        List<String> values = new ArrayList<>();
+        for (JsonNode value : list) values.add(requireText(value, field, name));
+        return values;
+    }
+
+    private static Map<String, String> environment(JsonNode entry, String name) {
+        if (absent(entry, "environment")) return Map.of();
+        JsonNode map = entry.get("environment");
+        if (!map.isObject()) throw invalid(name, "needs a map in 'environment'");
+        Map<String, String> values = new LinkedHashMap<>();
+        for (Iterator<String> fields = map.fieldNames(); fields.hasNext(); ) {
+            String field = fields.next();
+            values.put(field, requireText(map.get(field), "environment." + field, name));
+        }
+        return values;
+    }
+
+    private static Set<ToolKind> needs(JsonNode entry, String name) {
+        Set<ToolKind> needs = EnumSet.noneOf(ToolKind.class);
+        for (String value : texts(entry, "needs", name)) needs.add(kind(value, name));
+        return needs;
+    }
+
+    private static ToolKind kind(String value, String name) {
+        for (ToolKind kind : ToolKind.values()) {
+            if (kind.name().equals(value)) return kind;
+        }
+        throw invalid(name, "has an unknown kind '" + value + "'");
+    }
+
+    private static IllegalArgumentException invalid(String where, String what) {
+        return new IllegalArgumentException("Tool catalog: " + where + " " + what);
+    }
+}

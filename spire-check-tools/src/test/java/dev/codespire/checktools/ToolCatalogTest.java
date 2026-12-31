@@ -1,0 +1,156 @@
+package dev.codespire.checktools;
+
+import org.junit.jupiter.api.Test;
+
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ToolCatalogTest {
+
+    private static final String PINNED = "registry.invalid/test/x@sha256:" + "1".repeat(64);
+    private static final String BASE = "base: " + PINNED + "\n";
+    private static final String ENTRY = """
+            tools:
+              - id: jdk21
+                label: TEST JDK 21
+                group: Java
+                kind: JDK
+                image: %s
+                path: [/opt/spire/tools/jdk/21/bin]
+            """.formatted(PINNED);
+
+    private static ToolCatalog parse(String yaml) {
+        return ToolCatalog.parse(new ByteArrayInputStream(yaml.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private static void refused(String yaml, String... words) {
+        String message = assertThrows(IllegalArgumentException.class, () -> parse(yaml)).getMessage();
+        for (String word : words) assertTrue(message.contains(word), message);
+    }
+
+    @Test
+    void theShippedCatalogNamesEveryImageByDigest() {
+        ToolCatalog shipped = ToolCatalog.shipped();
+
+        for (Tool tool : shipped.tools()) {
+            assertTrue(tool.block().image().matches("^[^@]+@sha256:[0-9a-f]{64}$"), tool.id());
+        }
+        if (!shipped.tools().isEmpty()) {
+            assertTrue(shipped.base().matches("^[^@]+@sha256:[0-9a-f]{64}$"), shipped.base());
+        }
+    }
+
+    @Test
+    void everyPathOfABlockIsBelowItsOwnFolder() {
+        for (Tool tool : ToolCatalog.shipped().tools()) {
+            for (String path : tool.block().path()) {
+                assertTrue(path.startsWith("/opt/spire/tools/"), tool.id() + ": " + path);
+            }
+        }
+    }
+
+    @Test
+    void anEntryIsReadWithAllItsFields() {
+        ToolCatalog catalog = parse(BASE + ENTRY + """
+                    needs: [NODE]
+                    environment: {JAVA_HOME: /opt/spire/tools/jdk/21}
+                    fault: TEST fault sentence.
+                """);
+
+        Tool tool = catalog.find("jdk21").orElseThrow();
+        assertEquals(PINNED, catalog.base());
+        assertEquals("TEST JDK 21", tool.label());
+        assertEquals("Java", tool.group());
+        assertEquals(ToolKind.JDK, tool.kind());
+        assertEquals(Set.of(ToolKind.NODE), tool.needs());
+        assertEquals("jdk21", tool.block().id());
+        assertEquals(PINNED, tool.block().image());
+        assertEquals(List.of("/opt/spire/tools/jdk/21/bin"), tool.block().path());
+        assertEquals(Map.of("JAVA_HOME", "/opt/spire/tools/jdk/21"), tool.block().environment());
+        assertEquals("TEST fault sentence.", tool.fault());
+    }
+
+    @Test
+    void theOptionalFieldsMayBeAbsent() {
+        Tool tool = parse(BASE + ENTRY).tools().getFirst();
+
+        assertEquals(Set.of(), tool.needs());
+        assertEquals(Map.of(), tool.block().environment());
+        assertNull(tool.fault());
+    }
+
+    @Test
+    void anEmptyCatalogNeedsNoBase() {
+        ToolCatalog catalog = parse("tools: []\n");
+
+        assertNull(catalog.base());
+        assertEquals(List.of(), catalog.tools());
+    }
+
+    @Test
+    void toolsWithoutABaseAreRefused() {
+        refused(ENTRY, "no 'base'");
+    }
+
+    @Test
+    void aBaseWithoutADigestIsRefused() {
+        refused("base: registry.invalid/test/x:1\ntools: []\n", "'base'", "digest");
+    }
+
+    @Test
+    void anUnknownPropertyIsRefused() {
+        refused(BASE + "extra: 1\n" + ENTRY, "unknown property 'extra'");
+        refused(BASE + ENTRY + "    colour: red\n", "tool 'jdk21'", "unknown property 'colour'");
+    }
+
+    @Test
+    void anIdListedTwiceIsRefused() {
+        refused(BASE + ENTRY + ENTRY.substring("tools:\n".length()), "tool 'jdk21'", "twice");
+    }
+
+    @Test
+    void aKeyWrittenTwiceIsRefused() {
+        refused(BASE + ENTRY + "    group: Node\n", "group");
+    }
+
+    @Test
+    void aMissingFieldIsRefused() {
+        for (String field : List.of("label", "group", "kind", "image", "path")) {
+            String without = ENTRY.lines().filter(line -> !line.strip().startsWith(field + ":"))
+                    .reduce("", (all, line) -> all + line + "\n");
+
+            refused(BASE + without, "tool 'jdk21'", "no '" + field + "'");
+        }
+        refused(BASE + ENTRY.replace("- id: jdk21\n    label", "- label"), "entry 1", "no 'id'");
+        refused(BASE, "no list 'tools'");
+    }
+
+    @Test
+    void anUnknownKindIsRefused() {
+        refused(BASE + ENTRY.replace("kind: JDK", "kind: RUBY"), "tool 'jdk21'", "unknown kind 'RUBY'");
+        refused(BASE + ENTRY + "    needs: [RUBY]\n", "tool 'jdk21'", "unknown kind 'RUBY'");
+    }
+
+    @Test
+    void anImageWithoutADigestIsRefused() {
+        refused(BASE + ENTRY.replace("image: " + PINNED, "image: registry.invalid/test/x:21"),
+                "tool 'jdk21'", "digest");
+    }
+
+    @Test
+    void aValueOfTheWrongShapeIsRefused() {
+        refused(BASE + ENTRY.replace("label: TEST JDK 21", "label: 21"), "tool 'jdk21'", "text in 'label'");
+        refused(BASE + ENTRY.replace("path: [/opt/spire/tools/jdk/21/bin]", "path: /opt/spire/tools"),
+                "tool 'jdk21'", "list in 'path'");
+        refused(BASE + ENTRY + "    environment: [A]\n", "tool 'jdk21'", "map in 'environment'");
+        refused("", "not a map");
+    }
+}

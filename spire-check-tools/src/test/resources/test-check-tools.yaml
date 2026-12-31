@@ -1,0 +1,38 @@
+# Test data only: the registry and every digest are fake.
+base: registry.invalid/test/base@sha256:0000000000000000000000000000000000000000000000000000000000000000
+tools:
+  - id: jdk21
+    label: TEST JDK 21
+    group: Java
+    kind: JDK
+    image: registry.invalid/test/jdk21@sha256:1111111111111111111111111111111111111111111111111111111111111111
+    path: [/opt/spire/tools/jdk/21/bin]
+    environment:
+      JAVA_HOME: /opt/spire/tools/jdk/21
+  - id: jdk25
+    label: TEST JDK 25
+    group: Java
+    kind: JDK
+    image: registry.invalid/test/jdk25@sha256:2222222222222222222222222222222222222222222222222222222222222222
+    path: [/opt/spire/tools/jdk/25/bin]
+    fault: TEST fault sentence.
+  - id: maven39
+    label: TEST Maven 3.9
+    group: Java
+    kind: MAVEN
+    needs: [JDK]
+    image: registry.invalid/test/maven39@sha256:3333333333333333333333333333333333333333333333333333333333333333
+    path: [/opt/spire/tools/maven/3.9/bin]
+  - id: node22
+    label: TEST Node 22
+    group: Node
+    kind: NODE
+    image: registry.invalid/test/node22@sha256:4444444444444444444444444444444444444444444444444444444444444444
+    path: [/opt/spire/tools/node/22/bin]
+  - id: yarn4
+    label: TEST Yarn 4
+    group: Node
+    kind: YARN
+    needs: [NODE]
+    image: registry.invalid/test/yarn4@sha256:5555555555555555555555555555555555555555555555555555555555555555
+    path: [/opt/spire/tools/yarn/4/bin]
