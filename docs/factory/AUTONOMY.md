@@ -304,6 +304,9 @@ The item and dialog check the decision against its opening event before you answ
 A warning can list several changes even if the ticket cannot be read. **Check decision again**
 repeats the read. **Request new land decision** asks the factory to replace a stale land
 decision or hand land back to you. It cannot approve, even if the warning has cleared.
+Replacement and recovery require the prepared base branch as well as the reviewed commit.
+The factory checks the base branch again before merging. Exhausted spending limits
+hand land back to you without opening a decision.
 
 A stale decision to continue returns HTTP 409 and records why the gate was superseded. A new generation or
 phase takes precedence over changes that follow from moving the work. A policy revision change,

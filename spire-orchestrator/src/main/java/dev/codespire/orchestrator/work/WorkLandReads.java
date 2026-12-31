@@ -72,12 +72,13 @@ public class WorkLandReads {
         return new Next.Hand("land_merge_refused");
     }
 
-    /** Every merge needs a proven head. Continued land also binds merge and repair to the approved branches.
+    /** Every merge needs a proven head and the prepared base branch. Continued land also binds merge and repair to the approved branches.
      * An unreadable branch returns null so the sweep retries the read before acting. */
     private Next recheck(Effect effect, Next next, LandState pr) {
         if (!(next instanceof Next.Merge || next instanceof Next.Fix)) return next;
         var history = store.history(effect.item());
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
+        if (next instanceof Next.Merge && !hasPreparedBase(item, pr)) return new Next.Hand("land_head_moved");
         if (!WorkContinuedLand.continued(history))
             return next instanceof Next.Merge && !proven(item, pr) ? new Next.Wait() : next;
         if (!WorkLandSweep.atAttempt(item, effect)) return new Next.Hand(WorkLandSweep.WORK_ITEM_CHANGED);
@@ -94,6 +95,11 @@ public class WorkLandReads {
      */
     private static boolean proven(WorkItemEvent item, LandState pr) {
         return verified(item) || pr.checks() != null && pr.checks().hasSuccess();
+    }
+
+    private static boolean hasPreparedBase(WorkItemEvent item, LandState pr) {
+        return item.preparation() != null && pr.baseBranch() != null && !pr.baseBranch().isBlank()
+                && pr.baseBranch().equals(item.preparation().baseBranch());
     }
 
     static boolean verified(WorkItemEvent item) {
@@ -116,7 +122,7 @@ public class WorkLandReads {
         if (continued ? !owned(item, source) : execution == null || execution.pullRequest() == null) return "land_read_failed";
         LandState pr = readPullRequest(item, execution.pullRequest().number());
         if (pr == null) return "land_read_failed";
-        if (replacement && (pr.merged() || !"open".equals(pr.state()) || !execution.head().equals(pr.headSha())))
+        if (replacement && (!hasPreparedBase(item, pr) || pr.merged() || !"open".equals(pr.state()) || !execution.head().equals(pr.headSha())))
             return "land_head_moved";
         if (continued) return approvalFailure(item, pr);
         // The sweep has its own answer to an ended or moved pull request, and to checks that failed or still run.

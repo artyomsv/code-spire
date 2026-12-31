@@ -115,7 +115,7 @@ class WorkLandRetryIT extends WorkContinuedLandFixture {
         assertEquals(HEAD, fresh.artifact());
         assertEquals("OPEN", fresh.state());
         assertEquals(policies.get(repository).revision(), fresh.policyRevision());
-        assertTrue(WorkContinuedLand.requiresExplicitAnswer(store.history(id)));
+        assertTrue(WorkContinuedLand.isExplicitAnswerRequired(store.history(id)));
         land.drain();
         assertEquals(0, merges());
         assertEquals(1, runCount(id));

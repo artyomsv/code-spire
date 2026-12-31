@@ -21,6 +21,7 @@ import java.util.UUID;
 /** Evidence for an explicit land answer. The forge read precedes the registry and item locks. */
 @ApplicationScoped
 public class WorkLandGateAnswers {
+    static final String OWNERSHIP_UNCONFIRMED = "land_ownership_unconfirmed";
     @Inject WorkLandReads reads;
     @Inject FixPermissionService permissions;
     @Inject WorkPhaseCapability capability;
@@ -30,10 +31,10 @@ public class WorkLandGateAnswers {
 
     Evidence observe(List<EventEnvelope> history, Observation observed, ResolveGate command) {
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
-        boolean replacement = WorkContinuedLand.replaced(history);
+        boolean replacement = WorkContinuedLand.hasReplacement(history);
         if (!replacement && observed.evidence().failure() == null) {
             WorkGateEvidence evidence = new WorkGateEvidence(history, observed, transitions.select(observed, item));
-            replacement = WorkGateEvidence.freshness(evidence.conflict(WorkGateEvidence.Decision.CONTINUE));
+            replacement = WorkGateEvidence.isFreshnessConflict(evidence.conflict(WorkGateEvidence.Decision.CONTINUE));
         }
         String failure = reads.answerFailure(item, observed.source(),
                 new WorkLandReads.AnswerRequirements(WorkContinuedLand.continued(history), replacement));
@@ -48,24 +49,29 @@ public class WorkLandGateAnswers {
         WorkItemEvent current = answer.current();
         Evidence evidence = answer.land();
         boolean continued = WorkContinuedLand.continued(answer.history());
-        boolean replacement = conflict != null || WorkContinuedLand.replaced(answer.history());
+        boolean replacement = conflict != null || WorkContinuedLand.hasReplacement(answer.history());
         if (evidence == null || evidence.revision() != answer.history().size() || replacement != evidence.replacement())
             return new Outcome(409, "work_item_changed", current);
         if (conflict != null && answer.command().channel() == ResolveGate.Channel.PR_REVIEW && (answer.measured() == null || !evidence.reviewerAllowed()))
             return new Outcome(403, "approval_permission_required", current);
         if (replacement && !current.progress().reserved())
-            return new Outcome(409, "land_ownership_unconfirmed", current);
-        return refusal(c, current, answer.observed(), new WorkLandReads.AnswerRequirements(continued, replacement), evidence.failure());
+            return new Outcome(409, OWNERSHIP_UNCONFIRMED, current);
+        return refusal(c, current, new Validation(answer.observed(),
+                new WorkLandReads.AnswerRequirements(continued, replacement), evidence.failure()));
     }
 
-    Outcome refusal(Connection c, WorkItemEvent current, Observation observed, WorkLandReads.AnswerRequirements requirements,
-                    String failure) throws SQLException {
+    record Validation(Observation observed, WorkLandReads.AnswerRequirements requirements, String failure) {}
+
+    Outcome refusal(Connection c, WorkItemEvent current, Validation validation) throws SQLException {
+        Observation observed = validation.observed();
+        WorkLandReads.AnswerRequirements requirements = validation.requirements();
+        String failure = validation.failure();
         boolean replacement = requirements.replacement();
         boolean continued = requirements.continued();
-        if (replacement && (!observed.source().enabled() || !bound(current)))
-            return new Outcome(409, "land_ownership_unconfirmed", current);
+        if (replacement && (!observed.source().enabled() || !isBound(current)))
+            return new Outcome(409, OWNERSHIP_UNCONFIRMED, current);
         if (continued && !WorkLandReads.owned(current, observed.source()))
-            return new Outcome(409, "land_ownership_unconfirmed", current);
+            return new Outcome(409, OWNERSHIP_UNCONFIRMED, current);
         if (failure != null) return new Outcome("land_read_failed".equals(failure) ? 503 : 409, failure, current);
         if (!continued && !replacement) return null;
         if (WorkReadmission.mergeUnconfirmed(c, current))
@@ -77,12 +83,14 @@ public class WorkLandGateAnswers {
     static WorkItemEvent replacement(WorkItemEvent checked, List<EventEnvelope> history, Instant now) {
         if (!WorkContinuedLand.authorized(checked.policy(), history))
             return WorkItemLifecycle.landHanded(checked, WorkLandSweep.LAND_POLICY_CHANGED);
+        if (checked.progress().limitReached(checked.policy().limits(), checked.phase()) != null)
+            return WorkItemLifecycle.landHanded(checked, "land_item_limit_reached");
         return WorkGateOpenings.approvalGate(checked, (WorkItemEvent) history.getLast().payload(),
                 new WorkItemLifecycle.GateOpening(history.size(), now, UUID.randomUUID()));
     }
 
     // A failed repair may own control while the gate still names the original delivered build.
-    static boolean bound(WorkItemEvent item) {
+    static boolean isBound(WorkItemEvent item) {
         WorkExecution execution = item.progress().execution();
         if (item.preparation() == null || execution == null || execution.pullRequest() == null
                 || execution.landing() != null || execution.reviewId() == null) return false;

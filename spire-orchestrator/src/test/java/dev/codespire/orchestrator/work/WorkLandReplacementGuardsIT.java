@@ -31,6 +31,52 @@ class WorkLandReplacementGuardsIT extends WorkContinuedLandFixture {
         assertEquals(0, merges());
     }
 
+    private void retarget() {
+        String pull = pullJson("open", false, HEAD, "clean", null).replace("main", "TEST-other-base");
+        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson(pull)));
+    }
+
+    @Test
+    void retargetingBlocksReplacementAndTheFinalMerge() throws Exception {
+        WorkItemEvent item = stale();
+        String id = item.workItemId();
+        retarget();
+        refused(item, "land_head_moved");
+        openAt(HEAD, "clean", "success");
+        assertEquals("policy_changed_requires_new_decision", answer(item.gate()).reason());
+        approve(id);
+        retarget();
+        land.drain();
+        handed(id, "land_head_moved");
+        assertEquals(0, merges());
+    }
+
+    @Test
+    void lateSpendHandsOffInsteadOfOpeningAnUnusableGate() throws Exception {
+        WorkItemEvent item = stale();
+        String id = item.workItemId();
+        WorkProgress spent = item.progress().account(0, 0, item.policy().limits().maxCallsPerItem());
+        append(id, WorkItemLifecycle.state(item, item.workflowStatus(), item.reason(), "LATE_DRAFT_RESULT", item.gate(), spent));
+        assertEquals("policy_changed_requires_new_decision", answer(item.gate()).reason());
+        WorkItemEvent next = store.load(id);
+        assertEquals("LAND_HANDED", next.milestone());
+        assertEquals("land_item_limit_reached", next.reason());
+        assertNull(next.gate());
+        assertEquals(spent.reserve(false), next.progress());
+        assertEquals(0, merges());
+    }
+
+    @Test
+    void unavailableLandCapabilityKeepsTheOldGate() throws Exception {
+        WorkItemEvent item = stale();
+        int revision = store.history(item.workItemId()).size();
+        QuarkusMock.installMockForType(new WorkPhaseCapability() {
+            @Override boolean explicitLand(WorkItemEvent current) { return false; }
+        }, WorkPhaseCapability.class);
+        refused(item, "land_capability_unavailable");
+        assertEquals(revision, store.history(item.workItemId()).size());
+    }
+
     @Test
     void verifiedBuildStillNeedsAnOpenUnmovedPullAndCurrentReview() throws Exception {
         WorkItemEvent item = stale();

@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.ActivityAttribution;
+import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.event.IntegrationEvent.RepositoryActivity;
 import dev.codespire.contract.work.*;
 import io.quarkus.narayana.jta.QuarkusTransaction;
@@ -68,7 +69,7 @@ public class WorkItemControl {
      */
     public WorkItemTransitions.Outcome retryLand(LandRequest request) {
         validateOperator(request);
-        var history = store.history(request.id());
+        List<EventEnvelope> history = store.history(request.id());
         if (history.isEmpty()) throw new jakarta.ws.rs.NotFoundException();
         WorkItemEvent reference = (WorkItemEvent) history.getLast().payload();
         if (history.size() != request.expected()) return new WorkItemTransitions.Outcome(409, "work_item_changed", reference);
@@ -77,7 +78,7 @@ public class WorkItemControl {
         WorkItemTransitions.Observation observed=transitions.observe(reference);
         if(observed.evidence().failure()!=null)return new WorkItemTransitions.Outcome(503,observed.evidence().failure(),reference);
         if (observed.artifacts().failure() != null)
-            return new WorkItemTransitions.Outcome("artifacts_unavailable".equals(observed.artifacts().failure()) ? 503 : 409,
+            return new WorkItemTransitions.Outcome(WorkArtifacts.UNAVAILABLE.equals(observed.artifacts().failure()) ? 503 : 409,
                     observed.artifacts().failure(), observed.artifacts().detail(), reference);
         return landRetry.controlled(request,observed,head.sha());
     }

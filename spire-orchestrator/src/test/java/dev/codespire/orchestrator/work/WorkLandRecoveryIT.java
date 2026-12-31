@@ -6,7 +6,10 @@ import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 import java.util.concurrent.Executors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -35,9 +38,11 @@ class WorkLandRecoveryIT extends WorkLandFixture {
         return new WorkItemControl.LandRequest(id, store.history(id).size(), "TEST-admin", "TEST-recover");
     }
 
-    private void post(String id, long revision, int status, String reason) {
+    private record Expected(int status, String reason) {}
+
+    private void post(String id, long revision, Expected expected) {
         given().contentType("application/json").body(new WorkItemResource.LandCommand(revision, "TEST-note"))
-                .post("/api/work-items/" + id + "/recover-land").then().statusCode(status).body("reason", is(reason));
+                .post("/api/work-items/" + id + "/recover-land").then().statusCode(expected.status()).body("reason", is(expected.reason()));
     }
 
     @ParameterizedTest
@@ -52,11 +57,17 @@ class WorkLandRecoveryIT extends WorkLandFixture {
         WorkItemEvent stopped = stop(id, reason);
         int revision = store.history(id).size();
         given().get("/api/work-items/" + id).then().statusCode(200).body("landRecoverable", is(true));
-        post(id, revision - 1, 409, "work_item_changed");
+        post(id, revision - 1, new Expected(409, "work_item_changed"));
         assertEquals("retry_land_unavailable", control.retryLand(request(id)).reason());
         boolean restricted = reason.startsWith("labels");
-        post(id, revision, 200, restricted ? "land_policy_changed" : "approval_required");
-        post(id, revision, 409, "work_item_changed");
+        post(id, revision, new Expected(200, restricted ? "land_policy_changed" : "approval_required"));
+        post(id, revision, new Expected(409, "work_item_changed"));
+        WorkItemEvent next = assertRecovery(stopped, restricted);
+        assertConsent(next, stopped);
+    }
+
+    private WorkItemEvent assertRecovery(WorkItemEvent stopped, boolean restricted) throws Exception {
+        String id = stopped.workItemId();
         WorkItemEvent next = store.load(id);
         assertEquals(stopped.generation(), next.generation());
         assertEquals(stopped.admittedLimits(), next.admittedLimits());
@@ -71,17 +82,50 @@ class WorkLandRecoveryIT extends WorkLandFixture {
         assertEquals(1, runCount(id));
         assertEquals(0, merges());
         assertEquals(0, count("SELECT count(*) FROM work_land_effect WHERE work_item_id=?", id));
-        if (restricted) {
-            assertTrue(WorkItemLifecycle.landHandedOver(next));
+        return next;
+    }
+
+    private void assertConsent(WorkItemEvent next, WorkItemEvent stopped) {
+        String id = next.workItemId();
+        if (WorkItemLifecycle.landHandedOver(next)) {
+            assertEquals("land_policy_changed", next.reason());
             assertNull(next.gate());
         } else {
             assertEquals("waiting_approval", next.workflowStatus());
             assertNotEquals(stopped.gate().id(), next.gate().id());
             assertEquals(HEAD, next.gate().artifact());
             assertEquals(store.history(id).size(), next.gate().itemRevision());
-            assertTrue(WorkContinuedLand.requiresExplicitAnswer(store.history(id)));
+            assertTrue(WorkContinuedLand.isExplicitAnswerRequired(store.history(id)));
             approve(id);
         }
+    }
+
+    @Test
+    void lateDraftSpendSurvivesRecoveryAndCannotDecrease() throws Exception {
+        String id = atLandGate();
+        WorkItemEvent stopped = stop(id, POLICY);
+        WorkProgress spent = stopped.progress().account(1, 1, 1);
+        append(id, WorkItemLifecycle.state(stopped, "stopped", POLICY, "LATE_DRAFT_RESULT", stopped.gate(), spent));
+        List<EventEnvelope> history = new ArrayList<>(store.history(id));
+        history.add(EventEnvelope.domain(id, history.size(), "TEST", null, stopped.withMilestone("LATE_DRAFT_RESULT")));
+        assertTrue(WorkLandRecoveryHistory.waiting(history).isEmpty());
+        assertEquals(200, control.recoverLand(request(id)).status());
+        assertEquals(spent.reserve(true), store.load(id).progress());
+    }
+
+    @Test
+    void openGateAndRetargetedStopBothRefuseRecoveryWithoutWriting() throws Exception {
+        String id = atLandGate();
+        WorkItemControl.LandRequest open = request(id);
+        assertEquals("land_recovery_unavailable", control.recoverLand(open).reason());
+        assertEquals(open.expected(), store.history(id).size());
+        WorkItemEvent stopped = stop(id, POLICY);
+        String pull = pullJson("open", false, HEAD, "clean", null).replace("main", "TEST-other-base");
+        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson(pull)));
+        WorkItemControl.LandRequest closed = request(id);
+        assertEquals("land_head_moved", control.recoverLand(closed).reason());
+        assertEquals(closed.expected(), store.history(id).size());
+        assertEquals(stopped, store.load(id));
     }
 
     @Test
@@ -95,10 +139,10 @@ class WorkLandRecoveryIT extends WorkLandFixture {
         stop(id, POLICY);
         addUnusedMapping();
         observedAgain(id);
-        var request = request(id);
-        try (var pool = Executors.newFixedThreadPool(2)) {
-            var first = pool.submit(() -> control.recoverLand(request));
-            var second = pool.submit(() -> control.recoverLand(request));
+        WorkItemControl.LandRequest request = request(id);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            Future<WorkItemTransitions.Outcome> first = pool.submit(() -> control.recoverLand(request));
+            Future<WorkItemTransitions.Outcome> second = pool.submit(() -> control.recoverLand(request));
             assertEquals(Set.of(200, 409), Set.of(first.get().status(), second.get().status()));
         }
         assertEquals(request.expected() + 1, store.history(id).size());
@@ -110,7 +154,7 @@ class WorkLandRecoveryIT extends WorkLandFixture {
     void liveEvidenceCanVetoEvenAProvenStop() throws Exception {
         String id = atLandGate();
         WorkItemEvent stopped = stop(id, POLICY);
-        var request = request(id);
+        WorkItemControl.LandRequest request = request(id);
         forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(aResponse().withStatus(404)));
         assertEquals("land_read_failed", control.recoverLand(request).reason());
         openAt(MOVED, "clean", "success");
@@ -158,10 +202,10 @@ class WorkLandRecoveryIT extends WorkLandFixture {
         String id = atLandGate();
         WorkItemEvent waiting = store.load(id);
         WorkItemEvent stopped = stop(id, POLICY);
-        var history = new ArrayList<>(store.history(id));
+        List<EventEnvelope> history = new ArrayList<>(store.history(id));
         int last = history.size() - 1;
         assertFalse(WorkLandRecoveryHistory.waiting(history).isEmpty());
-        var retired = new ArrayList<>(history);
+        List<EventEnvelope> retired = new ArrayList<>(history);
         retired.set(0, EventEnvelope.domain(id, 0, "TEST", null, waiting.withMilestone("WORK_ITEM_RETIRED")));
         assertTrue(WorkLandRecoveryHistory.waiting(retired).isEmpty());
         for (String state : Set.of("EXPIRED", "REJECTED", "APPROVED")) {
@@ -177,6 +221,15 @@ class WorkLandRecoveryIT extends WorkLandFixture {
             history.set(last, EventEnvelope.domain(id, last, "TEST", null, other));
             assertTrue(WorkLandRecoveryHistory.waiting(history).isEmpty());
         }
+    }
+
+    @Test
+    void interveningEventsAndMissingOpeningsBlockRecovery() throws Exception {
+        String id = atLandGate();
+        WorkItemEvent waiting = store.load(id);
+        WorkItemEvent stopped = stop(id, POLICY);
+        List<EventEnvelope> history = new ArrayList<>(store.history(id));
+        int last = history.size() - 1;
         history.set(last, EventEnvelope.domain(id, last, "TEST", null, waiting.withMilestone("HUMAN_TAKEOVER")));
         history.add(EventEnvelope.domain(id, last + 1, "TEST", null, stopped));
         assertTrue(WorkLandRecoveryHistory.waiting(history).isEmpty());
@@ -184,7 +237,7 @@ class WorkLandRecoveryIT extends WorkLandFixture {
         history.remove((int) stopped.gate().itemRevision() - 1);
         assertTrue(WorkLandRecoveryHistory.waiting(history).isEmpty());
         append(id, stopped.withMilestone("LAND_STOPPED"));
-        post(id, store.history(id).size(), 409, "land_recovery_unavailable");
+        post(id, store.history(id).size(), new Expected(409, "land_recovery_unavailable"));
         given().get("/api/work-items/" + id).then().statusCode(200).body("landRecoverable", is(false));
     }
 

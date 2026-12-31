@@ -12,6 +12,9 @@ import java.util.Objects;
 
 /** Compare a waiting decision with its opening snapshot, even after a scan replaced the item's selection. */
 record WorkGateEvidence(List<EventEnvelope> history, WorkItemTransitions.Observation observed, WorkPolicy.Selection live) {
+    static final String GATE_OPENED = "GATE_OPENED";
+    static final String GATE_SUPERSEDED = "GATE_SUPERSEDED";
+    static final String REFRESH_UNAVAILABLE = "land_refresh_unavailable";
     static final String ARTIFACTS = "artifacts_changed_requires_new_decision";
     private static final String ITEM = "item_changed_requires_new_decision";
     private static final String POLICY = "policy_changed_requires_new_decision";
@@ -56,12 +59,12 @@ record WorkGateEvidence(List<EventEnvelope> history, WorkItemTransitions.Observa
     }
 
     /** Only freshness conflicts can reach replacement, after every binding check passed. */
-    static boolean freshness(String conflict) {
+    static boolean isFreshnessConflict(String conflict) {
         return POLICY.equals(conflict) || AUTHORITY.equals(conflict) || LABELS.equals(conflict);
     }
 
     boolean canReauthorizeVerify(String conflict) {
-        if (!freshness(conflict)) return false;
+        if (!isFreshnessConflict(conflict)) return false;
         WorkItemEvent current = (WorkItemEvent) history.getLast().payload();
         return "verify".equals(current.phase()) && WorkItemLifecycle.VERIFY_RESULT_REASONS.contains(current.reason())
                 && current.preparation() != null
@@ -74,7 +77,7 @@ record WorkGateEvidence(List<EventEnvelope> history, WorkItemTransitions.Observa
         int index = (int) gate.itemRevision() - 1;
         EventEnvelope event = history.get(index);
         if (event.sequence() != index || !(event.payload() instanceof WorkItemEvent item)) return null;
-        if (!"GATE_OPENED".equals(item.milestone()) && !"LAND_RETRY_REQUESTED".equals(item.milestone())) return null;
+        if (!GATE_OPENED.equals(item.milestone()) && !"LAND_RETRY_REQUESTED".equals(item.milestone())) return null;
         if (!gate.equals(item.gate()) || !"waiting_approval".equals(item.workflowStatus())
                 || gate.generation() != item.generation() || !Objects.equals(gate.phase(), item.phase())
                 || gate.policyRevision() != item.policyRevision() || item.policy() == null
@@ -90,11 +93,11 @@ record WorkGateEvidence(List<EventEnvelope> history, WorkItemTransitions.Observa
                 && Objects.equals(opened.draft(), current.draft()) && Objects.equals(opened.steps(), current.steps())
                 && Objects.equals(opened.admittedProfile(), current.admittedProfile())
                 && opened.admittedModes().equals(current.admittedModes()) && opened.admittedLimits().equals(current.admittedLimits())
-                && sameAttempt(opened.progress(), current.progress());
+                && isSameAttempt(opened.progress(), current.progress());
     }
 
     /** Late usage accounting may add spend without changing the attempt or its build, head and verification. */
-    static boolean sameAttempt(WorkProgress opened, WorkProgress current) {
+    static boolean isSameAttempt(WorkProgress opened, WorkProgress current) {
         return opened.steps() == current.steps() && Objects.equals(opened.attemptId(), current.attemptId())
                 && Objects.equals(opened.attemptPhase(), current.attemptPhase())
                 && Objects.equals(opened.attemptState(), current.attemptState())

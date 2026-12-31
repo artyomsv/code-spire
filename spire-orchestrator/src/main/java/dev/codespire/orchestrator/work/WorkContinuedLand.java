@@ -31,13 +31,13 @@ final class WorkContinuedLand {
     }
 
     /** A head-only approval can predate a replacement, even after another Retry land on that head. */
-    static boolean replaced(List<EventEnvelope> history) {
+    static boolean hasReplacement(List<EventEnvelope> history) {
         WorkItemEvent current = (WorkItemEvent) history.getLast().payload();
         if (current.gate() == null) return false;
         for (EventEnvelope envelope : history.reversed()) {
             WorkItemEvent item = (WorkItemEvent) envelope.payload();
             if (item.generation() != current.generation()) break;
-            if ("GATE_SUPERSEDED".equals(item.milestone()) && WorkGateEvidence.freshness(item.reason())
+            if (WorkGateEvidence.GATE_SUPERSEDED.equals(item.milestone()) && WorkGateEvidence.isFreshnessConflict(item.reason())
                     && item.gate() != null && "land".equals(item.gate().phase())
                     && "SUPERSEDED".equals(item.gate().state())
                     && java.util.Objects.equals(item.gate().artifact(), current.gate().artifact())) return true;
@@ -45,8 +45,8 @@ final class WorkContinuedLand {
         return false;
     }
 
-    static boolean requiresExplicitAnswer(List<EventEnvelope> history) {
-        return continued(history) || replaced(history);
+    static boolean isExplicitAnswerRequired(List<EventEnvelope> history) {
+        return continued(history) || hasReplacement(history);
     }
 
     /**
@@ -54,7 +54,7 @@ final class WorkContinuedLand {
      * Continue took over, in review too: every head the factory delivers was verified, or its missing checks were accepted.
      */
     static boolean mustName(List<EventEnvelope> history) {
-        return requiresExplicitAnswer(history) || !WorkLandReads.verified((WorkItemEvent) history.getLast().payload());
+        return isExplicitAnswerRequired(history) || !WorkLandReads.verified((WorkItemEvent) history.getLast().payload());
     }
 
     static WorkItemEvent enterContinued(WorkItemEvent item, List<EventEnvelope> history, boolean approved,

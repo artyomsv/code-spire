@@ -89,7 +89,7 @@ public class WorkGateResource {
         var history = store.history(itemId);
         var gate = WorkGateHistory.read(history, gateId);
         boolean explicit = "land".equals(gate.phase()) && gate.itemRevision() > 0 && gate.itemRevision() <= history.size()
-                && WorkContinuedLand.requiresExplicitAnswer(history.subList(0, (int) gate.itemRevision()));
+                && WorkContinuedLand.isExplicitAnswerRequired(history.subList(0, (int) gate.itemRevision()));
         boolean available = !explicit && "land".equals(gate.phase()) && channels.approvalAvailable(store.load(itemId).repositoryId());
         return new View(itemId,issueKey,gate,available,
                 explicit ? "Approve this new land decision on the dashboard or with its tracker command after review and checks pass." :

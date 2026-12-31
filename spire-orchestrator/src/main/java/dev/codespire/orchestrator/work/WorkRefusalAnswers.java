@@ -192,7 +192,7 @@ public class WorkRefusalAnswers {
         var observed = answered.observed();
         WorkItemEvent closed = item.decision(observed.policy().revision(), WorkItemTransitions.authority(observed.source()),
                 // As a verify result gate that opens again: the held build stays reserved through both events.
-                transitions.select(observed, item), item.phase(), "awaiting_input", REBOUND, "GATE_SUPERSEDED",
+                transitions.select(observed, item), item.phase(), "awaiting_input", REBOUND, WorkGateEvidence.GATE_SUPERSEDED,
                 item.gate().resolve("SUPERSEDED", answer.resolver(), answer.key(), answer.note()), item.progress());
         store.appendDecision(c, answered.history(), closed, "gate:" + item.gate().id() + ":" + answer.key());
         List<EventEnvelope> history = store.history(item.workItemId());

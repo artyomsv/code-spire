@@ -39,7 +39,7 @@ final class WorkItemMilestones {
         for (EventEnvelope event : events) {
             WorkItemEvent state = (WorkItemEvent) event.payload();
             if (state.gate() != null && state.gate().resolver() != null) subjects.add(state.gate().resolver());
-            if (command(event, state) && state.control().operator() != null)
+            if (isCommand(event, state) && state.control().operator() != null)
                 subjects.add(state.control().operator());
             if (raised(state) && state.raise().operator() != null) subjects.add(state.raise().operator());
         }
@@ -60,18 +60,18 @@ final class WorkItemMilestones {
 
     private static String operator(EventEnvelope event, WorkItemEvent state) {
         if (raised(state)) return state.raise().operator();
-        return command(event, state) ? state.control().operator() : null;
+        return isCommand(event, state) ? state.control().operator() : null;
     }
 
     private static String note(EventEnvelope event, WorkItemEvent state) {
         if (raised(state)) return state.raise().note();
-        if (command(event, state)) return state.control().note();
+        if (isCommand(event, state)) return state.control().note();
         return WorkVerifyAcceptance.MILESTONE.equals(state.milestone()) && state.gate() != null ? state.gate().note() : null;
     }
 
-    private static boolean command(EventEnvelope event, WorkItemEvent state) {
+    private static boolean isCommand(EventEnvelope event, WorkItemEvent state) {
         // Only the recovery outcome owns this note. A clamp and later scans copy the same control.
-        boolean recovery = ("GATE_OPENED".equals(state.milestone()) || "LAND_HANDED".equals(state.milestone()))
+        boolean recovery = (WorkGateEvidence.GATE_OPENED.equals(state.milestone()) || "LAND_HANDED".equals(state.milestone()))
                 && event.correlationId() != null && event.correlationId().startsWith(WorkLandRecovery.CAUSE);
         return (audited(state.milestone()) || recovery) && state.control() != null;
     }

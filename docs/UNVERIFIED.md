@@ -4634,6 +4634,9 @@ the new decision still waits. Approve it separately on the dashboard and verify
 the listed threads and exactly one merge. Repeat after Retry land with an allowed
 actor change and a different label applier. Try a moved head and an unavailable
 forge and confirm neither opens a replacement.
+Retarget the pull request before replacement, recovery and merge. Confirm each
+refuses the different base branch. Check that late draft usage survives recovery
+and that exhausting the spending limit leads to a hand-off.
 
 Repeat with land off and with the last eligible label removed. Confirm the
 original 409 reason, supersession and a policy hand-off with neither an open

@@ -139,14 +139,14 @@ public class WorkGateAnswers {
             return persistRefusal(c, answer, expired(current, gate));
         WorkItemTransitions.Observation observed = answer.observed();
         if (observed.evidence().failure() != null) return new Outcome(503, observed.evidence().failure(), current);
-        if ("artifacts_unavailable".equals(observed.artifacts().failure()))
-            return new Outcome(503, "artifacts_unavailable", current);
+        if (WorkArtifacts.UNAVAILABLE.equals(observed.artifacts().failure()))
+            return new Outcome(503, WorkArtifacts.UNAVAILABLE, current);
         WorkPolicy.Selection selection = transitions.select(observed, current);
         WorkGateEvidence evidence = new WorkGateEvidence(answer.history(), observed, selection);
         boolean approve = answer.command().approve();
         String conflict = evidence.conflict(approve ? WorkGateEvidence.Decision.CONTINUE : WorkGateEvidence.Decision.REJECT);
         // A refresh may only replace or hand off a stale decision, even if the preview is now obsolete.
-        if (intent == Intent.REFRESH_LAND && !WorkGateEvidence.freshness(conflict))
+        if (intent == Intent.REFRESH_LAND && !WorkGateEvidence.isFreshnessConflict(conflict))
             return new Outcome(409, "land_refresh_unavailable", current);
         // Reject grants no new authority. Keep the bound snapshot even if it no longer selects a profile.
         if (!approve && conflict == null)
@@ -165,7 +165,7 @@ public class WorkGateAnswers {
         Checked decision = evaluated.checked();
         String conflict = evaluated.conflict();
         WorkItemEvent checked = decision.waiting();
-        if (answer.command().approve() && "land".equals(checked.phase()) && (conflict == null || WorkGateEvidence.freshness(conflict))) {
+        if (answer.command().approve() && "land".equals(checked.phase()) && (conflict == null || WorkGateEvidence.isFreshnessConflict(conflict))) {
             Outcome refusedLand = landAnswers.refusal(c, answer, conflict);
             if (refusedLand != null) return refusedLand;
             if (conflict != null) return reopen(c, answer, evaluated);
@@ -197,7 +197,7 @@ public class WorkGateAnswers {
             return new Outcome(409, "gate_changed", current);
         if ("land".equals(gate.phase()) && command.acceptUnverified())
             return new Outcome(409, "gate_binding_mismatch", current);
-        if (command.channel() == ResolveGate.Channel.PR_REVIEW && WorkContinuedLand.requiresExplicitAnswer(answer.history()))
+        if (command.channel() == ResolveGate.Channel.PR_REVIEW && WorkContinuedLand.isExplicitAnswerRequired(answer.history()))
             return new Outcome(409, "explicit_land_answer_required", current);
         return null;
     }
@@ -213,7 +213,7 @@ public class WorkGateAnswers {
         String reason = reopen.conflict();
         // Stopping even briefly would queue a hold. Keep the reservation until a hand-off releases it.
         WorkItemEvent previous = WorkItemLifecycle.state(answer.current(), "awaiting_input", reason,
-                "GATE_SUPERSEDED", superseded(answer), answer.current().progress());
+                WorkGateEvidence.GATE_SUPERSEDED, superseded(answer), answer.current().progress());
         store.appendDecision(c, answer.history(), previous, answer.cause());
         List<EventEnvelope> history = store.history(previous.workItemId());
         WorkItemEvent item = checked.waiting();
@@ -232,7 +232,7 @@ public class WorkGateAnswers {
         WorkItemEvent current = answer.current();
         boolean artifacts = WorkGateEvidence.ARTIFACTS.equals(reason);
         WorkItemEvent next = WorkItemLifecycle.state(current, artifacts ? "awaiting_input" : "stopped", reason,
-                "GATE_SUPERSEDED", superseded(answer), current.progress().reserve(false));
+                WorkGateEvidence.GATE_SUPERSEDED, superseded(answer), current.progress().reserve(false));
         if (!artifacts) return persistRefusal(c, answer, next);
         store.appendDecision(c, answer.history(), next, answer.cause());
         return new Outcome(409, reason, answer.observed().artifacts().detail(), next);

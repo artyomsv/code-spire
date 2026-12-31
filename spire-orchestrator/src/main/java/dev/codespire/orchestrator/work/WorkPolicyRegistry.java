@@ -116,13 +116,13 @@ public class WorkPolicyRegistry {
                 if (mapping.getKey() == null || mapping.getKey().isBlank()) throw new IllegalArgumentException("Label cannot be blank");
                 profile(c, mapping.getValue());
             }
-            if (samePins(current, input)) return current;
+            if (hasSamePins(current, input)) return current;
             writePolicy(c, repository, input);
             return get(c, repository, false);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 
-    private static boolean samePins(Policy current, Input input) {
+    private static boolean hasSamePins(Policy current, Input input) {
         if (current.ceiling() == null || !Pin.of(current.ceiling()).equals(input.ceiling())) return false;
         Map<String, Pin> pins = new HashMap<>();
         current.mappings().forEach((label, profile) -> pins.put(label, Pin.of(profile)));
