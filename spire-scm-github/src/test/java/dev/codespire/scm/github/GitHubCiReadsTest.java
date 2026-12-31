@@ -142,6 +142,7 @@ class GitHubCiReadsTest {
 
         assertFalse(tail.reachedEnd());
         assertEquals(body.length, tail.totalBytes());
+        server.verify(1, getRequestedFor(urlEqualTo(LOG)));
     }
 
     /** The handle is the forge's number; anything else never reaches a URL path. */

@@ -1271,6 +1271,24 @@ The size notice counts unique fetched logs across direct and related jobs. Once 
 are measured, an annotation failure does not prevent clearing an earlier size warning. The reader rejects an oversized
 set as a whole. Failure annotations come from the first 100 annotations on each check run.
 
+For a GitHub job log, each wait for headers is capped at the lesser of the request limit (normally
+10 seconds) and the time left for the download, including redirects. The same download deadline bounds
+the wait for redirect DNS validation. The configured host is trusted. For other hosts the guard
+refuses unspecified, loopback, link-local, IPv4 private, IPv6 site-local and IPv6 unique-local
+addresses. Other special-use ranges may still be reachable. Successful headers start a fixed
+five-second body limit. More bytes do not extend it. An earlier download deadline or cancellation by
+the shared check read takes precedence. On body expiry the adapter discards the partial log.
+If time remains and the caller has not cancelled, it retries the original authenticated GET once
+within the same logical read and deadline. It validates redirects afresh and sends credentials only
+to the API origin. Only the successful response determines the tail and size. A second expiry or
+exhausted deadline returns 408. Header failures, HTTP refusals (including 408), other I/O failures
+and ordinary truncation never trigger this retry.
+
+Each body expiry warns, even if the retry succeeds, with the numeric job ID, negotiated HTTP version,
+response status, bytes consumed (including bytes outside the retained tail) and numeric `Content-Length` or `unknown`.
+The warning omits log text, credentials, URLs and exception details. Caller interruption alone produces
+no body warning. The orchestrator still reports an unanswered logical read separately.
+
 **CI log limit** (Settings → General, admin only). Each repair reads `factory.check-log-limit-kib` afresh.
 `PUT /api/settings/check-log-limit` accepts a whole `limitKib` from 16 through 4096 or `null` to clear it.
 The default is the last 4096 KiB per failed job. Saved limits, including 256, stay in effect until changed or cleared.

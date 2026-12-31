@@ -11,8 +11,11 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -57,6 +60,8 @@ class RedirectHandlingHasOneHomeTest {
                 scmNeeds);
         allowed.put("spire-scm-github/src/main/java/dev/codespire/scm/github/GitHubClient.java",
                 scmNeeds + " Also posts GraphQL and reads raw file content.");
+        allowed.put("spire-scm-github/src/main/java/dev/codespire/scm/github/GitHubLogDownload.java",
+                "GitHubClient delegates streaming logs here. Migration needs per-body deadlines and tail reads.");
         allowed.put("spire-scm-gitlab/src/main/java/dev/codespire/scm/gitlab/GitLabClient.java",
                 scmNeeds + " Also reads raw file content.");
         return Collections.unmodifiableMap(allowed);
@@ -111,15 +116,46 @@ class RedirectHandlingHasOneHomeTest {
         assertTrue(sources.size() > 200, "expected the repo's sources, scanned only " + sources.size());
     }
 
-    /**
-     * A file follows redirects by hand when it both declines the JDK's automatic handling and reads
-     * the {@code Location} header itself. Requiring BOTH is what keeps a client that merely refuses
-     * redirects — the safest posture, with no guard of its own to maintain — from being reported as a
-     * duplicate of a guard it does not have.
-     */
+    @Test
+    void delegatedLocationReadsCountOnlyWhenTheClientDisablesAutomaticRedirects() {
+        String client = "builder.followRedirects(HttpClient.Redirect.NEVER);";
+        String hop = "target = redirects.resolveLocation(target, response);";
+        assertTrue(followsRedirects(client + hop));
+        assertFalse(followsRedirects(client));
+        assertFalse(followsRedirects(hop));
+    }
+
+    @Test
+    void aSeparateLoopRequestsTheResolvedTargetWithoutConfiguringTheClient() {
+        String client = "builder.followRedirects(HttpClient.Redirect.NEVER);";
+        String hop = "target = redirects.resolveLocation(target, response);";
+        String send = "HttpResponse<?> response = client.send(target);";
+        assertFalse(followsRedirects(client));
+        assertTrue(followsRedirects("while (true) { " + send + hop + " }"));
+        assertFalse(followsRedirects(send));
+        assertFalse(followsRedirects("response = client.send(original);" + hop));
+    }
+
     private static boolean followsRedirects(Path source) {
-        String code = JavaSource.withoutComments(read(source));
-        return code.contains("Redirect.NEVER") && code.contains("\"Location\"");
+        return followsRedirects(read(source));
+    }
+
+    // A delegated loop may configure Redirect.NEVER elsewhere. Match the URI assigned by
+    // resolution to the argument of the call producing the next response, in either order.
+    private static final Pattern RESOLUTION = Pattern.compile(
+            "\\b(\\w+)\\s*=\\s*[\\w.]*\\.resolveLocation\\(\\s*\\w+\\s*,\\s*(\\w+)\\s*\\)");
+
+    private static boolean followsRedirects(String source) {
+        String code = JavaSource.withoutComments(source);
+        if (code.contains("Redirect.NEVER")
+                && (code.contains("\"Location\"") || code.contains(".resolveLocation("))) return true;
+        Matcher hop = RESOLUTION.matcher(code);
+        while (hop.find()) {
+            Pattern request = Pattern.compile("\\b" + hop.group(2) + "\\s*=\\s*[\\w.]+\\s*\\([^;]*?\\b"
+                    + hop.group(1) + "\\b[^;]*\\)");
+            if (request.matcher(code).find()) return true;
+        }
+        return false;
     }
 
     private static String report(List<String> copies) {
