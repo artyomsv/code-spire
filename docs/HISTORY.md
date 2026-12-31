@@ -6332,3 +6332,12 @@ acknowledgements and group. The gateway remains producer-only. The version matri
 was inconclusive, so dependencies and broker requirements stay unchanged.
 The [comparison](factory/KAFKA-RESTART-BASELINE.md) adds idle and queued restart trials
 and records the missing Java and Docker evidence. Keep the restart workaround.
+
+## 2026-12-31 — Detect unread Kafka records (artyomsv/code-spire#749)
+
+The orchestrator and review worker sample active inputs every five seconds.
+An independent read confirms a record is available before a fetch retry or
+a stall diagnosis. After one minute without delivery the cached liveness
+check identifies the service, channel, partition and elapsed seconds.
+The [operator guidance](factory/KAFKA-RESTART-BASELINE.md#unread-backlog-on-the-orchestrator-and-review-worker)
+covers outstanding acknowledgements, timing and the remaining permit risk.

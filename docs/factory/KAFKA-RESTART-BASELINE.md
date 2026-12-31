@@ -196,11 +196,11 @@ or catching up discards the observation. A run-worker leave excludes
 the channel both when scheduling and on the polling thread.
 
 The position already includes records in SmallRye's hands. Reading from
-the last commit could duplicate those records. No second consumer, join,
-commit, queue flush or acknowledgement is issued. A pending ack alone
+the last commit could duplicate those records. The retry itself issues no second consumer, join,
+commit, queue flush or acknowledgement. A pending ack alone
 creates no position gap. An offset gap can include skipped offsets or
 backpressure, so this retry alone cannot diagnose a deliverable stall.
-It does not change health. It may also fail to clear stale broker or
+The independent liveness check below verifies availability. It may also fail to clear stale broker or
 client metadata. Only a new receipt establishes recovery.
 
 ### Repeat the comparison
@@ -266,3 +266,52 @@ On a JDK 25 and Docker host run the four suites.
 No protected change or broker upgrade is required by this candidate.
 Keep the [operational workaround](RUN-TOPOLOGY.md) until live service
 delivery, process continuity and publication within budget are confirmed.
+
+## Unread backlog on the orchestrator and review worker
+
+Check both `/q/health/live` and `/q/health`. The **Kafka unread backlog** check
+reports DOWN (HTTP 503) on the first request at or after **one minute**
+of confirmed unread work on any active partition. Its data includes
+`service` and entries such as `commands-in/0/elapsedSeconds`. An idle
+input contributes no failure. A different health check can still fail.
+Keep restarting the orchestrator and run worker after broker restarts
+until live acceptance establishes recovery. Check handler receipts even
+when health is UP.
+
+Every five seconds the existing polling-thread sample compares the next
+read position with the isolation-aware end. For a gap, one asynchronous
+probe per reader at a time uses the same broker and isolation level with
+manual assignment, byte deserializers, no group and no commits. It reads
+end offsets with a one-second timeout and polls for up to two seconds in
+250 ms slices. Allow extra time for client setup and scheduling. It must
+see a record, including a tombstone. Reaching the sampled end through
+offset holes clears the gap. An empty poll alone proves nothing.
+
+The timer starts on that first positive probe, even after hours of idle
+time. Health reads only cached state and the monotonic clock. Delivery
+to SmallRye clears the partition immediately. The sampler discards old
+observations on pause, loss of assignment, member or generation change,
+catch-up or a changed position. A failed observation preserves the timer.
+Empty polls, commits, heartbeats, fetch errors, retries and delivery on
+other inputs cannot postpone DOWN. Before confirmation, unavailable
+broker reads can delay detection indefinitely.
+
+The Kafka interceptor tracks the last record handed to SmallRye per
+partition. Until the throttled commit passes that offset, treat it as
+potentially buffered or awaiting acknowledgement and suppress both
+recovery and timing there. This covers the review worker's 30-minute
+default acknowledgement budget and the orchestrator's unbounded DLQ
+storage retry. Delayed commits can also delay detection. Keep unique
+Kafka client IDs and the interceptor on each incoming channel. The
+independent probe needs topic read access and adds connections and
+fetch traffic during gaps.
+
+The reported outages lasted four to seven minutes. There are no measured
+post-restart latency percentiles from the matrix. One minute allows
+twelve sample intervals for short disruptions and a retry, independent
+of handler budgets. The retry still targets ten seconds of stationary
+offsets, once readability is confirmed in these services. With prompt
+samples that is roughly 10–15 seconds from arrival, leaving part of
+the 30-second permit window. Slow probes, assignment, processing or
+a failed retry can exhaust that window. Liveness is too late to save
+such a permit. The baseline repair probe measures the seek alone.
