@@ -3,8 +3,10 @@ package dev.codespire.imagestore;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -14,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class EarlyRefusalTest {
 
     /** More than the buffers of two sockets hold, so a client that sends at once is still sending at the close. */
-    private static final byte[] LAYER = new byte[8 * 1024 * 1024];
+    private static final byte[] LAYER = noise(8 * 1024 * 1024);
 
     private static final String ACCEPTED = "HTTP/1.1 202 Accepted\r\nLocation: /upload/TEST";
 
@@ -39,7 +41,8 @@ class EarlyRefusalTest {
             // This registry never says "100 Continue", and gets the body all the same.
             assertTrue(upload(repository));
             assertEquals(1, sent.get());
-            assertEquals(LAYER.length, registry.bodies.getLast());
+            assertEquals(1, registry.bodies.size());
+            assertArrayEquals(LAYER, registry.bodies.getFirst());
             assertTrue(registry.requests.getLast().toLowerCase().contains("expect: 100-continue"));
         }
     }
@@ -55,6 +58,12 @@ class EarlyRefusalTest {
                     assertThrows(ImageStoreException.class, () -> upload(repository)).fault());
             assertEquals(0, sent.get());
         }
+    }
+
+    private static byte[] noise(int length) {
+        byte[] noise = new byte[length];
+        new Random(1).nextBytes(noise);
+        return noise;
     }
 
     private boolean upload(RegistryRepository repository) {

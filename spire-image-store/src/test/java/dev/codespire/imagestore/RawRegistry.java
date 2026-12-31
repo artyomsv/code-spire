@@ -23,10 +23,10 @@ final class RawRegistry implements AutoCloseable {
     record Answer(boolean isAfterBody, String head) {
     }
 
-    /** The headers of each request, and the length of each body that was read. */
+    /** The headers of each request, and the bytes of each body that was read. */
     final List<String> requests = new CopyOnWriteArrayList<>();
 
-    final List<Integer> bodies = new CopyOnWriteArrayList<>();
+    final List<byte[]> bodies = new CopyOnWriteArrayList<>();
 
     private final SSLServerSocket server;
 
@@ -69,7 +69,7 @@ final class RawRegistry implements AutoCloseable {
         requests.add(head.toString());
         Answer answer = answers.apply(head.toString());
         if (answer.isAfterBody()) {
-            bodies.add(in.readNBytes(lengthIn(head.toString())).length);
+            bodies.add(in.readNBytes(lengthIn(head.toString())));
         }
         caller.getOutputStream().write((answer.head() + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                 .getBytes(StandardCharsets.US_ASCII));

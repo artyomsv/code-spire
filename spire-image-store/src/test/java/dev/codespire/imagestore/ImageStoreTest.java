@@ -1,5 +1,6 @@
 package dev.codespire.imagestore;
 
+import com.github.tomakehurst.wiremock.common.Gzip;
 import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import dev.codespire.contract.work.CheckImage;
@@ -124,8 +125,8 @@ class ImageStoreTest extends StandInRegistries {
 
         List<LoggedRequest> puts = requests(registry).stream()
                 .filter(request -> request.getMethod().getName().equals("PUT")).toList();
-        assertArrayEquals(published.blobs.get(layer(0)).content(), puts.get(0).getBody());
-        assertArrayEquals(published.blobs.get(layer(1)).content(), puts.get(1).getBody());
+        assertIsLayer(layer(0), puts.get(0));
+        assertIsLayer(layer(1), puts.get(1));
         assertArrayEquals(composed.platforms().getFirst().config(), puts.get(2).getBody());
         assertArrayEquals(composed.platforms().getFirst().manifest(), puts.get(3).getBody());
         assertEquals("application/vnd.oci.image.manifest.v1+json", puts.get(3).getHeader("Content-Type"));
@@ -169,7 +170,7 @@ class ImageStoreTest extends StandInRegistries {
         store.save(composed, login(), GO_ON);
 
         assertEquals(2, puts(layer(1)).size());
-        assertArrayEquals(published.blobs.get(layer(1)).content(), puts(layer(1)).getLast().getBody());
+        assertIsLayer(layer(1), puts(layer(1)).getLast());
         assertEquals(2, asked(elsewhere).size());
     }
 
@@ -434,6 +435,17 @@ class ImageStoreTest extends StandInRegistries {
                 .willReturn(token("first")).willSetStateTo("one given"));
         elsewhere.stubFor(get(tokenPath()).inScenario("tokens").whenScenarioStateIs("one given")
                 .willReturn(token("second")));
+    }
+
+    /**
+     * WireMock keeps a body that begins like gzip unpacked. So the content is compared unpacked, and the length is that of
+     * the packed bytes on the wire. {@link EarlyRefusalTest} compares the bytes of an upload themselves.
+     */
+    private void assertIsLayer(String digest, LoggedRequest request) {
+        byte[] layer = published.blobs.get(digest).content();
+        assertTrue(request.getUrl().endsWith("digest=" + encoded(digest)), request.getUrl());
+        assertEquals(String.valueOf(layer.length), request.getHeader("Content-Length"));
+        assertArrayEquals(Gzip.unGzip(layer), request.getBody());
     }
 
     /** The registry has these documents already. */
