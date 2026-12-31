@@ -41,7 +41,9 @@ deadlines and supplying worker replies. It covers both kinds, manual recovery, c
 settings and admission gates, newer rounds, delayed failure settlement, expired claims before and after admission, and the charge
 rows for replayed and distinct calls. It captures outgoing commands in process.
 
-**Pending live checks.** Observe a vendor refusal during review and reconciliation. Check that the
+**Pending live checks.** Observe a vendor refusal during review and reconciliation. On Docker
+and Kubernetes, check that a later account check preserves confirmation and that an incomplete
+proxy log retains request counts without confirming a refusal. Check that the
 upgraded model proxy logs only a SHA-256 fingerprint of the error message on a completed HTTP 400
 response (plain text or a simple JSON error envelope up to 4096 bytes). Verify that the
 upgraded worker sends `PROMPT_SAFETY_REFUSED`, that the orchestrator stores it and that run

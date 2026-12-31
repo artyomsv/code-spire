@@ -52,19 +52,26 @@ public final class ModelProxyLogParser {
     }
 
     public static ModelProxyReport parse(List<String> lines) {
+        return parse(lines, true);
+    }
+
+    public static ModelProxyReport parse(ProxyLog log) {
+        return parse(log.lines(), log.complete());
+    }
+
+    private static ModelProxyReport parse(List<String> lines, boolean complete) {
         Tally tally = new Tally();
         long read = 0;
         for (String line : lines) {
             read += line.length() + 1L;
             if (read > MAX_LOG_CHARS) {
-                tally.outcomes.clear();
-                break;
+                return tally.report(false);
             }
             if (line.length() <= MAX_LINE_CHARS) {
                 tally.add(line);
             }
         }
-        return tally.report();
+        return tally.report(complete);
     }
 
     /** What the lines read so far add up to. */
@@ -127,9 +134,9 @@ public final class ModelProxyLogParser {
             }
         }
 
-        ModelProxyReport report() {
+        ModelProxyReport report(boolean complete) {
             // Without a candidate digest the completion order cannot affect any lookup.
-            List<ModelProxyReport.Outcome> evidence = outcomes.values().stream().allMatch(String::isEmpty)
+            List<ModelProxyReport.Outcome> evidence = !complete || outcomes.values().stream().allMatch(String::isEmpty)
                     ? List.of() : outcomes.entrySet().stream()
                             .map(entry -> new ModelProxyReport.Outcome(entry.getKey(), entry.getValue())).toList();
             return new ModelProxyReport(requests, unauthorized, List.copyOf(refused), clamped(), lastLimits,
