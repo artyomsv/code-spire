@@ -27,7 +27,7 @@
 - No screen, field or branch for custom images. Nothing after the image is resolved may ask which source it had.
 - lucide icons only. No new user-visible use of "Code Spire". No sign of AI authorship in commits. Name issues and pull requests as `owner/repo#N`, with no closing keyword.
 - Each task ends in this order: commit, push, read CI, repair.
-- On 2026-12-30 the newest migration on `origin/master` is V210, so this plan uses V211 to V213. Other work lands daily: look again before each push and take the next free number.
+- The numbers V211 to V213 in this plan are taken since 2026-12-31. Read them as "the next free number": look at `origin/master` before each push, because other work lands daily.
 - Each pull request has a changelog fragment and its docs in the same commit as the change.
 
 ## Review Focus
