@@ -43,37 +43,44 @@ class WorkScanSkipTest extends WorkScanFixture {
         forge.resetRequests();
 
         try (var log = new ScanLog()) {
-            assertTrue(scanner.scan(source));
-            assertEquals(2, reads(list(1)));
-            assertEquals(1, reads(path(61)));
-            assertEquals(0, reads(path(62)));
-            assertEquals(1, count("SELECT count(*) FROM work_source WHERE id=? AND scan_incomplete AND scan_batch IS NOT NULL"
-                    + " AND scan_cursor IS NULL AND scan_next_cursor='2' AND scan_resume_at>now()", source));
-            assertEquals(1, count("SELECT count(*) FROM work_scan_seen WHERE source_id=? AND issue_id='50061'", source));
-            assertEquals(1, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?", source));
-            assertEquals("50062", batch.next(sources.get(source).orElseThrow()).issue().ref().issueId());
-            assertFalse(scanner.scan(source));
-            assertEquals(4, forge.getAllServeEvents().size());
-
-            execute("UPDATE work_source SET scan_resume_at=NULL,scan_spent_since=now()-interval '6 minutes' WHERE id=?", source);
-            assertTrue(scanner.scan(source));
-            assertNotNull(store.load(id(62)));
-            assertEquals(0, reads(list(2)));
-            assertEquals("2", sources.get(source).orElseThrow().cursor());
-            assertEquals(2, count("SELECT count(*) FROM work_scan_seen WHERE source_id=?", source));
-
-            assertTrue(scanner.scan(source));
-            assertNotNull(store.load(id(63)));
-            assertNull(store.load(id(61)));
-            assertEquals(1, reads(path(61)));
-            assertEquals(0, count("SELECT count(*) FROM work_scan_seen WHERE source_id=?", source));
-            assertEquals(0, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?", source));
-            assertEquals(1, count("SELECT count(*) FROM work_source WHERE id=? AND scan_cursor IS NULL AND scan_batch IS NULL"
-                    + " AND scan_next_cursor IS NULL AND health='healthy' AND NOT scan_requested", source));
-            assertNull(time("scan_watermark"));
-            assertNull(time("scan_full_at"));
+            verifyBudgetPause();
+            verifyRemainingPages();
             assertEquals(List.of(message(status)), log.messages);
         }
+    }
+
+    private void verifyBudgetPause() throws Exception {
+        assertTrue(scanner.scan(source));
+        assertEquals(2, reads(list(1)));
+        assertEquals(1, reads(path(61)));
+        assertEquals(0, reads(path(62)));
+        assertEquals(1, count("SELECT count(*) FROM work_source WHERE id=? AND scan_incomplete AND scan_batch IS NOT NULL"
+                + " AND scan_cursor IS NULL AND scan_next_cursor='2' AND scan_resume_at>now()", source));
+        assertEquals(1, count("SELECT count(*) FROM work_scan_seen WHERE source_id=? AND issue_id='50061'", source));
+        assertEquals(1, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?", source));
+        assertEquals("50062", batch.next(sources.get(source).orElseThrow()).issue().ref().issueId());
+        assertFalse(scanner.scan(source));
+        assertEquals(4, forge.getAllServeEvents().size());
+    }
+
+    private void verifyRemainingPages() throws Exception {
+        execute("UPDATE work_source SET scan_resume_at=NULL,scan_spent_since=now()-interval '6 minutes' WHERE id=?", source);
+        assertTrue(scanner.scan(source));
+        assertNotNull(store.load(id(62)));
+        assertEquals(0, reads(list(2)));
+        assertEquals("2", sources.get(source).orElseThrow().cursor());
+        assertEquals(2, count("SELECT count(*) FROM work_scan_seen WHERE source_id=?", source));
+
+        assertTrue(scanner.scan(source));
+        assertNotNull(store.load(id(63)));
+        assertNull(store.load(id(61)));
+        assertEquals(1, reads(path(61)));
+        assertEquals(0, count("SELECT count(*) FROM work_scan_seen WHERE source_id=?", source));
+        assertEquals(0, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?", source));
+        assertEquals(1, count("SELECT count(*) FROM work_source WHERE id=? AND scan_cursor IS NULL AND scan_batch IS NULL"
+                + " AND scan_next_cursor IS NULL AND health='healthy' AND NOT scan_requested", source));
+        assertNull(time("scan_watermark"));
+        assertNull(time("scan_full_at"));
     }
 
     @ParameterizedTest
@@ -165,30 +172,7 @@ class WorkScanSkipTest extends WorkScanFixture {
             assertFalse(scanner.handleEvidence(check, null, answer));
             execute("UPDATE work_scan_candidate SET issue_key='61' WHERE source_id=? AND issue_id='50061'", source);
 
-            var broken = new WorkSourceScanner();
-            broken.dataSource = dataSource;
-            broken.sources = sources;
-            broken.policies = policies;
-            var failingBatch = new WorkScanBatch() {
-                boolean removed;
-
-                @Override void done(Connection c, WorkSourceRegistry.Source current, Candidate row) throws SQLException {
-                    super.done(c, current, row);
-                    removed = true;
-                    throw new SQLException("TEST-private-checkpoint-error");
-                }
-
-                @Override void setAside(WorkSourceRegistry.Source current, Candidate row) {
-                    fail("A failed checkpoint cannot spend a ticket retry");
-                }
-            };
-            broken.batch = failingBatch;
-            assertThrows(RuntimeException.class, () -> broken.handleEvidence(check, null, answer));
-            assertTrue(failingBatch.removed);
-            assertEquals(candidate, batch.next(registered));
-            assertEquals(2, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND failures=0", source));
-            assertEquals(0, count("SELECT count(*) FROM work_scan_seen WHERE source_id=?", source));
-            assertEquals(0, count("SELECT count(*) FROM work_source WHERE id=? AND scan_incomplete", source));
+            verifyRollback(check, answer);
             assertTrue(log.messages.isEmpty());
 
             assertTrue(scanner.handleEvidence(check, null, answer));
@@ -196,6 +180,35 @@ class WorkScanSkipTest extends WorkScanFixture {
             assertEquals(List.of(message(410)), log.messages);
             assertEquals(1, count("SELECT count(*) FROM work_scan_seen WHERE source_id=?", source));
             assertEquals("50062", batch.next(registered).issue().ref().issueId());
+        }
+    }
+
+    private void verifyRollback(WorkSourceScanner.Check check, WorkEvidence answer) throws Exception {
+        var broken = new WorkSourceScanner();
+        broken.dataSource = dataSource;
+        broken.sources = sources;
+        broken.policies = policies;
+        var failingBatch = new FailingBatch();
+        broken.batch = failingBatch;
+        assertThrows(RuntimeException.class, () -> broken.handleEvidence(check, null, answer));
+        assertTrue(failingBatch.removed);
+        assertEquals(check.candidate(), batch.next(check.source()));
+        assertEquals(2, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND failures=0", source));
+        assertEquals(0, count("SELECT count(*) FROM work_scan_seen WHERE source_id=?", source));
+        assertEquals(0, count("SELECT count(*) FROM work_source WHERE id=? AND scan_incomplete", source));
+    }
+
+    private static final class FailingBatch extends WorkScanBatch {
+        boolean removed;
+
+        @Override void done(Connection c, WorkSourceRegistry.Source current, Candidate row) throws SQLException {
+            super.done(c, current, row);
+            removed = true;
+            throw new SQLException("TEST-private-checkpoint-error");
+        }
+
+        @Override void setAside(WorkSourceRegistry.Source current, Candidate row) {
+            fail("A failed checkpoint cannot spend a ticket retry");
         }
     }
 
@@ -207,14 +220,20 @@ class WorkScanSkipTest extends WorkScanFixture {
         private final Logger logger = Logger.getLogger(WorkSourceScanner.class.getName());
         private final List<String> messages = new CopyOnWriteArrayList<>();
 
-        ScanLog() { logger.addHandler(this); }
+        private final java.util.logging.Level previous = logger.getLevel();
+
+        ScanLog() {
+            logger.setLevel(java.util.logging.Level.FINE);
+            logger.addHandler(this);
+        }
 
         @Override public void publish(LogRecord line) {
+            assertEquals(java.util.logging.Level.FINE.intValue(), line.getLevel().intValue());
             String message = line instanceof ExtLogRecord formatted ? formatted.getFormattedMessage() : line.getMessage();
             messages.add(message + (line.getThrown() == null ? "" : " " + line.getThrown()));
         }
 
         @Override public void flush() {}
-        @Override public void close() { logger.removeHandler(this); }
+        @Override public void close() { logger.removeHandler(this); logger.setLevel(previous); }
     }
 }

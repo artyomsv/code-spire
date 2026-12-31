@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -23,14 +23,16 @@ class WorkScanCostTest extends WorkScanFixture {
     private static final int SHARE = WorkScanWaits.scanShare(WorkSourceType.GITHUB);
     @Inject WorkScanWaits waits;
 
+    enum Limited { TICKET, PROBE }
+
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void aLimitOnTheTicketOrItsProbeWaitsAtTheSameCandidate(boolean probe) throws Exception {
+    @EnumSource(Limited.class)
+    void aLimitOnTheTicketOrItsProbeWaitsAtTheSameCandidate(Limited limited) throws Exception {
         listsWithNext(1);
         listsWithNext(2, labelled(61));
         assertTrue(scanner.scan(source));
         var limit = aResponse().withStatus(429).withHeader("Retry-After", "1200");
-        var ticket = forge.stubFor(get(urlEqualTo(path(61))).willReturn(probe ? aResponse().withStatus(410) : limit));
+        var ticket = forge.stubFor(get(urlEqualTo(path(61))).willReturn(limited == Limited.PROBE ? aResponse().withStatus(410) : limit));
         var listLimit = forge.stubFor(get(urlEqualTo(list(1))).willReturn(limit));
         forge.resetRequests();
 
@@ -40,8 +42,8 @@ class WorkScanCostTest extends WorkScanFixture {
                 + " AND scan_resume_at BETWEEN now()+interval '19 minutes' AND now()+interval '21 minutes'", source));
         assertFalse(scanner.scan(source));
         assertEquals(1, reads(path(61)));
-        assertEquals(probe ? 1 : 0, reads(list(1)));
-        assertEquals(probe ? 4 : 3, forge.getAllServeEvents().size());
+        assertEquals(limited == Limited.PROBE ? 1 : 0, reads(list(1)));
+        assertEquals(limited == Limited.PROBE ? 4 : 3, forge.getAllServeEvents().size());
         assertEquals(2 + forge.getAllServeEvents().size(), count("SELECT scan_spent FROM work_source WHERE id=?", source));
         assertEquals(1, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND failures=0", source));
 
@@ -51,7 +53,7 @@ class WorkScanCostTest extends WorkScanFixture {
         assertTrue(scanner.scan(source));
         assertNotNull(store.load(id(61)));
         assertEquals("3", sources.get(source).orElseThrow().cursor());
-        assertEquals(probe ? 2 : 1, reads("/repos/" + scope));
+        assertEquals(limited == Limited.PROBE ? 2 : 1, reads("/repos/" + scope));
         assertEquals(2 + forge.getAllServeEvents().size(), count("SELECT scan_spent FROM work_source WHERE id=?", source));
     }
 
@@ -72,6 +74,15 @@ class WorkScanCostTest extends WorkScanFixture {
         assertEquals(1, reads(list(1)));
         assertEquals(1, count("SELECT count(*) FROM work_source WHERE id=? AND scan_resume_at>now()", source));
 
+        verifyNextWindow();
+        forge.removeStub(ticket);
+        forge.removeStub(outage);
+        assertTrue(scanner.scan(source));
+        assertNotNull(store.load(id(61)));
+        assertNotNull(store.load(id(62)));
+    }
+
+    private void verifyNextWindow() throws Exception {
         execute("UPDATE work_source SET scan_resume_at=NULL,scan_spent_since=now()-interval '6 minutes' WHERE id=?", source);
         assertFalse(scanner.scan(source));
         assertEquals(2, reads(list(1)));
@@ -80,12 +91,6 @@ class WorkScanCostTest extends WorkScanFixture {
         assertEquals(7, forge.getAllServeEvents().size());
         assertEquals(3, count("SELECT scan_spent FROM work_source WHERE id=?", source));
         assertEquals(2, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND failures=0", source));
-
-        forge.removeStub(ticket);
-        forge.removeStub(outage);
-        assertTrue(scanner.scan(source));
-        assertNotNull(store.load(id(61)));
-        assertNotNull(store.load(id(62)));
     }
 
     @Test

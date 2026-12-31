@@ -4719,8 +4719,8 @@ on reconnect without polling the tracker.
     (found in review). A refused ticket now makes the same client ask the list once. A 410 counts for a ticket and for the list only.
   - **A single unreadable ticket used to cost up to three tries.** A direct 404 or 410 followed by a successful
     list check on the same client now lets the scan continue immediately. The checkpoint records the seen ID and
-    marks the pass incomplete before advancing the page, even for recovery. This keeps both coverage times unchanged
-    so a later pass can reconsider the ticket. Only a committed skip logs the source ID and HTTP status.
+    holds both coverage times for listed and closure-only tickets. Unlisted stopped tickets return on every pass
+    without holding back incremental scans. Only a committed skip logs the source ID and HTTP status at DEBUG.
     The skip leaves stopped items and pending closure checks intact, even if intake already read the ticket
     once before the refusal. This behavior remains unverified on a live tracker.
   - **A source refusal used to count against the pending ticket.** Repeated refusals could move tickets to the

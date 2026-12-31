@@ -23,6 +23,18 @@ class WorkScanSkipStateTest extends WorkScanFixture {
     @ParameterizedTest
     @CsvSource({"LISTED,1", "LISTED,2", "RECOVERY,1", "RECOVERY,2", "CLOSURE,1"})
     void aSkipLeavesTheItemAndItsPendingWorkForTheNextPass(Purpose purpose, int refusedRead) throws Exception {
+        var ticket = prepareItem(purpose);
+        if (purpose == Purpose.LISTED) listsChanged(ticket);
+        else listsChanged();
+        // The access probe names the refused ticket. A title round cannot repair a hidden neighbor.
+        lists(ticket);
+        forge.stubFor(get(urlEqualTo(path(62))).willReturn(aResponse().withStatus(503)));
+        refuse(ticket, refusedRead);
+        verifySkip(purpose, refusedRead);
+        verifyRestoration(purpose, ticket);
+    }
+
+    private ObjectNode prepareItem(Purpose purpose) throws Exception {
         var ticket = labelled(61).put("title", TITLE);
         var neighbor = labelled(62).put("title", OTHER);
         answers(61, ticket);
@@ -40,13 +52,11 @@ class WorkScanSkipStateTest extends WorkScanFixture {
             assertTrue(scanner.scan(source));
             assertEquals(1, pendingClosures(item));
         }
+        return ticket;
+    }
 
-        if (purpose == Purpose.LISTED) listsChanged(ticket);
-        else listsChanged();
-        // The access probe names the refused ticket. A title round cannot repair a hidden neighbor.
-        lists(ticket);
-        forge.stubFor(get(urlEqualTo(path(62))).willReturn(aResponse().withStatus(503)));
-        refuse(ticket, refusedRead);
+    private void verifySkip(Purpose purpose, int refusedRead) throws Exception {
+        String item = id(61);
         var history = store.history(item);
         var state = store.load(item);
         assertEquals(purpose == Purpose.RECOVERY, WorkScanRecovery.isStopped(state));
@@ -61,12 +71,16 @@ class WorkScanSkipStateTest extends WorkScanFixture {
         assertEquals(1, reads(list(1)));
         assertEquals(0, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?", source));
         assertEquals("healthy", sources.get(source).orElseThrow().health());
-        assertEquals(watermark, time("scan_watermark"));
+        if (purpose == Purpose.RECOVERY) assertTrue(time("scan_watermark").isAfter(watermark));
+        else assertEquals(watermark, time("scan_watermark"));
         assertEquals(history, store.history(item));
         assertEquals(state, store.load(item));
         assertEquals(before, projection(item));
         assertVisible(null);
+    }
 
+    private void verifyRestoration(Purpose purpose, ObjectNode ticket) throws Exception {
+        String item = id(61);
         answers(61, ticket.put("title", "TEST-restored").put("updated_at", "2026-09-14T12:00:00Z"));
         forge.resetRequests();
         assertTrue(scanner.scan(source));

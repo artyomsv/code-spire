@@ -45,12 +45,15 @@ class WorkScanAccessTest extends WorkScanFixture {
             @Override public void close() {}
         };
         batch.addHandler(capture);
+        var previous = scans.getLevel();
+        scans.setLevel(java.util.logging.Level.FINE);
         scans.addHandler(capture);
         try {
             assertFalse(scanner.scan(source));
         } finally {
             batch.removeHandler(capture);
             scans.removeHandler(capture);
+            scans.setLevel(previous);
         }
         assertEquals(1, messages.size(), "only the source warning is expected");
         assertTrue(messages.getFirst().contains("scan_unavailable"));
@@ -103,16 +106,7 @@ class WorkScanAccessTest extends WorkScanFixture {
 
     @Test
     void aRefusedSourceKeepsThePageIncludingAnEarlierFailedTicket() throws Exception {
-        listsWithNext(1, labelled(60));
-        listsWithNext(2, labelled(61), labelled(62));
-        assertTrue(scanner.scan(source));
-        var outage = forge.stubFor(get(urlEqualTo(path(61))).willReturn(aResponse().withStatus(503)));
-        assertFalse(scanner.scan(source));
-        forge.removeStub(outage);
-        assertEquals(1, count("SELECT count(*) FROM work_source WHERE id=? AND scan_cursor='2' AND scan_next_cursor='3'", source));
-        assertEquals(1, count("SELECT count(*) FROM work_scan_seen WHERE source_id=?", source));
-        assertEquals(2, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?", source));
-        assertEquals(1, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND failures=1", source));
+        stagePartiallyFailedPage();
         String before = checkpoint();
 
         forge.resetRequests();
@@ -136,6 +130,19 @@ class WorkScanAccessTest extends WorkScanFixture {
         assertNotNull(store.load(id(62)));
         assertEquals(0, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?", source));
         assertEquals(1, count("SELECT count(*) FROM work_source WHERE id=? AND scan_cursor='3' AND scan_batch IS NULL AND health='healthy'", source));
+    }
+
+    private void stagePartiallyFailedPage() throws Exception {
+        listsWithNext(1, labelled(60));
+        listsWithNext(2, labelled(61), labelled(62));
+        assertTrue(scanner.scan(source));
+        var outage = forge.stubFor(get(urlEqualTo(path(61))).willReturn(aResponse().withStatus(503)));
+        assertFalse(scanner.scan(source));
+        forge.removeStub(outage);
+        assertEquals(1, count("SELECT count(*) FROM work_source WHERE id=? AND scan_cursor='2' AND scan_next_cursor='3'", source));
+        assertEquals(1, count("SELECT count(*) FROM work_scan_seen WHERE source_id=?", source));
+        assertEquals(2, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?", source));
+        assertEquals(1, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND failures=1", source));
     }
 
     @Test

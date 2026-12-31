@@ -800,7 +800,8 @@ and a window that begins in the middle of a scan does not cost the round; hidden
   - **A refusal while a ticket is pending** costs one extra list request on the first refusal per client. The same account checks the source
     after the refusal, even if the scan already listed the page. Rows on this check cannot restore the refused title.
     For a direct ticket 404 or 410, a successful check, even an empty list, lets the scan skip that ticket immediately
-    and continue in order. The pass leaves both coverage times unchanged. Ordinary failures such as a 503 still get
+    and continue in order. Listed and closure-only skips hold both coverage times. Unlisted stopped tickets
+    return on every pass, so skipping one allows incremental coverage to advance. Ordinary failures such as a 503 still get
     up to three tries for listed and closure-only tickets. If the list also refuses access, or opening the source again
     is refused, all source titles are hidden and the scan reports `scan_unavailable`. A fresh client retries the same pending ticket, including recovery work,
     with the previous failure count. `WorkScanAccessTest` and `WorkTitleAccessTest` cover repeated refusals and restoration with a stand-in.

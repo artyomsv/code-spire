@@ -112,28 +112,34 @@ class WorkSourceScanWarningTest extends WorkFixture {
 
     @Test void aProbeThatOutlivesTheObservationCannotAdvanceTheBatch() throws Exception {
         WorkSourceScanner subject = new WorkSourceScanner();
-        var release = new CompletableFuture<Void>();
-        var worker = new CompletableFuture<Thread>();
-        var pages = new java.util.concurrent.atomic.AtomicInteger();
-        Client tracker = new Client(() -> {
-            if (pages.incrementAndGet() == 1) return new WorkPage<>(List.of(issue), "TEST-next");
-            worker.complete(Thread.currentThread());
-            release.join(); // The tracker ignores cancellation and eventually confirms access.
-            return new WorkPage<>(List.of(), null);
-        }, new WorkSource.Fetch.Unavailable(PRIVATE, WorkSource.Fetch.Refusal.GONE, null));
+        var listing = new BlockingList();
+        Client tracker = new Client(listing::page, new WorkSource.Fetch.Unavailable(PRIVATE, WorkSource.Fetch.Refusal.GONE, null));
         configureClient(subject, () -> access.watched(sources.get(source).orElseThrow(), () -> tracker));
 
         try {
             assertUnavailable(subject, "did not confirm access");
             assertEquals(4, count("SELECT scan_spent FROM work_source WHERE id=?", source));
-            assertEquals(2, pages.get());
+            assertEquals(2, listing.pages.get());
         } finally {
-            release.complete(null);
+            listing.release.complete(null);
         }
-        assertTrue(worker.get(5, TimeUnit.SECONDS).join(java.time.Duration.ofSeconds(5)));
+        assertTrue(listing.worker.get(5, TimeUnit.SECONDS).join(java.time.Duration.ofSeconds(5)));
         assertEquals(1, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND position=0 AND failures=0", source));
         assertEquals(CURSOR, sources.get(source).orElseThrow().cursor());
         assertEquals(0, count("SELECT count(*) FROM work_scan_seen WHERE source_id=?", source));
+    }
+
+    private final class BlockingList {
+        final CompletableFuture<Void> release = new CompletableFuture<>();
+        final CompletableFuture<Thread> worker = new CompletableFuture<>();
+        final java.util.concurrent.atomic.AtomicInteger pages = new java.util.concurrent.atomic.AtomicInteger();
+
+        WorkPage<WorkIssueLocation> page() {
+            if (pages.incrementAndGet() == 1) return new WorkPage<>(List.of(issue), "TEST-next");
+            worker.complete(Thread.currentThread());
+            release.join();
+            return new WorkPage<>(List.of(), null);
+        }
     }
 
     @Test void successfulCheckpointIsQuiet() {
