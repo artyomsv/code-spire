@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import dev.codespire.context.gitlab.GitLabIssueConfig;
-import dev.codespire.worksource.WorkSource.Fetch;
 import dev.codespire.worksource.*;
 import java.net.URI;
 import java.util.Set;
@@ -35,40 +34,8 @@ class GitLabAccessLostTest {
 
     @Test
     void onlyDirectTicketRefusalsIdentifyMissingOrGoneTickets() {
-        GitLabWorkSource source = configured();
-        WorkIssueLocation issue = issue();
-        assertRead(source, issue, new Answer(404, Fetch.Refusal.NOT_FOUND));
-        assertRead(source, issue, new Answer(410, Fetch.Refusal.GONE));
-        assertRead(source, issue, new Answer(401, Fetch.Refusal.ACCESS_DENIED));
-        assertRead(source, issue, new Answer(403, Fetch.Refusal.ACCESS_DENIED));
-        assertRead(source, issue, new Answer(503, Fetch.Refusal.NONE));
-        assertRead(source, issue, new Answer(200, Fetch.Refusal.NONE));
-        assertLimited(source, issue, 403);
-        assertLimited(source, issue, 429);
-    }
-
-    private record Answer(int status, Fetch.Refusal expected) {}
-
-    private void assertRead(WorkSource source, WorkIssueLocation issue, Answer answer) {
-        api.stubFor(get(urlPathEqualTo("/api/v4/projects/10001/issues/42")).willReturn(aResponse()
-                .withStatus(answer.status()).withHeader("Content-Type", "application/json")
-                .withBody("{\"message\":\"TEST-private HTTP 404 or 410\"}")));
-
-        Fetch.Unavailable result = assertInstanceOf(Fetch.Unavailable.class, source.fetch(issue));
-        assertEquals(answer.expected(), result.refusal());
-        assertEquals(answer.expected() != Fetch.Refusal.NONE, result.accessLost());
-        assertNull(result.retryAt());
-        assertFalse(result.reason().contains("TEST-private"));
-    }
-
-    private void assertLimited(WorkSource source, WorkIssueLocation issue, int status) {
-        api.stubFor(get(urlPathEqualTo("/api/v4/projects/10001/issues/42")).willReturn(aResponse()
-                .withStatus(status).withHeader("Retry-After", "120")));
-
-        Fetch.Unavailable result = assertInstanceOf(Fetch.Unavailable.class, source.fetch(issue));
-        assertEquals(Fetch.Refusal.NONE, result.refusal());
-        assertFalse(result.accessLost());
-        assertNotNull(result.retryAt());
+        new TicketRefusalContract(configured(), issue(),
+                response -> api.stubFor(get(urlPathEqualTo("/api/v4/projects/10001/issues/42")).willReturn(response))).verify();
     }
 
     /** {@code lost} is for a read of a ticket or of the list, {@code lostElsewhere} for a read of anything else. */

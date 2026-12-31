@@ -1,7 +1,6 @@
 package dev.codespire.worksource.github;
 
-import dev.codespire.worksource.WorkSource.Fetch;
-import dev.codespire.worksource.WorkIssueLocation;
+import dev.codespire.worksource.TicketRefusalContract;
 import dev.codespire.worksource.WorkSource;
 import dev.codespire.worksource.WorkSourceException;
 import org.junit.jupiter.api.Test;
@@ -15,38 +14,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class GitHubAccessLostTest extends GitHubWorkSourceFixture {
     @Test
     void onlyDirectTicketRefusalsIdentifyMissingOrGoneTickets() {
-        assertRead(source, issue, new Answer(404, Fetch.Refusal.NOT_FOUND));
-        assertRead(source, issue, new Answer(410, Fetch.Refusal.GONE));
-        assertRead(source, issue, new Answer(401, Fetch.Refusal.ACCESS_DENIED));
-        assertRead(source, issue, new Answer(403, Fetch.Refusal.ACCESS_DENIED));
-        assertRead(source, issue, new Answer(503, Fetch.Refusal.NONE));
-        assertRead(source, issue, new Answer(200, Fetch.Refusal.NONE));
-        assertLimited(source, issue, 403);
-        assertLimited(source, issue, 429);
-    }
-
-    private record Answer(int status, Fetch.Refusal expected) {}
-
-    private void assertRead(WorkSource source, WorkIssueLocation issue, Answer answer) {
-        api.stubFor(get(urlPathEqualTo(path)).willReturn(aResponse()
-                .withStatus(answer.status()).withHeader("Content-Type", "application/json")
-                .withBody("{\"message\":\"TEST-private HTTP 404 or 410\"}")));
-
-        Fetch.Unavailable result = assertInstanceOf(Fetch.Unavailable.class, source.fetch(issue));
-        assertEquals(answer.expected(), result.refusal());
-        assertEquals(answer.expected() != Fetch.Refusal.NONE, result.accessLost());
-        assertNull(result.retryAt());
-        assertFalse(result.reason().contains("TEST-private"));
-    }
-
-    private void assertLimited(WorkSource source, WorkIssueLocation issue, int status) {
-        api.stubFor(get(urlPathEqualTo(path)).willReturn(aResponse()
-                .withStatus(status).withHeader("Retry-After", "120")));
-
-        Fetch.Unavailable result = assertInstanceOf(Fetch.Unavailable.class, source.fetch(issue));
-        assertEquals(Fetch.Refusal.NONE, result.refusal());
-        assertFalse(result.accessLost());
-        assertNotNull(result.retryAt());
+        new TicketRefusalContract(source, issue,
+                response -> api.stubFor(get(urlPathEqualTo(path)).willReturn(response))).verify();
     }
 
     /** {@code lost} is for a read of a ticket or of the list, {@code lostElsewhere} for a read of anything else. */
