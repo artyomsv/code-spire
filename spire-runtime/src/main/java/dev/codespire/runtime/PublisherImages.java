@@ -5,6 +5,13 @@ package dev.codespire.runtime;
  * the held publisher's exact image reference. Neither can start a publisher or authorize a push.
  */
 public interface PublisherImages {
+    /** Local creation lost the image before a container was made. No start was attempted. */
+    final class Missing extends RuntimeException {
+        public Missing() {
+            super("The publisher image is no longer on this host");
+        }
+    }
+
     enum Presence { PRESENT, ABSENT, INSPECTION_FAILED }
 
     /** Safe to retain across permits. No exception, registry response or credential crosses this boundary. */

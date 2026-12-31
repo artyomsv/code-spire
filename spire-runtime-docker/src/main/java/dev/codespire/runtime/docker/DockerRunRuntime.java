@@ -537,16 +537,22 @@ public final class DockerRunRuntime implements PublicationRuntime, PublisherImag
 
     String createContainer(RunUnitSpec spec, ContainerSpec container, String role,
                            PublicationKey binding, UUID permit) {
-        HostConfig host = hostConfigFor(spec, container);
+        ensureImage(container.image());
+        return createLocal(spec, container, new Labels(role, binding, permit));
+    }
 
+    record Labels(String role, PublicationKey binding, UUID permit) {}
+
+    String createLocal(RunUnitSpec spec, ContainerSpec container, Labels delivery) {
+        HostConfig host = hostConfigFor(spec, container);
         List<String> env = new ArrayList<>();
         // Through the spec, never container.environment(): the deployment CA and proxy live at
         // unit level so that no arm can apply them to two containers out of three.
         spec.environmentFor(container).forEach((name, value) -> env.add(name + "=" + value));
 
-        ensureImage(container.image());
-        Map<String, String> labels = new LinkedHashMap<>(labelsFor(spec, role));
-        if (binding != null) labels.put(PUBLICATION_HOLD_LABEL, binding.value());
+        Map<String, String> labels = new LinkedHashMap<>(labelsFor(spec, delivery.role()));
+        if (delivery.binding() != null) labels.put(PUBLICATION_HOLD_LABEL, delivery.binding().value());
+        UUID permit = delivery.permit();
         if (permit != null) labels.put(PUBLICATION_PERMIT_LABEL, permit.toString());
         var create = client.createContainerCmd(container.image())
                 .withCmd(container.argv())

@@ -39,6 +39,11 @@ class DockerStoredPublicationIT {
     private final List<String> lines = new ArrayList<>();
     private RunHandle run;
 
+    @org.junit.jupiter.api.BeforeEach
+    void localPublisherImage() {
+        units.runtime.ensureImage(StoredUnits.ALPINE);
+    }
+
     @AfterEach
     void clear() {
         units.clearAll();

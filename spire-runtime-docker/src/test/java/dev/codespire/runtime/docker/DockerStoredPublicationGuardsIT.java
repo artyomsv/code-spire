@@ -13,6 +13,7 @@ import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.HeldPublish;
 import dev.codespire.runtime.HeldStart;
 import dev.codespire.runtime.Mount;
+import dev.codespire.runtime.PublisherImages;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.RuntimeCallFailedException;
@@ -44,6 +45,11 @@ class DockerStoredPublicationGuardsIT {
     private final List<String> lines = new CopyOnWriteArrayList<>();
     private RunHandle run;
 
+    @org.junit.jupiter.api.BeforeEach
+    void localPublisherImage() {
+        units.runtime.ensureImage(StoredUnits.ALPINE);
+    }
+
     @AfterEach
     void clear() {
         units.clearAll();
@@ -71,6 +77,20 @@ class DockerStoredPublicationGuardsIT {
 
     private String stateOfPublisher() {
         return units.byRole(run.runId(), DockerRunRuntime.DELIVERY).orElseThrow().getState().getStatus();
+    }
+
+    @Test
+    void aPruneBeforeCreationCannotStartOrPullUnderTheClaim() {
+        nothingIsHere("guard-pruned");
+        ContainerSpec missing = new ContainerSpec("example.invalid/test-publisher:" + permit,
+                List.of("true"), LINK, List.of());
+        HeldStart start = new HeldStart(() -> true, () -> {
+            throw new AssertionError("no publisher may be marked");
+        });
+
+        assertThrows(PublisherImages.Missing.class, () -> publish(missing, start));
+        assertTrue(units.runtime.publisherGone(run, permit));
+        assertTrue(lines.isEmpty());
     }
 
     /** A worker died between the create and the start. Nothing may start it for a stopped build, or without its build. */

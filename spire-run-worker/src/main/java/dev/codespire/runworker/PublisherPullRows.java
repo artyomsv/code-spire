@@ -80,7 +80,8 @@ final class PublisherPullRows {
         PublishWorkRun request = reservation.request();
         HeldBuildRows.limitLockWaits(c, Duration.between(Instant.now(), request.permit().expiresAt()));
         HeldBuildRows.lock(c, request.runId());
-        if (!ready(c, request) || DeclinedRows.standing(c, request).isDeclined()) {
+        if (!ready(c, request) || !WorkPublicationClaims.eligible(c, request)
+                || HeldBuildRows.hasSuccessor(c, request.runId())) {
             return Decline.REFUSED;
         }
         DeclinedRows.insert(c, request, RunWorkStoreUnavailable.PUBLISHER_IMAGE_PULL);
@@ -90,7 +91,7 @@ final class PublisherPullRows {
     /** Serialize with terminal updates, including ones outside the advisory lock. */
     private static boolean ready(Connection c, PublishWorkRun request) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT 1 FROM runworker.work_run WHERE run_id=? AND state='ready' FOR UPDATE")) {
+                "SELECT 1 FROM runworker.work_run WHERE run_id=? AND state='ready' AND NOT checkpoint_lost FOR UPDATE")) {
             ps.setString(1, request.runId());
             try (ResultSet row = ps.executeQuery()) {
                 return row.next();

@@ -108,7 +108,6 @@ public class WorkPublicationClaims {
         }
     }
 
-    /** Every worker gets each permit, so with several of them all but one are refused each time: that is no warning. */
     void logRefusal(RunCommand.PublishWorkRun request) {
         if (isInUse(request)) {
             LOG.infof("run %s: this publication permit is already claimed, by another worker or by an earlier copy of it",
@@ -119,7 +118,6 @@ public class WorkPublicationClaims {
                 + " running check did not permit it", request.runId());
     }
 
-    /** A failed read is a no: it is only for the log, and must not cost the answer that the caller still sends. */
     private boolean isInUse(RunCommand.PublishWorkRun request) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 SELECT 1 FROM runworker.work_run
@@ -223,7 +221,6 @@ public class WorkPublicationClaims {
         } catch (SQLException failure) { throw new IllegalStateException("Cannot reconcile publication expiry", failure); }
     }
 
-    /** LeftPermits.forget clears the publisher ID on a ready row. The encrypted permit still fences renewals. */
     private record Locked(WorkRunStore.Held build, UUID publisherId) {}
 
     private boolean expire(Connection c, RunCommand.PublishWorkRun request, UUID previous, byte[] result) throws SQLException {
@@ -263,7 +260,7 @@ public class WorkPublicationClaims {
         }
     }
 
-    private static boolean isFor(WorkRunStore.Held held, WorkPublicationPermit permit) {
+    static boolean isFor(WorkRunStore.Held held, WorkPublicationPermit permit) {
         if (held.ready() == null || !held.execution().work().equals(permit.work())
                 || !held.ready().head().equals(permit.head())) return false;
         if ("ready".equals(held.state())) {
@@ -288,8 +285,11 @@ public class WorkPublicationClaims {
                 && java.util.Objects.equals(spent.mergedBaseTip(), permit.mergedBaseTip());
     }
 
-    /** Asked after the locks and before a check is named: a permit that is not good must end none. */
     boolean isAllowedNow(Connection c, RunCommand.PublishWorkRun request) throws SQLException {
+        return eligible(c, request);
+    }
+
+    static boolean eligible(Connection c, RunCommand.PublishWorkRun request) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT 1 WHERE " + ALLOWED_NOW)) {
             bindAllowedNow(ps, 1, request);
             try (ResultSet row = ps.executeQuery()) {

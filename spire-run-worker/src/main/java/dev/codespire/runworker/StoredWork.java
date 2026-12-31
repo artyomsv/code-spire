@@ -3,6 +3,8 @@ package dev.codespire.runworker;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.store.HeldIn;
+import dev.codespire.runtime.HeldPublish;
+import dev.codespire.runtime.PublisherImages;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
@@ -20,6 +22,9 @@ final class StoredWork {
     private static final Logger LOG = Logger.getLogger(WorkRunWorker.class);
 
     private final WorkRunWorker worker;
+    private WorkRunStore.Held candidate;
+    private StoreAnswer answer = StoreAnswer.ON_DISK;
+    private boolean failedPull;
 
     StoredWork(WorkRunWorker worker) {
         this.worker = worker;
@@ -38,23 +43,67 @@ final class StoredWork {
         return ready.withHeldIn(place.at(worker.host.placeOf(place.kind() == HeldIn.Kind.STORE)));
     }
 
-    /**
-     * Whether this permit is not taken, because the store that has the build gives no answer. Then nothing is claimed and
-     * nothing is cancelled: the orchestrator is told, and sends a new permit later. An object that is gone is no such case:
-     * the publisher reports it. While an arm keeps every disk, this never holds up a delivery.
-     */
+    /** Remember the store answer for just this try. Never issue a link or choose a publication place here. */
     boolean isUnanswered(RunCommand.PublishWorkRun request) {
+        answer = StoreAnswer.ON_DISK;
+        failedPull = false;
         if (worker.declined.isDeclined(request)) {
-            return true; // Its report is sent, or is still owed. The store may answer now, and this permit is taken back.
+            return true;
         }
-        Optional<WorkRunStore.Held> held = worker.store.find(request.runId());
-        // A repeated permit of a build that is being published, or was, is the claim's to refuse.
-        if (held.isEmpty() || !"ready".equals(held.orElseThrow().state()) || !needsTheStore(request.runId())
-                || worker.stored.ask(request.runId()) != StoreAnswer.NO_ANSWER || !worker.declined.decline(request)) {
+        candidate = worker.store.find(request.runId()).filter(row -> "ready".equals(row.state())).orElse(null);
+        if (candidate == null || !needsTheStore(request.runId())) {
+            return false;
+        }
+        answer = worker.stored.ask(request.runId());
+        if (answer != StoreAnswer.NO_ANSWER || !worker.declined.decline(request)) {
             return false;
         }
         LOG.warnf("run %s: the build store that has it gives no answer; its publication waits", request.runId());
         return true;
+    }
+
+    HeldPublish.StoredImage imagePolicy() {
+        return answer == StoreAnswer.MISSING ? HeldPublish.StoredImage.ALLOW_PULL : HeldPublish.StoredImage.LOCAL_ONLY;
+    }
+
+    /** Only after clearing returned publishers. A lost decline race also ends this copy of the command. */
+    boolean mayClaim(RunCommand.PublishWorkRun request, RunHandle handle) {
+        if (answer != StoreAnswer.THERE || request.permit().reviewFix()
+                || !(worker.runtime instanceof PublisherImages images)) {
+            return true;
+        }
+        if (!WorkPublicationClaims.isFor(candidate, request.permit()) || !worker.publicationAllowed(candidate.execution())
+                || !request.permit().validAt(java.time.Instant.now())) {
+            return false;
+        }
+        PublicationRuntime arm = (PublicationRuntime) worker.runtime;
+        if (!arm.publisherGone(handle, request.permit().deliveryAttemptId())) {
+            return true; // An existing container must be observed, even without its image tag.
+        }
+        String image = candidate.unit().publisher().image();
+        return switch (worker.pulls.inspect(images, request, image)) {
+            case PRESENT -> true;
+            case INSPECTION_FAILED -> throw new RuntimeCallFailedException("Cannot inspect the publisher image");
+            case FAILED -> {
+                failedPull = true;
+                yield true;
+            }
+            case DECLINE -> {
+                if (!worker.registry.isStopping()) {
+                    worker.pulls.decline(images, request, image);
+                }
+                yield false;
+            }
+        };
+    }
+
+    boolean matches(RunCommand.PublishWorkRun request, WorkRunStore.Held held) {
+        return !failedPull || "publishing".equals(held.state()) && request.withStore(null).equals(held.permit())
+                && worker.host.id().equals(held.publishedOn());
+    }
+
+    boolean endsBeforeStart(WorkRunStore.Held held, RunHandle handle) {
+        return failedPull && new FailedPublisherPull(worker).settle(held, handle);
     }
 
     /**
