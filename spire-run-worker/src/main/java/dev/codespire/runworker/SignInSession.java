@@ -46,7 +46,7 @@ final class SignInSession {
     static final long NANO_CPUS = 1_000_000_000L;
 
     /** Keys a sign-in's entry in LiveSecrets apart from any run id. */
-    private static final String SIGN_IN_SECRETS = "sign-in:";
+    static final String SIGN_IN_SECRETS = "sign-in:";
 
     private final SignInParts parts;
 

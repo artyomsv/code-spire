@@ -995,7 +995,7 @@ milestones, decided in `WorkReviewFixLifecycle` and appended under `WorkItemTran
 | Milestone | Item after it | When |
 |---|---|---|
 | `REVIEW_FIX_REQUESTED` | `build / awaiting_input / review_fix_requested`; `progress.attemptId` is the batch id | a blocking review or a checks-failed skip of the delivered head, Review `auto`, no batch that uses up this head (below), and no item limit reached; or an automatic try (below). The execution and its pull request are kept; a land fix in progress ends |
-| `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_already_made`, `review_fix_checks_insufficient` (a failed check could not be read), `review_fix_checks_unlocated` (every failed check was read and none names a place), `review_fix_checks_rerun_refused` (as these two, and the forge refused to run the checks again), `review_fix_checks_not_restarted` (the checks pass now, and no review started), `review_fix_checks_left`, `review_fix_checks_unreported` (a check repair ended without its step summary, or its deviations were not read whole), `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations for a blocking target; nothing is verified or pushed. A left target that does not block is only recorded, and the build goes on), `review_fix_run_failed`, `review_fix_forge_refused`, `review_fix_publication_failed`, `review_fix_stopped`, `review_fix_item_limit_reached`, `review_fix_manual_fix_pushed` (a person's `/fix` pushed while the batch waited for it), `review_fix_head_moved` (a live check after an external bot push confirmed a different pull request head during review) |
+| `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_already_made`, `review_fix_checks_insufficient` (a failed check could not be read), `review_fix_checks_external` (only confirmed infrastructure failures remain), `review_fix_checks_unlocated` (no place to repair and at least one unknown cause), `review_fix_checks_rerun_refused` (the forge refused at least one rerun), `review_fix_checks_not_restarted` (the checks pass now, and no review started), `review_fix_checks_left`, `review_fix_checks_unreported` (a check repair ended without its step summary, or its deviations were incomplete or ambiguous), `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations for a blocking target; nothing is verified or pushed. A left target that does not block is only recorded, and the build goes on), `review_fix_run_failed`, `review_fix_forge_refused`, `review_fix_publication_failed`, `review_fix_stopped`, `review_fix_item_limit_reached`, `review_fix_manual_fix_pushed` (a person's `/fix` pushed while the batch waited for it), `review_fix_head_moved` (a live check after an external bot push confirmed a different pull request head during review) |
 | `REVIEW_FIX_STOPPED` | `stopped / review_fix_stopped_by_operator` | an operator's Stop (`POST …/stop-land`) on an item a batch handed over, or one a person took over while a batch ran. The pull request stays open |
 
 A batch is in progress from its request until the review phase completes, a land gate opens, or one of
@@ -1139,7 +1139,7 @@ one skip at most once a minute, so a slow check read never delays another item's
 (`WorkReviewCheckRepairs`) first reads the item's policy, authority and tracker state again; a policy that moved on
 starts nothing, as in the dispatcher. It then asks the review gate (`ChecksReader`) for the live pull request and the
 checks of the repository's "Wait for" setting (V151), and goes on only when that pull request is open at this head and
-those checks are red. An optional check that failed beside green required ones is not repaired. While any check in that
+those checks are red. The factory offers eligible failures a rerun before collecting repair evidence (see "Checks run again first"). An optional check that failed beside green required ones is not repaired. While any check in that
 set still runs, the verdict is pending and the whole batch waits. A gate read the forge refuses for good
 (`ScmApiException.isLastingRefusal`: 401, 403 that is no rate limit, 404), a check list longer than one read returns
 (`history_incomplete`, which the review wait counts as pending) or a missing reviewer account hands the item over with `review_fix_checks_insufficient`, after the same checks under the locks; any other failed read is tried again.
@@ -1152,7 +1152,7 @@ still be skipped. The repository must still have the "Wait for" setting the chec
 statement as the wait row. A claimed revival takes precedence. Pending or green checks leave the next
 review to the check resolver.
 
-The same transaction records `ci_failed` on the matching delivered batch and requests the
+Once the rerun decision allows repair or hand-off, that transaction records `ci_failed` on the matching delivered batch and requests the
 next batch or hands over. Findings and checks share one attempt per generation and head; a conflict is counted per base commit (above).
 A skip on a head already attempted hands over with `review_fix_already_made`. A check repair
 uses the bound build settings and verify policy, pushes to the original branch with the
@@ -1254,12 +1254,26 @@ An unavailable or truncated tree leaves verification incomplete. Safe facts stay
 the counted check's fence, even if its name is withheld. Discovery stops after one level. The all-checks
 scope, including fallback when the branch has no requirements, uses only the counted jobs' direct evidence.
 A complete, untruncated read with no fact can prompt a metadata lookup. The repair omits a proven summary
-only when every failed dependency matches a counted failure by both handles and has a concrete fact.
+only when every failed dependency matches a counted failure by both handles and has direct code evidence or a confirmed external cause.
 The gate still counts the summary. The remaining repair targets get contiguous numbers before storage and
 rendering. Leaving any of them blocks publication, as does an out-of-range report.
 
-One concrete fact can start a mixed batch. Independent failures remain blocking even without diagnostics.
-With no facts, complete diagnostic reads yield `UNLOCATED` and incomplete reads or
+**Check causes.** Each numbered check keeps a server-derived cause in the encrypted target alongside its
+verified job name. A withheld name has the fallback `Check <number>`. A direct source position or failing
+test gives `CODE` and overrides external evidence. A verified related code clue can still locate work for
+a required check, but never supplies that check's own cause. A missing cause in an older batch reads as
+`UNKNOWN`. Neither the job name nor the fixer's explanation establishes a cause.
+
+A readable, untruncated job log with unambiguous handles and successful reads of any available annotations
+can establish `DEPENDENCY_TRANSFER` (an explicit dependency fetch with a network error on the same or next
+line and no later task failure), `RUNNER_LOST` (a runner disconnect) or `TIME_LIMIT` (a job execution limit, including the gate's
+`timed_out` conclusion). The bounded scan uses the same failed steps as code diagnostics. Only fixed
+explanations survive. Missing plugin versions, generic exits, ambiguous signals and unreadable diagnostics
+without a code location stay `UNKNOWN`.
+
+One located code or test failure can start a mixed batch. Independent failures remain blocking even without diagnostics.
+The prompt asks for code corrections and a separate `LEFT T<n>:` entry for each outstanding external check.
+An external explanation alone cannot start a repair. With no code location, complete diagnostic reads yield `UNLOCATED` and incomplete reads or
 discovery yield `INSUFFICIENT`. A generic exit code alone cannot start a repair.
 
 Definitions, tree verification, discovery, logs and failure annotations share 20 seconds. Direct jobs have first claim on the
@@ -1267,6 +1281,24 @@ Definitions, tree verification, discovery, logs and failure annotations share 20
 The size notice counts unique fetched logs across direct and related jobs. Once all applicable logs
 are measured, an annotation failure does not prevent clearing an earlier size warning. The reader rejects an oversized
 set as a whole. Failure annotations come from the first 100 annotations on each check run.
+
+For a GitHub job log, each wait for headers is capped at the lesser of the request limit (normally
+10 seconds) and the time left for the download, including redirects. The same download deadline bounds
+the wait for redirect DNS validation. The configured host is trusted. For other hosts the guard
+refuses unspecified, loopback, link-local, IPv4 private, IPv6 site-local and IPv6 unique-local
+addresses. Other special-use ranges may still be reachable. Successful headers start a fixed
+five-second body limit. More bytes do not extend it. An earlier download deadline or cancellation by
+the shared check read takes precedence. On body expiry the adapter discards the partial log.
+If time remains and the caller has not cancelled, it retries the original authenticated GET once
+within the same logical read and deadline. It validates redirects afresh and sends credentials only
+to the API origin. Only the successful response determines the tail and size. A second expiry or
+exhausted deadline returns 408. Header failures, HTTP refusals (including 408), other I/O failures
+and ordinary truncation never trigger this retry.
+
+Each body expiry warns, even if the retry succeeds, with the numeric job ID, negotiated HTTP version,
+response status, bytes consumed (including bytes outside the retained tail) and numeric `Content-Length` or `unknown`.
+The warning omits log text, credentials, URLs and exception details. Caller interruption alone produces
+no body warning. The orchestrator still reports an unanswered logical read separately.
 
 **CI log limit** (Settings → General, admin only). Each repair reads `factory.check-log-limit-kib` afresh.
 `PUT /api/settings/check-log-limit` accepts a whole `limitKib` from 16 through 4096 or `null` to clear it.
@@ -1281,7 +1313,7 @@ with the tool's error code or a known phrase (`src/Main.ts:7 error TS2322`,
 `./main.go:10:2 error: undefined`), or the failing test (`PriceTest FAILED`, `PriceTest.roundsUp:12 FAILED`, `tests/test_a.py::test_b FAILED`). What
 Gradle prints after `PriceTest > ` is a display name and is dropped, even when it is one word.
 The rest of the line, an assertion's values among it, is dropped, since it can hold a credential no
-filter knows. A line without a position or a test, such as "Error: step failed", is not evidence.
+filter knows. A line without a position or a test, such as "Error: step failed", cannot locate a repair.
 An annotation adds only `file:line error`, never its message, and only when its path has the shape of a source file. Log
 facts come first, a place both name is told once, and `file FAILED` gives way to the lines annotated in that file.
 A job is named in the prompt only by the parts of its name that stand word for word in the repository's CI files at that
@@ -1301,35 +1333,90 @@ build command. The instructions and `LEFT T<n>:` reporting format are outside. R
 provider exceptions stay out of events, notes, logs and hand-off reasons.
 
 **Blocked check repairs.** After validating a checks-failed skip, the locked decision closes
-the matching failed push before handing over or starting a new batch. Insufficient evidence
-produces `REVIEW_FIX_HANDED` with `review_fix_checks_insufficient`, or `review_fix_checks_unlocated` for `UNLOCATED`, and no batch. Recheck can
-read fresh evidence. With targets, the same cumulative limits apply as for findings. The
+the matching failed push before handing over or starting a new batch. On a non-conflicting head,
+a complete, settled read with no located work and a nonempty set of exclusively external targets
+hands the item to a person at `review / awaiting_input` with `review_fix_checks_external`. This includes
+a recovered test beside a continuing download failure. The reason describes the current evidence.
+The factory does not infer the earlier cause from a rerun request. Unknown causes without a location
+keep `review_fix_checks_unlocated`. Incomplete evidence keeps `review_fix_checks_insufficient`.
+
+The hand-off records available check numbers, safe names and causes encrypted with the review attempt.
+It creates no batch, incurs no repair charge and leaves any unpublished build held. Recheck reads fresh
+evidence under the same per-head rerun limit. Only a new head gets another allowance on this pull request.
+For a repair with located work, the same cumulative limits apply as for findings. The
 handed round names the exhausted policy limit in `note`. Recheck preserves the limit
 hand-off in history. Neither outcome dispatches a run or charges the skipped review.
 
-**Checks run again first** (artyomsv/code-spire#788). When a skipped review has no usable repair evidence and
-nothing conflicts, the factory tries to run failed jobs again before it hands the item over (`WorkCheckReruns`). `CheckReruns.possible` says
+**Checks run again first** (artyomsv/code-spire#788). For an automatic skip on an open, current head without a conflict,
+the factory offers the settled red gate one rerun before reading repair logs, even for a located test or source failure.
+It uses every failed job the gate counted, including summaries. The saved setting can ask for required checks while the gate counts
+all checks when the branch requires none. Dispatch rechecks both scopes. The factory requests failed jobs once per distinct
+workflow run. If reruns are disabled, unsupported or impossible, diagnostics decide between repair and hand-off as before.
+`CheckReruns.possible` says
 whether it can: every submitted job is known, each is a job of the forge's own CI that failed or ran out of time, and its run ended the
 same way (never cancelled) with that job in its newest attempt. No job of the run may be cancelled, also one that the review does not
 wait for, because the forge starts what depends on a failed job too. A run with jobs at work is waited for. Each try is a row of
 `work_check_rerun`, written under the item lock; the item then waits at `review_checks_run_again` (one `REVIEW_WAITING` event, and no
-second one while the reason stays the same). The request goes out after the commit, with the FACTORY account. At most 2 tries for each
-review attempt, and a lost answer counts. After a try that started or got no answer the checks are not looked at for 2 minutes, because
-the forge can still show the old result; a full refusal is handled at the next look. Two workers that read the same tries make one: the
-other one decides nothing. A run is read once more just before its request; one with a newer attempt or another end is left alone.
+second one while the reason stays the same). Each item gets at most one round per repository, pull request number and head SHA, across
+review attempts and restarts. Earlier tries count on upgrade. The claim and wait commit together. Only the winner may send
+with the FACTORY account. It reads the live gate again and checks the waiting item, review, claim, policy, settings and manual
+fix under the locks before sending. A changed head or attempt stops dispatch. A committed claim stays spent even if interrupted
+or unanswered. A late answer updates only its own unanswered claim.
+
+After a start, partial refusal or missing answer, the factory waits two minutes before acting on checks because the forge may
+still show the old result. A full refusal is handled at the next look. A run is read once more just before its request.
+One with a newer attempt or another end is left alone.
+
+After the pause the factory reads the live review gate. V216 records the workflow run IDs with the claim so even a
+green gate waits for those runs to finish. For older claims the factory can check only the gate and the workflows
+identified by its current failures. A failed job from an older workflow attempt, a pending gate or a transient
+gate read failure defers the decision. A workflow waiting for approval does not defer it.
+Transient diagnostic errors defer the decision only during the first five minutes after the claim.
+After that, the available evidence determines whether a repair can start. A red gate supplies fresh job handles and the effective scope for diagnostics.
+Before acting, the factory compares the gate and workflow status again, then checks the item, claim and skipped
+round under the locks. Only failures still in scope enter the existing repair decision.
 
 Green checks start the skipped review as they always do. For a work item the factory starts it too, also after the window of
 "Automatic restart": it claims the skip under the locks and starts the review after the commit. When no review starts (that setting is
 off for skipped reviews, Observe mode, no reviewer account), green checks hand the item over with `review_fix_checks_not_restarted`,
 on a head that conflicts too. With the setting off nothing runs again. The setting is read again under the locks, and a change of it
-decides nothing. A refusal, of one run too, hands over with `review_fix_checks_rerun_refused`: on GitHub the token needs **Actions: Read and write**. A Recheck starts a new review attempt and so
-new tries.
+decides nothing. A refused rerun still permits a repair when diagnostics locate a code failure.
+Otherwise the current attempt reports `review_fix_checks_rerun_refused`. On GitHub the token needs **Actions: Read and write**.
+Recheck keeps the same rerun limit for that head and evaluates diagnostics afresh. A refused workflow read by the
+factory does not override a green review gate.
 
-Every check blocks publication. A check repair that ends without a step summary, or with
-`deviationsIncomplete` or an unclear `LEFT` (one that names no check of the batch) and no `LEFT` that could be read, did not say what it repaired, so it is handed over with
-`review_fix_checks_unreported`. A deviation beginning with a valid `LEFT T<n>` counts even
-without a reason or a commit. The round records `review_fix_checks_left` and keeps the
-explanation encrypted. The dashboard shows only the unresolved numbers.
+A checks repair must report all outstanding checks in the step summary's deviations. Each entry names
+one target once, in the form `LEFT T<n>: reason`. A bare `LEFT T<n>` also counts. A missing summary,
+incomplete deviations, an ambiguous or malformed entry, a duplicate or an invalid number results in
+`review_fix_checks_unreported` even alongside readable entries. The round keeps readable entries encrypted.
+A numbered LEFT reference anywhere requires a valid entry. Ordinary prose such as “used a LEFT JOIN”
+and reasons such as “no retries left” do not add targets.
+
+A complete report with no outstanding checks follows ordinary verification. With outstanding checks,
+only a successful checks-only checkpoint with changed files and a different commit can proceed. The
+lease must still match the diagnosed head. The report must leave no stored `CODE` target unresolved
+and the batch must contain at least one such target. Every outstanding number must identify a check
+with a confirmed external cause in the encrypted batch. Fixer text cannot establish a cause. A conflict
+batch never qualifies. Other unresolved checks, including those with missing or unknown causes, hold
+the build with `review_fix_checks_left`. Existing held builds stay held.
+
+A qualifying correction goes through ordinary verification, publication authorization and the push lease.
+Its outstanding checks stay with the original round. The new head must satisfy its own CI gate before
+review and landing.
+
+**Outstanding checks on the item page.** `GET /api/work-items/{id}/review-fixes` returns the last item
+event's `sequence`. A current hand-off without a repair can include `handoff.head` and `handoff.checks`
+even when `rounds` is empty. The encrypted record must match the item, generation, attempt, repository,
+pull request and head. Each repair's `outstanding` list matches its own unresolved numbers to targets
+on `reviewedHead`. Those explanations stay in history after the repair pushes or ends.
+
+Each entry gives a number, a scrubbed CI-definition name of at most 160 characters or `Check N`,
+a cause code and a fixed explanation. Older rounds without causes use the number and an unknown cause.
+The response omits check diagnostics, job handles and free-form check reports.
+Only a completed delivery followed by an active wait for that repair's checks and review sets
+`waitingHead` to the pushed commit. The page distinguishes this wait from a request for human input.
+It shows current waits only when generation and event sequence match the item. Item change notices
+and socket reconnects refresh the reads without polling.
 A failed run uses `review_fix_run_failed` and a cancelled check repair uses `review_fix_stopped`.
 These outcomes hold the unpublished build, account for its usage once (including unknown cost)
 and return to `review / awaiting_input` on the delivered execution. Stop ends the item and leaves the pull request open.
@@ -1351,7 +1438,7 @@ actionable checks can start a replacement. The facts may be unchanged. Under loc
 the attempt, skipped round, head, scope, policy and publication evidence again. It supersedes the old
 round in the transaction that starts the new one. The item keeps both rounds, the original reason
 and LEFT numbers, and the cumulative usage. Duplicate commands and sweeps cannot buy another run.
-If diagnostics are insufficient or unlocated and no batch starts, a fresh explicit Recheck can
+If diagnostics are insufficient, unlocated or exclusively external and no batch starts, a fresh explicit Recheck can
 try again subject to the same proof and limits. Other check repair hand-offs with a batch remain ineligible for this retry.
 This proof guards a second build for the same checks. When the pull request conflicts with a base commit that no round merged into
 this head, the rule per base commit (above) decides instead, and the Recheck repairs the conflict together with the failed checks that are located. A
@@ -1378,7 +1465,7 @@ After a hand-off the watch considers a new conflict first. The hand-off determin
 
 | Hand-off | Goes on by itself for |
 |---|---|
-| `review_fix_checks_left`, `_checks_unreported`, `_checks_insufficient`, `_checks_unlocated`, `_checks_rerun_refused`, `_checks_not_restarted`, `_conflict_left`, `_merge_missing`, `_already_made`, `_conflict_already_tried` | a new conflict; a passed review |
+| `review_fix_checks_left`, `_checks_unreported`, `_checks_insufficient`, `_checks_unlocated`, `_checks_external`, `_checks_rerun_refused`, `_checks_not_restarted`, `_conflict_left`, `_merge_missing`, `_already_made`, `_conflict_already_tried` | a new conflict; a passed review |
 | `review_fix_run_failed`, `review_fix_conflict_run_failed`; `review_fix_stopped` with the note `publication_failed` | the same, unless a person cancelled the run |
 | `review_fix_findings_left` | a passed review only: a merge does not answer the finding |
 | `review / active / review_blockers_open` with Review `auto` (not a hand-off) | a new conflict |

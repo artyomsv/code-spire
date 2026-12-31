@@ -13,7 +13,31 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @QuarkusTest
 @TestSecurity(user = "TEST-review-fix-admin", roles = "spire-admin")
-class WorkReviewChecksIT extends WorkReviewChecksFixture {
+class WorkReviewChecksIT extends WorkCheckRerunFixture {
+    @Test void onlyTheRemainingJobOfTheNewAttemptReachesTheBatch() throws Exception {
+        String id = rerunningPair();
+        String actions = "/repos/" + scope + "/actions/";
+        freshObserver().advance(id);
+        runsAgain(id);
+        forge.stubFor(get(urlEqualTo(actions + "runs/1")).willReturn(okJson("""
+                {"id":1,"run_attempt":2,"status":"completed","conclusion":"failure"}""")));
+        freshObserver().advance(id);
+        runsAgain(id);
+        forge.verify(0, getRequestedFor(urlPathMatching(actions + "jobs/.*/logs")));
+
+        onlyUnitStillFails();
+        freshObserver().advance(id);
+        assertEquals("1", batchColumn(id, 1, "target_count"));
+        String prompt = dispatchedFix().execution().prompt();
+        assertTrue(prompt.contains("TEST-unit\nPriceTest FAILED"));
+        assertFalse(prompt.contains("TEST-types"));
+        assertFalse(prompt.contains("OldTest"));
+        assertFalse(prompt.contains("TS9999"));
+        assertFalse(prompt.contains("TEST-optional"));
+        assertEquals(1, store.load(id).progress().repairs());
+        sent(1);
+    }
+
     @Test void encryptedCheckBatchReachesTheActualBuildCommand() throws Exception {
         String id = delivered(61);
         skipped(id, ChecksWaitStatus.CHECKS_FAILED);

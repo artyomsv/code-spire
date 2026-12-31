@@ -4,6 +4,7 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.WorkPublicationPermit;
 import dev.codespire.runtime.*;
+import dev.codespire.secrets.SecretScrub;
 import org.eclipse.microprofile.reactive.messaging.Message;
 import org.junit.jupiter.api.*;
 import java.time.*;
@@ -109,10 +110,19 @@ class WorkRunWorkerTest {
     }
     /** Review of PR #184 (M-3): a superseded workspace whose removal failed is removed by a later recovery. */
     @Test void recoveryRemovesARetiredWorkspaceThatWasNotRemoved(){
+        String id = command.runId();
+        var secrets = Map.of(id, "TEST-retired-build-token",
+                id + LiveSecrets.STORE, "TEST-retired-store-key",
+                id + WorkRunWorker.PUBLICATION_SECRETS, "TEST-retired-publication-token");
+        secrets.forEach((key, token) -> {
+            LiveSecrets.register(key, () -> SecretScrub.of(List.of(new SecretScrub.Credential(null, token))));
+            assertEquals(SecretScrub.REDACTED, LiveSecrets.clean(token));
+        });
         terminal=new RunResult.RunFailed(command.runId(),"CANCELLED","TEST superseded",false,null, List.of());state="finished";
         awaiting=List.of(new WorkRunStore.Held(command,null,"TEST-unit","finished",ready,terminal,null,Instant.now()));
         worker.recover();
         assertEquals(1,deletions,"the retired workspace is removed");assertTrue(events.contains("released"));
+        secrets.values().forEach(token -> assertEquals(token, LiveSecrets.clean(token)));
     }
     /** Review of PR #184 (M-3, round 2): volumes that outlived their containers are still removed, and only then is the removal recorded. */
     @Test void recoveryRemovesARetiredWorkspacesSurvivingVolumes(){

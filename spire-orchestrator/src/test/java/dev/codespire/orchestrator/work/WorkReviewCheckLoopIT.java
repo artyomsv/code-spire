@@ -238,7 +238,7 @@ class WorkReviewCheckLoopIT extends WorkReviewChecksFixture {
 
     @Test void bothShardsRepairedCanPublishWithoutASeparateSummaryTarget() throws Exception {
         String id = delivered(61);
-        failedShards(id);
+        failedShardsWithUnreadableJobs(id);
         observer.advance(id);
         RunCommand.ExecuteWorkRun fix = dispatchedFix();
         assertEquals("2", batchColumn(id, 1, "target_count"));
@@ -258,7 +258,7 @@ class WorkReviewCheckLoopIT extends WorkReviewChecksFixture {
 
     @Test void aLeftShardStillHoldsTheRenumberedBatch() throws Exception {
         String id = delivered(61);
-        failedShards(id);
+        failedShardsWithUnreadableJobs(id);
         observer.advance(id);
         RunCommand.ExecuteWorkRun fix = dispatchedFix();
         assertEquals("2", batchColumn(id, 1, "target_count"));

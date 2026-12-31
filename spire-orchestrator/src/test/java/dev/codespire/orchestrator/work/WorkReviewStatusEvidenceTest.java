@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.scm.CheckAnnotation;
+import dev.codespire.contract.scm.LogTail;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.work.WorkReviewChecks.Evidence;
 import dev.codespire.orchestrator.work.WorkReviewChecksTest.Fake;
@@ -54,6 +55,19 @@ class WorkReviewStatusEvidenceTest {
         assertEquals(Set.of("1"), source.reads);
         assertEquals(0, source.annotationsRead.get());
         assertTrue(source.discoveries.isEmpty());
+    }
+
+    @Test void onlyADescribedStatusStartsARepairBesideAnExternalJobFailure() {
+        Fake source = new Fake();
+        source.tail = new LogTail("Connection timeout fetching a plugin", true);
+        source.held = List.of(status(null), WorkReviewChecksTest.FAIL);
+        assertEquals(UNLOCATED, source.read().outcome());
+
+        source.held = List.of(status("TEST-migration collision"), WorkReviewChecksTest.FAIL);
+        Evidence evidence = source.read();
+        assertEquals(READY, evidence.outcome());
+        assertEquals(WorkReviewFixPrompt.status(1, "TEST-migration collision"), evidence.targets().getFirst());
+        assertEquals(CheckCause.DEPENDENCY_TRANSFER, evidence.targets().getLast().cause());
     }
 
     @ParameterizedTest
