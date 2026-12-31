@@ -118,6 +118,9 @@ it('keeps earlier external merges distinct from the newest closed delivery after
   const earlier = { number: 901, url: 'https://TEST.example/pull/901', merged: true };
   const latest = { number: 902, url: 'https://TEST.example/pull/902', merged: false };
   const prior: api.WorkItemDetail = { ...item, phase: 'plan', gate: null, workflowStatus: 'suspended',
+    land: { state: 'handed', reason: 'land_blocked', message: null, checks: null, method: 'squash', ticketRule: 'comment',
+      branchDeleted: null, note: 'land_checks_failed', threadsResolved: 2, attempt: 1, attemptsAllowed: 3,
+      fixInProgress: false, handedOver: true, stoppable: false },
     reason: 'human_takeover', pullRequest: { number: latest.number, url: latest.url, draft: false },
     pullRequestState: { number: latest.number, state: 'open', merged: false, draft: false, readAt: item.updatedAt,
       headSha: 'TEST-head', headBranch: 'TEST-branch', baseBranch: 'main', conflict: null, checks: null, size: null } };
@@ -149,6 +152,8 @@ it('keeps earlier external merges distinct from the newest closed delivery after
   fireEvent.click(button(/^Step 8: Land/));
   const land = screen.getByRole('region', { name: 'Step 8: Land' });
   expect(land).toHaveTextContent(merged);
+  expect(land).toHaveTextContent('2 review threads resolved with this approval');
+  expect(land).toHaveTextContent('It was fixing a failed check.');
   expect(land).not.toHaveTextContent('#902');
   expect(land).not.toHaveTextContent(/merged .* by|branch deleted|needs you/i);
 });

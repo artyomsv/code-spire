@@ -134,15 +134,13 @@ function AcceptedUnverified({ item }: { item: StepItem }) {
 /** Where the merge stands (spec §7.10), and the land row's note, which may ask the operator to act after completion. */
 function Land({ item }: { item: StepItem }) {
   const outcomes = closureDeliveries(item);
-  if (outcomes.length) {
-    const merges = outcomes.filter(d => d.merged);
-    return <p className="factory-note">{merges.length
-      ? merges.map(deliveryOutcome).join(' ') : 'All pull requests closed without merging.'}</p>;
-  }
-  const text = landProgress(item);
+  const merges = outcomes.filter(d => d.merged);
+  const text = outcomes.length
+    ? merges.map(deliveryOutcome).join(' ') || 'All pull requests closed without merging.'
+    : landProgress(item);
   const note = landNote(item.land?.note);
   const resolved = item.land?.threadsResolved ?? 0;
-  const blocks = item.phase === 'land' && item.land?.handedOver ? item.land.blocks : null;
+  const blocks = !outcomes.length && item.phase === 'land' && item.land?.handedOver ? item.land.blocks : null;
   return <>
     {text && <p className="factory-note">{text}</p>}
     {blocks && <LandBlocks blocks={blocks} />}
