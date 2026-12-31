@@ -6342,3 +6342,8 @@ Only the current round's restart record can announce a pending restart.
 V215 records one automatic restart per review and commit for a safety refusal. Review and
 reconciliation share the allowance. The usual restart settings apply and manual attempts
 remain available after the allowance is spent. Historical failures stay unchanged.
+
+The existing sweep starts the new round at the first eligible pass after the interval.
+It checks the stored lease under the round lock so a delayed claimant cannot resend a
+start another sweep recovered. The new round has its own charge identity. A replay of
+the failed call keeps its original identity.

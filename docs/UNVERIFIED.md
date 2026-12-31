@@ -35,15 +35,23 @@ evidence would settle it**.
 
 ## Review prompt safety refusals (2026-12-30)
 
-The worker tests replay a recorded refusal message through the Codex adapter on a fake runtime.
-Live verification still needs a vendor refusal during review and reconciliation. Check that the
+**Automated coverage.** Worker tests replay the refusal message through the Codex adapter on a fake runtime.
+`SafetyRestartSweepTest` drives the result consumers and sweep against PostgreSQL, moving persisted
+deadlines and supplying worker replies. It covers both kinds, manual recovery, cancellation, changed
+settings and admission gates, newer rounds, expired claims before and after admission, and the charge
+rows for replayed and distinct calls. It captures outgoing commands in process.
+
+**Pending live checks.** Observe a vendor refusal during review and reconciliation. Check that the
 upgraded worker sends `PROMPT_SAFETY_REFUSED`, that the orchestrator stores it and that run
 details explain the safety filter rejection without exposing credentials. On each review page, check
 that the error still explains both `/review` and **Re-run** when run details are unavailable.
 With no restart scheduled, verify that no restart time appears and an administrator can
 confirm **Re-run** on the open pull request. Live automatic recovery remains unverified.
 With failed-review restarts enabled and a maximum above one, check that the first refusal schedules
-one restart at the configured interval. Verify that a second refusal on the same commit leaves the
+one restart at the configured interval. Check that the first eligible sweep starts one round on the
+same commit and that a successful answer posts normally. Check broker redelivery and process loss
+around dispatch, including loss after a broker acknowledgement but before the restart row is marked
+started. Compare worker starts and ledger entries for each paid call. Verify that a second refusal on the same commit leaves the
 review failed without a pending time, including after **Re-run**, an orchestrator restart or a switch
 between review and reconciliation. Check that a new commit has its own allowance.
 

@@ -388,6 +388,15 @@ even if it cannot load the linked run. To try again, comment `/review` on the pu
 or select **Re-run** on the review page as an administrator. The page shows a restart time
 only when the current review's `restart.state` is `scheduled`.
 
+The saga uses the cause alone to offer a restart before recording terminal failure at
+`harness-review`. There is no quick retry. With failed-review restarts enabled and room in
+the configured maximum and time window, scheduling consumes one allowance shared by
+`REVIEW` and `RECONCILE` for that review ID and commit (V215). Cancellation and manual
+Re-run preserve that record. The first eligible sweep at or after the due time requests
+`RestartReview{commit,round}` for the failed round. Acceptance advances the round with
+trigger `auto-restart`. Each paid call uses its sending round's call slot. A redelivered
+failure keeps that slot and cannot fail the new round.
+
 The Codex adapter checks the last vendor error on a failed execution, including the message
 inside a vendor error envelope. It requires the specific usage policy refusal. Agent output
 quoting that message has no effect. The worker uses the review binding for both trusted and
