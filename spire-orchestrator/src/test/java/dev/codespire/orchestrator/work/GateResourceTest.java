@@ -41,10 +41,35 @@ class GateResourceTest extends WorkPolicyFixture {
         WorkGate gate=open();
         given().queryParam("history",false).queryParam("item",itemId).get("/api/approvals").then().statusCode(200)
                 .body("size()",is(1)).body("[0].gate.id",is(gate.id().toString()))
-                .body("[0].prReviewAvailable",is(false));
+                .body("[0].prReviewAvailable",is(false))
+                .body("[0].freshness.gateId", is(gate.id().toString()))
+                .body("[0].freshness.version", is((int) gate.version()))
+                .body("[0].freshness.changes.size()", is(0)).body("[0].freshness.incomplete", is(false));
         given().queryParam("history",false).queryParam("item","TEST-other-item").get("/api/approvals").then().statusCode(200)
                 .body("size()",is(0));
     }
+    @Test void missingTicketDoesNotHidePolicyChangeOrInventLabelDrift() throws Exception {
+        WorkGate gate = open();
+        addUnusedMapping();
+        forge.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(503)));
+        given().queryParam("item", itemId).get("/api/approvals").then().statusCode(200)
+                .body("[0].freshness.changes", is(List.of("policy_changed_requires_new_decision")))
+                .body("[0].freshness.incomplete", is(true));
+        assertEquals(gate, store.load(itemId).gate());
+    }
+
+    @Test void unscopedAndHistoricalReadsNeverAskTheTracker() throws Exception {
+        WorkGate gate = open();
+        forge.resetRequests();
+        given().get("/api/approvals").then().statusCode(200);
+        forge.verify(0, getRequestedFor(urlEqualTo(path)));
+        assertEquals(200, answer(gate, "TEST-reject", false));
+        forge.resetRequests();
+        given().queryParam("item", itemId).queryParam("history", true).get("/api/approvals").then()
+                .statusCode(200).body("[0].freshness", nullValue());
+        forge.verify(0, getRequestedFor(urlEqualTo(path)));
+    }
+
     @Test void rejectRequiresAnExplicitBooleanAndCurrentBindingAfterPolicySave() throws Exception {
         WorkGate gate = open();
         addUnusedMapping();

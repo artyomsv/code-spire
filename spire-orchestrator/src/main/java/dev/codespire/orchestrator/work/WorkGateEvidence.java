@@ -6,6 +6,7 @@ import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkPolicy;
 import dev.codespire.contract.work.WorkProgress;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -22,28 +23,35 @@ record WorkGateEvidence(List<EventEnvelope> history, WorkItemTransitions.Observa
     String conflict(Decision decision) {
         WorkItemEvent current = (WorkItemEvent) history.getLast().payload();
         WorkGate gate = current.gate();
-        WorkItemEvent opened = opening(gate);
+        WorkItemEvent opened = opening(history, gate);
         if (opened == null) return ITEM;
         if (gate.generation() != current.generation()) return "generation_changed_requires_new_decision";
         if (!gate.phase().equals(current.phase())) return "phase_changed_requires_new_decision";
         if (observed.artifacts().failure() != null || !Objects.equals(gate.artifact(), WorkGate.artifactOf(current))
                 || !Objects.equals(opened.preparation(), current.preparation())
                 || !Objects.equals(observed.preparation(), current.preparation())) return ARTIFACTS;
-        if (current.policy() == null || !sameDecision(opened, current)
+        if (current.policy() == null || current.authority() == null || !sameDecision(opened, current)
                 || !current.sourceId().equals(observed.source().id())
                 || !current.repositoryId().equals(observed.source().repositoryId())
                 || !current.issue().ref().equals(observed.evidence().issue().ref())) return ITEM;
-        return decision == Decision.CONTINUE ? freshnessConflict(opened, current, gate) : null;
+        if (decision == Decision.REJECT) return null;
+        return changes(opened, current, observed.policy(), observed.source(), live).stream().findFirst().orElse(null);
     }
 
-    private String freshnessConflict(WorkItemEvent opened, WorkItemEvent current, WorkGate gate) {
-        if (gate.policyRevision() != observed.policy().revision() || gate.policyRevision() != current.policyRevision())
-            return POLICY;
-        if (!gate.authority().sameDecisionAuthority(WorkItemTransitions.authority(observed.source()))
-                || !gate.authority().sameDecisionAuthority(current.authority())) return AUTHORITY;
-        if (!opened.policy().applied().equals(current.policy().applied()) || !opened.policy().applied().equals(live.applied()))
-            return LABELS;
-        return null;
+    /** Keep answer precedence while reporting every known difference, even during a partial outage. */
+    static List<String> changes(WorkItemEvent opened, WorkItemEvent current, WorkPolicyRegistry.Policy policy,
+                                WorkSourceRegistry.Source source, WorkPolicy.Selection live) {
+        WorkGate gate = opened.gate();
+        List<String> reasons = new ArrayList<>();
+        if (gate.policyRevision() != current.policyRevision()
+                || policy != null && gate.policyRevision() != policy.revision()) reasons.add(POLICY);
+        if (current.authority() != null && !gate.authority().sameDecisionAuthority(current.authority())
+                || source != null && !gate.authority().sameDecisionAuthority(WorkItemTransitions.authority(source)))
+            reasons.add(AUTHORITY);
+        var applied = opened.policy().applied();
+        if (current.policy() != null && !applied.equals(current.policy().applied())
+                || live != null && !applied.equals(live.applied())) reasons.add(LABELS);
+        return List.copyOf(reasons);
     }
 
     /** Only freshness conflicts can reach replacement, after every binding check passed. */
@@ -60,7 +68,7 @@ record WorkGateEvidence(List<EventEnvelope> history, WorkItemTransitions.Observa
     }
 
     /** Gate revisions count events, while envelope sequences start at zero. A clamp can precede the opening. */
-    private WorkItemEvent opening(WorkGate gate) {
+    static WorkItemEvent opening(List<EventEnvelope> history, WorkGate gate) {
         if (gate.itemRevision() < 1 || gate.itemRevision() > history.size()) return null;
         int index = (int) gate.itemRevision() - 1;
         EventEnvelope event = history.get(index);

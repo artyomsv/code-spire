@@ -80,6 +80,30 @@ class WorkLandGateReplacementIT extends WorkLandThreadsFixture {
         return fresh;
     }
 
+    @Test
+    void refreshCanReplaceButNeverApproveEvenWhenTheDecisionIsCurrent() throws Exception {
+        String id = atLandGate();
+        WorkItemEvent before = store.load(id);
+        openAt(HEAD, "clean", "success");
+        int revision = store.history(id).size();
+        refresh(before.gate(), "TEST-current", "land_refresh_unavailable");
+        assertEquals(revision, store.history(id).size());
+        assertEquals(before.gate(), store.load(id).gate());
+        addUnusedMapping();
+        refresh(before.gate(), "TEST-stale", POLICY);
+        WorkItemEvent fresh = replacement(before, POLICY);
+        refresh(before.gate(), "TEST-stale", "gate_changed");
+        refresh(fresh.gate(), "TEST-fresh", "land_refresh_unavailable");
+        assertEquals(fresh.gate(), store.load(id).gate());
+        assertEquals(0, count("SELECT count(*) FROM work_land_effect WHERE work_item_id=?", id));
+        assertEquals(0, merges());
+    }
+
+    private void refresh(WorkGate gate, String key, String reason) {
+        given().contentType("application/json").body(new WorkGateResource.Revision(gate.version(), key, null))
+                .post("/api/approvals/" + gate.id() + "/refresh-land").then().statusCode(409).body("reason", is(reason));
+    }
+
     enum Change { POLICY_EDIT, AUTHORITY, LABEL, ACTOR }
 
     @ParameterizedTest @EnumSource(Change.class)
@@ -114,6 +138,16 @@ class WorkLandGateReplacementIT extends WorkLandThreadsFixture {
         assertEquals(opening.gate(), scanned.gate());
         openAt(HEAD, "clean", "success");
         int size = store.history(id).size();
+        long effects = count("SELECT count(*) FROM work_land_effect WHERE work_item_id=?", id);
+        for (int read = 0; read < 2; read++) {
+            given().queryParam("item", id).get("/api/approvals").then().statusCode(200)
+                    .body("[0].freshness.gateId", is(opening.gate().id().toString()))
+                    .body("[0].freshness.changes", org.hamcrest.Matchers.hasItem(reason));
+            assertEquals(size, store.history(id).size());
+            assertEquals(opening.gate(), store.load(id).gate());
+            assertEquals(effects, count("SELECT count(*) FROM work_land_effect WHERE work_item_id=?", id));
+            assertEquals(0, merges());
+        }
         WorkItemTransitions.Outcome result = answer(opening.gate());
         assertEquals(409, result.status());
         assertEquals(reason, result.reason());

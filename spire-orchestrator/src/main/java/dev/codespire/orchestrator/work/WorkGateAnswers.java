@@ -52,6 +52,19 @@ public class WorkGateAnswers {
     }
 
     Outcome answer(ResolveGate command, Measured measured, WorkActivityPoller.Interval interval) {
+        return resolve(command, measured, interval, Intent.ANSWER);
+    }
+
+    private enum Intent { ANSWER, REFRESH_LAND }
+
+    Outcome refreshLand(UUID id, long version, String key, String note, String subject) {
+        WorkGate gate = transitions.gateFromHistory(transitions.gateItem(id), id);
+        ResolveGate command = new ResolveGate(id, version, key, true, note, subject, ResolveGate.Channel.DASHBOARD,
+                gate.generation(), gate.artifact());
+        return resolve(command, null, null, Intent.REFRESH_LAND);
+    }
+
+    private Outcome resolve(ResolveGate command, Measured measured, WorkActivityPoller.Interval interval, Intent intent) {
         String id = transitions.gateItem(command.gateId());
         // Here and not under the lock, because this can ask a build store over the network. The gate stays open.
         if (retryStores.refuses(id, command)) return new Outcome(503, WorkRetryStores.SILENT, transitions.require(id));
@@ -73,7 +86,7 @@ public class WorkGateAnswers {
                 if (evidence.restart() && (setupChanged || evidence.baseFailure() != null))
                     return new Outcome(409, setupChanged ? "build_defaults_changed" : evidence.baseFailure(), transitions.require(id));
                 if (interval != null && !interval.current(c, id)) return new Outcome(409, "activity_interval_ended", transitions.require(id));
-                return apply(c, new Locked(store.history(id), command, observed, evidence.land(), measured));
+                return apply(c, new Locked(store.history(id), command, observed, evidence.land(), measured), intent);
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
             catch (IOException failure) { throw new IllegalStateException("Cannot encode gate decision", failure); }
         });
@@ -114,8 +127,10 @@ public class WorkGateAnswers {
         }
     }
 
-    private Outcome apply(Connection c, Locked answer) throws SQLException, IOException {
+    private Outcome apply(Connection c, Locked answer, Intent intent) throws SQLException, IOException {
         WorkGate gate = WorkGateHistory.read(answer.history(), answer.command().gateId());
+        if (intent == Intent.REFRESH_LAND && (!"land".equals(gate.phase()) || !"OPEN".equals(gate.state())))
+            return new Outcome(409, "gate_changed", answer.current());
         Outcome refused = checkCommand(answer, gate);
         if (refused != null) return refused;
         WorkItemEvent current = answer.current();
@@ -130,6 +145,9 @@ public class WorkGateAnswers {
         WorkGateEvidence evidence = new WorkGateEvidence(answer.history(), observed, selection);
         boolean approve = answer.command().approve();
         String conflict = evidence.conflict(approve ? WorkGateEvidence.Decision.CONTINUE : WorkGateEvidence.Decision.REJECT);
+        // A refresh may only replace or hand off a stale decision, even if the preview is now obsolete.
+        if (intent == Intent.REFRESH_LAND && !WorkGateEvidence.freshness(conflict))
+            return new Outcome(409, "land_refresh_unavailable", current);
         // Reject grants no new authority. Keep the bound snapshot even if it no longer selects a profile.
         if (!approve && conflict == null)
             return reject(c, answer);
