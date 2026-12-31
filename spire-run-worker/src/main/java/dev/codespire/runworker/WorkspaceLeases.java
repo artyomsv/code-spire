@@ -166,17 +166,9 @@ public class WorkspaceLeases {
     }
 
     /**
-     * Advance the heartbeat on every lease this replica holds for a run still in flight, and on every check it runs.
-     *
-     * <p>One sweep rather than a thread per run: a per-run heartbeat needs a thread per run that only says "here".
-     *
-     * <p>{@code preserved_at IS NULL} is load-bearing, not a tidy-up. Without it a preserved unit's
-     * lease is refreshed for the life of the replica and can never go stale, so a watchdog defined on
-     * staleness never finds it — the preservation being invisible is the exact condition this whole
-     * mechanism exists to remove.
-     *
-     * <p>Each statement that ran, one matching no lease too, tells {@link HeartbeatLiveness}: a worker that cannot
-     * write this for too long stops being live before a sibling's watchdog reaps its units.
+     * Refresh in-flight leases and checks together. Preserved units must age out for the watchdog.
+     * Only successful writes count for liveness, even when they match no rows. Independently check
+     * for releases by other workers, including while this worker is idle.
      */
     @Scheduled(every = "${spire.run.lease-heartbeat}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void heartbeat() {
@@ -187,6 +179,7 @@ public class WorkspaceLeases {
                 && checks.isWritten(ownerId)) {
             liveness.written();
         }
+        ReleasedBuildSecrets.forgetReleased(dataSource, LiveSecrets.candidateRunIds());
     }
 
     /**
