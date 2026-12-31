@@ -150,8 +150,16 @@ return fixed outcomes. Neither creates a container or authorizes publication.
 
 The run worker's `PublisherPulls` coordinator reserves a deadline in the same transaction as the image decline.
 Only after commit can it join or start a background fetch. Concurrent deliveries on one worker share a fetch
-for the same runtime and exact image. The fetch has no permit and cannot publish. The permit handler has yet
-to enable this path.
+for the same runtime and exact image. The fetch has no permit and cannot publish. The worker checks the held
+publisher's exact image on the publishing daemon after confirming the stored object and finding no usable
+disk. It returns each eligible permit while the image is absent and the pull is pending. Each decline stays
+in the worker outbox until broker acknowledgement and bars that issuance even after the image arrives.
+
+Only a fresh claim can choose where to read, issue a store link and start a publisher for the approved head.
+Docker creates that publisher from the local image. A prune during creation returns a claim only if its start
+mark is still absent. Recovery observes a possible earlier push even if the image tag has gone. A lost started
+publisher still yields `PUBLICATION_UNKNOWN`. Disk publication, review repairs and the publisher's handling
+of a missing store object retain their existing paths.
 
 While the image stays absent, one failed fetch is the limit for that run, delivery attempt and image.
 The worker database keeps a fingerprint of the reference, a pull ID, a deadline and a fixed failure code.
@@ -160,7 +168,9 @@ as the failure. If the worker disappears or loses the result, the next lookup at
 reservation counts it as a timeout. This allows one minute beyond Docker's ten-minute pull timeout. A late
 completion cannot change that decision. Local inspection always comes first. A present image clears the decision,
 and a daemon fault is distinct from absence. Only a successful claim for the affected delivery can act on a saved
-failure. A replacement claim retires other attempts, and finishing or parking clears the run's pull state.
+failure. The claimant checks absence again and records `PUBLISHER_FAILED` with a safe pull outcome and
+no push only while it owns that exact unstarted publication. It preserves the original usage and payer.
+A replacement claim retires other attempts, and finishing or parking clears the run's pull state.
 
 Only a delivery in `publishing` with the same run ID, attempt UUID and exact permit `issuedAt` returns to `pending`.
 Duplicate or late reports cannot postpone the retry, withdraw a newer permit or reopen a completed delivery.

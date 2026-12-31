@@ -6340,4 +6340,15 @@ Docker now exposes local publisher image inspection and a separate fetch through
 `PublisherImages`. Both use the publication host's Docker client. The fetch shares
 the unit image pull timeout and registry matching, then verifies the exact reference.
 `DockerPublisherImagesTest` uses a fake client and controls completion without waiting.
-The worker still claims before pulling until it adopts this capability.
+
+Run worker V16 keeps one pull deadline per delivery and held image. A Docker worker with only the
+stored build now returns the permit before it fetches a missing image. Other permits can proceed while
+the pull runs. The same delivery can retry after one minute without a rebuild or a new charge. Only a
+fresh claim can start publication, and a second prune before creation can return an unstarted claim.
+One failed pull is enough. If the image is still absent, the next successful claimant reports the failure
+with a safe reason. A lost fetch result times out eleven minutes after reservation.
+
+`StoredPublisherImageTest` uses a simulated daemon and store with the worker database to cover the
+six-minute wait, broker retry, competing claims, cancellation, revocation and recovery.
+`DockerStoredPublicationGuardsIT` covers local creation with a missing image. A live prune between
+upload and approval still needs an isolated Docker host and test store.
