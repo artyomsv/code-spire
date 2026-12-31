@@ -6476,43 +6476,6 @@ with one fresh GET from the API. Only the successful download contributes eviden
 timeouts return 408. The loopback tests simulate stalls. Live recovery and the historical
 cause remain unverified, including the HTTP/2 upgrade hypothesis.
 
-<<<<<<< HEAD
-## 2026-12-31 — Retry a stationary Kafka fetch (artyomsv/code-spire#749)
-
-The orchestrator and both workers now ask the existing reader once to fetch again at its
-next position after ten seconds of observed unread offsets. SmallRye keeps its queue,
-acknowledgements and group. The gateway remains producer-only. The version matrix
-was inconclusive, so dependencies and broker requirements stay unchanged.
-The [comparison](factory/KAFKA-RESTART-BASELINE.md) adds idle and queued restart trials
-and records the missing Java and Docker evidence. Keep the restart workaround.
-
-## 2026-12-31 — Detect unread Kafka records (artyomsv/code-spire#749)
-
-The orchestrator and review worker sample active inputs every five seconds.
-An independent read confirms a record is available before a fetch retry or
-a stall diagnosis. After one minute without delivery the cached liveness
-check identifies the service, channel, partition and elapsed seconds.
-The [operator guidance](factory/KAFKA-RESTART-BASELINE.md#unread-backlog-on-the-orchestrator-and-both-workers)
-covers outstanding acknowledgements, timing and the remaining permit risk.
-
-## 2026-12-31 — Keep control delivery visible during drain (artyomsv/code-spire#749)
-
-The run worker now checks every enabled input every five seconds. After one minute
-of confirmed unread work, liveness and aggregate health identify the stalled partition.
-Leaving a new-work group excludes it immediately. Control, build-store notices and
-harness-image commands remain monitored. Reassignment discards old probe results.
-The acknowledgement budgets and readiness checks are unchanged. Live recovery
-remains unverified. Keep restarting the orchestrator and run worker after broker restarts.
-
-## 2026-12-31 — Separate live Kafka acceptance from the restart workaround (artyomsv/code-spire#749)
-
-The [runbook](factory/KAFKA-RESTART-ACCEPTANCE.md) and [evidence sheet](factory/KAFKA-RESTART-EVIDENCE.md)
-cover 48 channels across four services. A Node test compares the inventory with production
-declarations and Java bindings. The isolated trials require unchanged processes and
-actual receipts, including first traffic after idle, a queued run and a permit before expiry.
-Neither live recovery nor the provisional one-minute alarm has been verified on a cluster.
-Keep restarting the orchestrator and run worker after broker restarts on unverified configurations.
-=======
 ## Publisher image delays and shared build stores (artyomsv/code-spire#741)
 
 The existing optional cause on `RunWorkStoreUnavailable` now names `publisher_image_pull`.
@@ -6548,4 +6511,39 @@ The tests check sanitized reporting, usage and payer, broker retry, retention an
 `WorkPublisherImagePullIT` checks that duplicate terminal reports leave the original charge and one hold
 request. `DockerStoredPublicationGuardsIT` covers local creation with a missing image. A live prune between
 upload and approval still needs an isolated Docker host and test store.
->>>>>>> spire-base-8106d8c6ab6bb564301f5605727eae67e6fcffc2
+
+## 2026-12-31 — Retry a stationary Kafka fetch (artyomsv/code-spire#749)
+
+The orchestrator and both workers now ask the existing reader once to fetch again at its
+next position after ten seconds of observed unread offsets. SmallRye keeps its queue,
+acknowledgements and group. The gateway remains producer-only. The version matrix
+was inconclusive, so dependencies and broker requirements stay unchanged.
+The [comparison](factory/KAFKA-RESTART-BASELINE.md) adds idle and queued restart trials
+and records the missing Java and Docker evidence. Keep the restart workaround.
+
+## 2026-12-31 — Detect unread Kafka records (artyomsv/code-spire#749)
+
+The orchestrator and review worker sample active inputs every five seconds.
+An independent read confirms a record is available before a fetch retry or
+a stall diagnosis. After one minute without delivery the cached liveness
+check identifies the service, channel, partition and elapsed seconds.
+The [operator guidance](factory/KAFKA-RESTART-BASELINE.md#unread-backlog-on-the-orchestrator-and-both-workers)
+covers outstanding acknowledgements, timing and the remaining permit risk.
+
+## 2026-12-31 — Keep control delivery visible during drain (artyomsv/code-spire#749)
+
+The run worker now checks every enabled input every five seconds. After one minute
+of confirmed unread work, liveness and aggregate health identify the stalled partition.
+Leaving a new-work group excludes it immediately. Control, build-store notices and
+harness-image commands remain monitored. Reassignment discards old probe results.
+The acknowledgement budgets and readiness checks are unchanged. Live recovery
+remains unverified. Keep restarting the orchestrator and run worker after broker restarts.
+
+## 2026-12-31 — Separate live Kafka acceptance from the restart workaround (artyomsv/code-spire#749)
+
+The [runbook](factory/KAFKA-RESTART-ACCEPTANCE.md) and [evidence sheet](factory/KAFKA-RESTART-EVIDENCE.md)
+cover 48 channels across four services. A Node test compares the inventory with production
+declarations and Java bindings. The isolated trials require unchanged processes and
+actual receipts, including first traffic after idle, a queued run and a permit before expiry.
+Neither live recovery nor the provisional one-minute alarm has been verified on a cluster.
+Keep restarting the orchestrator and run worker after broker restarts on unverified configurations.
