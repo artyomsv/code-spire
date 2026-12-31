@@ -86,6 +86,10 @@ class WorkLandGateReplacementIT extends WorkLandThreadsFixture {
         WorkItemEvent before = store.load(id);
         openAt(HEAD, "clean", "success");
         int revision = store.history(id).size();
+        ticketLabels(61);
+        given().queryParam("item", id).get("/api/approvals").then().statusCode(200)
+                .body("[0].freshness.changes", org.hamcrest.Matchers.hasItem("labels_changed_requires_new_decision"));
+        ticketLabels(61, "TEST-autonomous-land");
         refresh(before.gate(), "TEST-current", "land_refresh_unavailable");
         assertEquals(revision, store.history(id).size());
         assertEquals(before.gate(), store.load(id).gate());

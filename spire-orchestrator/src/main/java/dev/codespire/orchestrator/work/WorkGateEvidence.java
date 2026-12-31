@@ -30,11 +30,12 @@ record WorkGateEvidence(List<EventEnvelope> history, WorkItemTransitions.Observa
         if (observed.artifacts().failure() != null || !Objects.equals(gate.artifact(), WorkGate.artifactOf(current))
                 || !Objects.equals(opened.preparation(), current.preparation())
                 || !Objects.equals(observed.preparation(), current.preparation())) return ARTIFACTS;
-        if (current.policy() == null || current.authority() == null || !sameDecision(opened, current)
+        if (current.policy() == null || !sameDecision(opened, current)
                 || !current.sourceId().equals(observed.source().id())
                 || !current.repositoryId().equals(observed.source().repositoryId())
                 || !current.issue().ref().equals(observed.evidence().issue().ref())) return ITEM;
         if (decision == Decision.REJECT) return null;
+        if (current.authority() == null) return ITEM;
         return changes(opened, current, observed.policy(), observed.source(), live).stream().findFirst().orElse(null);
     }
 
