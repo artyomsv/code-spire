@@ -63,7 +63,8 @@ final class RunOutcomes {
         logDropped(launch.command(), observed.seen());
         warnOmittedPaths(launch.command(), outcome);
         RunEventSummary summary = observed.seen().summary();
-        TerminalOutcome terminal = launch.adapter().classify(finalization.exitCode(), summary);
+        TerminalOutcome terminal = launch.adapter().classify(finalization.exitCode(), summary,
+                observed.modelProxy().errorDigestOn(launch.modelCallPaths()));
         if (!terminal.succeeded() && outcome.pushedRef().isEmpty() && !outcome.refused()) {
             // The agent failed and nothing reached the remote. A run that DID push before failing
             // is reported as finished, because the work is on the branch either way.

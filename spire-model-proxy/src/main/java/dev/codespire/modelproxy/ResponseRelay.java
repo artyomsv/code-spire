@@ -91,15 +91,17 @@ final class ResponseRelay {
         OutputStream out = response.exchange().getResponseBody();
         EchoMask mask = new EchoMask(credential.echoes());
         byte[] chunk = new byte[CHUNK_BYTES];
+        ErrorFingerprint error = new ErrorFingerprint(response.status());
         try (StallGuard guard = StallGuard.watch(response.body(), bounds.limits(), bounds.timer())) {
             for (int read = response.body().read(chunk); read != -1; read = response.body().read(chunk)) {
                 guard.progressed();
+                error.accept(chunk, read);
                 send(out, mask.next(chunk, read));
             }
         }
         send(out, mask.finish());
         // Before the close that ends the chunked body, so the line precedes the response's end.
-        line.write(String.valueOf(response.status()));
+        line.write(String.valueOf(response.status()) + error.suffix());
     }
 
     private static void send(OutputStream out, byte[] bytes) throws IOException {

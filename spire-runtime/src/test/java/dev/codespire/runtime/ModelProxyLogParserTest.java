@@ -20,6 +20,17 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 class ModelProxyLogParserTest {
 
     @Test
+    void onlyTheFinalBadRequestCanConfirmAnError() {
+        String digest = "a".repeat(64);
+        String line = "spire-model POST /TEST/model -> 400 error=" + digest;
+        Set<String> routes = Set.of("/TEST/model");
+        assertEquals(digest, ModelProxyLogParser.parse(List.of(line)).errorDigestOn(routes));
+        assertEquals("", ModelProxyLogParser.parse(List.of(line.replace("400", "200"))).errorDigestOn(routes));
+        assertEquals("", ModelProxyLogParser.parse(List.of(line, "spire-model POST /TEST/model -> 400"))
+                .errorDigestOn(routes));
+    }
+
+    @Test
     void aFourOhOneIsCountedUnderItsOwnRouteWhateverTheRoute() {
         ModelProxyReport report = ModelProxyLogParser.parse(List.of(
                 "spire-model POST /TEST/model -> 401",

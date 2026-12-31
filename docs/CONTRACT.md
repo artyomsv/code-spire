@@ -377,7 +377,9 @@ one unknown kind refuses the request. The publisher of an ordinary run that
 ends with no bundle prints `{"event":"nothing_to_publish"}` beside its agent as well as after it.
 
 **Review prompt safety refusals.** For harness `REVIEW` and `RECONCILE` runs, `RunFailed.cause` can carry
-`PROMPT_SAFETY_REFUSED` when the vendor's safety filter rejects the review prompt. Like `AGENT_FAILED`,
+`PROMPT_SAFETY_REFUSED` when the vendor's safety filter rejects the review prompt.
+Codex requires the last reported error to match the message fingerprint from the model proxy’s final
+HTTP 400 response on a model route. Without confirmation the ordinary exit rules apply. Like `AGENT_FAILED`,
 it has `retryable=false` and `agentMayHaveSpent=true` because earlier calls may have incurred charges.
 The shared transient failure policy excludes this cause. The existing rules for scrubbing `facts` and
 `detail` apply even when the vendor supplies no error code.

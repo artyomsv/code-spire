@@ -33,7 +33,7 @@ public final class ModelProxyLogParser {
 
     static final int MAX_REFUSED_PATHS = 256;
 
-    private static final Pattern LINE = Pattern.compile("^spire-model (\\S{1,256}) (\\S{1,256}) -> (\\d{3}|refused|aborted)$");
+    private static final Pattern LINE = Pattern.compile("^spire-model (\\S{1,256}) (\\S{1,256}) -> (\\d{3}|refused|aborted)(?: error=([0-9a-f]{64}))?$");
 
     private static final Pattern LIMIT = Pattern.compile(
             "^spire-limit (\\S{1,256}) (\\d{3}) at=(\\d{1,12})"
@@ -56,7 +56,10 @@ public final class ModelProxyLogParser {
         long read = 0;
         for (String line : lines) {
             read += line.length() + 1L;
-            if (read > MAX_LOG_CHARS) break;
+            if (read > MAX_LOG_CHARS) {
+                tally.lastError = Map.of();
+                break;
+            }
             if (line.length() <= MAX_LINE_CHARS) {
                 tally.add(line);
             }
@@ -72,6 +75,7 @@ public final class ModelProxyLogParser {
         private final Set<String> refused = new LinkedHashSet<>();
         private final Map<String, String> requestIds = new LinkedHashMap<>();
         private ModelLimits lastLimits;
+        private Map<String, String> lastError = Map.of();
 
         void add(String line) {
             Matcher limit = LIMIT.matcher(line);
@@ -86,6 +90,8 @@ public final class ModelProxyLogParser {
             }
             Matcher request = LINE.matcher(line);
             if (request.matches()) {
+                lastError = request.group(3).equals("400") && request.group(4) != null
+                        ? Map.of(request.group(2), request.group(4)) : Map.of();
                 addRequest(request.group(2), request.group(3));
             }
         }
@@ -121,7 +127,7 @@ public final class ModelProxyLogParser {
         ModelProxyReport report() {
             return new ModelProxyReport(requests, unauthorized, List.copyOf(refused), clamped(), lastLimits,
                     requestIds.entrySet().stream()
-                            .map(entry -> new ModelProxyReport.RequestId(entry.getKey(), entry.getValue())).toList());
+                            .map(entry -> new ModelProxyReport.RequestId(entry.getKey(), entry.getValue())).toList(), lastError);
         }
 
         /**

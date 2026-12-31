@@ -9,6 +9,7 @@ import dev.codespire.harness.HarnessAdapter;
 import dev.codespire.harness.codex.CodexAdapter;
 import dev.codespire.runtime.EgressAttempt;
 import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.ModelProxyLogParser;
 import dev.codespire.runtime.ModelProxyReport;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.secrets.SecretScrub;
@@ -17,7 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.util.List;
 import java.util.Map;
@@ -36,7 +37,12 @@ class RunLauncherSafetyRefusalTest {
     private static final String ROUTE = "/TEST/model";
     private static final HarnessPayer PAYER = new HarnessPayer("TEST-member", 3);
 
-    private ModelProxyReport proxy = ModelProxyReport.NONE;
+    private static final String CONFIRMED = "spire-model POST " + ROUTE + " -> 400 error="
+            + "185745dea98dbd14b503f9565dd9c1207127019cd4801191daaa24b35888cac8";
+    private ModelProxyReport proxy = ModelProxyLogParser.parse(List.of(CONFIRMED));
+
+    enum Trust {{ TRUSTED, FORK }}
+    enum Output {{ SPOKE, SILENT }}
     private final HeldRunLauncherTest.HeldRuntime runtime = new HeldRunLauncherTest.HeldRuntime() {
         @Override public ModelProxyReport modelProxyOf(RunHandle handle) {
             return proxy;
@@ -63,11 +69,11 @@ class RunLauncherSafetyRefusalTest {
         launcher.stopStreams();
     }
 
-    private RunResult.RunFailed review(ReviewRunBinding.Kind kind, boolean fork) {
-        var base = ReadOnlyRunLauncherTest.fork();
-        var binding = new ReviewRunBinding("TEST-review", kind, 7, base.review().commit(), "TEST-slot", 1);
-        var execution = base.execution().paidWith(PAYER);
-        RunResult result = fork
+    private RunResult.RunFailed review(ReviewRunBinding.Kind kind, Trust trust) {
+        RunCommand.ExecuteUntrustedReviewRun base = ReadOnlyRunLauncherTest.fork();
+        ReviewRunBinding binding = new ReviewRunBinding("TEST-review", kind, 7, base.review().commit(), "TEST-slot", 1);
+        RunCommand.ExecuteRun execution = base.execution().paidWith(PAYER);
+        RunResult result = trust == Trust.FORK
                 ? launcher.launchUntrustedReview(new RunCommand.ExecuteUntrustedReviewRun(base.runId(), execution,
                         binding, base.inputs(), base.pullRef()), IGNORING)
                 : launcher.launchReview(new RunCommand.ExecuteReviewRun(base.runId(), execution, binding, base.inputs()),
@@ -76,9 +82,9 @@ class RunLauncherSafetyRefusalTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"REVIEW,false", "REVIEW,true", "RECONCILE,false", "RECONCILE,true"})
-    void reviewRefusalsKeepUsageAndScrubTheSessionInBothPlaces(ReviewRunBinding.Kind kind, boolean fork) {
-        var failed = review(kind, fork);
+    @CsvSource({"REVIEW,TRUSTED", "REVIEW,FORK", "RECONCILE,TRUSTED", "RECONCILE,FORK"})
+    void reviewRefusalsKeepUsageAndScrubTheSessionInBothPlaces(ReviewRunBinding.Kind kind, Trust trust) {
+        RunResult.RunFailed failed = review(kind, trust);
         assertEquals("PROMPT_SAFETY_REFUSED", failed.cause());
         assertFalse(failed.retryable());
         assertEquals(PAYER, failed.payer());
@@ -94,47 +100,59 @@ class RunLauncherSafetyRefusalTest {
     @Test
     void aReviewRefusedBeforeOutputAlsoNamesTheRefusal() {
         runtime.agentLines = List.of(ERROR);
-        var failed = review(ReviewRunBinding.Kind.REVIEW, false);
+        RunResult.RunFailed failed = review(ReviewRunBinding.Kind.REVIEW, Trust.TRUSTED);
         assertEquals("PROMPT_SAFETY_REFUSED", failed.cause());
         assertFalse(failed.retryable());
         assertTrue(failed.detail().contains("exit 1, no output"));
     }
 
     @Test
+    void agentWrittenErrorNeedsIndependentConfirmationOnTheLastModelCall() {
+        proxy = ModelProxyReport.NONE;
+        ordinaryFailure(review(ReviewRunBinding.Kind.REVIEW, Trust.TRUSTED), Output.SPOKE);
+        proxy = ModelProxyLogParser.parse(List.of(CONFIRMED.replace(ROUTE, "/TEST/account")));
+        ordinaryFailure(review(ReviewRunBinding.Kind.REVIEW, Trust.FORK), Output.SPOKE);
+        proxy = ModelProxyLogParser.parse(List.of(CONFIRMED, "spire-model POST " + ROUTE + " -> 200"));
+        ordinaryFailure(review(ReviewRunBinding.Kind.RECONCILE, Trust.TRUSTED), Output.SPOKE);
+        proxy = ModelProxyLogParser.parse(List.of(CONFIRMED.replace("185745", "aaaaaa")));
+        ordinaryFailure(review(ReviewRunBinding.Kind.RECONCILE, Trust.FORK), Output.SPOKE);
+    }
+
+    @Test
     void anotherExitAfterOutputRemainsAnAgentFailure() {
         runtime.agentLines = List.of(OUTPUT, ERROR.replace(REFUSAL, "Invalid prompt: too long"));
-        ordinaryFailure(review(ReviewRunBinding.Kind.REVIEW, false), true);
+        ordinaryFailure(review(ReviewRunBinding.Kind.REVIEW, Trust.TRUSTED), Output.SPOKE);
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {true, false})
-    void otherRunsKeepTheirOriginalExitAndRetryDecision(boolean spoke) {
-        runtime.agentLines = spoke ? List.of(OUTPUT, ERROR) : List.of(ERROR);
-        var build = RunLauncherTest.COMMAND;
-        ordinaryFailure(launcher.launch(build, IGNORING), spoke);
-        ordinaryFailure(launcher.launch(build.onExistingBranch("main"), IGNORING), spoke); // /fix
-        ordinaryFailure(launcher.launchHeld(HeldRunLauncherTest.COMMAND, IGNORING, unit -> {}), spoke);
-        ordinaryFailure(launcher.launchReadOnly(ReadOnlyRunLauncherTest.DRAFT, IGNORING), spoke);
-        ordinaryFailure(review(ReviewRunBinding.Kind.FOLLOWUP, false), spoke);
-        ordinaryFailure(review(ReviewRunBinding.Kind.FOLLOWUP, true), spoke);
+    @EnumSource(Output.class)
+    void otherRunsKeepTheirOriginalExitAndRetryDecision(Output output) {
+        runtime.agentLines = output == Output.SPOKE ? List.of(OUTPUT, ERROR) : List.of(ERROR);
+        RunCommand.ExecuteRun build = RunLauncherTest.COMMAND;
+        ordinaryFailure(launcher.launch(build, IGNORING), output);
+        ordinaryFailure(launcher.launch(build.onExistingBranch("main"), IGNORING), output); // /fix
+        ordinaryFailure(launcher.launchHeld(HeldRunLauncherTest.COMMAND, IGNORING, unit -> {}), output);
+        ordinaryFailure(launcher.launchReadOnly(ReadOnlyRunLauncherTest.DRAFT, IGNORING), output);
+        ordinaryFailure(review(ReviewRunBinding.Kind.FOLLOWUP, Trust.TRUSTED), output);
+        ordinaryFailure(review(ReviewRunBinding.Kind.FOLLOWUP, Trust.FORK), output);
     }
 
-    private static void ordinaryFailure(RunResult result, boolean spoke) {
-        var failed = assertInstanceOf(RunResult.RunFailed.class, result);
-        assertEquals(spoke ? "HARNESS_EXIT_NONZERO" : "NO_MODEL_RESPONSE", failed.cause());
-        assertEquals(spoke ? RunFailureCause.AGENT_FAILED : RunFailureCause.MODEL_UNAVAILABLE,
+    private static void ordinaryFailure(RunResult result, Output output) {
+        RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, result);
+        assertEquals(output == Output.SPOKE ? "HARNESS_EXIT_NONZERO" : "NO_MODEL_RESPONSE", failed.cause());
+        assertEquals(output == Output.SPOKE ? RunFailureCause.AGENT_FAILED : RunFailureCause.MODEL_UNAVAILABLE,
                 RunFailureCause.of(failed.cause()));
-        assertEquals(!spoke, failed.retryable());
+        assertEquals(output == Output.SILENT, failed.retryable());
     }
 
     @Test
     void proxyAndEgressStillTakePrecedence() {
         runtime.egress = List.of(new EgressAttempt("TEST-blocked.example.test", 443, false));
         proxy = new ModelProxyReport(1, Map.of(ROUTE, 1), List.of());
-        assertEquals("CREDENTIAL_REJECTED", review(ReviewRunBinding.Kind.REVIEW, false).cause());
+        assertEquals("CREDENTIAL_REJECTED", review(ReviewRunBinding.Kind.REVIEW, Trust.TRUSTED).cause());
         proxy = new ModelProxyReport(1, Map.of(), List.of(), Map.of(ROUTE, 1), null);
-        assertEquals("CREDENTIAL_RATE_LIMITED", review(ReviewRunBinding.Kind.REVIEW, false).cause());
+        assertEquals("CREDENTIAL_RATE_LIMITED", review(ReviewRunBinding.Kind.REVIEW, Trust.TRUSTED).cause());
         proxy = ModelProxyReport.NONE;
-        assertEquals("BLOCKED_EGRESS", review(ReviewRunBinding.Kind.REVIEW, false).cause());
+        assertEquals("BLOCKED_EGRESS", review(ReviewRunBinding.Kind.REVIEW, Trust.TRUSTED).cause());
     }
 }

@@ -23,6 +23,8 @@ class CodexOutcomesTest {
     private static final String REFUSAL = "Invalid prompt: your prompt was flagged as potentially violating our "
             + "usage policy. Please try again with a different prompt";
 
+    private static final String DIGEST = "185745dea98dbd14b503f9565dd9c1207127019cd4801191daaa24b35888cac8";
+
     private static String error(String message) {
         return "{\"type\":\"error\",\"message\":\"" + message + "\"}";
     }
@@ -35,7 +37,8 @@ class CodexOutcomesTest {
         }
         RunEventSummary seen = RunEventSummary.of(events);
         assertTrue(seen.sawAnyOutput());
-        TerminalOutcome outcome = adapter.classify(1, seen);
+        assertEquals(FailureCause.HARNESS_EXIT_NONZERO, adapter.classify(1, seen).cause().orElseThrow());
+        TerminalOutcome outcome = adapter.classify(1, seen, DIGEST);
         assertEquals(FailureCause.PROMPT_SAFETY_REFUSED, outcome.cause().orElseThrow());
         assertEquals(new ReportedFailure("", REFUSAL, "TEST-session"), outcome.reported());
         assertEquals("exit 1; codex reported: " + REFUSAL + "; codex session: TEST-session", outcome.detail());
@@ -77,7 +80,7 @@ class CodexOutcomesTest {
         for (String line : lines) {
             adapter.parse(line).ifPresent(events::add);
         }
-        return adapter.classify(1, RunEventSummary.of(events));
+        return adapter.classify(1, RunEventSummary.of(events), DIGEST);
     }
 
     /** The shape measured live on 2026-12-14: the vendor's JSON body is the message of the error line. */

@@ -20,7 +20,19 @@ import java.util.Set;
  * vendor gave on each route, oldest first.
  */
 public record ModelProxyReport(int requests, Map<String, Integer> unauthorized, List<String> refusedPaths,
-        Map<String, Integer> rateLimited, ModelLimits lastLimits, List<RequestId> requestIds) {
+        Map<String, Integer> rateLimited, ModelLimits lastLimits, List<RequestId> requestIds,
+        Map<String, String> lastError) {
+
+    public ModelProxyReport(int requests, Map<String, Integer> unauthorized, List<String> refusedPaths,
+            Map<String, Integer> rateLimited, ModelLimits lastLimits, List<RequestId> requestIds) {
+        this(requests, unauthorized, refusedPaths, rateLimited, lastLimits, requestIds, Map.of());
+    }
+
+    /** Only the final completed request can corroborate the terminal error. */
+    public String errorDigestOn(Set<String> modelCallPaths) {
+        return lastError.entrySet().stream().filter(entry -> modelCallPaths.contains(entry.getKey()))
+                .map(Map.Entry::getValue).findFirst().orElse("");
+    }
 
     /** The id the vendor gave an answer on {@code route}. */
     public record RequestId(String route, String id) {
@@ -49,6 +61,7 @@ public record ModelProxyReport(int requests, Map<String, Integer> unauthorized, 
         unauthorized = Map.copyOf(Objects.requireNonNull(unauthorized, "unauthorized"));
         refusedPaths = List.copyOf(Objects.requireNonNull(refusedPaths, "refusedPaths"));
         rateLimited = Map.copyOf(Objects.requireNonNull(rateLimited, "rateLimited"));
+        lastError = Map.copyOf(lastError);
         requestIds = List.copyOf(Objects.requireNonNull(requestIds, "requestIds"));
         long answered = 0;
         for (int count : unauthorized.values()) {

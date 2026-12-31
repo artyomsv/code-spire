@@ -42,6 +42,8 @@ settings and admission gates, newer rounds, expired claims before and after admi
 rows for replayed and distinct calls. It captures outgoing commands in process.
 
 **Pending live checks.** Observe a vendor refusal during review and reconciliation. Check that the
+upgraded model proxy logs only a SHA-256 fingerprint of the error message on a completed HTTP 400
+response (plain text or a simple JSON error envelope up to 4096 bytes). Verify that the
 upgraded worker sends `PROMPT_SAFETY_REFUSED`, that the orchestrator stores it and that run
 details explain the safety filter rejection without exposing credentials. On each review page, check
 that the error still explains both `/review` and **Re-run** when run details are unavailable.

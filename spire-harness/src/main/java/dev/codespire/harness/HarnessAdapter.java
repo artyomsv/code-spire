@@ -54,6 +54,11 @@ public interface HarnessAdapter {
 
     TerminalOutcome classify(int exitCode, RunEventSummary seen);
 
+    /** SHA-256 of the final model error from the independent proxy, or empty when unconfirmed. */
+    default TerminalOutcome classify(int exitCode, RunEventSummary seen, String vendorErrorDigest) {
+        return classify(exitCode, seen);
+    }
+
     /**
      * @return what the run consumed. Never null; {@link UsageReport#unknown()} when the harness
      *         reported nothing this adapter recognises — never a zeroed report.

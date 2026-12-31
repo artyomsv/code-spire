@@ -337,7 +337,12 @@ public final class CodexAdapter implements HarnessAdapter {
 
     @Override
     public TerminalOutcome classify(int exitCode, RunEventSummary seen) {
-        return CodexOutcomes.of(exitCode, seen);
+        return classify(exitCode, seen, "");
+    }
+
+    @Override
+    public TerminalOutcome classify(int exitCode, RunEventSummary seen, String vendorErrorDigest) {
+        return CodexOutcomes.of(exitCode, seen, vendorErrorDigest);
     }
 
     /**

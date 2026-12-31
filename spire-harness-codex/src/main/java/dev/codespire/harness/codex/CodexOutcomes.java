@@ -9,7 +9,11 @@ import dev.codespire.harness.RunEvent;
 import dev.codespire.harness.RunEventSummary;
 import dev.codespire.harness.TerminalOutcome;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -65,7 +69,7 @@ final class CodexOutcomes {
         }
     }
 
-    static TerminalOutcome of(int exitCode, RunEventSummary seen) {
+    static TerminalOutcome of(int exitCode, RunEventSummary seen, String vendorErrorDigest) {
         if (exitCode == 0) {
             return TerminalOutcome.success("codex exec completed");
         }
@@ -79,11 +83,21 @@ final class CodexOutcomes {
         }
         ReportedFailure reported = reported(seen);
         FailureCause cause = seen.sawAnyOutput() ? FailureCause.HARNESS_EXIT_NONZERO : FailureCause.NO_MODEL_RESPONSE;
-        if (SAFETY_REFUSAL.equals(reported.message().strip())) {
+        if (SAFETY_REFUSAL.equals(reported.message().strip()) && confirmed(vendorErrorDigest)) {
             cause = FailureCause.PROMPT_SAFETY_REFUSED;
         }
         String detail = "exit " + exitCode + (seen.sawAnyOutput() ? "" : ", no output") + joined(reported);
         return TerminalOutcome.failure(cause, detail, reported);
+    }
+
+    private static boolean confirmed(String vendorErrorDigest) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(SAFETY_REFUSAL.getBytes(StandardCharsets.UTF_8)))
+                    .equals(vendorErrorDigest);
+        } catch (NoSuchAlgorithmException unavailable) {
+            return false;
+        }
     }
 
     /** What Codex reported, in parts: its last error, and the session a report to the vendor names. */
