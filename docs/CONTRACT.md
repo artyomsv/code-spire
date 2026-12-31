@@ -1480,8 +1480,11 @@ lease must still match the diagnosed head. The report must leave no stored `CODE
 and the batch must contain at least one such target. Every outstanding number must identify a check
 with a confirmed external cause in the encrypted batch. Fixer text cannot establish a cause. A conflict
 batch never qualifies. Other unresolved checks, including those with missing or unknown causes,
-lead to `review_fix_checks_left`. A checkpoint stays held and unpublished. A finished repair that
-reported unresolved checks but produced no checkpoint needs no hold.
+lead to `review_fix_checks_left`. A checkpoint stays held and unpublished. At this hand-off the factory
+skips the hold only for the current build attempt when it has a stored result and the run ended
+with `WORKER_FAILED` and “The held build produced no observed checkpoint”. There must be no ready
+report, checkpoint, push reference, pull request number or URL on the run, or unpublished attempt.
+Other failures still receive a hold.
 
 A qualifying correction goes through ordinary verification, publication authorization and the push lease.
 Its outstanding checks stay with the original round. The new head must satisfy its own CI gate before
@@ -1513,20 +1516,26 @@ head can proceed even with no repairs left. A replacement requires a skipped rev
 repair allowance. Unknown usage, an exhausted applicable limit or a blocking manual fix prevents
 admission. **Raise limits** makes the same Recheck with higher limits.
 
-Admission and replacement both check the original review request, dispatch, preparation, completed
-build attempt and latest unsuperseded checks-only round. The encrypted report must agree with the stored targets
-and unresolved checks. The dispatch must claim the active build attempt. Each target must identify
+For a skipped review, the factory checks the original review request, dispatch, preparation,
+completed build attempt and latest unsuperseded checks-only round at admission and again before
+replacement. A completed review can continue without this proof.
+
+For a replacement, the encrypted report must agree with the stored targets and unresolved checks.
+The dispatch must claim the active build attempt. Each target must identify
 a blocking check without a finding thread. Two outcomes qualify.
 
 - A held checkpoint has a matching ready report. The worker may still be waiting for delivery or
   have acknowledged cancellation. The hold remains in force.
 - A repair that made no checkpoint has a processed `PUBLISHER_FAILED` result saying “The held build
   produced no observed checkpoint”. The run must have ended as `failed` with `WORKER_FAILED`.
-  Both the result and the run must explicitly report that nothing was pushed.
+  Usage must be known. The failure facts in the result and the run must match, explicitly
+  report no push and give no indication that the worker failed before starting.
   Its complete step summary must match the recorded LEFT entries, including their reasons.
-  This run must have no ready report, checkpoint or hold.
+  This run must have no ready report, checkpoint, unpublished attempt or hold. An upgrade
+  leaves existing holds in place, so older runs with a hold and no checkpoint remain ineligible.
 
 Any delivery effect for that run, conflicting publication evidence or missing proof blocks the retry.
+A push reported by a competing run since the round began also blocks it, even if that run failed.
 An explicit Recheck starts a review attempt in the same generation on the same execution and leaves
 the old round in place. It never publishes the earlier repair. The dashboard explains known refusals
 in plain language and shows the HTTP status for unknown or malformed responses.

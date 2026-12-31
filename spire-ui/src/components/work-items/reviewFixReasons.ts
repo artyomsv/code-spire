@@ -18,7 +18,9 @@ export const REVIEW_FIX_REASONS: Record<string, string> = {
   review_fix_checks_not_restarted: 'The checks of this commit pass now, but the review did not start again by itself. Check under Settings → General that "Automatic restart" is on for skipped reviews and that Observe mode is off, and check the reviewer account of the repository. Then recheck, or run the review again from Code reviews.',
   review_fix_checks_left: 'The fixer left a failed check unresolved. Nothing was pushed. See the check numbers under Review. If a log was cut short, raise the CI log limit. With automatic review,'
     + ' Recheck and resume can reassess the checks if the pull request is still open on this commit and item limits allow it.'
-    + ' This applies when a checkpoint was held back from publication or the repair finished without a checkpoint and reported unresolved checks.',
+    + ' This applies when a checkpoint was held back from publication. Without a checkpoint, the factory must verify that publication failed because no checkpoint was found,'
+    + ' the complete report matches the unresolved checks, usage is known and nothing was pushed or sent for delivery.'
+    + ' Any hold on a run without a checkpoint blocks a retry, including a hold recorded before an upgrade.',
   review_fix_checks_unreported: 'The fixer did not report which failed checks it repaired. Nothing was pushed. Inspect the run, then repair the branch by hand or stop the item.',
   review_fix_run_failed: 'The repair run failed. Inspect the run. If the push gate refused it, Recheck and resume can start a new repair within the item limits.',
   review_fix_forge_refused: 'The forge refused the repair push. Check the pull request head and branch permissions before continuing.',

@@ -158,7 +158,10 @@ it.each([
     expect(rounds).toHaveTextContent('Nothing was pushed. See the check numbers under Review.');
     expect(rounds).toHaveTextContent('Recheck and resume can reassess the checks');
     expect(rounds).toHaveTextContent('a checkpoint was held back from publication');
-    expect(rounds).toHaveTextContent('the repair finished without a checkpoint and reported unresolved checks');
+    expect(rounds).toHaveTextContent('publication failed because no checkpoint was found');
+    expect(rounds).toHaveTextContent('the complete report matches the unresolved checks, usage is known');
+    expect(rounds).toHaveTextContent('nothing was pushed or sent for delivery');
+    expect(rounds).toHaveTextContent('Any hold on a run without a checkpoint blocks a retry, including a hold recorded before an upgrade');
   }
   expect(rounds).not.toHaveTextContent(/finding|maxRunsPerItem/);
   if (limit) expect(screen.queryByRole('link')).toBeNull();
