@@ -38,8 +38,10 @@ evidence would settle it**.
 The worker tests replay a recorded refusal message through the Codex adapter on a fake runtime.
 Live verification still needs a vendor refusal during review and reconciliation. Check that the
 upgraded worker sends `PROMPT_SAFETY_REFUSED`, that the orchestrator stores it and that run
-details explain the safety filter rejection without exposing credentials. Automatic recovery
-remains pending.
+details explain the safety filter rejection without exposing credentials. On each review page, check
+that the error still explains both `/review` and **Re-run** when run details are unavailable.
+With no restart scheduled, verify that no restart time appears and an administrator can
+confirm **Re-run** on the open pull request. Automatic recovery remains pending.
 
 ## Dead-letter storage during an outage and after a restart (2026-12-30)
 

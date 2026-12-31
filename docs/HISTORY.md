@@ -6334,3 +6334,7 @@ On 2026-12-31 the Codex harness learned to identify the refusal from the vendor'
 even after the agent had answered. The worker reports it for review and reconciliation runs,
 including fork reviews. Builds, `/fix`, thread replies and generated drafts keep their earlier
 failure causes and retry decisions.
+
+The review page now explains how to retry a rejected prompt with `/review` or **Re-run**.
+The review stores the explanation with its error so it survives an unavailable run link.
+Only the current round's restart record can announce a pending restart.

@@ -238,8 +238,10 @@ public class HarnessReviewResults implements ReviewRunResults {
      * account, and a refused seat is already marked by the run plane's credential feedback.
      */
     private static IntegrationEvent.ReviewFailed failure(RunResult.RunFailed failed, ReviewRunBinding binding) {
+        String recovery = RunFailureCause.of(failed.cause()) == RunFailureCause.PROMPT_SAFETY_REFUSED
+                ? ". Comment /review or select Re-run to try again." : "";
         String error = CANCELLED.equals(failed.cause()) ? CANCELLED_ERROR
-                : "Harness review run failed: " + RunFailureCause.describe(failed.cause()) + detailOf(failed);
+                : "Harness review run failed: " + RunFailureCause.describe(failed.cause()) + recovery + detailOf(failed);
         return new IntegrationEvent.ReviewFailed(binding.reviewId(), binding.commit(), ResultSaga.HARNESS_PHASE, error,
                 false, 1, false);
     }

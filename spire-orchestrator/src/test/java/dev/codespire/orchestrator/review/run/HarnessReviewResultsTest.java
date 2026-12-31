@@ -196,6 +196,32 @@ class HarnessReviewResultsTest {
     }
 
     @Test
+    void aSafetyRefusalExplainsManualRecoveryForBothReviewKinds() {
+        for (ReviewRunBinding binding : List.of(ROUND_ONE, RECONCILE_ONE)) {
+            HarnessResultsFixture round = new HarnessResultsFixture();
+            round.results().accept(failed("PROMPT_SAFETY_REFUSED", "TEST-[redacted]"), binding);
+
+            ReviewFailed failure = assertInstanceOf(ReviewFailed.class, round.outcomes.getFirst());
+            assertEquals("harness-review", failure.phase());
+            assertEquals("Harness review run failed: The vendor's safety filter rejected the review prompt"
+                    + " [PROMPT_SAFETY_REFUSED]. Comment /review or select Re-run to try again."
+                    + " (TEST-[redacted])", failure.error());
+            assertFalse(failure.retryable());
+            assertEquals(1, failure.attempt());
+            assertFalse(failure.credentialRejected());
+        }
+    }
+
+    @Test
+    void quotingTheSafetyCauseInDetailDoesNotOfferRecovery() {
+        fixture.results().accept(failed("AGENT_FAILED", "TEST-quoted PROMPT_SAFETY_REFUSED"), ROUND_ONE);
+
+        ReviewFailed failure = assertInstanceOf(ReviewFailed.class, fixture.outcomes.getFirst());
+        assertFalse(failure.error().contains("/review"));
+        assertFalse(failure.error().contains("Re-run"));
+    }
+
+    @Test
     void aFailureCarriesWhatTheRunReported() {
         fixture.results().accept(failed("HARNESS_EXIT_NONZERO", "exit 1; codex reported: TEST prompt flagged"), ROUND_ONE);
 

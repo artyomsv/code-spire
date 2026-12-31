@@ -382,6 +382,12 @@ it has `retryable=false` and `agentMayHaveSpent=true` because earlier calls may 
 The shared transient failure policy excludes this cause. The existing rules for scrubbing `facts` and
 `detail` apply even when the vendor supplies no error code.
 
+For this cause, `HarnessReviewResults` includes the contract description, manual recovery
+instructions and any scrubbed detail in `ReviewFailed.error`. The review page shows that error
+even if it cannot load the linked run. To try again, comment `/review` on the pull request
+or select **Re-run** on the review page as an administrator. The page shows a restart time
+only when the current review's `restart.state` is `scheduled`.
+
 The Codex adapter checks the last vendor error on a failed execution, including the message
 inside a vendor error envelope. It requires the specific usage policy refusal. Agent output
 quoting that message has no effect. The worker uses the review binding for both trusted and
