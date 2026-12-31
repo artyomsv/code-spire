@@ -20,10 +20,11 @@ Each is for amd64 and arm64. `<build>` is the field `build` in `tools.json`. The
 | `archive/Dockerfile` | The recipe for a tool that is only an archive to unpack |
 | `yarn/`, `pnpm/` | The same recipe with the files that the vendor's archive does not hold |
 | `check-block.sh` | The rules for a layer, with a self-test, and the run of a tool on the base |
+| `layer-headers.mjs` | The part of the rules that reads the headers of the layer, for what `tar -t` does not show |
 | `tools.sh` | Build, check, publish. The workflow calls it |
 | `wrapper-test/` | A project with a generated Maven wrapper. It proves that `./mvnw` needs only a JDK block |
 
-Try one tool on your own machine. It needs Docker, jq and GNU tar (Git Bash is enough on Windows), and it pushes nothing:
+Try one tool on your own machine. It needs Docker, jq, Node and GNU tar (Git Bash is enough on Windows), and it pushes nothing:
 
 ```bash
 bash deploy/tools/tools.sh make maven39
@@ -45,7 +46,7 @@ The images it makes are named `spire-tools-test-<id>:local`.
 | `amd64`, `arm64` | The address and the SHA-256 of the vendor's file. A tool with one file for both has it twice |
 | `checksumFrom` | Where the vendor publishes the checksum |
 | `smoke` | A command that runs the tool and proves its version |
-| `licence`, `licenceFiles`, `source` | The licence, its files inside the block (the check fails without them), and where the source code is |
+| `licence`, `licenceFiles`, `source` | The licence, its files inside the block (each must be a file with content, not a link), and where the source code is |
 
 `needs` is what the vendor says: Maven, Gradle and the Kotlin compiler run on Java, and Yarn runs on Node
 (`engines` in its package). pnpm 12 is a native program that "does not require Node.js after it is installed"
@@ -132,6 +133,22 @@ version. Then copy that `fault` into `check-tools.yaml`; the image does not chan
 4. Put the printed `check-tools.yaml` (job summary, or the artifact) into `spire-check-tools/src/main/resources/`.
 
 Never delete a published image: an approved ticket names its digest.
+
+**What a tool is tested on.** Each run tests a tool on a base that it builds at that moment. When you publish only `jdk21`,
+that base can hold newer Debian packages than the published base that the catalog names. To test on what you publish, raise
+the `build` of the base and publish `base jdk21` together.
+
+**When a publish stops half way.** Open that run and choose **Re-run failed jobs**, not "Re-run all jobs", within 30 days.
+GitHub keeps the digests of the finished builds that long. The job `publish` keeps a tag that it wrote before when it holds
+the same digests, signs it, and goes on with the rest.
+
+A new run, or "Re-run all jobs", refuses each tag that exists. So does the job `plan`, before any build. Then:
+
+- A tag that is there and signed needs nothing. Start a new run with only the ids that have no tag yet. `plan` accepts this
+  only when every other id is published.
+- A tag that is there and **not signed** stops the print of the catalog: "is not signed by tools.yml on master". When the
+  failed jobs can no longer start again, raise the `build` of that row, merge, and publish that id again. Leave the unsigned
+  tag where it is. Never sign it by hand, move it or delete it.
 
 To check a signature, with cosign 3 or later:
 

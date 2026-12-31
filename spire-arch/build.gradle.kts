@@ -148,6 +148,9 @@ tasks.test {
         },
         // DrainScriptIsInTheImageTest reads it: an ignored script breaks every service image.
         rootProject.file(".dockerignore"),
-        rootProject.file(".github/workflows/docker.yml")
+        rootProject.file(".github/workflows/docker.yml"),
+        // ApkUpgradeIsNotCachedTest reads both: the base of the check tools is built there and not in docker.yml.
+        rootProject.file(".github/workflows/tools.yml"),
+        rootProject.file("deploy/tools/tools.sh")
     ).withPropertyName("imageBuilds").withPathSensitivity(PathSensitivity.RELATIVE)
 }

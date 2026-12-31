@@ -11,8 +11,13 @@
 # hide an entry. Each refusal starts with the name of its rule:
 #
 #   layers      the image is not exactly one layer
+#   damaged     the layer cannot be read to its end, or one of the commands that read it failed
+#   attribute   an extended attribute, such as a file capability, or a header that another reader may read differently
 #   outside     an entry, or the target of a hard link, is outside /opt/spire/tools/<tool>/<version>
 #   parent      a parent folder is not a folder of root with mode 755
+#   name        the name has an empty part or a "."
+#   twice       the same path is listed twice
+#   folder      the parent of the entry is not a folder that the layer listed before it, so it can be a link
 #   whiteout    the entry would delete a file of a layer below
 #   device      the entry is not a file, a folder or a link
 #   setuid      setgid
@@ -20,9 +25,9 @@
 #   unreadable  user 1001 cannot read or run it
 #   writable    user 1001 can write to it
 #   link        a symbolic link leaves the folder
-#   licence     a licence file that tools.json names is not in the block
+#   licence     a licence file that tools.json names is not in the block, or is not a file with content
 #
-# Needs docker, jq and GNU tar.
+# Needs docker, jq, node and GNU tar.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -50,7 +55,7 @@ field() {
 layer_rules='
 function bad(rule, what) { print rule ": " what; found = 1 }
 function climbs(path) { return ("/" path "/") ~ /\/\.\.\// }
-FNR == NR { names[FNR] = $0; count = FNR; next }
+FILENAME == ARGV[1] { names[FNR] = $0; count = FNR; next }
 {
   name = names[FNR]
   if (!match($0, /^[^ ]+ +[0-9]+\/[0-9]+ +[0-9,]+ [0-9-]+ [0-9:]+ /)) { bad("outside", "a line that cannot be read: " $0); next }
@@ -59,15 +64,22 @@ FNR == NR { names[FNR] = $0; count = FNR; next }
   if (substr(rest, 1, length(name)) != name) { bad("outside", "a name that cannot be read: " $0); next }
   target = substr(rest, length(name) + 1)
 
-  path = name; sub(/^\.\//, "", path); sub(/\/$/, "", path)
-  if (path == "" || path == ".") path = "."
+  # A leading "./" is fine, and tar shows a folder with a "/" at its end.
+  path = name; sub(/^\.\//, "", path); if (type == "d") sub(/\/$/, "", path)
+  again = path in kind
+  if (!again) kind[path] = type
   if (path in parents) {
-    if (type != "d" || owner != "0/0" || mode != "drwxr-xr-x") bad("parent", path " is " mode " " owner)
+    if (type != "d" || owner != "0/0" || mode != "drwxr-xr-x") { bad("parent", path " is " mode " " owner); next }
+    if (again) { bad("twice", path); next }
+    if (path != "opt") inFolder(path)
     next
   }
   if (climbs(path) || (path != folder && index(path, folder "/") != 1)) { bad("outside", path); next }
   if (path == folder && type != "d") { bad("outside", path " is not a folder"); next }
-  seen[path] = 1
+  if (path ~ /(^|\/)\.?(\/|$)/) { bad("name", path); next }
+  if (again) { bad("twice", path); next }
+  if (!inFolder(path)) next
+  size[path] = $3
 
   base = path; sub(/.*\//, "", base)
   if (base ~ /^\.wh\./) { bad("whiteout", path); next }
@@ -86,7 +98,18 @@ FNR == NR { names[FNR] = $0; count = FNR; next }
   if (type == "h") {
     sub(/^ link to /, "", target); sub(/^\.\//, "", target)
     if (climbs(target) || index(target, folder "/") != 1) bad("outside", path " is a hard link to " target)
+    original[path] = target
   }
+}
+# The runtime follows a link that stands where a parent folder should be, so every parent is a folder of this layer.
+function inFolder(path,    above) {
+  above = path; sub(/\/[^\/]*$/, "", above)
+  if (above in kind && kind[above] == "d") return 1
+  bad("folder", path ": " above " is not a folder that is listed before it"); return 0
+}
+function isFile(path) {
+  if (kind[path] == "h") path = original[path]
+  return kind[path] == "-" && size[path] > 0
 }
 # A target may climb only at its start: "x/.." can leave the folder when x is itself a link.
 function stays(path, target,    parts, n, i, depth, up) {
@@ -107,19 +130,30 @@ BEGIN {
 END {
   if (FNR != count) bad("outside", "the two lists of the layer differ")
   n = split(licences, wanted, "\n")
-  for (i = 1; i <= n; i++) if (!((folder "/" wanted[i]) in seen)) bad("licence", wanted[i] " is not in the block")
-  exit found
+  for (i = 1; i <= n; i++) if (!isFile(folder "/" wanted[i])) bad("licence", wanted[i] " is not a file with content in the block")
+  exit found ? 3 : 0
 }'
 
+# damaged <what> <file with the words of the command that failed>
+damaged() { echo "damaged: $1: $(head -1 "$2")"; }
+
 # check_saved <folder with an unpacked docker save> <tool> <version> <licence files, one per line>
+# Its callers test its result, and that turns "set -e" off in here. So every command says itself what its failure means.
 check_saved() {
-  local dir="$1" count layer
-  count="$(jqr '.[0].Layers | length' < "$dir/manifest.json")"
+  local dir="$1" count layer error="$1/error" headers=0 rules=0
+  count="$(jqr '.[0].Layers | length' < "$dir/manifest.json" 2> "$error")" || { damaged manifest "$error"; return 1; }
   if [ "$count" != 1 ]; then echo "layers: the image has $count layers"; return 1; fi
-  layer="$dir/$(jqr '.[0].Layers[0]' < "$dir/manifest.json")"
-  tar -P --quoting-style=escape -tf "$layer" > "$dir/names"
-  tar -P --quoting-style=escape --numeric-owner -tvf "$layer" > "$dir/lines"
-  awk -v tool="$2" -v version="$3" -v licences="$4" "$layer_rules" "$dir/names" "$dir/lines"
+  layer="$(jqr '.[0].Layers[0]' < "$dir/manifest.json" 2> "$error")" || { damaged manifest "$error"; return 1; }
+  layer="$dir/$layer"
+  tar -P --quoting-style=escape -tf "$layer" > "$dir/names" 2> "$error" || { damaged names "$error"; return 1; }
+  tar -P --quoting-style=escape --numeric-owner -tvf "$layer" > "$dir/lines" 2> "$error" \
+    || { damaged lines "$error"; return 1; }
+  # Both answer 3 when they found something and said so.
+  node "$here/layer-headers.mjs" "$layer" 2> "$error" || headers=$?
+  case "$headers" in 0 | 3) ;; *) damaged headers "$error"; return 1 ;; esac
+  awk -v tool="$2" -v version="$3" -v licences="$4" "$layer_rules" "$dir/names" "$dir/lines" 2> "$error" || rules=$?
+  case "$rules" in 0 | 3) ;; *) damaged rules "$error"; return 1 ;; esac
+  [ "$headers$rules" = 00 ]
 }
 
 check_image() {
@@ -199,8 +233,10 @@ layer() { # layer <case> [tar option...]: the tree of this case as a docker save
   tar -C /tree "$@" -cf "/out/$name/layer.tar" opt $extra
   echo "[{\"Config\":\"config.json\",\"Layers\":[\"layer.tar\"]}]" > "/out/$name/manifest.json"
 }
+# add <case> <name in the layer> <path below /add>: one more entry at the end of a layer.
+add() { tar -C /add --no-recursion --transform "flags=r;s|.*|$2|" -rf "/out/$1/layer.tar" "$3"; }
 fresh() {
-  rm -rf /tree; extra=
+  rm -rf /tree /add; extra=; mkdir -p /add/folder; echo x > /add/file
   mkdir -p "/tree/$folder/bin" "/tree/$folder/lib/deep"
   echo licence > "/tree/$folder/LICENSE"; echo tool > "/tree/$folder/bin/tool"; echo data > "/tree/$folder/lib/deep/a -> b"
   chmod 755 "/tree/$folder/bin/tool"
@@ -208,7 +244,21 @@ fresh() {
   ln "/tree/$folder/bin/tool" "/tree/$folder/bin/same"
 }
 umask 022
+capability=SCHILY.xattr.security.capability
 fresh; layer good
+fresh; layer good-prefix --transform "flags=r;s|^|./|"
+fresh; touch "/tree/$folder/$(printf "%0150d" 0)"; layer good-long-name --format=posix
+fresh; layer good-gzip --gzip
+fresh; ln "/tree/$folder/LICENSE" "/tree/$folder/A"; layer good-licence-hardlink --sort=name
+fresh; layer attribute --format=posix --pax-option "$capability:=x"
+fresh; layer attribute-libarchive --format=posix --pax-option "LIBARCHIVE.xattr.user.test:=x"
+fresh; layer attribute-all --format=posix --pax-option "gname=root"
+fresh; cp /out/attribute/layer.tar "/tree/$folder/lib/attribute.tar"; layer good-text
+fresh; layer damaged-header; printf x | dd of=/out/damaged-header/layer.tar bs=1 seek=2570 conv=notrunc status=none
+big() { fresh; head -c 3000 /dev/zero > "/tree/$folder/zz"; layer "$1" --sort=name --blocking-factor=1; }
+big damaged-cut; truncate -s -3000 /out/damaged-cut/layer.tar
+big damaged-end; truncate -s -1024 /out/damaged-end/layer.tar
+big damaged-after; cat /out/good/layer.tar >> /out/damaged-after/layer.tar
 fresh; layer layers; echo "[{\"Config\":\"config.json\",\"Layers\":[\"layer.tar\",\"layer.tar\"]}]" > /out/layers/manifest.json
 fresh; mkdir /tree/etc; echo x > /tree/etc/passwd; extra=etc/passwd; layer outside
 fresh; mkdir /tree/opt/spire/tools/demo/2.0; layer outside-version
@@ -218,6 +268,19 @@ fresh; layer outside-hardlink --transform "flags=h;s|.*|etc/shadow|"
 fresh; chmod 777 /tree/opt/spire; layer parent-mode
 fresh; chown 1001 /tree/opt/spire/tools; layer parent-owner
 fresh; ln -s /etc /tree/link; extra=link; layer parent-link --transform "flags=r;s|^link$|opt/spire|"
+fresh; layer name; add name "$folder/lib//x" file
+fresh; layer name-dot; add name-dot "$folder/lib/./x" file
+fresh; layer name-last; add name-last "$folder/lib/.wh.libc.so/." file
+fresh; layer twice; add twice "$folder/LICENSE" file
+fresh; layer twice-folder; add twice-folder "$folder/lib" folder
+fresh; layer twice-parent; add twice-parent opt/spire folder
+fresh; layer twice-link; ln -s bin /add/link; add twice-link "$folder/lib" link
+fresh; ln -s bin "/tree/$folder/l"; layer folder; add folder "$folder/l/x" file
+fresh; layer folder-file; add folder-file "$folder/LICENSE/x" file
+fresh; layer folder-missing; add folder-missing "$folder/late/x" file
+fresh; layer folder-late; add folder-late "$folder/late/x" file; add folder-late "$folder/late" folder
+fresh; ln -s . "/tree/$folder/l"; layer folder-review; ln -s ../../../../../etc /add/out
+add folder-review "$folder/l/l/l/l/l/out" out; add folder-review "$folder/out/passwd" file
 fresh; touch "/tree/$folder/lib/.wh.libc.so"; layer whiteout
 fresh; touch "/tree/$folder/lib/.wh..wh..opq"; layer whiteout-folder
 fresh; mknod "/tree/$folder/null" c 1 3; layer device
@@ -234,6 +297,10 @@ fresh; ln -s ../../../../../etc/passwd "/tree/$folder/away"; layer link-climb
 fresh; ln -s ../../demo/2.0 "/tree/$folder/lib/away"; layer link-version
 fresh; ln -s absolute/../../x "/tree/$folder/away"; layer link-through-link
 fresh; rm "/tree/$folder/LICENSE"; layer licence
+fresh; ln -sf bin/tool "/tree/$folder/LICENSE"; layer licence-link
+fresh; rm "/tree/$folder/LICENSE"; mkdir "/tree/$folder/LICENSE"; layer licence-folder
+fresh; : > "/tree/$folder/LICENSE"; layer licence-empty
+fresh; : > "/tree/$folder/LICENSE"; ln "/tree/$folder/LICENSE" "/tree/$folder/A"; layer licence-hardlink-empty --sort=name
 tar -C /out -c .
 '
 
@@ -245,18 +312,30 @@ self_test() {
   for dir in "$work/cases"/*/; do
     name="$(basename "$dir")"; rule="${name%%-*}"; cases=$((cases + 1))
     if check_saved "$dir" demo 1.0 LICENSE > "$work/found"; then
-      [ "$name" = good ] || fail "self-test $name: the bad layer passed"
+      [ "$rule" = good ] || fail "self-test $name: the bad layer passed"
       echo "  $name: passes"
       continue
     fi
-    [ "$name" != good ] || { cat "$work/found" >&2; fail "self-test good: the good layer was refused"; }
+    [ "$rule" != good ] || { cat "$work/found" >&2; fail "self-test $name: the good layer was refused"; }
     rules="$(sed 's/:.*//' "$work/found" | sort -u | tr '\n' ' ')"
     [ "$rules" = "$rule " ] || { cat "$work/found" >&2; fail "self-test $name: refused for '$rules', expected '$rule'"; }
     echo "  $name: refused, $(head -1 "$work/found")"
   done
   # An empty list of cases would pass the loop.
-  for rule in good layers outside parent whiteout device setuid setgid owner unreadable writable link licence; do
+  for rule in good layers damaged attribute outside parent name twice folder whiteout device setuid setgid owner unreadable writable link licence; do
     compgen -G "$work/cases/$rule*" > /dev/null || fail "self-test: no case for '$rule'"
+  done
+  # Each command that reads the good layer does its work and then fails. Only its exit code can tell.
+  for rule in 'jq length' 'jq Layers\[0\]' 'tar -tf' 'tar -tvf' 'node layer-headers' 'awk -v'; do
+    cases=$((cases + 1))
+    if (
+      for name in jq tar node awk; do
+        eval "$name() { command $name \"\$@\"; case \"$name \$*\" in ${rule%% *}*${rule#* }*) return 9 ;; esac; }"
+      done
+      check_saved "$work/cases/good" demo 1.0 LICENSE
+    ) > "$work/found"; then fail "self-test $rule: its failure passed"; fi
+    grep -q '^damaged: ' "$work/found" || { cat "$work/found" >&2; fail "self-test $rule: refused for another reason"; }
+    echo "  $rule fails: refused"
   done
   echo "check-block.sh self-test: $cases cases passed"
 }

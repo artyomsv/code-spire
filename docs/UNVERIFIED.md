@@ -4718,15 +4718,18 @@ decision, each of which should open a separate decision under the new rules.
 
 ## Check tool images (2026-12-31)
 
-The recipes in `deploy/tools` and the workflow `tools` have built and run on one amd64 PC only. Nothing is published and
-nothing uses the images. `tools.sh --self-test` proves the order and the refusals of a publish against stub `docker`,
+The pull request part of the workflow `tools` built the base and all 12 tools of `deploy/tools`, checked their layers and
+ran them, on amd64 (CI run 52950437057, 2026-12-31). The publish part never ran. Nothing is published and nothing uses the
+images. `tools.sh --self-test` proves the order and the refusals of a publish against stub `docker`,
 `curl` and `cosign`.
 
 At the first run by hand from master, check these:
 
-- The arm64 images build and every tool runs on the arm64 runner. On the PC only the checksums of the arm64 files were read.
+- The arm64 images build and every tool runs on the arm64 runner. Until now only the checksums of the arm64 files were read.
 - The push by digest writes the layers that were checked, and the index holds amd64 and arm64.
 - How GHCR answers for a package that does not exist yet, with a login. Without a login it is 403, so the plan takes 403 as
   "new" and asks again before it writes a tag.
 - `cosign verify` accepts each index, a second run is refused for an existing tag, and each new package is public.
-- `ToolCatalog` reads the printed `check-tools.yaml`.
+- The Trivy scan of each image runs and its report reaches Code scanning. It has not run at all.
+- `ToolCatalog` reads the printed `check-tools.yaml`. `ToolsJsonTest` reads the rows of `tools.json` with made-up digests, not
+  the printed file.

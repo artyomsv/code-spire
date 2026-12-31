@@ -123,7 +123,7 @@
       "smoke": "java -version 2>&1 | grep -F 'GraalVM CE 21.0.2' && \"$JAVA_HOME/bin/javac\" -version",
       "licence": "GPL-2.0-only WITH Classpath-exception-2.0",
       "licenceFiles": [
-        "LICENSE_NATIVEIMAGE.txt",
+        "lib/svm/LICENSE_NATIVEIMAGE.txt",
         "legal/java.base/LICENSE"
       ],
       "source": "https://github.com/oracle/graal/tree/jdk-21.0.2",

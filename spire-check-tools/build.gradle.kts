@@ -26,4 +26,10 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    // ToolsJsonTest reads the list that the images are built from. The same property name as spire-arch.
+    systemProperty("spire.repoRoot", rootProject.projectDir.absolutePath)
+    // Undeclared, a wrong row would pass on a cached result.
+    inputs.file(rootProject.layout.projectDirectory.file("deploy/tools/tools.json"))
+        .withPropertyName("toolsJson")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }
