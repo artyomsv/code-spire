@@ -4782,7 +4782,7 @@ machine itself. Not tried either:
 - A slow registry that works but needs more than 30 seconds for the test. It is reported as `timed_out`, and a few bytes of the test image can
   stay there.
 - A run worker that opens the sealed registry. No command carries one yet.
-- The page Settings → Image registries, in a browser. Its tests use a stand-in for the API, and they cannot see the row that becomes
-  a block in a window of 1000 px or less, or hear what a screen reader says.
+- The page Settings → Image registries against the real API. Its tests use a stand-in for it, and so did the look at it in Chrome on
+  2026-12-31, at 390 to 1280 px wide. Nobody listened to it with a screen reader.
 - The page says what the selected registry is for ("Saves images here"), and that no check uses the images yet. The second sentence, its
   test and this line go with Task 10 of docs/superpowers/plans/2026-12-30-verify-tool-blocks.md.
