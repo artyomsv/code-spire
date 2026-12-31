@@ -102,7 +102,7 @@ public class WorkReviewFixes {
             return new WorkItemTransitions.Outcome(200, next.reason(), next);
         }
         List<WorkReviewFixPrompt.Target> targets = new ArrayList<>(repair.checksLocated() ? repair.evidence().targets() : List.of());
-        if (repair.base() != null) targets.add(WorkReviewFixPrompt.conflict(targets.size() + 1, repair.base().branch()));
+        if (repair.conflicts()) targets.add(WorkReviewFixPrompt.conflict(targets.size() + 1, repair.base().branch()));
         return start(c, history, new Batch(repair.reviewId(), List.copyOf(targets), repair.sameModel(),
                 repair.checksLocated() ? "checks" : "conflict", repair.base()));
     }
@@ -125,12 +125,12 @@ public class WorkReviewFixes {
 
     /** Only a repair of the same checks asks {@code replace}: it protects against a second build for them, not for a conflict. */
     private WorkReviewCheckRepair.Place place(Connection c, List<EventEnvelope> history, WorkReviewCheckRepair repair) throws SQLException {
-        if (repair.base() == null && !recheck.replace(c, history, repair)) return WorkReviewCheckRepair.Place.HELD;
+        if (!repair.conflicts() && !recheck.replace(c, history, repair)) return WorkReviewCheckRepair.Place.HELD;
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
         String head = item.progress().execution().head();
         WorkReviewFixHeads.release(c, item, head);
         if (!WorkReviewFixHeads.usedFor(c, item, head, repair.base())) return WorkReviewCheckRepair.Place.FREE;
-        return repair.base() != null && WorkReviewFixHeads.merged(c, item, head, repair.base().tip())
+        return repair.conflicts() && WorkReviewFixHeads.merged(c, item, head, repair.base().tip())
                 ? WorkReviewCheckRepair.Place.TRIED : WorkReviewCheckRepair.Place.MADE;
     }
 
@@ -140,12 +140,12 @@ public class WorkReviewFixes {
         String head = item.progress().execution().head();
         // Checked before the fix is requested, so the operator hears which limit, not policy_cap_reached deeper in build.
         String limit = item.repairLimitReached();
-        String overLimit = batch.base() == null ? "review_fix_item_limit_reached" : "review_fix_conflict_limit_reached";
+        String overLimit = WorkReviewFixRows.conflicts(batch.base()) ? "review_fix_conflict_limit_reached" : "review_fix_item_limit_reached";
         WorkItemEvent requested = WorkReviewFixLifecycle.requested(item);
         // In the batch's transaction, and only when its build begins: a /fix that no batch replaces keeps its place.
         if (limit == null && transitions.begins(requested, history.size() + 1, clock.now(), WorkItemLifecycle.EntryMode.REVIEW_FIX))
             StaleManualFixes.withdraw(c, batch.reviewId());
-        if (limit == null && batch.base() != null) WorkReviewFixHeads.supersede(c, item, head);
+        if (limit == null && WorkReviewFixRows.conflicts(batch.base())) WorkReviewFixHeads.supersede(c, item, head);
         // A limit stops a conflict's repair on a head that has its round: that round stays, and the item names the limit.
         if (limit == null || !WorkReviewFixHeads.occupied(c, item, head))
             rows.insert(c, new WorkReviewFixRows.Row(fixId, item, batch.reviewId(), head, limit == null ? "fixing" : "handed",
@@ -178,7 +178,7 @@ public class WorkReviewFixes {
         WorkReviewFixRows.Stored stored = rows.stored(c, fixId, false);
         if (stored == null || stored.targets().isEmpty() || !requested.progress().execution().head().equals(stored.reviewedHead()))
             throw new IllegalStateException("Missing or inconsistent targets for review fix " + fixId);
-        // A conflict is with the pull request's own base, which a person may have changed since the item was prepared.
+        // A pinned repair uses the pull request's own base, which a person may have changed since the item was prepared.
         String baseBranch = stored.base() == null ? facts.getLast().preparation().baseBranch() : stored.base().branch();
         String head = WorkLandFixes.lease(facts, requested, stored.reviewedHead());
         if (!head.equals(stored.reviewedHead()))

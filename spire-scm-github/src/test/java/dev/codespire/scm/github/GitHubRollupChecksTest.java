@@ -105,6 +105,35 @@ class GitHubRollupChecksTest {
         String statuses = query.substring(query.indexOf("... on StatusContext"));
         assertTrue(runs.contains(asked), runs);
         assertTrue(statuses.contains(asked), statuses);
+        assertTrue(statuses.substring(0, statuses.indexOf('}')).contains(" description "), statuses);
+    }
+
+    @Test
+    void aStatusCountsSeparatelyFromTheGreenRunOfItsNameOnlyInScope() {
+        rollup(RollupJson.run("quality", "SUCCESS").json(), """
+                {"__typename":"StatusContext","id":"S1","context":"quality","state":"FAILURE",
+                 "description":"Check the release notes","isRequired":false}
+                """);
+        assertEquals(new CheckSummary(Checks.PASSED, 1, 1, List.of()), counted());
+        CheckSummary all = lander.readForReview(new ReviewRead(repo, 42, RollupJson.HEAD, CheckScope.ALL))
+                .pullRequest().checks();
+        assertEquals(Checks.FAILED, all.state());
+        assertEquals(2, all.total());
+        assertEquals(1, all.failed().size());
+        assertTrue(all.failed().getFirst().commitStatus());
+        assertEquals("Check the release notes", all.failed().getFirst().title());
+    }
+
+    @Test
+    void aNullDescriptionLeavesARequiredStatusRedWithoutText() {
+        rollup("""
+                {"__typename":"StatusContext","id":"S1","context":"quality","state":"FAILURE",
+                 "description":null,"isRequired":true}
+                """);
+        CheckSummary summary = counted();
+        assertEquals(Checks.FAILED, summary.state());
+        assertTrue(summary.failed().getFirst().commitStatus());
+        assertEquals("", summary.failed().getFirst().title());
     }
 
     /** The same answer holds them all, so a retarget between two reads cannot mix two branches. */

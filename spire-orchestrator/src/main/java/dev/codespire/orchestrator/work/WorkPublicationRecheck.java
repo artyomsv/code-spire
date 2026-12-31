@@ -33,7 +33,7 @@ class WorkPublicationRecheck {
     record Evidence(List<WorkItemEvent> facts, WorkItemTransitions.Observation observed, WorkItemEvent next,
                     boolean unchanged) {}
     private record Batch(WorkItemEvent item, String review, UUID fix) {}
-    private record Round(Batch batch, String run, boolean mergesBase) {}
+    private record Round(Batch batch, String run, boolean conflict) {}
     private record Dispatch(WorkItemEvent item, WorkControl control, UUID fix, String lease) {}
 
     static boolean unchanged(WorkItemEvent seen, WorkItemTransitions.Observation observed, WorkLandReads forge) {
@@ -69,17 +69,16 @@ class WorkPublicationRecheck {
         String review = ReviewIds.reviewId(observed.source().repository(), reviewed.pullRequest().number());
         WorkReviewFixRows.lock(c, review);
         if (unsettled(c, item.workItemId())) return conflict(item, "publication_unavailable");
-        Boolean mergesBase = matchingBatch(c, new Batch(item, review, fix));
-        if (mergesBase == null) {
+        Boolean repairsConflict = matchingBatch(c, new Batch(item, review, fix));
+        if (repairsConflict == null) {
             // A cap reached before review started has no review attempt or batch of its own.
             if (limit && "policy_cap_reached".equals(next.reason())) return conflict(item, item.reason());
             return null;
         }
-        if (!mergesBase && WorkReviewFixRefusal.MERGE_MISSING.equals(item.reason())) return null;
         String run = limit ? null : eligibleRun(c, facts, request);
         if (!limit && run == null) return null;
         if (legacy(item) && !evidence.unchanged()) return conflict(item, "publication_unavailable");
-        return supersede(c, new Round(new Batch(item, review, fix), run, mergesBase), next);
+        return supersede(c, new Round(new Batch(item, review, fix), run, repairsConflict), next);
     }
 
     private String eligibleRun(Connection c, List<WorkItemEvent> facts, WorkItemEvent request) throws SQLException {
@@ -124,7 +123,7 @@ class WorkPublicationRecheck {
         if (round.run() != null) WorkRunHoldOutbox.withdraw(c, new WorkRunHoldOutbox.Retirement(
                 item.workItemId(), round.run(), item.progress().attemptId()));
         if (capped) {
-            String reason = round.mergesBase() ? "review_fix_conflict_limit_reached" : "review_fix_item_limit_reached";
+            String reason = round.conflict() ? "review_fix_conflict_limit_reached" : "review_fix_item_limit_reached";
             return new WorkItemTransitions.Outcome(200, reason, next.progress().limitReached(next.policy().limits(), "review"),
                     WorkReviewFixLifecycle.handed(next, reason, item.progress().execution()));
         }
@@ -160,9 +159,10 @@ class WorkPublicationRecheck {
         var review = batch.review();
         var fix = batch.fix();
         try (var ps = c.prepareStatement("""
-                SELECT base_tip IS NOT NULL FROM work_review_fix
+                SELECT repairs_conflict FROM work_review_fix
                  WHERE fix_id=? AND work_item_id=? AND generation=? AND reviewed_head=? AND pr_number=? AND review_id=?
-                   AND reason=? AND state='handed' AND fixed_head IS NULL AND NOT superseded FOR UPDATE
+                   AND reason=? AND state='handed' AND fixed_head IS NULL AND NOT superseded
+                   AND (reason <> 'review_fix_merge_missing' OR base_tip IS NOT NULL) FOR UPDATE
                 """)) {
             ps.setObject(1, fix);
             ps.setString(2, item.workItemId());

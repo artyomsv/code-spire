@@ -14,7 +14,7 @@ public record MergeState(boolean conflicts, String baseBranch, String baseTip) {
 
     /** Whether the commit to merge is known in full. A repair of an unknown one fails and spends the head's only try. */
     public boolean repairable() {
-        return baseTip != null && baseTip.matches("[0-9a-f]{40}");
+        return baseBranch != null && !baseBranch.isBlank() && baseTip != null && baseTip.matches("[0-9a-f]{40}");
     }
 
     /** Null while the forge has not worked it out: that is neither answer. */

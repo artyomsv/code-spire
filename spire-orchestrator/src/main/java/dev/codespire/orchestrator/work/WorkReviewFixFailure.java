@@ -27,7 +27,7 @@ final class WorkReviewFixFailure {
      */
     static WorkItemEvent handed(Connection c, WorkItemEvent requested, WorkItemEvent charged) throws SQLException {
         UUID fixId = requested.progress().attemptId();
-        String reason = mergesTheBase(c, fixId) ? "review_fix_conflict_run_failed" : "review_fix_run_failed";
+        String reason = repairsConflict(c, fixId) ? "review_fix_conflict_run_failed" : "review_fix_run_failed";
         WorkReviewFixRows.handed(c, fixId, reason, null);
         return WorkReviewFixLifecycle.handed(charged, reason, requested.progress().execution());
     }
@@ -82,8 +82,8 @@ final class WorkReviewFixFailure {
         return WorkReviewFixLifecycle.handed(facts.getLast(), reason, request.progress().execution());
     }
 
-    private static boolean mergesTheBase(Connection c, UUID fixId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM work_review_fix WHERE fix_id=? AND base_tip IS NOT NULL")) {
+    private static boolean repairsConflict(Connection c, UUID fixId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM work_review_fix WHERE fix_id=? AND repairs_conflict")) {
             ps.setObject(1, fixId);
             try (ResultSet rs = ps.executeQuery()) { return rs.next(); }
         }
