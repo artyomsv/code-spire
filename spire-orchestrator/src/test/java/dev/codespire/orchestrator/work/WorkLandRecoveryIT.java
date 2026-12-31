@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.work.*;
+import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import java.util.ArrayList;
@@ -129,6 +130,21 @@ class WorkLandRecoveryIT extends WorkLandFixture {
     }
 
     @Test
+    void authorityLostDuringTheForgeReadPreventsRecovery() throws Exception {
+        String id = atLandGate();
+        WorkItemEvent stopped = stop(id, POLICY);
+        QuarkusMock.installMockForType(new WorkLandReads() {
+            @Override String answerFailure(WorkItemEvent item, WorkSourceRegistry.Source observed, AnswerRequirements requirements) {
+                assertTrue(requirements.replacement());
+                assertDoesNotThrow(() -> execute("UPDATE work_source SET enabled=false,revision=revision+1 WHERE id=?", observed.id()));
+                return null;
+            }
+        }, WorkLandReads.class);
+        assertEquals("authority_changed_during_read", control.recoverLand(request(id)).reason());
+        assertEquals(stopped, store.load(id));
+    }
+
+    @Test
     void changedPreparationBlocksRecovery() throws Exception {
         String id = atLandGate();
         WorkItemEvent stopped = stop(id, POLICY);
@@ -145,6 +161,9 @@ class WorkLandRecoveryIT extends WorkLandFixture {
         var history = new ArrayList<>(store.history(id));
         int last = history.size() - 1;
         assertFalse(WorkLandRecoveryHistory.waiting(history).isEmpty());
+        var retired = new ArrayList<>(history);
+        retired.set(0, EventEnvelope.domain(id, 0, "TEST", null, waiting.withMilestone("WORK_ITEM_RETIRED")));
+        assertTrue(WorkLandRecoveryHistory.waiting(retired).isEmpty());
         for (String state : Set.of("EXPIRED", "REJECTED", "APPROVED")) {
             WorkGate gate = waiting.gate().resolve(state, "TEST-old", "TEST-key", null);
             WorkItemEvent other = WorkItemLifecycle.state(stopped, "stopped", POLICY, "GATE_SUPERSEDED", gate, stopped.progress());

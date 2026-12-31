@@ -26,6 +26,7 @@ final class WorkLandRecoveryHistory {
                 || closed.resolver() == null || closed.resolver().isBlank() || closed.answerKey() == null || closed.answerKey().isBlank()
                 || closed.channel() == null || !Set.of("dashboard", "tracker", "pr_review").contains(closed.channel())) return List.of();
 
+        if (WorkItemStore.retired(history)) return List.of();
         int start = (int) closed.itemRevision() - 1;
         if (!current.workItemId().equals(history.get(start).streamId())) return List.of();
         WorkItemEvent opening = (WorkItemEvent) history.get(start).payload();
@@ -52,7 +53,7 @@ final class WorkLandRecoveryHistory {
             } else if (!passive(previous, next)) return List.of();
             previous = next;
         }
-        return stop < 0 ? List.of() : history.subList(0, stop);
+        return stop < 0 || WorkReadmission.landed(history, current) ? List.of() : history.subList(0, stop);
     }
 
     /** Scans can refresh the policy and late results can add usage, without changing the work. */
