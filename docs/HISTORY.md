@@ -6546,3 +6546,7 @@ Historical holds stay intact. A run with a hold still needs the matching ready c
 
 `WorkReviewRecheckFailureIT` exercises the resume endpoint after saga processing and covers an
 unrelated failure and a changed LEFT reason. Live verification remains in `docs/UNVERIFIED.md`.
+
+The dashboard now explains ordinary **Recheck and resume** refusals with the shared work-item
+wording. If the response has no recognized reason code, the alert gives the HTTP status and
+keeps the response body private. Readmission and suspended resume keep their existing handling.

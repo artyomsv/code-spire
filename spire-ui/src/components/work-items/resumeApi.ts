@@ -52,6 +52,17 @@ export interface ResumePreview {
   choices: ResumeOption[];
 }
 
+async function recheckMessage(response: Response): Promise<string> {
+  const body: unknown = await response.json().catch(() => null);
+  const fallback = `Could not recheck this item (HTTP ${response.status}).`;
+  if (!body || typeof body !== 'object' || !('reason' in body)) return fallback;
+  const { reason } = body;
+  // Only pass bare codes. Some workReason formatters include a server-supplied payload.
+  if (typeof reason !== 'string' || !/^[a-z0-9_]+$/.test(reason)) return fallback;
+  const message = workReason(reason);
+  return message === reason ? fallback : message;
+}
+
 /** Leave other error bodies intact for the standard API error handler. */
 async function checkReadmission(response: Response): Promise<void> {
   if (response.status !== 409) return;
@@ -63,9 +74,10 @@ async function checkReadmission(response: Response): Promise<void> {
 export async function resumeWorkItem(item: WorkItemSummary, readmit: boolean, note?: string, regenerate?: boolean): Promise<WorkItemOutcome> {
   const response = await apiFetch(`/api/work-items/${encodeURIComponent(item.id)}/resume`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ expectedRevision: item.revision, readmit, note, regenerate }) });
-  if (readmit) await checkReadmission(response);
-  if (!response.ok) return throwResponse(response, 'The work item could not continue; refresh its current policy');
-  return response.json();
+  if (response.ok) return response.json();
+  if (!readmit) throw new Error(await recheckMessage(response));
+  await checkReadmission(response);
+  return throwResponse(response, 'The work item could not continue; refresh its current policy');
 }
 
 async function read<T>(response: Response): Promise<T> {

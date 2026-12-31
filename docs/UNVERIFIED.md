@@ -168,6 +168,10 @@ confirm only one replacement starts and consumes a repair. Check that the old ro
 reason and LEFT entries. On another item, start a manual `/fix` during diagnosis and verify the
 prior round remains current while the manual fix runs.
 
+On a checks-left item with no repairs remaining, click **Recheck and resume**. Confirm the
+alert explains the item limit and points to **Raise limits** without showing JSON, a reason
+code or an `Error:` prefix.
+
 ## Limits of the automatic repair of failed checks (2026-12-31)
 
 Read in the code, not seen live. A failed commit status with a description counts as located work, so a coverage or licence status starts a
