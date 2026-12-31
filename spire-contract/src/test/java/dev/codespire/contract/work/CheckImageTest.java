@@ -107,6 +107,17 @@ class CheckImageTest {
         assertFalse(ToolBlock.isPinned(null));
     }
 
+    @Test
+    void aVeryLongReferenceIsRefusedBeforeItIsMatched() {
+        String digest = "@sha256:" + "1".repeat(64);
+        String host = "registry.invalid/";
+
+        assertTrue(ToolBlock.isPinned(host + "a".repeat(512 - host.length() - digest.length()) + digest));
+        assertFalse(ToolBlock.isPinned(host + "a".repeat(513 - host.length() - digest.length()) + digest));
+        // Without the limit the match of so many parts throws a StackOverflowError.
+        assertFalse(ToolBlock.isPinned("registry.invalid" + "/a".repeat(100_000) + digest));
+    }
+
     private static void refusedBlock(String id, Map<String, String> environment) {
         assertThrows(IllegalArgumentException.class, () -> new ToolBlock(id, JDK.image(), List.of(), environment));
     }

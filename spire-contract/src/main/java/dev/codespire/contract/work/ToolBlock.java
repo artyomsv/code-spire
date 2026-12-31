@@ -17,6 +17,9 @@ import java.util.regex.Pattern;
  */
 public record ToolBlock(String id, String image, List<String> path, Map<String, String> environment) {
 
+    /** No real reference is near it. The match goes deeper with each part, so a very long one would end the stack. */
+    private static final int LONGEST_REFERENCE = 512;
+
     private static final String HOST_PART = "[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?";
 
     // A host has a dot or a port, or is localhost. Without that a runtime reads the first word as a part of the path
@@ -51,6 +54,6 @@ public record ToolBlock(String id, String image, List<String> path, Map<String, 
      * named by digest and never by a tag alone.
      */
     public static boolean isPinned(String image) {
-        return image != null && PINNED.matcher(image).matches();
+        return image != null && image.length() <= LONGEST_REFERENCE && PINNED.matcher(image).matches();
     }
 }

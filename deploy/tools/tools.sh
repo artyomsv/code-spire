@@ -123,6 +123,10 @@ make() {
   bash "$here/check-block.sh" --stacked "$(local_image base)" "${parts[@]}"
 }
 
+# Every kind of image that a tag can hold. GHCR answers 404 for a tag whose kind is not in this list, and a tag that somebody
+# pushed by hand holds a single image, so a shorter list would call a used tag free.
+MANIFEST_TYPES='application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json'
+
 # exists <id>: prints yes, no or unreadable. Any other answer stops the script, because "the registry is down" must
 # never read as "the tag is free".
 exists() {
@@ -134,7 +138,7 @@ exists() {
     | curl -sS --retry 3 "${login[@]}" "https://${image%%/*}/token?service=${image%%/*}&scope=repository:$path:pull" | jqr '.token // empty')" \
     || fail "cannot ask the registry about $image"
   status="$(printf 'header = "Authorization: Bearer %s"\n' "$token" \
-    | curl -sS --retry 3 -o /dev/null -w '%{http_code}' -I -K - -H 'Accept: application/vnd.oci.image.index.v1+json' \
+    | curl -sS --retry 3 -o /dev/null -w '%{http_code}' -I -K - -H "Accept: $MANIFEST_TYPES" \
       "https://${image%%/*}/v2/$path/manifests/$tag")" || fail "cannot ask the registry about $image:$tag"
   case "$status" in
     200) echo yes ;;
@@ -192,6 +196,8 @@ read_index() {
   manifest="$(docker buildx imagetools inspect "$1" --format '{{json .Manifest}}')" || fail "cannot read $1"
   lines="$(jqr '.digest, ([.manifests[]? | "\(if .platform.os == "linux" then "" else "\(.platform.os)/" end)\(.platform.architecture)=\(.digest)"] | sort[])' \
     <<< "$manifest")" || fail "cannot read the index of $1"
+  [ "$(jqr 'has("manifests")' <<< "$manifest")" = true ] \
+    || fail "$1 holds a single image, and not an index of amd64 and arm64. It is not replaced: raise \"build\" in tools.json"
   is_digest "$(head -1 <<< "$lines")" || fail "$1 has no index digest"
   [ "$(sed '1d; s/=.*//' <<< "$lines" | tr '\n' ' ')" = "amd64 arm64 " ] || fail "$1 does not hold amd64 and arm64 and nothing else"
   printf '%s\n' "$lines"
@@ -276,7 +282,9 @@ url="${*: -1}"
 if grep -q TEST-GHCR-TOKEN; then echo "secret to $url" >> "$STUB_LOG"; fi
 if [[ "$url" == */token* ]]; then echo '{"token":"TEST"}'; exit 0; fi
 echo "curl $url" >> "$STUB_LOG"
-if [[ " $STUB_PUBLISHED " == *" ${url##*/v2/} "* ]] || [ -e "$STUB_LOG.appeared" ]; then printf 200; else printf '%s' "${STUB_ABSENT:-404}"; fi
+# As GHCR does it: a tag whose kind the request does not name is not found.
+if [[ "$*" != *"${STUB_TYPE:-application/vnd.oci.image.index.v1+json}"* ]]; then printf 404
+elif [[ " $STUB_PUBLISHED " == *" ${url##*/v2/} "* ]] || [ -e "$STUB_LOG.appeared" ]; then printf 200; else printf '%s' "${STUB_ABSENT:-404}"; fi
 STUB
   cat > "$work/bin/docker" << 'STUB'
 #!/usr/bin/env bash
@@ -284,6 +292,7 @@ echo "docker $*" >> "$STUB_LOG"
 if [ "$3" = create ] && [ -n "${STUB_WRITE_LOST:-}" ]; then touch "$STUB_LOG.appeared"; exit 1; fi
 if [ "$3" = inspect ]; then
   # With STUB_MOVES the tag points to another index after the first read.
+  if [ -n "${STUB_SINGLE:-}" ]; then printf '{"mediaType":"%s","digest":"sha256:%064d","size":1}\n' "$STUB_TYPE" 7; exit 0; fi
   index=9; if [ -n "${STUB_MOVES:-}" ] && [ "$(grep -c inspect "$STUB_LOG")" -gt 1 ]; then index=8; fi
   printf '{"digest":"sha256:%064d","manifests":[' "$index"; separator=
   for arch in ${STUB_ARCHES:-amd64 arm64}; do
@@ -345,6 +354,13 @@ STUB
   STUB_PUBLISHED='' STUB_ABSENT=500 run plan-down 'the registry answered 500' plan all
   STUB_PUBLISHED='' run plan-unknown "has no 'jdk1'" plan jdk1
 
+  # A tag of another kind is a used tag for every command.
+  local single=application/vnd.oci.image.manifest.v1+json type number=0
+  for type in "$single" application/vnd.docker.distribution.manifest.list.v2+json application/vnd.docker.distribution.manifest.v2+json; do
+    number=$((number + 1))
+    STUB_PUBLISHED="$(published)" STUB_TYPE="$type" run "plan-kind-$number" 'exists. A published image is never replaced' plan jdk21
+  done
+
   # The token of ghcr.io goes to ghcr.io.
   export GHCR_TOKEN=TEST-GHCR-TOKEN
   STUB_PUBLISHED='' run token-elsewhere ok plan all
@@ -386,6 +402,8 @@ STUB
   STUB_PUBLISHED="$(published jdk21)" run publish-planned ok plan jdk21
   STUB_PUBLISHED="$(published)" STUB_AMD64=3 run publish-other 'holds other content' publish "$work/digests" jdk21
   silent publish-other 'imagetools create|cosign'
+  STUB_PUBLISHED="$(published)" STUB_SINGLE=1 STUB_TYPE="$single" run publish-single 'holds a single image' publish "$work/digests" jdk21
+  silent publish-single 'imagetools create|cosign'
   # The first try fails, and the tag is there at the second: ours is signed, another one is refused. One write each.
   STUB_PUBLISHED='' STUB_WRITE_LOST=1 run publish-lost ok publish "$work/digests" jdk21
   written publish-lost 1; signed publish-lost 9 1
@@ -409,6 +427,7 @@ STUB
   STUB_PUBLISHED="$(published)" run catalog ok catalog
   [ "$(grep -c "^    image: \"reg.test/o/spire-tool-[a-z]*@sha256:$(printf '%064d' 9)\"$" "$work/catalog.out")" -eq "$(($(wc -w <<< "$all") - 1))" ] \
     || fail "self-test catalog: not every tool has an image by digest"
+  STUB_PUBLISHED="$(published)" STUB_SINGLE=1 STUB_TYPE="$single" run catalog-single 'holds a single image' catalog
   ! grep -E '^ *-? *(base|id|label|group|kind|image|fault): [^"]' "$work/catalog.out" || fail "self-test catalog: a text without quotes"
   with_row '.tools[0].group = "Build: JVM"'
   STUB_PUBLISHED="$(published)" run catalog-text ok catalog

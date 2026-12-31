@@ -143,7 +143,7 @@ version. Then copy that `fault` into `check-tools.yaml`; the image does not chan
 Never delete a published image: an approved ticket names its digest.
 
 **What protects a tag.** `tools.sh` looks at the tag directly before each write, the second and third try included, and writes
-only when the tag is free. Then it reads the tag back once, compares both digests, and signs the index that it compared.
+only when the tag is free. A tag that holds a single image, which somebody pushed by hand, is not free. Then it reads the tag back once, compares both digests, and signs the index that it compared.
 One gap is left: somebody with write access can write the same tag in the moment between the look and the write, and ours then
 replaces it. GitHub's documentation of the registry names no tag that cannot be replaced, and `docker buildx imagetools` has
 no option for a write that fails when the tag exists (read on 2026-12-31). The workflow runs one publish at a time, so only
