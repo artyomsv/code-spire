@@ -73,15 +73,22 @@ public final class GitHubWorkSource implements WorkSource {
     @Override public WorkPage<ListedIssue> listedIssues(String cursor) { return listedIssues(cursor, null); }
 
     @Override public WorkPage<ListedIssue> listedIssues(String cursor, Instant since) {
+        return list("/repos/" + scope.name() + "/issues", cursor, since);
+    }
+
+    @Override public WorkPage<ListedIssue> probeIssues() {
+        return list("/repositories/" + scope.projectId() + "/issues", null, null);
+    }
+
+    private WorkPage<ListedIssue> list(String path, String cursor, Instant since) {
         String state = since == null ? "open" : "all";
         String changed = since == null ? "" : "&since=" + since.truncatedTo(ChronoUnit.SECONDS);
-        String path = "/repos/" + scope.name() + "/issues";
         int page = page(cursor);
         try {
             PinnedJsonResponse response = read.getEvidence(path + "?state=" + state + "&sort=created&direction=asc&per_page=100&page=" + page + changed);
             var candidates = GitHubListedIssues.parse(response.body(), this::location);
             String numericPath = "/repositories/" + scope.projectId() + "/issues";
-            return new WorkPage<>(candidates, next(response, Set.of(path, numericPath), page));
+            return new WorkPage<>(candidates, next(response, Set.of("/repos/" + scope.name() + "/issues", numericPath), page));
         } catch (WorkSourceException safe) {
             throw safe; // a fixed reason from this adapter, so the scanner's warning tells pagination from access
         } catch (RuntimeException failure) {

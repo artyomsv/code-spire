@@ -54,7 +54,8 @@ class WorkScanPassTest extends WorkTicketClosureFixture {
         assertTrue(scanner.scan(source));
 
         assertEquals(1, reads(path));
-        assertEquals(2, reads(list(1)));
+        assertEquals(1, reads(list(1)));
+        assertEquals(1, reads(PROBE_LIST));
         assertEquals(4, forge.getAllServeEvents().size());
         assertEquals(4, count("SELECT scan_spent FROM work_source WHERE id=?", source));
         assertEquals(prior, store.load(itemId));

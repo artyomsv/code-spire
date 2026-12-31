@@ -60,6 +60,25 @@ class WorkScanAccessTest extends WorkScanFixture {
     }
 
     @Test
+    void aNewRepositoryAtTheOldNameCannotConfirmASkip() throws Exception {
+        lists(labelled(61));
+        executeWith("UPDATE work_source SET scan_spent=?,scan_spent_since=now() WHERE id=?",
+                WorkScanWaits.scanShare(dev.codespire.worksource.WorkSourceType.GITHUB) - 2, source);
+        assertTrue(scanner.scan(source));
+        String before = checkpoint();
+        execute("UPDATE work_source SET scan_resume_at=NULL,scan_spent_since=now()-interval '6 minutes' WHERE id=?", source);
+        lists(); // The replacement repository is readable by name.
+        forge.stubFor(get(urlEqualTo(path(61))).willReturn(aResponse().withStatus(404)));
+        forge.stubFor(get(urlEqualTo(PROBE_LIST)).willReturn(aResponse().withStatus(404)));
+        forge.resetRequests();
+
+        refused(before);
+        assertEquals(0, reads(list(1)));
+        assertEquals(1, reads(PROBE_LIST));
+        assertEquals(2, forge.getAllServeEvents().size());
+    }
+
+    @Test
     void aTemporaryTicketFailureUsesOneTryAndSucceedsOnRetry() throws Exception {
         lists(labelled(61));
         var outage = forge.stubFor(get(urlEqualTo(path(61))).willReturn(aResponse().withStatus(503)));
@@ -87,15 +106,15 @@ class WorkScanAccessTest extends WorkScanFixture {
 
         // The first general denial follows ordinary recovery policy. The second has no list answer.
         assertFalse(scanner.scan(source));
-        assertEquals(1, reads(list(1)));
+        assertEquals(1, reads(PROBE_LIST));
         assertEquals(2, reads(path(61)) + reads(path(62)));
         assertEquals(5, forge.getAllServeEvents().size());
         assertEquals(spent + 5, count("SELECT scan_spent FROM work_source WHERE id=?", source));
         assertEquals(1, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND stopped AND failures=0", source));
         String before = checkpoint();
-        var outage = forge.stubFor(get(urlEqualTo(list(1))).willReturn(aResponse().withStatus(503)));
+        var outage = forge.stubFor(get(urlEqualTo(PROBE_LIST)).willReturn(aResponse().withStatus(503)));
         refused(before);
-        assertEquals(2, reads(list(1)));
+        assertEquals(2, reads(PROBE_LIST));
         assertEquals(spent + 8, count("SELECT scan_spent FROM work_source WHERE id=?", source));
 
         forge.removeStub(denied);
@@ -116,10 +135,10 @@ class WorkScanAccessTest extends WorkScanFixture {
         assertEquals(0, reads(path(62)));
 
         var ticket = forge.stubFor(get(urlEqualTo(path(62))).willReturn(aResponse().withStatus(404)));
-        var probe = forge.stubFor(get(urlEqualTo(list(1))).willReturn(aResponse().withStatus(410)));
+        var probe = forge.stubFor(get(urlEqualTo(PROBE_LIST)).willReturn(aResponse().withStatus(410)));
         for (int attempt = 0; attempt < 3; attempt++) refused(before);
         assertEquals(3, reads(path(62)));
-        assertEquals(3, reads(list(1)));
+        assertEquals(3, reads(PROBE_LIST));
         assertEquals(0, reads(list(2)));
         assertEquals(0, reads(path(61)));
 
@@ -153,7 +172,7 @@ class WorkScanAccessTest extends WorkScanFixture {
         stop(id(62));
         listsChanged();
         var ticket = forge.stubFor(get(urlPathMatching("/repos/" + scope + "/issues/6[12]")).willReturn(aResponse().withStatus(410)));
-        var probe = forge.stubFor(get(urlEqualTo(list(1))).willReturn(aResponse().withStatus(403)));
+        var probe = forge.stubFor(get(urlEqualTo(PROBE_LIST)).willReturn(aResponse().withStatus(403)));
         forge.resetRequests();
 
         scanWithoutSkip();
@@ -161,7 +180,7 @@ class WorkScanAccessTest extends WorkScanFixture {
         String before = checkpoint();
         refused(before);
         refused(before);
-        assertEquals(3, reads(list(1)), "only the probes use the full list");
+        assertEquals(3, reads(PROBE_LIST));
         assertEquals(3, reads(path(61)) + reads(path(62)));
 
         forge.removeStub(ticket);

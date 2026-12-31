@@ -52,6 +52,9 @@ public interface WorkSource {
         return listedIssues(cursor);
     }
 
+    /** One list request bound to the registered project even if its name has since changed hands. */
+    default WorkPage<ListedIssue> probeIssues() { return listedIssues(null); }
+
     Fetch fetch(WorkIssueLocation issue);
     /** Resolve an operator-entered key inside this source, then use the stable identity for later reads. */
     default WorkIssueLocation resolve(String issueKey) {

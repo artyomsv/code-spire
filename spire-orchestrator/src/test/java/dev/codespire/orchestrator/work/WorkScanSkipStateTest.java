@@ -27,7 +27,7 @@ class WorkScanSkipStateTest extends WorkScanFixture {
         if (purpose == Purpose.LISTED) listsChanged(ticket);
         else listsChanged();
         // The access probe names the refused ticket. A title round cannot repair a hidden neighbor.
-        lists(ticket);
+        forge.stubFor(get(urlEqualTo(PROBE_LIST)).willReturn(okJson(array(ticket).toString())));
         forge.stubFor(get(urlEqualTo(path(62))).willReturn(aResponse().withStatus(503)));
         refuse(ticket, refusedRead);
         verifySkip(purpose, refusedRead);
@@ -68,7 +68,7 @@ class WorkScanSkipStateTest extends WorkScanFixture {
         assertTrue(scanner.scan(source));
         assertEquals(refusedRead, reads(path(61)));
         assertEquals(refusedRead - 1, reads(path(61) + "/timeline?per_page=100&page=1"));
-        assertEquals(1, reads(list(1)));
+        assertEquals(1, reads(PROBE_LIST));
         assertEquals(0, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?", source));
         assertEquals("healthy", sources.get(source).orElseThrow().health());
         if (purpose == Purpose.RECOVERY) assertTrue(time("scan_watermark").isAfter(watermark));

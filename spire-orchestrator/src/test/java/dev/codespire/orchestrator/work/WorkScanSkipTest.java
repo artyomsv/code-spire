@@ -51,7 +51,8 @@ class WorkScanSkipTest extends WorkScanFixture {
 
     private void verifyBudgetPause() throws Exception {
         assertTrue(scanner.scan(source));
-        assertEquals(2, reads(list(1)));
+        assertEquals(1, reads(list(1)));
+        assertEquals(1, reads(PROBE_LIST));
         assertEquals(1, reads(path(61)));
         assertEquals(0, reads(path(62)));
         assertEquals(1, count("SELECT count(*) FROM work_source WHERE id=? AND scan_incomplete AND scan_batch IS NOT NULL"
@@ -95,7 +96,7 @@ class WorkScanSkipTest extends WorkScanFixture {
 
         assertTrue(scanner.scan(source));
         assertNotNull(store.load(id(60)));
-        assertEquals(1, reads(list(1)));
+        assertEquals(1, reads(PROBE_LIST));
         assertEquals(1, reads(path(61)));
         assertEquals(1, count("SELECT count(*) FROM work_source WHERE id=? AND scan_cursor='3' AND scan_incomplete"
                 + " AND scan_batch IS NULL AND scan_next_cursor IS NULL AND health='healthy'", source));
@@ -111,13 +112,14 @@ class WorkScanSkipTest extends WorkScanFixture {
 
         assertFalse(scanner.scan(source));
         assertNotNull(store.load(id(62)));
-        assertEquals(2, reads(list(1)));
+        assertEquals(1, reads(list(1)));
+        assertEquals(1, reads(PROBE_LIST));
         assertEquals(1, reads(path(63)));
         assertEquals(1, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND issue_id='50063' AND failures=0", source));
         assertEquals("scan_unavailable", sources.get(source).orElseThrow().health());
 
         assertTrue(scanner.scan(source));
-        assertEquals(3, reads(list(1)));
+        assertEquals(2, reads(PROBE_LIST));
         assertEquals(2, reads(path(63)));
         assertEquals("healthy", sources.get(source).orElseThrow().health());
         assertNull(time("scan_watermark"));
@@ -145,7 +147,8 @@ class WorkScanSkipTest extends WorkScanFixture {
         lists(labelled(61));
         refuse(status);
         assertFalse(scanner.scan(source));
-        assertEquals(2, reads(list(1)));
+        assertEquals(1, reads(list(1)));
+        assertEquals(1, reads(PROBE_LIST));
         assertEquals(1, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND failures=1", source));
     }
 

@@ -45,11 +45,13 @@ abstract class WorkFixture {
     final List<UUID> extraRepositories = new ArrayList<>();
     String scope, itemId, path;
     WorkIssueLocation issue;
+    static final String PROBE_LIST = "/repositories/10001/issues?state=open&sort=created&direction=asc&per_page=100&page=1";
     static final String LABEL = "TEST-autonomous";
     static final String SECRET = "TEST-work-hook-secret";
 
     @BeforeEach void seedWork() {
         forge = new WireMockServer(WireMockConfiguration.options().dynamicPort().http2PlainDisabled(true)); forge.start();
+        forge.stubFor(get(urlEqualTo(PROBE_LIST)).willReturn(okJson("[]")));
         String slug = "TEST-" + UUID.randomUUID(); scope = "TEST-work/" + slug;
         account = UUID.fromString(providers.create(new ProviderInput("TEST-work-account-" + UUID.randomUUID(), "github", forge.baseUrl(),
                 "bearer", null, "TEST-work-token", "TEST-bot", true, List.of(), "TEST-bot", null, "FACTORY")).id());

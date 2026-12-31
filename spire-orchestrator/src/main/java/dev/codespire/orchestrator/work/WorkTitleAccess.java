@@ -190,6 +190,7 @@ class WorkTitleAccess {
             named(read, page.items());
             return page;
         }
+        @Override public WorkPage<ListedIssue> probeIssues() { return ofSource(begin(), tracker::probeIssues); }
         @Override public WorkPage<ListedIssue> listedIssues(String cursor) { return listing(() -> tracker.listedIssues(cursor)); }
         @Override public WorkPage<ListedIssue> listedIssues(String cursor, Instant since) {
             return listing(() -> tracker.listedIssues(cursor, since));
@@ -236,7 +237,7 @@ class WorkTitleAccess {
             Read read = begin();
             probe.sending();
             try {
-                var page = tracker.listedIssues(null);
+                var page = tracker.probeIssues();
                 return new Access(ticket, page == null ? Check.INCONCLUSIVE : Check.LISTED, null);
             } catch (RuntimeException failure) {
                 LOG.debugf("The ticket list of work source %s gave no answer after a refused ticket", source.id());

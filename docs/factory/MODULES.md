@@ -365,7 +365,8 @@ except ignored and left-out items. Incremental passes skip that extra work. The 
 clears the IDs and ends the pass. Starting a new pass also clears any old IDs.
 
 **A direct ticket 404 or 410 can leave the queue immediately.** The same client must successfully
-list the source after that refusal. An empty list suffices. The original page and a check for
+list the source after that refusal. GitHub checks the registered repository ID because a different
+repository could have taken its name. An empty list suffices. The original page and a check for
 another ticket prove nothing. A 401, a 403 or a failure on another endpoint cannot authorize
 this skip. Under the current source, policy and candidate checks, the scanner records the seen ID
 and removes the candidate together. For listed and closure-only tickets the same checkpoint marks
