@@ -5481,7 +5481,7 @@ If you come from an older version, follow the sections above too.
   SELECT count(*) FROM orchestrator.dlq_entry WHERE payload_encrypted IS FALSE;
   ```
 
-- **Old work items can end by themselves.** The first new scan is a full one. It ends an idle item whose ticket is closed, when nothing runs for it and each of its pull requests was closed without a merge. An item with many pull requests can need a later scan. Its open decisions go, and a build that waited is removed after `SPIRE_RUN_HELD_RETENTION`. This query lists the items it can look at. To keep one, open its ticket again first:
+- **Old work items can end by themselves.** The first new scan is a full one. It ends an idle item whose ticket is closed, when nothing runs for it and each of its pull requests was closed without a merge. An item can need a later scan, for example when it has many pull requests or when GitHub does not answer. Its open decisions go, and a build that waited is removed after `SPIRE_RUN_HELD_RETENTION` (0 keeps it). This query lists the items it can look at. To keep one, open its ticket again first:
 
   ```sql
   SELECT id, phase, workflow_status, reason FROM orchestrator.work_item
@@ -5507,7 +5507,7 @@ If you come from an older version, follow the sections above too.
   SELECT id, phase, reason FROM orchestrator.work_item WHERE reason IN ('draft_retry_pending', 'review_fix_checks_external');
   ```
 
-  Write down the time at which v0.9.3 starts. Before the next update from there, stop v0.9.3, set the column that it does not write for each
+  Write down the answer of `SELECT now();` in this database just before v0.9.3 starts. Before the next update from there, stop v0.9.3, set the column that it does not write for each
   repair it made with a merge of the base, and put the constraint back. Put the time that you wrote down in place of the example:
 
   ```sql
@@ -6251,7 +6251,7 @@ On 2026-12-30 GitHub could not be read for about three minutes. At that moment a
 missing answer as a refusal: `review_fix_publication_failed`, a person needed, the build not pushed. The start of a build had the same
 fault. A draft and a land waited already. Now all four wait (`WorkUnreadTicket`, artyomsv/code-spire#825).
 
-After 0.9.3 (artyomsv/code-spire#827): review of artyomsv/code-spire#826 identified a risk when a hold or an unavailable host or build store interrupts reads.
+After 0.9.3 (artyomsv/code-spire#829): review of artyomsv/code-spire#826 identified a risk when a hold or an unavailable host or build store interrupts reads.
 A build or delivery could be refused on its first failed read after the interruption. Each attempt now tracks both
 the first failure of the outage and the latest actual failure reading the ticket or its bound texts. A failed read
 at least three hours after the previous one starts a fresh two hours. Checks that reuse a cached failure advance
@@ -6499,3 +6499,39 @@ bytes consumed and declared length or `unknown`. If time remains, the same read 
 with one fresh GET from the API. Only the successful download contributes evidence. Two body
 timeouts return 408. The loopback tests simulate stalls. Live recovery and the historical
 cause remain unverified, including the HTTP/2 upgrade hypothesis.
+
+## Publisher image delays and shared build stores (artyomsv/code-spire#741)
+
+The existing optional cause on `RunWorkStoreUnavailable` now names `publisher_image_pull`.
+The orchestrator already treats this as a publisher readiness delay. Only an absent or
+null cause reports a store outage. The wire record and permit checks are unchanged.
+
+`BuildStoreMessagesTest` covers the exact permit identity and older messages.
+`WorkPublisherImagePullIT` exercises the saga and delivery scheduler with a simulated
+worker and store, including a second item's build retry, stale reports, the one-minute
+delay and recovery from a genuine outage report. These tests do not exercise Docker
+image pruning or a live store.
+
+Docker now exposes local publisher image inspection and a separate fetch through
+`PublisherImages`. Both use the publication host's Docker client. The fetch shares
+the unit image pull timeout and registry matching, then verifies the exact reference.
+`DockerPublisherImagesTest` uses a fake client and controls completion without waiting.
+
+Run worker V16 keeps one pull deadline per delivery and held image. A Docker worker with only the
+stored build now returns the permit before it fetches a missing image. Other permits can proceed while
+the pull runs. The same delivery can retry after one minute without a rebuild or a new charge. Only a
+fresh claim can start publication, and a second prune before creation can return an unstarted claim.
+One failed pull is enough. If the image is still absent, the next successful claimant reports the failure
+with a safe reason. A lost fetch result times out eleven minutes after reservation.
+
+A lost claim reply can leave a committed publication for recovery. The new owner now reads the
+saved pull outcome for that delivery. It checks the local image again before recording a failure.
+A start mark still takes precedence because a publisher might have pushed.
+
+Automated coverage in `StoredPublisherImageTest` and `FailedPublisherPullTest` uses the worker database with a simulated daemon and
+store. Cases include six minutes of waiting, denial, a ten-minute timeout, refused and ambiguous claims,
+lease and permit changes, cancellation, revocation, image restoration and recovery after a possible push.
+The tests check sanitized reporting, usage and payer, broker retry, retention and eventual object deletion.
+`WorkPublisherImagePullIT` checks that duplicate terminal reports leave the original charge and one hold
+request. `DockerStoredPublicationGuardsIT` covers local creation with a missing image. A live prune between
+upload and approval still needs an isolated Docker host and test store.

@@ -12,6 +12,7 @@ import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.HeldPublish;
 import dev.codespire.runtime.HeldStart;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
@@ -35,6 +36,11 @@ class DockerStoredPublicationEndIT {
     private final StoredUnits units = new StoredUnits();
     private final List<String> lines = new ArrayList<>();
     private RunHandle run;
+
+    @org.junit.jupiter.api.BeforeEach
+    void localPublisherImage() {
+        units.runtime.ensureImage(StoredUnits.ALPINE);
+    }
 
     @AfterEach
     void clear() {
@@ -96,7 +102,8 @@ class DockerStoredPublicationEndIT {
                 EgressPolicy.OFF, 64L << 20, 500_000_000L, 16L << 20, Duration.ofSeconds(30));
         return new DockerStoredPublication(units.runtime, waiting(wait)).publish(
                 new DockerStoredPublication.Permit(run, StoredUnits.KEY, UUID.randomUUID()),
-                new DockerStoredPublication.Asked(publication, new HeldStart(() -> true, () -> true), lines::add));
+                new DockerStoredPublication.Asked(publication, new HeldStart(() -> true, () -> true), lines::add,
+                        HeldPublish.StoredImage.LOCAL_ONLY));
     }
 
     private static int ended(WaitContainerResultCallback real) {

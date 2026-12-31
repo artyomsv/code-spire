@@ -25,7 +25,7 @@ import java.util.function.Function;
  * The runtime of {@link HeldBuildFixture}. Its checks run until they are removed, as a pod does; one that {@code passes} names
  * ends at once.
  */
-final class HeldBuildArm extends RunLauncherTest.FakeRuntime implements PublicationRuntime {
+class HeldBuildArm extends RunLauncherTest.FakeRuntime implements PublicationRuntime {
     /** The runs that it lists, and what happened: both belong to the fixture. */
     final List<String> ids;
     final List<String> events;
