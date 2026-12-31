@@ -21,7 +21,7 @@ export function useDecisionReads(itemId: string, { isEnabled }: { isEnabled: boo
   // words, the evidence and the binding checks follow the item while the answer goes to the decision's gate, so an old
   // verify item beside a new land gate would offer Retry build and approve the land (review of PR 357, H-1). Only a
   // pair that names one gate is loaded; a pair that does not is read again, once, and offers no answer meanwhile.
-  const bothRead = isEnabled && approval.data !== undefined && itemRead.data !== undefined;
+  const bothRead = isEnabled && approval.isFetchedAfterMount && approval.data !== undefined && itemRead.data !== undefined;
   const itemGate = itemRead.data?.gate ?? null;
   const sameGate = !approval.data || itemRead.data?.workflowStatus === 'waiting_approval'
     && itemGate?.state === 'OPEN' && approval.data.gate.state === 'OPEN' && itemGate.id === approval.data.gate.id && itemGate.version === approval.data.gate.version;
@@ -37,7 +37,13 @@ export function useDecisionReads(itemId: string, { isEnabled }: { isEnabled: boo
     void client.invalidateQueries({ queryKey: workKeys.openApproval(itemId), exact: true });
     void client.invalidateQueries({ queryKey: workKeys.item(itemId), exact: true });
   }, [apart, reading, client, itemId]);
-  return { loaded, apart, reading, itemGate, readFailure: approval.error ?? itemRead.error,
+  const preview = loaded?.approval?.freshness;
+  const freshness = preview && preview.gateId === itemGate?.id && preview.version === itemGate.version
+    ? preview : null;
+  return { loaded, apart, reading, itemGate, freshness,
+    incomplete: !!loaded?.approval && (!!approval.error || !!preview && (!freshness || freshness.incomplete)),
+    recheck() { void approval.refetch(); void itemRead.refetch(); },
+    readFailure: approval.error ?? itemRead.error,
     /** The title the server keeps, also while the two reads name different gates. */
     storedTitle: itemRead.data?.title ?? null };
 }

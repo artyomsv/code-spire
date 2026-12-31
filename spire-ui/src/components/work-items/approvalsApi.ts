@@ -7,7 +7,8 @@ export interface Gate {
   refusal?: { attemptId: string; runId: string; step: number; blocked: { path: string; kind: string }[] } | null;
   openedAt: string; expiresAt: string | null; resolver: string | null; channel: string | null; note: string | null;
 }
-export interface Approval { workItemId: string; issueKey: string; gate: Gate; prReviewAvailable?: boolean; prReviewDetail?: string; trackerCommand?: string | null }
+export interface Freshness { gateId: string; version: number; changes: string[]; incomplete: boolean }
+export interface Approval { freshness?: Freshness | null; workItemId: string; issueKey: string; gate: Gate; prReviewAvailable?: boolean; prReviewDetail?: string; trackerCommand?: string | null }
 /** The open or the answered decisions; with `item`, only that work item's. */
 export async function approvals(history = false, item?: string): Promise<Approval[]> {
   const response = await apiFetch(`/api/approvals?history=${history}${item ? `&item=${encodeURIComponent(item)}` : ''}`);
@@ -45,6 +46,13 @@ export async function checkAnswer(response: Response, explain = workRefusal): Pr
       : 'Current evidence could not be confirmed. No approval was recorded; retry when the source is available.');
   }
   throw new Error(known ? message : 'The server refused the answer (HTTP ' + response.status + ').');
+}
+
+/** This endpoint cannot approve, even when the reported change disappeared. */
+export async function refreshLand(gate: Gate, idempotencyKey: string, note: string): Promise<void> {
+  const response = await apiFetch(`/api/approvals/${encodeURIComponent(gate.id)}/refresh-land`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expectedVersion: gate.version, idempotencyKey, note }) });
+  return checkAnswer(response);
 }
 
 export async function answer(gate: Gate, idempotencyKey: string, approve: boolean, note: string): Promise<void> {

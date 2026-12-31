@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as auth from '../../auth';
 import { decisionConflicts } from '../../test/decisionConflicts';
-import { acceptUnverified, answer, approvals, DecisionConflict, revise, type Gate } from './approvalsApi';
+import { acceptUnverified, answer, approvals, DecisionConflict, refreshLand, revise, type Gate } from './approvalsApi';
 const gate = { id: 'TEST-gate', version: 11 } as Gate;
 beforeEach(() => { vi.spyOn(auth, 'apiFetch').mockResolvedValue(new Response('{}')); });
 it('sends the expected version and stable answer key', async () => {
@@ -54,4 +54,12 @@ it.each([
 ] as const)('handles HTTP %s with %j on acceptance', async (status, body, words) => {
   vi.mocked(auth.apiFetch).mockResolvedValue(Response.json(body, { status }));
   await expect(acceptUnverified(gate, 'TEST-key', 'TEST-note')).rejects.toThrow(words);
+});
+
+it('requests land replacement without sending approval even if the warning is obsolete', async () => {
+  vi.mocked(auth.apiFetch).mockResolvedValue(Response.json({ reason: 'land_refresh_unavailable' }, { status: 409 }));
+  await expect(refreshLand(gate, 'TEST-key', 'TEST-note')).rejects.toThrow(/Nothing was approved/);
+  const [path, request] = vi.mocked(auth.apiFetch).mock.calls[0];
+  expect(path).toBe('/api/approvals/TEST-gate/refresh-land');
+  expect(JSON.parse(String(request?.body))).toEqual({ expectedVersion: 11, idempotencyKey: 'TEST-key', note: 'TEST-note' });
 });

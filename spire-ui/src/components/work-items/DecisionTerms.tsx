@@ -80,11 +80,11 @@ function Consequence({ item, phase, texts }: { item: WorkItemDetail; phase: stri
 }
 
 /** What an answer starts and how long the question stays open. A refused push has no deadline and says its own terms. */
-export default function DecisionTerms({ decision: { item, gate, texts } }: DecisionProps) {
+export default function DecisionTerms({ decision: { item, gate, texts, changes } }: DecisionProps) {
   if (!item || !gate?.expiresAt || gate.refusal) return null;
   const expiry = expiresIn(gate.expiresAt, Date.now());
   return <div className="decision-terms">
-    <Consequence item={item} phase={gate.phase} texts={texts} />
+    {!changes.length && <Consequence item={item} phase={gate.phase} texts={texts} />}
     <p>Opened {formatEventTime(gate.openedAt)} · <span className={expiry === 'expired' || expiry.endsWith('min') ? 'chip warn' : 'chip'}>{expiry === 'expired' ? 'expired' : `expires ${expiry}`}</span></p>
   </div>;
 }
@@ -97,8 +97,8 @@ function shortForm(phase: string): string {
 }
 
 /** The other ways to answer, folded: a person who reads this can answer here. */
-export function DecisionTracker({ decision: { gate, approval } }: DecisionProps) {
-  if (!gate?.expiresAt || gate.refusal || !approval?.trackerCommand) return null;
+export function DecisionTracker({ decision: { gate, approval, needsLandRefresh } }: DecisionProps) {
+  if (needsLandRefresh || !gate?.expiresAt || gate.refusal || !approval?.trackerCommand) return null;
   return <details className="stop-fold decision-tracker" aria-label="Other ways to answer"><summary>Answer on the ticket</summary>
     <CopyField label="Tracker command" value={approval.trackerCommand} hint={`Allowed people can post this on the ticket. Use /reject with the same values to refuse. ${shortForm(gate.phase)} Other comments on the ticket change nothing.`} />
     {gate.phase === 'land' && <p className="prov-note">{approval.prReviewAvailable ? 'Approving the pull request review also answers this decision.' : approval.prReviewDetail}</p>}

@@ -1,6 +1,7 @@
 /** Why an answer to a decision was refused, or why a decision closed: the answer response and the item's history. */
 export const DECISION_REASONS: Record<string, string> = {
   artifacts_changed_requires_new_decision: 'The specification, plan or bound revision changed after this decision opened.',
+  land_refresh_unavailable: 'The server could not confirm a stale land decision. Nothing was approved. Review the current decision before answering.',
   gate_expired: 'This decision expired.',
   gate_changed: 'This decision was already answered, expired or replaced.',
   gate_binding_mismatch: 'The answer refers to a different generation or artifact.',

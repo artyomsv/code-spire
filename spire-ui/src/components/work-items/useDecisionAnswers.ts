@@ -52,7 +52,11 @@ export function useDecisionAnswers(itemId: string, { gateKey, isOpen, onDecided 
   async function refused(failure: unknown) {
     if (live.current) setAnswerError(failure instanceof Error ? failure.message : String(failure));
     if (!(failure instanceof approvalsApi.DecisionConflict)) return;
-    if (live.current && failure.superseded) close();
+    attempt.current = null;
+    if (live.current) {
+      form.setNote('');
+      if (failure.superseded) close();
+    }
     await rereadAfterConflict(client, itemId);
   }
 
