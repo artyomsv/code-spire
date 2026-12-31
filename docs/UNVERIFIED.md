@@ -35,10 +35,11 @@ evidence would settle it**.
 
 ## Review prompt safety refusals (2026-12-30)
 
-The contract and run detail tests supply `PROMPT_SAFETY_REFUSED` directly. Live verification
-still needs a vendor refusal during a harness review or reconciliation and a check that the
-upgraded orchestrator stores the cause and returns the safety filter explanation on the run.
-Harness detection and automatic recovery remain pending.
+The worker tests replay a recorded refusal message through the Codex adapter on a fake runtime.
+Live verification still needs a vendor refusal during review and reconciliation. Check that the
+upgraded worker sends `PROMPT_SAFETY_REFUSED`, that the orchestrator stores it and that run
+details explain the safety filter rejection without exposing credentials. Automatic recovery
+remains pending.
 
 ## Dead-letter storage during an outage and after a restart (2026-12-30)
 

@@ -20,6 +20,50 @@ class CodexOutcomesTest {
     private static final String AGENT_SPOKE =
             "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"TEST answer\"}}";
 
+    private static final String REFUSAL = "Invalid prompt: your prompt was flagged as potentially violating our "
+            + "usage policy. Please try again with a different prompt";
+
+    private static String error(String message) {
+        return "{\"type\":\"error\",\"message\":\"" + message + "\"}";
+    }
+
+    @Test
+    void theLastReportIdentifiesARefusalAfterOutputWithoutACode() {
+        List<RunEvent> events = new ArrayList<>();
+        for (String line : List.of(started("TEST-session"), AGENT_SPOKE, error("TEST earlier"), error(REFUSAL))) {
+            events.addAll(adapter.parseAll(line));
+        }
+        RunEventSummary seen = RunEventSummary.of(events);
+        assertTrue(seen.sawAnyOutput());
+        TerminalOutcome outcome = adapter.classify(1, seen);
+        assertEquals(FailureCause.PROMPT_SAFETY_REFUSED, outcome.cause().orElseThrow());
+        assertEquals(new ReportedFailure("", REFUSAL, "TEST-session"), outcome.reported());
+        assertEquals("exit 1; codex reported: " + REFUSAL + "; codex session: TEST-session", outcome.detail());
+        assertTrue(adapter.classify(0, seen).succeeded());
+        assertEquals("codex_login_failed", adapter.classify(CodexLogin.LOGIN_FAILED, seen).reported().code());
+
+        events.addAll(adapter.parseAll(error("TEST stream closed")));
+        assertEquals(FailureCause.HARNESS_EXIT_NONZERO,
+                adapter.classify(1, RunEventSummary.of(events)).cause().orElseThrow());
+    }
+
+    @Test
+    void aVendorEnvelopeCanReportTheRefusalBeforeAnyOutput() {
+        TerminalOutcome outcome = outcomeAfter("""
+                {"type":"error","message":"{\\"error\\":{\\"message\\":\\"%s\\"}}"}""".formatted(REFUSAL));
+        assertEquals(FailureCause.PROMPT_SAFETY_REFUSED, outcome.cause().orElseThrow());
+        assertEquals(new ReportedFailure("", REFUSAL, ""), outcome.reported());
+        assertEquals("exit 1, no output; codex reported: " + REFUSAL, outcome.detail());
+    }
+
+    @Test
+    void aQuotationOrAnotherInvalidPromptIsAnOrdinaryExit() {
+        assertEquals(FailureCause.HARNESS_EXIT_NONZERO,
+                outcomeAfter(AGENT_SPOKE.replace("TEST answer", REFUSAL)).cause().orElseThrow());
+        assertEquals(FailureCause.HARNESS_EXIT_NONZERO,
+                outcomeAfter(AGENT_SPOKE, error("Invalid prompt: too long")).cause().orElseThrow());
+    }
+
     private final CodexAdapter adapter = new CodexAdapter();
 
     private String detailAfter(String... lines) {

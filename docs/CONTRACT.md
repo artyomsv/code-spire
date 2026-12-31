@@ -382,6 +382,13 @@ it has `retryable=false` and `agentMayHaveSpent=true` because earlier calls may 
 The shared transient failure policy excludes this cause. The existing rules for scrubbing `facts` and
 `detail` apply even when the vendor supplies no error code.
 
+The Codex adapter checks the last vendor error on a failed execution, including the message
+inside a vendor error envelope. It requires the specific usage policy refusal. Agent output
+quoting that message has no effect. The worker uses the review binding for both trusted and
+fork commands. Credential rejection, rate limits and blocked egress still take precedence.
+For builds, `/fix`, generated drafts and `FOLLOWUP`, the same refusal keeps the original wire
+cause of `HARNESS_EXIT_NONZERO` after output or `NO_MODEL_RESPONSE` before output.
+
 **A vendor limit on a run's credential (PR #485, 2026-12-02).** The model proxy writes one more log line kind,
 `spire-limit <route> <status> at=<epochSeconds> [<name>=<number> ...]`: for every 429, and for another status only when
 it carries `x-codex-*` numbers that differ from the last line written. A pair is `retry-after`, `retry-after-ms` or an

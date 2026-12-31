@@ -3,6 +3,8 @@ package dev.codespire.runworker;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.review.ReviewRunBinding;
+import dev.codespire.harness.FailureCause;
 import dev.codespire.harness.HarnessAdapter;
 import dev.codespire.harness.ReportedFailure;
 import dev.codespire.harness.RunEventSummary;
@@ -69,13 +71,25 @@ final class RunOutcomes {
             // Its usage rides along regardless: an agent that ran and then failed spent exactly
             // as much as one that ran and succeeded, and this failure is the only record of it
             // the orchestrator will ever see.
-            return agentFailure(launch, new Blame(terminal.cause().orElseThrow().name(),
+            FailureCause cause = scopedCause(launch.wrapper(), terminal.cause().orElseThrow(), summary);
+            return agentFailure(launch, new Blame(cause.name(),
                     failures.vendorText(launch.command(), terminal.detail()) + finalization.beyondTheExit(),
                     terminal.reported()), observed)
                     .withUsage(usageOf(launch.adapter(), summary));
         }
         return new RunResult.RunFinished(launch.command().runId(), outcome.pushedRef().orElse(null),
                 outcome.changedPaths(), outcome.blocked(), usageOf(launch.adapter(), summary), false, List.of());
+    }
+
+    /** Only review rounds distinguish a safety refusal. Other runs keep their original exit and retry semantics. */
+    private static FailureCause scopedCause(RunCommand wrapper, FailureCause cause, RunEventSummary summary) {
+        if (cause != FailureCause.PROMPT_SAFETY_REFUSED) return cause;
+        RunCommand.ExecuteReviewRun review = ReviewWrappers.reviewOf(wrapper);
+        if (review != null && (review.review().kind() == ReviewRunBinding.Kind.REVIEW
+                || review.review().kind() == ReviewRunBinding.Kind.RECONCILE)) {
+            return cause;
+        }
+        return summary.sawAnyOutput() ? FailureCause.HARNESS_EXIT_NONZERO : FailureCause.NO_MODEL_RESPONSE;
     }
 
     /**

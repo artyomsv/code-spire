@@ -26,6 +26,10 @@ final class CodexOutcomes {
     /** How much of an error is worth reading in one line of a failure. */
     private static final int MAX_ERROR_CHARS = 400;
 
+    /** The vendor supplied no code for this refusal. Only its full error message identifies it. */
+    private static final String SAFETY_REFUSAL = "Invalid prompt: your prompt was flagged as potentially violating "
+            + "our usage policy. Please try again with a different prompt";
+
     private static final Pattern SESSION_ID = Pattern.compile("[A-Za-z0-9-]{1,64}");
 
     /** This module's own code for a sign-in that failed: Codex never ran, so it reported none. The dashboard reads it. */
@@ -74,15 +78,12 @@ final class CodexOutcomes {
                     new ReportedFailure(LOGIN_FAILED_CODE, "Codex could not sign in with the run's credential.", ""));
         }
         ReportedFailure reported = reported(seen);
-        if (!seen.sawAnyOutput()) {
-            // Distinct and nameable: the model spent its whole budget and said nothing. Reported as
-            // a generic non-zero exit it reads as an infrastructure fault, and the operator looks
-            // in the wrong place.
-            return TerminalOutcome.failure(FailureCause.NO_MODEL_RESPONSE,
-                    "exit " + exitCode + ", no output" + joined(reported), reported);
+        FailureCause cause = seen.sawAnyOutput() ? FailureCause.HARNESS_EXIT_NONZERO : FailureCause.NO_MODEL_RESPONSE;
+        if (SAFETY_REFUSAL.equals(reported.message().strip())) {
+            cause = FailureCause.PROMPT_SAFETY_REFUSED;
         }
-        return TerminalOutcome.failure(FailureCause.HARNESS_EXIT_NONZERO,
-                "exit " + exitCode + joined(reported), reported);
+        String detail = "exit " + exitCode + (seen.sawAnyOutput() ? "" : ", no output") + joined(reported);
+        return TerminalOutcome.failure(cause, detail, reported);
     }
 
     /** What Codex reported, in parts: its last error, and the session a report to the vendor names. */

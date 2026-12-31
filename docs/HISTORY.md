@@ -6328,4 +6328,9 @@ keep their recorded outcome even when the cause was never stored.
 
 The run contract and V214 give a refusal by the vendor's safety filter its own cause,
 `PROMPT_SAFETY_REFUSED`. A run can now explain the refusal while retaining the retry and
-spend rules of `AGENT_FAILED`. This change leaves harness detection and restart decisions unchanged.
+spend rules of `AGENT_FAILED`.
+
+On 2026-12-31 the Codex harness learned to identify the refusal from the vendor's last error,
+even after the agent had answered. The worker reports it for review and reconciliation runs,
+including fork reviews. Builds, `/fix`, thread replies and generated drafts keep their earlier
+failure causes and retry decisions.
