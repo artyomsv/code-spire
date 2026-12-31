@@ -5,7 +5,6 @@ import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.PublisherImages;
 import dev.codespire.runtime.RunHandle;
-import java.sql.Timestamp;
 import java.util.Optional;
 
 /** Only the claimant may convert a saved image failure to evidence that nothing was pushed. */
@@ -14,9 +13,7 @@ record FailedPublisherPull(WorkRunWorker worker) {
     boolean settle(WorkRunStore.Held held, RunHandle handle) {
         PublishWorkRun request = held.permit();
         String image = held.unit().publisher().image();
-        if (worker.registry.isStopping() || !worker.publicationAllowed(held.execution())) {
-            return false; // Normal cancellation and stop handling.
-        }
+        WorkerStopped.check(worker.registry::isStopping);
         PublicationRuntime arm = (PublicationRuntime) worker.runtime;
         if (!arm.publisherGone(handle, request.permit().deliveryAttemptId()) || arm.isWholeOnDisk(handle)) {
             return false;
@@ -43,19 +40,12 @@ record FailedPublisherPull(WorkRunWorker worker) {
         PublishWorkRun request = held.permit();
         String detail = "Docker could not pull the publisher image (" + failure.name()
                 + "). Check the image reference, registry access and credentials on the publication host.";
-        RunResult result = new PublicationResults(worker.failures).failed(held, detail, false)
-                .withPayer(held.execution().execution().payer());
-        byte[] sealed = worker.store.encode(request.runId(), "final", result);
-        WorkerStopped.check(worker.registry::isStopping);
-        if (!worker.publicationAllowed(held.execution())) {
-            return;
+        RunResult result = new PublicationResults(worker.failures).failed(held, detail, false);
+        if (worker.cancelled(request.runId()) || worker.store.revoked(held.execution())) {
+            result = worker.cancelledResult(held.execution(), result);
         }
-        worker.store.update("""
-                UPDATE runworker.work_run SET final_result=?,state='finished',release_pending=false,updated_at=now()
-                WHERE run_id=? AND state='publishing' AND final_result IS NULL AND publisher_started_at IS NULL
-                  AND permit_id=? AND permit_issued_at=? AND published_on=?
-                  AND EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=work_run.run_id AND l.owner_id=?)
-                """, sealed, request.runId(), request.permit().deliveryAttemptId(), Timestamp.from(request.permit().issuedAt()),
-                worker.host.id(), worker.leases.ownerId());
+        byte[] sealed = worker.store.encode(request.runId(), "final", result.withPayer(held.execution().execution().payer()));
+        WorkerStopped.check(worker.registry::isStopping);
+        worker.places.endsOwnedUnstarted(request, sealed, worker.leases.ownerId());
     }
 }

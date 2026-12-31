@@ -544,13 +544,15 @@ public final class DockerRunRuntime implements PublicationRuntime, PublisherImag
     record Labels(String role, PublicationKey binding, UUID permit) {}
 
     String createLocal(RunUnitSpec spec, ContainerSpec container, Labels delivery) {
-        HostConfig host = hostConfigFor(spec, container);
         List<String> env = new ArrayList<>();
         // Through the spec, never container.environment(): the deployment CA and proxy live at
         // unit level so that no arm can apply them to two containers out of three.
         spec.environmentFor(container).forEach((name, value) -> env.add(name + "=" + value));
 
-        Map<String, String> labels = new LinkedHashMap<>(labelsFor(spec, delivery.role()));
+        Map<String, String> labels = new LinkedHashMap<>();
+        labels.put(RUN_ID_LABEL, spec.runId());
+        labels.put(ROLE_LABEL, delivery.role());
+        labels.put(WALL_CLOCK_LABEL, Long.toString(spec.wallClock().toSeconds()));
         if (delivery.binding() != null) labels.put(PUBLICATION_HOLD_LABEL, delivery.binding().value());
         UUID permit = delivery.permit();
         if (permit != null) labels.put(PUBLICATION_PERMIT_LABEL, permit.toString());
@@ -558,7 +560,7 @@ public final class DockerRunRuntime implements PublicationRuntime, PublisherImag
                 .withCmd(container.argv())
                 .withEnv(env)             // credentials live HERE, never in a label
                 .withLabels(labels)
-                .withHostConfig(host);
+                .withHostConfig(hostConfigFor(spec, container));
         if (permit != null) create.withName(volumeName(spec.runId(), "publish-" + permit));
         if (container.entrypoint() != null) create.withEntrypoint(container.entrypoint());
         return create.exec().getId();
@@ -1160,15 +1162,6 @@ public final class DockerRunRuntime implements PublicationRuntime, PublisherImag
                 .withShowAll(true)
                 .withLabelFilter(Map.of(RUN_ID_LABEL, runId))
                 .exec();
-    }
-
-    /** Labels a container carries so a restarted worker can act on it without any memory. */
-    private static Map<String, String> labelsFor(RunUnitSpec spec, String role) {
-        Map<String, String> labels = new LinkedHashMap<>();
-        labels.put(RUN_ID_LABEL, spec.runId());
-        labels.put(ROLE_LABEL, role);
-        labels.put(WALL_CLOCK_LABEL, Long.toString(spec.wallClock().toSeconds()));
-        return labels;
     }
 
     /** Stops a container that outlived its wait; nothing to do if it exited in between. */

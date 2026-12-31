@@ -134,6 +134,28 @@ public class PublicationPlaces {
         }
     }
 
+    /** A fresh claimant reporting failure before creation. Recovery takes the lease under the same lock. */
+    boolean endsOwnedUnstarted(RunCommand.PublishWorkRun permit, byte[] result, String owner) {
+        try {
+            return BuildTransaction.underTheLock(dataSource, permit.runId(), c -> {
+                try (PreparedStatement ps = c.prepareStatement("""
+                        UPDATE runworker.work_run SET final_result=?,state='finished',release_pending=false,updated_at=now()
+                        WHERE run_id=? AND permit_id=? AND permit_issued_at=? AND published_on=?
+                          AND state='publishing' AND final_result IS NULL AND publisher_started_at IS NULL
+                          AND EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=work_run.run_id AND l.owner_id=?)
+                        """)) {
+                    ps.setBytes(1, result);
+                    bindPermit(ps, 2, permit);
+                    ps.setString(5, host.id());
+                    ps.setString(6, owner);
+                    return ps.executeUpdate() == 1;
+                }
+            });
+        } catch (SQLException failure) {
+            throw failed(failure);
+        }
+    }
+
     /**
      * Ends the publication of this permit when no publisher of it was started and no worker has it in hand. After it,
      * {@link #starts} answers no. A row of a worker from before the mark is left: nobody knows whether that one started. So is

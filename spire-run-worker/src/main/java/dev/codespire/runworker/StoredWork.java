@@ -4,9 +4,9 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.store.HeldIn;
 import dev.codespire.runtime.HeldPublish;
-import dev.codespire.runtime.PublisherImages;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
+import dev.codespire.runtime.PublisherImages;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.secrets.WithoutText;
@@ -72,8 +72,9 @@ final class StoredWork {
                 || !(worker.runtime instanceof PublisherImages images)) {
             return true;
         }
-        if (!WorkPublicationClaims.isFor(candidate, request.permit()) || !worker.publicationAllowed(candidate.execution())
-                || !request.permit().validAt(java.time.Instant.now())) {
+        if (!WorkPublicationClaims.isFor(candidate, request.permit()) || worker.cancelled(request.runId())
+                || !request.permit().validAt(java.time.Instant.now())
+                || worker.store.revoked(candidate.execution())) {
             return false;
         }
         PublicationRuntime arm = (PublicationRuntime) worker.runtime;
@@ -98,7 +99,8 @@ final class StoredWork {
     }
 
     boolean matches(RunCommand.PublishWorkRun request, WorkRunStore.Held held) {
-        return !failedPull || "publishing".equals(held.state()) && request.withStore(null).equals(held.permit())
+        return answer != StoreAnswer.THERE || request.permit().reviewFix() || !(worker.runtime instanceof PublisherImages)
+                || "publishing".equals(held.state()) && request.withStore(null).equals(held.permit())
                 && worker.host.id().equals(held.publishedOn());
     }
 

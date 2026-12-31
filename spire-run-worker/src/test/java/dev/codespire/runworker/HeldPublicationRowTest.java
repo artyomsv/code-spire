@@ -76,6 +76,16 @@ class HeldPublicationRowTest extends HeldBuildCase {
         assertFalse(declined.isDeclined(permit));
     }
 
+    @Test
+    void anImageFailureCannotOverwriteAStartOrEndAnotherOwnersClaim() {
+        byte[] result = runs.encode(held.runId(), "final", superseded(held));
+        assertFalse(places.endsOwnedUnstarted(permit, result, "TEST-wrong-owner"));
+        assertFalse(places.endsOwnedUnstarted(later(permit), result, leases.ownerId()));
+        assertTrue(places.starts(permit, () -> true));
+        assertFalse(places.endsOwnedUnstarted(permit, result, leases.ownerId()));
+        assertEquals("publishing", rowOf(held).state());
+    }
+
     /** The row names no host, as one of an older worker: then the arm of the build decides. */
     @Test
     void aPublicationOfAnotherArmIsNotRecoveredHere() throws SQLException {

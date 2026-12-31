@@ -20,7 +20,9 @@ import dev.codespire.runtime.PublisherImages.Fetch;
 import dev.codespire.runtime.PublisherImages.Presence;
 import dev.codespire.runtime.RunHandle;
 import io.quarkus.test.junit.QuarkusTest;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.ZoneOffset;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -40,6 +42,7 @@ class StoredPublisherImageTest extends HeldBuildCase {
     private ExecuteWorkRun build;
     private PublishWorkRun first;
     private Host host;
+    private Clock deliveryClock;
     private WorkRunWorker worker;
     private Fetch outcome = Fetch.READY;
     private Runnable inspecting = () -> { };
@@ -81,7 +84,11 @@ class StoredPublisherImageTest extends HeldBuildCase {
     @BeforeEach
     void storedOnly() {
         build = fixture.waiting();
-        first = permitOf(build);
+        PublishWorkRun issued = permitOf(build);
+        WorkPublicationPermit permit = issued.permit();
+        deliveryClock = Clock.fixed(permit.issuedAt(), ZoneOffset.UTC);
+        first = issued.withPermit(new WorkPublicationPermit(permit.work(), permit.deliveryAttemptId(), permit.head(),
+                permit.issuedAt(), permit.issuedAt().plus(Duration.ofMinutes(5)), permit.protectedPaths()));
         runs.acknowledged(rowOf(build).ready());
         host = new Host();
         worker = fixture.builds;
@@ -111,6 +118,7 @@ class StoredPublisherImageTest extends HeldBuildCase {
 
     /** Advance the durable pull clock one minute at a time. Each issuance is live by the real database clock. */
     private PublishWorkRun nextMinute(PublishWorkRun previous) throws Exception {
+        deliveryClock = Clock.offset(deliveryClock, Duration.ofMinutes(1));
         execute("UPDATE runworker.publisher_image_pull SET deadline=deadline-interval '1 minute' WHERE run_id=?", build.runId());
         return later(previous);
     }
@@ -125,6 +133,7 @@ class StoredPublisherImageTest extends HeldBuildCase {
             current = nextMinute(current);
             returned(current);
         }
+        assertFalse(first.permit().validAt(deliveryClock.instant()));
         assertEquals(ready, rowOf(build).ready());
         assertEquals(List.of(rowOf(build).unit().publisher().image()), fetched);
         assertTrue(fixture.events.isEmpty());
@@ -209,12 +218,38 @@ class StoredPublisherImageTest extends HeldBuildCase {
     }
 
     @Test
+    void aPresentImageCannotOverrideARefusedClaim() {
+        host.presence = Presence.PRESENT;
+        inspecting = () -> runs.revoke(new HoldWorkRun(build.runId(), build.work()));
+        worker.publish(first);
+        assertEquals(1, inspected.size());
+        assertTrue(fetched.isEmpty());
+        assertTrue(host.marks.isEmpty());
+        assertEquals("ready", rowOf(build).state());
+        assertFalse(declined.isDeclined(first));
+    }
+
+    @Test
     void aPruneAfterInspectionReturnsOnlyAnUnstartedPermit() {
         host.presence = Presence.PRESENT;
         pruned = true;
         worker.publish(first);
         assertEquals("ready", rowOf(build).state());
         assertTrue(declined.isDeclined(first));
+        assertTrue(fetched.isEmpty());
+        assertTrue(host.marks.isEmpty());
+    }
+
+    @Test
+    void recoveryOfAPrunedStartedPublisherCannotFetchOrRecreateIt() {
+        assertTrue(publications.claim(first));
+        places.once(build.runId(), () -> PublicationPlaces.Place.STORE);
+        assertTrue(places.starts(first, () -> true));
+        worker.publish(first);
+        new HeldPublication(worker, host).recover(rowOf(build), new RunHandle(build.runId(), build.runId()));
+        assertTrue(failureOf(build).detail().contains("PUBLICATION_UNKNOWN"));
+        assertNull(failureOf(build).facts().pushed());
+        assertTrue(inspected.isEmpty());
         assertTrue(fetched.isEmpty());
         assertTrue(host.marks.isEmpty());
     }
