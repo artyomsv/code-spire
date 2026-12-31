@@ -583,8 +583,8 @@ failed or lacking a capability can complete once the factory has no work left in
 - Stop can leave a pull request open. The factory checks every delivered pull request again
   on the forge, including one reported after Stop or hidden by a later build. Each
   must be merged or closed without a merge. Large histories follow the same rule in
-  batches of up to 50. After a pause or failed read, the factory checks the ticket
-  and all deliveries again. A merge still blocks re-admission.
+  batches of up to 50. After a pause or failed read, the factory reads the ticket
+  again and restarts delivery verification without reusing earlier results. A merge still blocks re-admission.
 - A pending restart closure, an uncertain dispatch, publication or merge, or a failed pull
   request read leaves the item and its decisions alone. An open pull request can still go
   through review, repair and land.

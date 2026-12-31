@@ -319,7 +319,8 @@ Discovery defers large histories so other tickets can advance. On recheck,
 `WorkProposalBatch` charges one request per group of up to 50 deliveries through
 `PullRequestSink.readEndedProposals` on GitHub, GitLab and Bitbucket Cloud. Each
 group must match the requested numbers exactly. A pause or invalid result discards
-the whole attempt. The next attempt reads the ticket and all groups afresh.
+the whole attempt. The next attempt reads the ticket again and starts batch
+verification from the first group.
 Histories too large for a fresh scan window remain unconfirmed.
 
 Under the item lock, the recorded identities must still match the full history and
