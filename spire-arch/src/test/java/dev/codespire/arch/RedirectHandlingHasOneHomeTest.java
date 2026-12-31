@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -111,15 +112,30 @@ class RedirectHandlingHasOneHomeTest {
         assertTrue(sources.size() > 200, "expected the repo's sources, scanned only " + sources.size());
     }
 
+    @Test
+    void delegatedLocationReadsCountOnlyWhenTheClientDisablesAutomaticRedirects() {
+        String client = "builder.followRedirects(HttpClient.Redirect.NEVER);";
+        String hop = "target = redirects.resolveLocation(target, response);";
+        assertTrue(followsRedirects(client + hop));
+        assertFalse(followsRedirects(client));
+        assertFalse(followsRedirects(hop));
+    }
+
+    private static boolean followsRedirects(Path source) {
+        return followsRedirects(read(source));
+    }
+
     /**
      * A file follows redirects by hand when it both declines the JDK's automatic handling and reads
-     * the {@code Location} header itself. Requiring BOTH is what keeps a client that merely refuses
+     * the {@code Location} header directly or through a helper such as GitHubRedirects.
+     * Requiring BOTH is what keeps a client that merely refuses
      * redirects — the safest posture, with no guard of its own to maintain — from being reported as a
      * duplicate of a guard it does not have.
      */
-    private static boolean followsRedirects(Path source) {
-        String code = JavaSource.withoutComments(read(source));
-        return code.contains("Redirect.NEVER") && code.contains("\"Location\"");
+    private static boolean followsRedirects(String source) {
+        String code = JavaSource.withoutComments(source);
+        return code.contains("Redirect.NEVER")
+                && (code.contains("\"Location\"") || code.contains(".resolveLocation("));
     }
 
     private static String report(List<String> copies) {
