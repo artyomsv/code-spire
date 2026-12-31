@@ -154,6 +154,7 @@ class StoredPublisherImageTest extends StoredPublisherImageCase {
         host.presence = Presence.PRESENT;
         pruned = true;
         worker.publish(first);
+        assertFalse(LiveSecrets.holds(build.runId() + WorkRunWorker.PUBLICATION_SECRETS));
         assertEquals("ready", rowOf(build).state());
         assertTrue(declined.isDeclined(first));
         assertTrue(fetched.isEmpty());

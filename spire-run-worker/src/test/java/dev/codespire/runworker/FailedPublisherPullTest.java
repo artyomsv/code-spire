@@ -131,6 +131,24 @@ class FailedPublisherPullTest extends StoredPublisherImageCase {
         assertEquals(assertFailed(claimed, Fetch.PULL_FAILED), fixture.reported.getLast());
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anInspectionFaultReleasesSecretsOnlyWhenThePermitGoesBack(boolean started) throws Exception {
+        denied();
+        PublishWorkRun next = later(first);
+        inspecting = () -> {
+            if (inspected.size() == 3) {
+                if (started) assertTrue(places.starts(next, () -> true));
+                host.presence = Presence.INSPECTION_FAILED;
+            }
+        };
+        worker.publish(next);
+        assertEquals(!started, declined.isDeclined(next));
+        assertEquals(started, LiveSecrets.holds(build.runId() + WorkRunWorker.PUBLICATION_SECRETS));
+        assertEquals(started ? "publishing" : "ready", rowOf(build).state());
+        assertEquals(0, publisherCalls);
+    }
+
     @Test
     void aConcurrentStartFencesTheFailureAndRecoveryCannotRuleOutAPush() throws Exception {
         denied();

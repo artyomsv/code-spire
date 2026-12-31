@@ -228,17 +228,22 @@ final class HeldPublication {
      * @param giveBack changes the row, or says that this permit may not go back; then its claim stays
      */
     private Optional<RunResult> givenBack(WorkRunStore.Held held, String reason, Predicate<RunCommand.PublishWorkRun> giveBack) {
-        String id = held.execution().runId();
         if (isStopped(held)) {
             return Optional.of(worker.cancelledResult(held.execution(), held.ready()));
         }
-        if (!giveBack.test(held.permit())) {
-            return Optional.empty();
-        }
+        if (giveBack.test(held.permit())) returned(held.permit(), reason);
+        return Optional.empty();
+    }
+
+    static void returnUnstarted(WorkRunWorker worker, RunCommand.PublishWorkRun request) {
+        if (worker.declined.giveBackUnstarted(request)) returned(request, "publisher image unavailable");
+    }
+
+    private static void returned(RunCommand.PublishWorkRun request, String reason) {
+        String id = request.runId();
         // Before the secrets are forgotten: the reason is the publisher's text.
         LOG.warnf("run %s: the publisher could not get the build (%s); nothing was pushed, and the build waits", id, reason);
         LiveSecrets.forget(id + WorkRunWorker.PUBLICATION_SECRETS); // The next permit brings its own.
-        return Optional.empty();
     }
 
     /** What the publisher did, or empty while nobody can say: its claim then stays recoverable. */
@@ -263,7 +268,7 @@ final class HeldPublication {
             Finalization end = WorkerStopped.after(() -> worker.registry.isAbandoned(id), () -> publication.publishHeld(handle, publish));
             return observedResult(held, new Report(handle, earlier, publisher, outcome, end));
         } catch (PublisherImages.Missing pruned) {
-            worker.declined.giveBackUnstarted(held.permit());
+            returnUnstarted(worker, held.permit());
             return Optional.empty();
         }
     }

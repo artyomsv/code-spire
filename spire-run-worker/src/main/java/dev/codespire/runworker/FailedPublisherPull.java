@@ -29,7 +29,7 @@ record FailedPublisherPull(WorkRunWorker worker) {
                 yield false;
             }
             case INSPECTION_FAILED -> {
-                worker.declined.giveBackUnstarted(request);
+                HeldPublication.returnUnstarted(worker, request);
                 yield true;
             }
             case ABSENT -> {
