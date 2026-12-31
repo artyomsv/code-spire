@@ -6413,7 +6413,17 @@ arrive before checks finish, so a worker checks the live head and counted result
 opening a fresh land gate. A late failure returns to repair or hand-off. The old gate cannot approve that commit. Live verification is pending
 under “The order of database migrations” in `UNVERIFIED.md`.
 
-<<<<<<< HEAD
+## GitHub job-log body deadline (2026-12-30)
+
+A response that stalled after headers could use
+the shared 20 seconds for check repair evidence. The adapter now allows five elapsed seconds
+for the body, even when bytes keep arriving. An earlier deadline or cancellation still wins.
+A body timeout discards the partial log and warns once with HTTP version, response status,
+bytes consumed and declared length or `unknown`. If time remains, the same read can recover
+with one fresh GET from the API. Only the successful download contributes evidence. Two body
+timeouts return 408. The loopback tests simulate stalls. Live recovery and the historical
+cause remain unverified, including the HTTP/2 upgrade hypothesis.
+
 ## Unchanged repository policies keep open decisions (2026-12-30)
 
 Saving identical ceiling and label pins used to advance the revision and make an
@@ -6459,15 +6469,3 @@ records which plan decisions bind written text or a preparation and why review
 permission alone cannot establish the pull request's current head. Stale plan
 and review approvals retain their stop and repair hand-off rules. Extending
 replacement to either phase remains a separate scope decision.
-=======
-## GitHub job-log body deadline (2026-12-30)
-
-A response that stalled after headers could use
-the shared 20 seconds for check repair evidence. The adapter now allows five elapsed seconds
-for the body, even when bytes keep arriving. An earlier deadline or cancellation still wins.
-A body timeout discards the partial log and warns once with HTTP version, response status,
-bytes consumed and declared length or `unknown`. If time remains, the same read can recover
-with one fresh GET from the API. Only the successful download contributes evidence. Two body
-timeouts return 408. The loopback tests simulate stalls. Live recovery and the historical
-cause remain unverified, including the HTTP/2 upgrade hypothesis.
->>>>>>> spire-base-c1294b9b8ad8f87cce5a64e4f326dc5986046a9b
