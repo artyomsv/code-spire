@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunFailureFacts;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.StepSummary;
 import dev.codespire.orchestrator.settings.CheckLogLimit;
@@ -38,6 +39,7 @@ abstract class WorkReviewRecheckFixture extends WorkReviewChecksFixture {
         RunResult.RunFailed failed = new RunResult.RunFailed(first.runId(), "PUBLISHER_FAILED",
                 "The held build produced no observed checkpoint", true, Map.of("INPUT", 7L), List.of())
                 .withPayer(first.execution().payer())
+                .withFacts(RunFailureFacts.NONE.withPushed(false))
                 .withStepSummary(new StepSummary(List.of(), List.of(), List.of("LEFT T2: TEST no location")));
         saga.on(failed);
         handedAtReview(id, "review_fix_checks_left", HEAD);

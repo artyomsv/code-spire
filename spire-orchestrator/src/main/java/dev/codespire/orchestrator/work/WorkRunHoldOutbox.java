@@ -54,7 +54,26 @@ final class WorkRunHoldOutbox {
                     try (var rows = ps.executeQuery()) { if (rows.next()) return; }
                 }
             }
-            holdRunsOf(c, item.workItemId());
+            if (WorkReviewFixLifecycle.REVIEW_FIX_HANDED.equals(item.milestone()) && "review_fix_checks_left".equals(item.reason()))
+                holdCheckRepairs(c, item);
+            else holdRunsOf(c, item.workItemId());
+        }
+    }
+
+    /** The saga projects failure before the hand-off. Only this ended build has no checkpoint to revoke. */
+    private static void holdCheckRepairs(Connection c, WorkItemEvent item) throws SQLException {
+        withdrawOffers(c, item.workItemId());
+        String sql = HOLD_EACH_RUN + """
+                 AND NOT EXISTS (SELECT FROM factory_run r
+                     WHERE r.run_id=work_run_effect.run_id AND r.work_phase_attempt_id=work_run_effect.attempt_id
+                       AND work_run_effect.attempt_id=? AND work_run_effect.ready_payload IS NULL AND NOT work_run_effect.ready_processed
+                       AND work_run_effect.result_payload IS NOT NULL AND
+                """ + WorkReviewRecheckProof.FAILED_RUN + ") ON CONFLICT DO NOTHING";
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, item.workItemId());
+            ps.setObject(2, item.progress().attemptId());
+            ps.setString(3, WorkReviewRecheckProof.NO_CHECKPOINT);
+            ps.executeUpdate();
         }
     }
 

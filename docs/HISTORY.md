@@ -6535,3 +6535,14 @@ The tests check sanitized reporting, usage and payer, broker retry, retention an
 `WorkPublisherImagePullIT` checks that duplicate terminal reports leave the original charge and one hold
 request. `DockerStoredPublicationGuardsIT` covers local creation with a missing image. A live prune between
 upload and approval still needs an isolated Docker host and test store.
+
+## Recheck after a checks-only repair made no checkpoint (2026-12-31)
+
+A repair could report unresolved checks and complete its build attempt even though the worker
+observed no checkpoint. Recheck required a ready result and refused that hand-off. The hand-off
+now skips the redundant hold for that ended run. Admission and replacement verify the processed
+failure and encrypted report against the original dispatch, check targets and unresolved entries.
+Historical holds stay intact. A run with a hold still needs the matching ready checkpoint.
+
+`WorkReviewRecheckFailureIT` exercises the resume endpoint after saga processing and covers an
+unrelated failure and a changed LEFT reason. Live verification remains in `docs/UNVERIFIED.md`.

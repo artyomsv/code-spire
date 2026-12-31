@@ -46,11 +46,11 @@ class WorkReviewRecheckFailureIT extends WorkReviewRecheckFixture {
     }
 
     private void assertFailedRepair(String id, String run) throws Exception {
-        WorkReviewFixResource.Round round = fixResource.get(id).rounds().getFirst();
+        WorkReviewFixRows.Batch round = reviewFixes.list(id, store.load(id).generation()).getFirst();
         assertEquals("review_fix_checks_left", round.reason());
         assertEquals("checks", round.targetKind());
-        assertEquals(2, round.targets().size());
-        assertEquals(List.of(2), round.left().stream().map(WorkReviewFixPrompt.Left::number).toList());
+        assertEquals(List.of("check:1", "check:2"), round.targets().stream().map(WorkReviewFixPrompt.Target::key).toList());
+        assertEquals(List.of(new WorkReviewFixPrompt.Left(2, "TEST no location")), round.left());
         assertNull(round.fixedHead());
         assertEquals(1, count("""
                 SELECT count(*) FROM work_run_effect e

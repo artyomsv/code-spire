@@ -1450,7 +1450,7 @@ Only a completed delivery followed by an active wait for that repair's checks an
 `waitingHead` to the pushed commit. The page distinguishes this wait from a request for human input.
 It shows current waits only when generation and event sequence match the item. Item change notices
 and socket reconnects refresh the reads without polling.
-A failed run uses `review_fix_run_failed` and a cancelled check repair uses `review_fix_stopped`.
+A failed run without a report of outstanding checks uses `review_fix_run_failed` and a cancelled check repair uses `review_fix_stopped`.
 These outcomes hold the unpublished build, account for its usage once (including unknown cost)
 and return to `review / awaiting_input` on the delivered execution. Stop ends the item and leaves the pull request open.
 
@@ -1461,10 +1461,19 @@ pull request on the reviewed head and enough remaining item allowance. A complet
 head resumes normal review without releasing the held build. A replacement requires a skipped review. Unknown
 usage or an exhausted limit leaves the hand-off intact. Used-up repairs refuse it only when the head needs a repair: a review that completed since then goes on; for a limit, "Raise limits" makes the same Recheck with higher limits. A manual fix in progress prevents admission.
 
-The recorded dispatch, preparation, completed build, encrypted ready report, unresolved numbers,
-worker checkpoint and hold must agree. The worker may still be waiting for delivery or have acknowledged
-cancellation. Any delivery effect for that run, conflicting publication evidence or missing proof blocks
-the retry. The hold remains in force. A failure reason alone cannot authorize publication or another run.
+Admission and replacement both check the original review request, dispatch, preparation, completed
+build attempt and latest checks-only round. The encrypted report must agree with the stored targets
+and unresolved checks. Two outcomes qualify.
+
+- A held checkpoint has a matching ready report. The worker may still be waiting for delivery or
+  have acknowledged cancellation. The hold remains in force.
+- A repair that made no checkpoint has a processed `PUBLISHER_FAILED` result saying “The held build
+  produced no observed checkpoint”. The run must have ended as `failed` with `WORKER_FAILED`.
+  Its complete step summary must match the recorded LEFT entries, including their reasons.
+  This run must have no ready report, checkpoint or hold.
+
+Any delivery effect for that run, conflicting publication evidence or missing proof blocks the retry.
+Recheck starts review on the same execution and leaves the old round in place. It never publishes the failed run.
 
 The new review attempt reads the live gate and diagnostics outside the decision locks. Only fresh
 actionable checks can start a replacement. The facts may be unchanged. Under lock the service checks

@@ -155,6 +155,14 @@ The claims of the review worker have the round since 2026-12-29, and an older ro
 older round are not used by the new one. No real worker ran two rounds at the same time. The older review itself can still reach the forge
 when its post was already on its way: then the pull request shows both, and the new round posts its own.
 
+## Recheck after a repair made no checkpoint (2026-12-31)
+
+`WorkReviewRecheckFailureIT` supplies a worker result to the saga. A live worker and forge still need
+verification. On an automatic review, let a checks-only repair report an unresolved check without
+committing. Confirm the run ended without a checkpoint, hold, delivery or push. Use **Recheck and
+resume** on the unchanged skipped head and confirm one new review attempt in the same generation,
+with the original execution, repair history and charges intact.
+
 ## Limits of the automatic repair of failed checks (2026-12-31)
 
 Read in the code, not seen live. A failed commit status with a description counts as located work, so a coverage or licence status starts a
