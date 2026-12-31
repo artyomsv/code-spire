@@ -6476,7 +6476,42 @@ with one fresh GET from the API. Only the successful download contributes eviden
 timeouts return 408. The loopback tests simulate stalls. Live recovery and the historical
 cause remain unverified, including the HTTP/2 upgrade hypothesis.
 
-<<<<<<< HEAD
+## Publisher image delays and shared build stores (artyomsv/code-spire#741)
+
+The existing optional cause on `RunWorkStoreUnavailable` now names `publisher_image_pull`.
+The orchestrator already treats this as a publisher readiness delay. Only an absent or
+null cause reports a store outage. The wire record and permit checks are unchanged.
+
+`BuildStoreMessagesTest` covers the exact permit identity and older messages.
+`WorkPublisherImagePullIT` exercises the saga and delivery scheduler with a simulated
+worker and store, including a second item's build retry, stale reports, the one-minute
+delay and recovery from a genuine outage report. These tests do not exercise Docker
+image pruning or a live store.
+
+Docker now exposes local publisher image inspection and a separate fetch through
+`PublisherImages`. Both use the publication host's Docker client. The fetch shares
+the unit image pull timeout and registry matching, then verifies the exact reference.
+`DockerPublisherImagesTest` uses a fake client and controls completion without waiting.
+
+Run worker V16 keeps one pull deadline per delivery and held image. A Docker worker with only the
+stored build now returns the permit before it fetches a missing image. Other permits can proceed while
+the pull runs. The same delivery can retry after one minute without a rebuild or a new charge. Only a
+fresh claim can start publication, and a second prune before creation can return an unstarted claim.
+One failed pull is enough. If the image is still absent, the next successful claimant reports the failure
+with a safe reason. A lost fetch result times out eleven minutes after reservation.
+
+A lost claim reply can leave a committed publication for recovery. The new owner now reads the
+saved pull outcome for that delivery. It checks the local image again before recording a failure.
+A start mark still takes precedence because a publisher might have pushed.
+
+Automated coverage in `StoredPublisherImageTest` and `FailedPublisherPullTest` uses the worker database with a simulated daemon and
+store. Cases include six minutes of waiting, denial, a ten-minute timeout, refused and ambiguous claims,
+lease and permit changes, cancellation, revocation, image restoration and recovery after a possible push.
+The tests check sanitized reporting, usage and payer, broker retry, retention and eventual object deletion.
+`WorkPublisherImagePullIT` checks that duplicate terminal reports leave the original charge and one hold
+request. `DockerStoredPublicationGuardsIT` covers local creation with a missing image. A live prune between
+upload and approval still needs an isolated Docker host and test store.
+
 ## Unchanged repository policies keep open decisions (2026-12-30)
 
 Saving identical ceiling and label pins used to advance the revision and make an
@@ -6524,40 +6559,3 @@ records which plan decisions bind written text or a preparation and why review
 permission alone cannot establish the pull request's current head. Stale plan
 and review approvals retain their stop and repair hand-off rules. Extending
 replacement to either phase remains a separate scope decision.
-=======
-## Publisher image delays and shared build stores (artyomsv/code-spire#741)
-
-The existing optional cause on `RunWorkStoreUnavailable` now names `publisher_image_pull`.
-The orchestrator already treats this as a publisher readiness delay. Only an absent or
-null cause reports a store outage. The wire record and permit checks are unchanged.
-
-`BuildStoreMessagesTest` covers the exact permit identity and older messages.
-`WorkPublisherImagePullIT` exercises the saga and delivery scheduler with a simulated
-worker and store, including a second item's build retry, stale reports, the one-minute
-delay and recovery from a genuine outage report. These tests do not exercise Docker
-image pruning or a live store.
-
-Docker now exposes local publisher image inspection and a separate fetch through
-`PublisherImages`. Both use the publication host's Docker client. The fetch shares
-the unit image pull timeout and registry matching, then verifies the exact reference.
-`DockerPublisherImagesTest` uses a fake client and controls completion without waiting.
-
-Run worker V16 keeps one pull deadline per delivery and held image. A Docker worker with only the
-stored build now returns the permit before it fetches a missing image. Other permits can proceed while
-the pull runs. The same delivery can retry after one minute without a rebuild or a new charge. Only a
-fresh claim can start publication, and a second prune before creation can return an unstarted claim.
-One failed pull is enough. If the image is still absent, the next successful claimant reports the failure
-with a safe reason. A lost fetch result times out eleven minutes after reservation.
-
-A lost claim reply can leave a committed publication for recovery. The new owner now reads the
-saved pull outcome for that delivery. It checks the local image again before recording a failure.
-A start mark still takes precedence because a publisher might have pushed.
-
-Automated coverage in `StoredPublisherImageTest` and `FailedPublisherPullTest` uses the worker database with a simulated daemon and
-store. Cases include six minutes of waiting, denial, a ten-minute timeout, refused and ambiguous claims,
-lease and permit changes, cancellation, revocation, image restoration and recovery after a possible push.
-The tests check sanitized reporting, usage and payer, broker retry, retention and eventual object deletion.
-`WorkPublisherImagePullIT` checks that duplicate terminal reports leave the original charge and one hold
-request. `DockerStoredPublicationGuardsIT` covers local creation with a missing image. A live prune between
-upload and approval still needs an isolated Docker host and test store.
->>>>>>> spire-base-8106d8c6ab6bb564301f5605727eae67e6fcffc2
