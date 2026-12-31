@@ -24,10 +24,7 @@ final class RawLogServer implements AutoCloseable {
 
     RawLogServer(String... responses) throws IOException {
         listener = new ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"));
-        worker = new FutureTask<>(() -> {
-            serve(responses);
-            return null;
-        });
+        worker = new FutureTask<>(() -> serve(responses));
         Thread.ofVirtual().start(worker);
     }
 
@@ -39,13 +36,13 @@ final class RawLogServer implements AutoCloseable {
         return List.copyOf(requests);
     }
 
-    private void serve(String[] responses) throws IOException {
+    private Void serve(String[] responses) throws IOException {
         while (!listener.isClosed()) {
             Socket socket;
             try {
                 socket = listener.accept();
             } catch (IOException failure) {
-                if (listener.isClosed()) return;
+                if (listener.isClosed()) return null;
                 throw failure;
             }
             sockets.add(socket);
@@ -58,6 +55,7 @@ final class RawLogServer implements AutoCloseable {
             out.write(response.getBytes(StandardCharsets.UTF_8));
             out.flush();
         }
+        return null;
     }
 
     private static Request readRequest(Socket socket) throws IOException {

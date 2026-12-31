@@ -1,9 +1,10 @@
 package dev.codespire.scm.github;
 
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -14,17 +15,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
-import java.util.logging.Handler;
-import java.util.logging.Level;
-import java.util.logging.LogRecord;
-import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -35,33 +30,18 @@ class BodyTailDeadlineTest {
     private static final String PATH = "/TEST-log?signature=TEST-secret";
     private static final byte[] MARKER = "TEST-private-body".getBytes(StandardCharsets.UTF_8);
     private static final Duration LIMIT = Duration.ofMillis(500);
-    private final Logger logger = Logger.getLogger(BodyTail.class.getName());
-    private final List<LogRecord> warnings = new CopyOnWriteArrayList<>();
-    private final Handler capture = new Handler() {
-        @Override public void publish(LogRecord record) {
-            if (record.getLevel() == Level.WARNING) warnings.add(record);
-        }
-        @Override public void flush() {}
-        @Override public void close() {}
-    };
+    @RegisterExtension
+    final BodyTailWarnings warnings = new BodyTailWarnings();
 
-    @BeforeEach
-    void listen() {
-        logger.addHandler(capture);
-    }
-
-    @AfterEach
-    void detach() {
-        logger.removeHandler(capture);
-    }
-
-    @Test
-    void aBlockedReadIsInterruptedAndCountsBytesOutsideTheRing() throws Exception {
+    @ParameterizedTest
+    @CsvSource({"9000, 9000", "-2, unknown", "9223372036854775808, unknown", "TEST-invalid, unknown"})
+    void blockedReadExpiresAndCountsBytesOutsideTheRingEvenWithInvalidLength(String header, String expected)
+            throws Exception {
         SlowBody body = new SlowBody(Duration.ofMinutes(1));
-        HttpResponse<InputStream> response = response(body, Map.of("Content-Length", List.of("9000")));
+        HttpResponse<InputStream> response = response(body, Map.of("Content-Length", List.of(header)));
         assertThrows(BodyTail.Expired.class, () -> BodyTail.read(response, ask(LIMIT)));
         body.assertStopped();
-        assertWarning(MARKER.length, "9000");
+        assertWarning(MARKER.length, expected);
     }
 
     @Test
@@ -72,18 +52,15 @@ class BodyTailDeadlineTest {
         body.assertStopped();
         assertTrue(body.chunks > 1);
         assertEquals(1, warnings.size());
-        assertTrue(warnings.getFirst().getMessage().matches(
-                "GitHub job log body deadline expired: version=HTTP_2 status=206 bytes=[1-9][0-9]+ Content-Length=unknown"));
+        assertTrue(warnings.message(0).matches(
+                "GitHub job log body deadline expired: job=101 version=HTTP_2 status=206 bytes=[1-9][0-9]+ Content-Length=unknown"));
     }
 
     @Test
     void cancellationReleasesTheReaderWithoutReportingExpiry() throws Exception {
         SlowBody body = new SlowBody(Duration.ofMinutes(1));
         HttpResponse<InputStream> response = response(body, Map.of());
-        FutureTask<Boolean> cancelled = new FutureTask<>(() -> {
-            assertThrows(IllegalStateException.class, () -> BodyTail.read(response, ask(Duration.ofSeconds(30))));
-            return Thread.currentThread().isInterrupted();
-        });
+        FutureTask<Boolean> cancelled = new FutureTask<>(() -> interruptedRead(response));
         Thread caller = Thread.ofVirtual().start(cancelled);
         try {
             assertTrue(body.waiting.await(3, TimeUnit.SECONDS));
@@ -92,11 +69,16 @@ class BodyTailDeadlineTest {
         }
         assertTrue(cancelled.get());
         body.assertStopped();
-        assertTrue(warnings.isEmpty());
+        assertEquals(0, warnings.size());
+    }
+
+    private static boolean interruptedRead(HttpResponse<InputStream> response) {
+        assertThrows(IllegalStateException.class, () -> BodyTail.read(response, ask(Duration.ofSeconds(30))));
+        return Thread.currentThread().isInterrupted();
     }
 
     private static BodyTail.Ask ask(Duration limit) {
-        return new BodyTail.Ask(3, System.nanoTime() + limit.toNanos(), PATH);
+        return new BodyTail.Ask(3, System.nanoTime() + limit.toNanos(), PATH, "101");
     }
 
     @SuppressWarnings("unchecked")
@@ -111,10 +93,8 @@ class BodyTailDeadlineTest {
 
     private void assertWarning(int bytes, String length) {
         assertEquals(1, warnings.size());
-        LogRecord warning = warnings.getFirst();
-        assertEquals("GitHub job log body deadline expired: version=HTTP_2 status=206 bytes=" + bytes
-                + " Content-Length=" + length, warning.getMessage());
-        assertNull(warning.getThrown());
+        assertEquals("GitHub job log body deadline expired: job=101 version=HTTP_2 status=206 bytes=" + bytes
+                + " Content-Length=" + length, warnings.message(0));
     }
 
     private static final class SlowBody extends InputStream {

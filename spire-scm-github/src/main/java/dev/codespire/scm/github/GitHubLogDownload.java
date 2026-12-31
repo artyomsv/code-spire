@@ -21,11 +21,13 @@ final class GitHubLogDownload implements HttpResponse.BodyHandler<InputStream> {
 
     private final GitHubClient client;
     private final String path;
+    private final String jobId;
     private final long end;
     private final long bodyNanos;
     private volatile long bodyEnd;
 
-    GitHubLogDownload(GitHubClient client, String path, Limits limits) {
+    GitHubLogDownload(GitHubClient client, String path, Limits limits, String jobId) {
+        this.jobId = jobId;
         this.client = client;
         this.path = path;
         this.end = System.nanoTime() + limits.total().toNanos();
@@ -66,7 +68,7 @@ final class GitHubLogDownload implements HttpResponse.BodyHandler<InputStream> {
             HttpResponse<InputStream> response = headers(target);
             int status = response.statusCode();
             if (status / 100 == 2) {
-                return BodyTail.read(response, new BodyTail.Ask(maxBytes, bodyEnd, path));
+                return BodyTail.read(response, new BodyTail.Ask(maxBytes, bodyEnd, path, jobId));
             }
             BodyTail.closeQuietly(response.body());
             if (status / 100 != 3) throw new GitHubApiException(status, "GET", path);

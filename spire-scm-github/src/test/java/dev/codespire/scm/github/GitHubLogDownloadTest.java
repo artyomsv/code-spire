@@ -65,7 +65,7 @@ class GitHubLogDownloadTest {
         CountDownLatch stopped = new CountDownLatch(1);
         GitHubRedirects redirects = new GitHubRedirects(client.baseUri, "GET", PATH, name -> stallLookup(stopped));
         GitHubLogDownload.Limits limits = new GitHubLogDownload.Limits(Duration.ofSeconds(1), BodyTail.BODY_LIMIT);
-        GitHubLogDownload download = new GitHubLogDownload(client, PATH, limits);
+        GitHubLogDownload download = new GitHubLogDownload(client, PATH, limits, "101");
         GitHubApiException failure = assertTimeoutPreemptively(Duration.ofSeconds(3), () ->
                 assertThrows(GitHubApiException.class, () -> download.read(4, redirects)));
         assertEquals(408, failure.status());

@@ -93,7 +93,8 @@ final class GitHubCiReads {
         if (ref == null || !ID.matcher(ref).matches()) {
             return null;
         }
-        return client.getTail("/repos/" + repo.full() + "/actions/jobs/" + ref + "/logs", maxBytes);
+        return client.getTail("/repos/" + repo.full() + "/actions/jobs/" + ref + "/logs", maxBytes,
+                new GitHubLogDownload.Limits(BodyTail.DEADLINE, BodyTail.BODY_LIMIT), ref);
     }
 
     /**

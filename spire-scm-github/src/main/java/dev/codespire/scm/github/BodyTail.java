@@ -25,7 +25,7 @@ final class BodyTail {
     static final Duration DEADLINE = Duration.ofSeconds(30);
 
     /** @param endNanos the {@link System#nanoTime()} by which the body must be read; {@code path} names it in an error */
-    record Ask(int maxBytes, long endNanos, String path) {
+    record Ask(int maxBytes, long endNanos, String path, String jobId) {
     }
 
     static final Duration BODY_LIMIT = Duration.ofSeconds(5);
@@ -57,7 +57,7 @@ final class BodyTail {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Interrupted reading GitHub API GET " + ask.path(), interrupted);
         } catch (Expired expired) {
-            progress.warn(response);
+            progress.warn(response, ask.jobId());
             throw expired;
         }
         OptionalLong declared = declaredLength(response);
@@ -97,11 +97,12 @@ final class BodyTail {
         }
     }
 
-    private void warn(HttpResponse<?> response) {
+    private void warn(HttpResponse<?> response, String jobId) {
         OptionalLong length = declaredLength(response);
-        LOG.log(System.Logger.Level.WARNING, "GitHub job log body deadline expired: version=" + response.version()
-                + " status=" + response.statusCode() + " bytes=" + consumed
-                + " Content-Length=" + (length.isPresent() ? length.getAsLong() : "unknown"));
+        LOG.log(System.Logger.Level.WARNING,
+                "GitHub job log body deadline expired: job={0} version={1} status={2} bytes={3} Content-Length={4}",
+                jobId, response.version(), Integer.toString(response.statusCode()), Long.toString(consumed),
+                length.isPresent() ? Long.toString(length.getAsLong()) : "unknown");
     }
 
     /** The last {@code maxBytes} of the first {@code maxRead} bytes of a stream, and whether that was its end. */

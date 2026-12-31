@@ -116,7 +116,11 @@ public class GitHubClient {
     }
 
     LogTail getTail(String path, int maxBytes, GitHubLogDownload.Limits limits) {
-        return new GitHubLogDownload(this, path, limits).read(maxBytes);
+        return getTail(path, maxBytes, limits, "unknown");
+    }
+
+    LogTail getTail(String path, int maxBytes, GitHubLogDownload.Limits limits, String jobId) {
+        return new GitHubLogDownload(this, path, limits, jobId).read(maxBytes);
     }
 
     HttpResponse<InputStream> logResponse(GitHubLogDownload download, URI target, Duration left) {

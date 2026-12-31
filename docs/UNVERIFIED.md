@@ -4099,7 +4099,7 @@ is unproven. Slow headers and redirects can still consume the shared 20 seconds.
 On a live forge, verify that a stalled body ends within five seconds of successful headers and that
 the same logical read retries once if time remains and the caller has not cancelled. Check that only
 the successful response supplies the tail and size. Expect one warning per expired body, even on
-recovery, with HTTP version, actual status, bytes consumed and declared length or `unknown`. Check the
+recovery, with numeric job ID, HTTP version, actual status, bytes consumed and declared length or `unknown`. Check the
 separate `CheckRead` warning for an unanswered read. Record only timings and sanitized metadata,
 without log text, tokens or signed URLs.
 

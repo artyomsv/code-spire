@@ -1237,8 +1237,8 @@ to the API origin. Only the successful response determines the tail and size. A 
 exhausted deadline returns 408. Header failures, HTTP refusals (including 408), other I/O failures
 and ordinary truncation never trigger this retry.
 
-Each body expiry warns, even if the retry succeeds, with negotiated HTTP version, response status, bytes
-consumed (including bytes outside the retained tail) and numeric `Content-Length` or `unknown`.
+Each body expiry warns, even if the retry succeeds, with the numeric job ID, negotiated HTTP version,
+response status, bytes consumed (including bytes outside the retained tail) and numeric `Content-Length` or `unknown`.
 The warning omits log text, credentials, URLs and exception details. Caller interruption alone produces
 no body warning. The orchestrator still reports an unanswered logical read separately.
 
