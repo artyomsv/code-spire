@@ -90,7 +90,7 @@ public class FailedReviewRestart {
      */
     public void resume(ReviewRestart starting, AutomaticRestart values) {
         Claim claim = new Claim(starting, values);
-        rounds.holding(claim.reviewId(), () -> decide(claim)).ifPresent(start -> started(claim, start));
+        rounds.holding(claim.reviewId(), () -> decide(claim, true)).ifPresent(start -> started(claim, start));
     }
 
     /**
@@ -99,7 +99,7 @@ public class FailedReviewRestart {
      */
     public void resumeWithoutSettings(ReviewRestart starting) {
         Claim claim = new Claim(starting, AutomaticRestart.DEFAULT);
-        rounds.holding(claim.reviewId(), () -> decideWithoutSettings(claim)).ifPresent(start -> started(claim, start));
+        rounds.holding(claim.reviewId(), () -> decide(claim, false)).ifPresent(start -> started(claim, start));
     }
 
     /** After the lock: a waiting round is made readable (round-fenced in the store), and the start is recorded. */
@@ -114,14 +114,13 @@ public class FailedReviewRestart {
     }
 
     /** Under the round lock, so a Re-run, an archive, a stop or a push admitted first is never followed by this round. */
-    private Optional<Start> decide(Claim claim) {
-        ReviewState state = lifecycle.currentState(claim.reviewId());
-        return endsAt(state, claim.restart()) ? permitted(claim) : finishAccepted(claim, state);
-    }
-
-    private Optional<Start> decideWithoutSettings(Claim claim) {
+    private Optional<Start> decide(Claim claim, boolean settingsAvailable) {
+        // A slow member of a sweep batch may reach this lock after another sweep reclaimed its lease.
+        // Only the current claimant may recover an accepted round or send its first command.
+        if (store.find(claim.reviewId()).filter(claim.restart()::equals).isEmpty()) return Optional.empty();
         ReviewState state = lifecycle.currentState(claim.reviewId());
         if (!endsAt(state, claim.restart())) return finishAccepted(claim, state);
+        if (settingsAvailable) return permitted(claim);
         LOG.warnf("review %s: its restart waits: the Automatic restart settings cannot be read", claim.reviewId());
         return Optional.empty(); // still claimed, so it is looked at again after its lease
     }

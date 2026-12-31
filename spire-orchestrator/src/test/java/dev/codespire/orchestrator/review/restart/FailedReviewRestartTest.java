@@ -68,6 +68,19 @@ class FailedReviewRestartTest extends RestartFakes {
     }
 
     @Test
+    void aClaimantThatLostItsLeaseCannotSendTheRoundAgain() {
+        ReviewRestart stale = store.row;
+        store.row = new ReviewRestart(stale.failure(), stale.number(), stale.since(),
+                stale.dueAt().plus(ReviewRestartStore.CLAIM_LEASE), State.STARTING);
+        restart().resume(stale, AutomaticRestart.DEFAULT);
+        assertTrue(recorded.isEmpty());
+        resume();
+        restart().resumeWithoutSettings(stale);
+        assertEquals(1, fetches.size());
+        assertEquals(List.of("ReviewRestarted"), history);
+    }
+
+    @Test
     void aRepositoryThatWaitsForChecksWaits() {
         starts.waits = true;
         resume();
