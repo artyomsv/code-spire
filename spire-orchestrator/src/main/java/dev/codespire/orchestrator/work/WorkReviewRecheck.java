@@ -108,34 +108,60 @@ class WorkReviewRecheck {
         return "checks-recheck:" + revision + ":" + status.round() + ":" + WorkPreparation.digest(status.runToken());
     }
 
+    record Placement(WorkReviewCheckRepair.Place place, UUID prior) {}
+
+    /** A proven Recheck owns the sole occupied slot (V162). Keep it locked until the build can begin. */
+    Placement place(Connection c, List<EventEnvelope> history, WorkReviewCheckRepair repair) throws SQLException {
+        WorkItemEvent item = WorkReviewRecheckHistory.last(history);
+        String head = item.progress().execution().head();
+        if (repair.externalOnly()) return new Placement(WorkReviewCheckRepair.Place.HELD, null);
+        if (!repair.conflicts() && WorkReviewRecheckHistory.start(history) >= 0) {
+            UUID prior = replacement(c, history, repair);
+            if (prior == null) return new Placement(WorkReviewCheckRepair.Place.HELD, null);
+            if (WorkReviewFixHeads.replacedByConflict(c, item, head)) return new Placement(WorkReviewCheckRepair.Place.MADE, null);
+            return new Placement(WorkReviewCheckRepair.Place.FREE, prior);
+        }
+        WorkReviewFixHeads.release(c, item, head);
+        if (!WorkReviewFixHeads.usedFor(c, item, head, repair.base())) return new Placement(WorkReviewCheckRepair.Place.FREE, null);
+        return new Placement(repair.conflicts() && WorkReviewFixHeads.merged(c, item, head, repair.base().tip())
+                ? WorkReviewCheckRepair.Place.TRIED : WorkReviewCheckRepair.Place.MADE, null);
+    }
+
     /**
      * Called under the item, review round and manual-fix locks, after the ordinary fresh gate decision. Asked only for a
      * repair without a conflict: it proves that a second build may repair the same checks, and a conflict is another cause.
      */
-    boolean replace(Connection c, List<EventEnvelope> history, WorkReviewCheckRepair repair) throws SQLException {
+    private UUID replacement(Connection c, List<EventEnvelope> history, WorkReviewCheckRepair repair) throws SQLException {
         int start = WorkReviewRecheckHistory.start(history);
-        if (start < 0) return true;
+        if (start < 1) return null;
         List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
         WorkItemEvent current = facts.getLast();
         EventEnvelope event = history.get(start);
         // The start counted a policy save and a raise after the hand-off, so its correlation is compared before they are dropped.
         int revision = WorkReviewRecheckHistory.revisionBefore(history, start);
-        if (revision == 0) return false;
+        if (revision == 0) return null;
         List<EventEnvelope> place = WorkReviewRecheckHistory.handed(history.subList(0, revision));
         WorkItemEvent handed = WorkReviewRecheckHistory.last(place);
         WorkReviewStatusReader.Observation status = statuses.locked(c, current);
         if (!WorkReviewRecheckHistory.candidate(handed) || !WorkReview.sameAttempt(facts.get(start), current) || !activeReview(c, current)
-                || !handed.progress().execution().equals(current.progress().execution())
-                || !handed.authority().sameDecisionAuthority(current.authority())
+                || !sameBinding(handed, current)
                 || status.runToken() == null || !event.correlationId().equals(correlation(revision, status))
                 || !repair.reviewId().equals(status.review()) || !"review_skipped".equals(status.reason()) || !status.open()
                 || !repair.checksLocated()
-                || current.repairLimitReached() != null) return false;
-        UUID fix = proof.verify(c, place, repair.reviewId());
-        return fix != null && supersede(c, fix);
+                || current.repairLimitReached() != null) return null;
+        return proof.verify(c, place, repair.reviewId());
     }
 
-    private static boolean supersede(Connection c, UUID fix) throws SQLException {
+    private static boolean sameBinding(WorkItemEvent handed, WorkItemEvent current) {
+        return handed.generation() == current.generation() && handed.repositoryId().equals(current.repositoryId())
+                && handed.sourceId().equals(current.sourceId()) && handed.authority().sameDecisionAuthority(current.authority())
+                && handed.preparation() != null && handed.preparation().equals(current.preparation())
+                && handed.control() != null && current.control() != null && handed.control().branch() != null
+                && handed.control().branch().equals(current.control().branch())
+                && handed.progress().execution().equals(current.progress().execution());
+    }
+
+    static boolean supersede(Connection c, UUID fix) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
                 UPDATE work_review_fix SET superseded=true,updated_at=now()
                  WHERE fix_id=? AND state='handed' AND reason='review_fix_checks_left' AND NOT superseded

@@ -50,7 +50,10 @@ final class WorkReviewFixHeads {
      * repair replaced still counts: the conflict can go away again, and the checks already had their repair.
      */
     static boolean made(Connection c, WorkItemEvent item, String head) throws SQLException {
-        if (occupied(c, item, head)) return true;
+        return occupied(c, item, head) || replacedByConflict(c, item, head);
+    }
+
+    static boolean replacedByConflict(Connection c, WorkItemEvent item, String head) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT 1" + OF_HEAD
                 + " AND f.superseded AND NOT f.repairs_conflict AND NOT " + STOPPED_AT_LIMIT + " " + """
                 AND EXISTS (SELECT 1 FROM work_review_fix n WHERE n.work_item_id=f.work_item_id AND n.generation=f.generation

@@ -36,7 +36,7 @@ public class WorkReviewFixResource {
      * fixer left, and why the item was handed over.
      *
      * @param runIds every run of the batch in the order they were dispatched, a retried one included; {@code runId} is the last
-     * @param superseded it no longer keeps its head from another round; a Recheck can set it and then start none
+     * @param superseded the round no longer occupies its head. Recheck sets this only when its replacement starts.
      */
     public record Round(String id, int round, long pullRequest, String reviewedHead, String fixedHead, String state, String reason,
                         String note, List<WorkReviewFixPrompt.Target> targets, List<WorkReviewFixPrompt.Left> left, Integer stillOpen,

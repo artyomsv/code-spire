@@ -1479,7 +1479,8 @@ Recheck starts review on the same execution and leaves the old round in place. I
 
 The new review attempt reads the live gate and diagnostics outside the decision locks. Only fresh
 actionable checks can start a replacement. The facts may be unchanged. Under lock the service checks
-the attempt, skipped round, head, scope, policy and publication evidence again. It supersedes the old
+the attempt, skipped round and run token, head, scope, policy, authority, preparation, limits and publication
+evidence again. If the build cannot start, the prior round stays in place. The service supersedes the old
 round in the transaction that starts the new one. The item keeps both rounds, the original reason
 and LEFT numbers, and the cumulative usage. Duplicate commands and sweeps cannot buy another run.
 If diagnostics are insufficient, unlocated or exclusively external and no batch starts, a fresh explicit Recheck can

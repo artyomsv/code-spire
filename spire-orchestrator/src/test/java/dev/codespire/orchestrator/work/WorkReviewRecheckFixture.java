@@ -73,8 +73,12 @@ abstract class WorkReviewRecheckFixture extends WorkReviewChecksFixture {
     }
 
     ValidatableResponse resumeReview(String id) {
+        return resumeReview(id, store.history(id).size());
+    }
+
+    ValidatableResponse resumeReview(String id, int revision) {
         return given().contentType("application/json")
-                .body(Map.of("expectedRevision", store.history(id).size(), "readmit", false))
+                .body(Map.of("expectedRevision", revision, "readmit", false))
                 .post("/api/work-items/" + id + "/resume").then();
     }
 }

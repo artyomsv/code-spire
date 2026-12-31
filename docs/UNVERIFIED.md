@@ -163,6 +163,10 @@ committing. Confirm the run ended without a checkpoint, hold or delivery. Verify
 result and the stored run both explicitly report no push. Use **Recheck and
 resume** on the unchanged skipped head and confirm one new review attempt in the same generation,
 with the original execution, repair history and charges intact.
+With actionable failures and no pending rerun, repeat the command at the original revision and
+confirm only one replacement starts and consumes a repair. Check that the old round retains its
+reason and LEFT entries. On another item, start a manual `/fix` during diagnosis and verify the
+prior round remains current while the manual fix runs.
 
 ## Limits of the automatic repair of failed checks (2026-12-31)
 

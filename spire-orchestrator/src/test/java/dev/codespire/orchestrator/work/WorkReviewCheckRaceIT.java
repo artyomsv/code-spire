@@ -3,26 +3,18 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.event.DomainEvent;
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.event.RunResult;
-import dev.codespire.contract.port.PullRequestLander.CheckScope;
-import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.work.StepSummary;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkReviewFixLifecycle;
 import dev.codespire.orchestrator.factory.FixDispatch;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
-import io.quarkus.arc.ClientProxy;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -31,38 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @QuarkusTest
 @TestSecurity(user = "TEST-review-fix-admin", roles = "spire-admin")
-class WorkReviewCheckRaceIT extends WorkReviewChecksFixture {
-    @FunctionalInterface
-    private interface Change { void commit() throws Exception; }
-
-    // Freeze only the observers under test. A competing observer can still take the real locks and commit.
-    private void afterEvidence(String id, int readers, Change change) throws Exception {
-        var arrived = new CountDownLatch(readers);
-        var release = new CountDownLatch(1);
-        var sweep = freshObserver();
-        var provider = ClientProxy.unwrap(checkRepairs).checks;
-        sweep.checkRepairs = repairsReading(new WorkReviewChecks() {
-            @Override Evidence read(WorkItemEvent item, List<FailedCheck> red, CheckScope scope) {
-                Evidence evidence = provider.read(item, red, scope);
-                assertEquals(Outcome.READY, evidence.outcome());
-                arrived.countDown();
-                assertTrue(assertDoesNotThrow(() -> release.await(30, TimeUnit.SECONDS)), "decision barrier timed out");
-                return evidence;
-            }
-        });
-        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            List<Future<?>> sweeps = new ArrayList<>();
-            for (int i = 0; i < readers; i++) sweeps.add(pool.submit(() -> sweep.advance(id)));
-            try {
-                assertTrue(arrived.await(30, TimeUnit.SECONDS), "observers did not reach the decision barrier");
-                change.commit();
-            } finally {
-                release.countDown();
-            }
-            for (var future : sweeps) future.get(30, TimeUnit.SECONDS);
-        }
-    }
-
+class WorkReviewCheckRaceIT extends WorkReviewRaceFixture {
     private void oneRequest(String id, String kind) throws Exception {
         freshObserver().advance(id);
         observer.advance(id);
