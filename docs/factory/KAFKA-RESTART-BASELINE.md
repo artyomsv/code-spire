@@ -275,8 +275,10 @@ of confirmed unread work on any active partition. Its data includes
 `service` and entries such as `commands-in/0/elapsedSeconds`. An idle
 input contributes no failure. A different health check can still fail.
 Keep restarting the orchestrator and run worker after broker restarts
-until live acceptance establishes recovery. Check handler receipts even
-when health is UP.
+until live acceptance establishes recovery for your configuration.
+The isolated [service acceptance procedure](KAFKA-RESTART-ACCEPTANCE.md)
+requires unchanged processes. Use its [evidence sheet](KAFKA-RESTART-EVIDENCE.md)
+to record handler receipts even when health is UP.
 
 On the run worker, check the channel against the drain state. A worker with
 `SPIRE_RUN_BUILD_LANE=off` has no `run-commands-in` reader. During drain,

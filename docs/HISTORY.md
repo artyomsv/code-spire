@@ -6350,3 +6350,12 @@ Leaving a new-work group excludes it immediately. Control, build-store notices a
 harness-image commands remain monitored. Reassignment discards old probe results.
 The acknowledgement budgets and readiness checks are unchanged. Live recovery
 remains unverified. Keep restarting the orchestrator and run worker after broker restarts.
+
+## 2026-12-31 — Separate live Kafka acceptance from the restart workaround (artyomsv/code-spire#749)
+
+The [runbook](factory/KAFKA-RESTART-ACCEPTANCE.md) and [evidence sheet](factory/KAFKA-RESTART-EVIDENCE.md)
+cover 48 channels across four services. A Node test compares the inventory with production
+declarations and Java bindings. The isolated trials require unchanged processes and
+actual receipts, including first traffic after idle, a queued run and a permit before expiry.
+Neither live recovery nor the provisional one-minute alarm has been verified on a cluster.
+Keep restarting the orchestrator and run worker after broker restarts on unverified configurations.

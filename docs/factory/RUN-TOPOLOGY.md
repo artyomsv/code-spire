@@ -474,7 +474,9 @@ On the build lane a specification, a plan, a build, a `/fix` and a check each ta
 hold and a publish permit ride `cs.run-control` and never wait for a slot. A permit runs on a thread of its own, so permits that wait leave the channel's threads to the cancels; its record is acked at its end. At most 20 permits ask the runtime and the database at once (`PermitTurns`); none of them counts while it waits or while its publisher works. The worker's start logs both numbers.
 
 **After a single-node broker restart**, continue to restart the orchestrator and run worker
-using the usual drain procedure until [recovery is verified](KAFKA-RESTART-BASELINE.md).
+using the usual drain procedure until recovery is verified for your configuration.
+Only omit those restarts in the isolated [per-channel acceptance test](KAFKA-RESTART-ACCEPTANCE.md).
+Record each attempt on the [evidence sheet](KAFKA-RESTART-EVIDENCE.md).
 Active consumers in those services and the review worker sample every five seconds.
 After ten seconds without progress and confirmation of a readable record, the log message
 `Kafka channel … refreshed … stationary fetch positions` identifies a retry at the same position.

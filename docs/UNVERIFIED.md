@@ -464,8 +464,9 @@ the slots of each worker apart and sends a build, a check, a specification or a 
   channel for up to 60 seconds, and its end is not known. A run that may have been sent is never sent again: a person decides. A test makes a topic again and reads the new number, but nobody did it under a running queue.
 - **An orchestrator of v0.6.0 beside the new one** stores no partition, so its commands count against the total until a worker lists them.
 - **The way back to v0.6.0, and to v0.5.0 or older** (docs/HISTORY.md, "Upgrading from v0.6.0") was not tried.
-- **A worker that reads nothing more after a broker restart** (artyomsv/code-spire#749) still reports its partitions and its slots. So work can go to it and wait there, also while another worker is
-  free, until it is restarted. This comes from reading the code.
+- **Slot reports can outlive delivery** (artyomsv/code-spire#749). A worker can advertise a free slot while its command reader stalls.
+  The five-second sampler and one-minute confirmed backlog alarm do not prove a claim. The [queued-run trial](factory/KAFKA-RESTART-ACCEPTANCE.md)
+  still needs live proof of dispatch, claim and launch without a process restart. Keep the orchestrator and run-worker restart workaround on unverified configurations.
 - **More than two workers,** an uneven spread of partitions, and a worker that is frozen and not dead.
 - **A review can wait at one worker while another one is free:** reviews go by their key.
 
@@ -490,14 +491,16 @@ past the time limit; a cancel; a stop by hand with the broker away, alone and wi
 - **Changed after the live run:** the 90 seconds of a stop (it was 60), and the token that lives at least 600 seconds. With the broker away a stop took 35.9 seconds, and 75.3 with a specification run at work: one measurement each, and
   no pod was killed in them, because their drains were not over. Stopped sign-ins share the deadline of the reviews, and no sign-in was stopped live. A run that pushes was cut 8 seconds after such a stop began, but the report of it by the next worker was not seen. By the sum of all limits a stop can still use more than 90, and the kill then comes while the connections close. A result that was being sent again, the result of a
   refused run and the end of a transcript can then be lost. A broker that answers after more than 2 seconds can lose the last lines of a transcript also without a kill.
-- **After a broker restart a channel can read nothing more, with health UP** (artyomsv/code-spire#749). Seen after 3 of 3 restarts of a one-node Redpanda v26.1.12, in the orchestrator and in the run worker, not always on
-  the same channels. Permits, cancels, results and slot reports are then not heard until a restart. The drain does not cause it. The likely place is between the Kafka client 4.2.1 and the broker: the first read got
-  `FENCED_LEADER_EPOCH`, and the later ones came back empty. Not proven, and not tried on master alone or with another broker.
+- **Kafka restart recovery** (artyomsv/code-spire#749). The drain branch saw stalled channels with health UP after three of three Redpanda v26.1.12 restarts.
+  Affected orchestrator and run-worker channels varied. On the third outage two orchestrator channels logged `FENCED_LEADER_EPOCH` with client 4.2.1.
+  Causation and reproduction on master or v0.5.0 remain unknown. The candidate retries once after ten stationary seconds with confirmed readable data.
+  Idle inputs do not fail. Record [all channel receipts](factory/KAFKA-RESTART-ACCEPTANCE.md) on the [evidence sheet](factory/KAFKA-RESTART-EVIDENCE.md),
+  including the outgoing-only gateway. No live series has verified the candidate.
   The [pinned baseline and version matrix](factory/KAFKA-RESTART-BASELINE.md) stopped before Gradle resolution. All twelve scheduled outages remain unmeasured. The alternate patches and probe compatibility are unverified.
   The same-position retry also has [six unrun outage slots](factory/kafka-recovery-2026-12-31.jsonl). The Java fault, connector, replay and drain tests await JDK 25 and Docker.
   The [one-minute backlog check](factory/KAFKA-RESTART-BASELINE.md#unread-backlog-on-the-orchestrator-and-both-workers) on the orchestrator and both workers awaits compilation, endpoint tests and live confirmation. Verify client IDs, probe permissions, connection cost, delayed commits, long handlers and both health endpoints through repeated outages. No restart latency measurements support the threshold yet.
   The run-worker drain test holds the control reader between polls and advances the clock after a real broker read. It and the leave, reassignment and gateway checks remain unrun here. On a live worker verify both build-lane settings, continued control delivery, no rejoin after leave and recovery of both endpoints. Check readiness separately if a close fails.
-  Whether the retry restores fetches, keeps all four services delivering in the same processes and allows publication within 30 seconds remains unknown. Keep restarting the orchestrator and run worker after a broker restart.
+  Whether the retry restores fetches, keeps all four services delivering in the same processes and allows publication within 30 seconds remains unknown. Keep restarting the orchestrator and run worker after each broker restart on unverified installations. Omit this only for isolated acceptance.
 - **On Kubernetes, CI checks only the rendered chart** (`deploy/helm/spire/tests/render.sh`, `RunAckBudgetShippedTest`, `DrainTimeTest`). `helm --wait` returned after 54 seconds in the live run: it does not wait for the old pod.
 - **The token's life.** The API server of kind gave the 34200 seconds that the chart asked for then (36540 now). No call was made near their end. That it is not renewed comes from reading Kubernetes: the kubelet renews a token when a fifth of its life is left, and not in a pod that is ending. An API server
   that gives tokens a shorter life than the chart asks for was not tried.

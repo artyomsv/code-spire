@@ -36,7 +36,8 @@ too long, one thing that the guide did not say, and one fault that is older than
    its agent started, and that a cancel does not free it. *The guide says it now.* The behaviour is the same.
 3. **After a restart of the broker, some channels read nothing more, and the health says UP** (artyomsv/code-spire#749). It came after 3 of 3 restarts, in the orchestrator and in the run worker, not
    always on the same channels. The worst effect: a delivery whose check had passed was not heard, and its item stopped with `publication_permit_expired`. A restart of both services cured it. The drain does not
-   cause it. *Not repaired.*
+   cause it. Recovery remains unverified. Keep restarting the orchestrator and run worker after each broker restart on unverified installations.
+   Use the separate [no-restart procedure](KAFKA-RESTART-ACCEPTANCE.md) and [evidence sheet](KAFKA-RESTART-EVIDENCE.md) for isolated trials.
 
 **Not faults.** The old pod's readiness says 503 in a drain, and its liveness stays up. When two workers live, both hear a permit, one uses it, and the other logs `publication permit was not claimed`.
 Closing a ticket or taking its label off does not stop a build that runs, with a drain or without.

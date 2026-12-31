@@ -433,7 +433,10 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   nor in the consumer of `cs.run-results` or the factory's queue (`sendSoon`). A list that is sent again must change its order after a failure, or one that is always refused starves the rest.
   The chart's `runWorker.drainSeconds` (6000, missing = 0) must cover `LongestWork`: a new wait inside a run or a sign-in goes into that sum, with its setting, then into
   `values.yaml`, the README and the token's life. With a drain the quota counts every slot twice, because two workers are at work.
-  After a broker restart some channels of both services can stay deaf with health UP (artyomsv/code-spire#749): restart both.
+  After each broker restart on unverified configurations, restart the orchestrator and run worker with normal drain (artyomsv/code-spire#749).
+  Only the isolated [Kafka acceptance test](docs/factory/KAFKA-RESTART-ACCEPTANCE.md) omits this workaround. Check fresh receipts even with health UP.
+  The orchestrator and both workers sample every five seconds, retry once after ten stationary seconds with a readable record and report DOWN
+  after one minute of confirmed unread backlog. Idle inputs stay clear. The gateway only sends.
   **Work goes to a free worker** (artyomsv/code-spire#679, V183; built, not live-proven): `SlotCount` is the one rule for whose slot a command takes, pure and with one test for each
   case: never count slots another way. A listing is stronger than the row. The runs of a stopped or silent worker count against the total until their rows close, because their
   pods still fill the quota. The claim chooses the worker and writes `dispatched_partition` in its own transaction; the slot is that of the partition's present owner, and
