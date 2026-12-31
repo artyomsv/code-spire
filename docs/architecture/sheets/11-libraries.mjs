@@ -10,7 +10,7 @@ export default {
   slug: 'libraries',
   title: 'The libraries',
   kicker: 'Which module is built from which. A dot means a direct dependency in the Gradle build.',
-  summary: 'There are 38 Gradle modules. Six become container images. The others are libraries: ports (the plug shapes), adapters (one for each outside system), and small shared tools. Read a row from left to right to see what a module needs.',
+  summary: 'There are 39 Gradle modules. Six become container images. The others are libraries: ports (the plug shapes), adapters (one for each outside system), and small shared tools. Read a row from left to right to see what a module needs.',
   size: [1440, 0],
   matrix: {
     rot: true, labelW: 310, cw: 50, cols,
@@ -37,6 +37,7 @@ export default {
       row('spire-runtime-k8s', [5, 15]),
       row('spire-object-store', [5]),
       row('spire-check-tools', [0]),
+      row('spire-image-store', [0, 5]),
       { band: 'Tools that are not deployed' },
       row('spire-review-eval (+ spire-review-worker)', [0, 2, 7, 17]),
     ],
@@ -67,6 +68,7 @@ export default {
       ['`spire-workspace`', 'JGit code for the publisher: clone, bundles, the push gate, `ProtectedPaths`.'],
       ['`spire-llm-catalog`', 'Reads and checks the public model catalog file (`ai-catalog/v1/catalog.yaml`): models, limits, prices. It has no project dependency.'],
       ['`spire-check-tools`', 'The catalog of check tools (`check-tools.yaml`): which tool versions exist, the image that holds each, and the rules for a list of tools. No module uses it yet.'],
+      ['`spire-image-store`', 'Puts published tool layers on a base image without a build, saves the result in one image registry by its digest, or writes it as an archive for a Docker daemon. It speaks HTTPS only and refuses the same addresses as `spire-object-store`. No module uses it yet.'],
     ] },
     { h: 'Modules that stand alone', head: ['Module', 'What it is'], rows: [
       ['`spire-arch`', 'Architecture tests. About 20 rules that scan the repository, for example: the core never names a provider, the run worker runs no git, every image is built in CI.'],

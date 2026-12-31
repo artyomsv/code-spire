@@ -4757,3 +4757,22 @@ At the first run by hand from master, check these:
 - The Trivy scan of each image runs and its report reaches Code scanning. It has not run at all.
 - `ToolCatalog` reads the printed `check-tools.yaml`. `ToolsJsonTest` reads the rows of `tools.json` with made-up digests, not
   the printed file.
+
+## Check images made from published layers (2026-12-31)
+
+`spire-image-store` puts the layers of tools on a base image and saves the result in a registry. Its tests use stand-in
+registries over HTTPS, one real `registry:2.8.3` with a password file, and the Docker daemon of the test machine. No
+module uses it, and no container ran on an image that it made.
+
+At the first use with the published tools, check these:
+
+- A save in GHCR, Docker Hub, and each other registry that an operator names. They give tokens, name upload places and
+  refuse a deletion in ways that only a stand-in showed. ECR and similar registries need a repository before the first save, and
+  that is `REFUSED_WRITE`, with no word about the reason.
+- A registry with a certificate of a private authority. Only the authorities of the Java runtime are trusted, and there is
+  no setting.
+- A site that reaches registries only through an HTTP proxy. The client uses none.
+- A layer of some hundred megabytes: the limit for one copy is 10 minutes, and a token may end meanwhile.
+- An arm64 image that runs on an arm64 node, and an archive that a daemon with the containerd image store loads.
+- The tag of a saved image. If the index is written and the tag is not, the next save finds the image and does not try again,
+  so a clean-up of the registry could remove it.
