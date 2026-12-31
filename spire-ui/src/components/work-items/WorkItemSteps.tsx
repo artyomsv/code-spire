@@ -1,13 +1,14 @@
 import { STEP_NAMES, laterSummary, stepState } from './stepWords';
 import StepEvidence, { type StepItem } from './StepEvidence';
 import StepSummary from './StepSummary';
-import { externallyClosed } from './externalClosure';
+import { closureDeliveries, externallyClosed } from './externalClosure';
 import { JOURNEY, journeyCells, landProgress, type JourneyPhase } from './workJourney';
 import { deliveredPullRequest } from './workReviewApi';
 import type { Decision } from './useDecision';
 
 /** A later step that has something to show already. */
 function hasEarlyEvidence(item: StepItem, phase: JourneyPhase): boolean {
+  if ((phase === 'deliver' || phase === 'land') && closureDeliveries(item).length) return true;
   // A land fix runs in the build, verify, deliver and review steps, but it is land's attempt, so the Land step says so.
   if (phase === 'land') return landProgress(item) !== null;
   // The runs that wrote the specification and the plan, and those of an earlier attempt, are in the Build step's table.

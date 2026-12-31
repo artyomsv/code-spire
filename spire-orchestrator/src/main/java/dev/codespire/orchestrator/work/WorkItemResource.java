@@ -143,7 +143,9 @@ public class WorkItemResource {
                        /** What the factory pushed to it in this attempt, the oldest first; null when the history cannot be read. */
                        List<WorkPushes.Push> pushes,
                        /** Current generation only. Absent in lists and before the first draft start. */
-                       List<WorkDraftHistory.Phase> draftRetries, boolean landRecoverable) {
+                       List<WorkDraftHistory.Phase> draftRetries,
+                       /** Outcomes verified at external completion. Empty for legacy events and absent from lists. */
+                       List<WorkItemEvent.ClosureDelivery> closureDeliveries, boolean landRecoverable) {
         public View(String id, UUID sourceId, UUID repositoryId, String repository, String issueKey, String trackerUrl, long generation,
                  String phase, String workflowStatus, String reason, Profile profile, long revision, Instant updatedAt,
                  List<WorkPolicy.IgnoredLabel> ignoredLabels, List<Milestone> events, Map<WorkPolicy.Phase, String> effectiveModes,
@@ -160,7 +162,7 @@ public class WorkItemResource {
                  updatedAt, ignoredLabels, events, effectiveModes, admittedModes, policyReason, ceiling, appliedLabels, effectiveLimits,
                  admittedLimits, gate, progress, preparation, builds, control, people, preparationHealth, land, operators, generated,
                  pushObservedAfterStop, refusalDecision, queue, costs, preparing, pullRequest, title, limitStop, automaticRetry, maxRepairs,
-                 postNextAttemptAt, pullRequestState, pushes, draftRetries, false);
+                 postNextAttemptAt, pullRequestState, pushes, draftRetries, null, false);
         }
     }
 

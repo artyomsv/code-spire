@@ -581,8 +581,10 @@ failed or lacking a capability can complete once the factory has no work left in
 - Preparation, queued builds, draft runs, checks and active repairs keep their place.
   A takeover can leave a worker running. The factory waits for its result and keeps its usage.
 - Stop can leave a pull request open. The factory checks every delivered pull request again
-  on the forge, including one reported after Stop or hidden by a later build. Each must be
-  closed without a merge. A previous close notification or the status on the page can be stale.
+  on the forge, including one reported after Stop or hidden by a later build. Each
+  must be merged or closed without a merge. Large histories follow the same rule in
+  batches of up to 50. After a pause or failed read, the factory reads the ticket
+  again and restarts delivery verification without reusing earlier results. A merge still blocks re-admission.
 - A pending restart closure, an uncertain dispatch, publication or merge, or a failed pull
   request read leaves the item and its decisions alone. An open pull request can still go
   through review, repair and land.
@@ -591,6 +593,11 @@ The factory rechecks the item revision before recording completion and supersedi
 decisions. External completion preserves the phase history and sends no merge, ticket close
 or post-land comment. A factory land keeps its recorded merge and the ticket actions chosen
 by the repository's land rule, even when the tracker reports that close back to the factory.
+
+The item moves to **Finished** as **Completed** and no longer offers **Resume**.
+The detail page explains that the ticket closed outside the factory. It lists the
+pull requests merged outside the factory and those closed without merging, including
+earlier deliveries. Older completions without saved outcomes keep the ticket explanation alone.
 
 ### Preview recovery after takeover
 

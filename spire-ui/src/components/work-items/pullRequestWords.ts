@@ -1,6 +1,7 @@
 import type { PillTone } from './SoftPill';
 import type { StepItem } from './StepEvidence';
 import type { PullRequestState } from './workItemDetailTypes';
+import { closureDeliveries } from './externalClosure';
 import { deliveredPullRequest } from './workReviewApi';
 
 /** The server names no more failed checks than this, so with this many there may be more. */
@@ -21,9 +22,12 @@ const CLOSED: Standing = { label: 'Closed', tone: 'crit', isOpen: false };
  * read can still say open. Null when nothing says it; the draft state of the first delivery is never used.
  */
 export function standingOf(item: StepItem): Standing | null {
+  const pull = deliveredPullRequest(item);
+  const outcome = closureDeliveries(item).find(d => d.number === pull?.number && d.url === pull.url);
+  if (outcome) return outcome.merged ? MERGED : CLOSED;
   const read = item.pullRequestState;
   const landing = item.progress?.execution?.landing;
-  if (read?.merged || (landing && landing.pullRequest.number === deliveredPullRequest(item)?.number)) return MERGED;
+  if (read?.merged || (landing && landing.pullRequest.number === pull?.number)) return MERGED;
   // The event and not the reason: a stop keeps its own reason when the close is found later.
   const isClosed = item.events.some(event => event.type === 'PULL_REQUEST_CLOSED' && event.generation === item.generation);
   if (isClosed || read?.state === 'closed') return CLOSED;

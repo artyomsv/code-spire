@@ -1,14 +1,14 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.port.PullRequestSink;
+import dev.codespire.contract.work.WorkItemEvent.ClosureDelivery;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 /** Never carry forge evidence across attempts. A pull can reopen without changing the item. */
-final class WorkProposalBatch {
+record WorkProposalBatch(PullRequestSink sink, Runnable beforeRequest) {
     private static final int SIZE = PullRequestSink.MAX_PROPOSALS_PER_READ;
-
-    private WorkProposalBatch() {}
 
     static int limit(WorkSourceRegistry.Source source) {
         // A paused candidate resumes without another list page. A title round can run first,
@@ -18,20 +18,22 @@ final class WorkProposalBatch {
                 - type.requestsToOpen() - 1;
     }
 
-    static boolean confirmed(WorkSourceRegistry.Source source, Map<Long, String> pulls,
-                             PullRequestSink sink, Runnable beforeRequest) {
+    List<ClosureDelivery> verify(WorkSourceRegistry.Source source, Map<Long, String> pulls) {
         // A history that cannot fit even in a fresh window must not pin the scan checkpoint.
-        if (pulls.size() > SIZE * limit(source)) return false;
+        if (pulls.size() > SIZE * limit(source)) return null;
+        List<ClosureDelivery> evidence = new ArrayList<>();
         var numbers = new ArrayList<>(pulls.keySet());
         for (int start = 0; start < numbers.size(); start += SIZE) {
             var batch = numbers.subList(start, Math.min(start + SIZE, numbers.size()));
             beforeRequest.run();
-            var closed = sink.closedProposals(source.repository(), batch);
-            if (closed.size() != batch.size()) return false;
+            var results = sink.readEndedProposals(source.repository(), batch);
+            if (results.size() != batch.size()) return null;
             for (long number : batch) {
-                if (!pulls.get(number).equals(closed.get(number))) return false;
+                var delivery = WorkDeliveryVerifier.confirmed(number, pulls.get(number), results.get(number));
+                if (delivery == null) return null;
+                evidence.add(delivery);
             }
         }
-        return true;
+        return List.copyOf(evidence);
     }
 }

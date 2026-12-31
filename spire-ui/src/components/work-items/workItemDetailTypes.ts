@@ -3,6 +3,8 @@ import type { LimitNumbers, LimitRef } from './raiseLimitsApi';
 import type { Preparation, WorkBuild, WorkControl, WorkExecution } from './workPreparationApi';
 
 export interface WorkItemDetail extends WorkItemSummary {
+  /** All deliveries verified at external closure, including earlier attempts. */
+  closureDeliveries?: { number: number; url: string; merged: boolean }[] | null;
   /** History proves a stale land stop. The command also checks live evidence. */
   landRecoverable?: boolean;
   control?: WorkControl | null;
