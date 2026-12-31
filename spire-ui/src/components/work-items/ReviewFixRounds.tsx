@@ -3,6 +3,7 @@ import { CircleHelp } from 'lucide-react';
 import BigNumber from './BigNumber';
 import CheckLogWarning from './CheckLogWarning';
 import Fold from './Fold';
+import CheckExplanation from './CheckExplanation';
 import RoundRows from './RoundRows';
 import { CostAmounts } from './WorkItemCost';
 import { repairsUsed } from './repairsUsed';
@@ -45,18 +46,27 @@ function RoundCounts({ rounds, item }: { rounds: ReviewFixView[]; item: Item }) 
 
 /**
  * Each round of the review fix loop of this attempt (artyomsv/code-spire#623): what it had to fix, how it ended, its
- * commit, time and cost. Read only when the attempt has a round; re-read on the item's change notice.
+ * commit, time and cost. Read after a request or hand-off; re-read on the item's change notice.
  */
 export default function ReviewFixRounds({ item }: { item: Item }) {
-  const { hasRounds, data, error } = useReviewFixes(item);
+  const { hasRounds, data, error, current } = useReviewFixes(item);
   if (!hasRounds) return null;
   const problem = error ? <p className="prov-error" role="alert">Review fix rounds unavailable: {String(error)}</p> : null;
   if (!data) return problem ?? <p className="prov-note" role="status" aria-busy="true">Loading review fix rounds…</p>;
   const { rounds, logNotice } = data;
   const warning = logNotice && <CheckLogWarning notice={logNotice} />;
-  if (rounds.length === 0) return <>{problem}{warning}</>;
+  const handoff = current && data.handedOver && data.handoff;
+  const waiting = current && data.inProgress && rounds.find(round => round.waitingHead && round.state === 'fixing' && !round.superseded);
+  const notice = handoff ? <>
+    <p className="factory-note">Waiting for you on <code>{handoff.head.slice(0, 7)}</code></p>
+    <ul className="round-targets">{handoff.checks.map(check => <li key={check.number}><CheckExplanation check={check} /></li>)}</ul>
+  </> : waiting && waiting.waitingHead ? <p className="factory-note">
+    Round {waiting.round} pushed <code>{waiting.waitingHead.slice(0, 7)}</code>. Waiting for fresh CI and review.
+  </p> : null;
+  if (rounds.length === 0) return <>{problem}{notice}{warning}</>;
   return <>
     {problem}
+    {notice}
     <Fold title="Repair rounds" end={<>{plural(rounds.length, 'round')} · <RoundsCost rounds={rounds} item={item} /></>}>
       <RoundCounts rounds={rounds} item={item} />
       <RoundRows rounds={rounds} runs={item.costs?.runs ?? []} pushes={item.pushes} />

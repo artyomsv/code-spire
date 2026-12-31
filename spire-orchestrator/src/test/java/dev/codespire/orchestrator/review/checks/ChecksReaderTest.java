@@ -155,7 +155,9 @@ class ChecksReaderTest {
 
     @Test
     void theChecksForTheReviewAreCountedNotEveryCheck() {
-        assertEquals(ChecksVerdict.Kind.GREEN, read(new Forge(GREEN)).kind());
+        ChecksVerdict verdict = read(new Forge(GREEN));
+        assertEquals(ChecksVerdict.Kind.GREEN, verdict.kind());
+        assertEquals(CheckScope.REQUIRED, verdict.counts().scope());
     }
 
     @Test

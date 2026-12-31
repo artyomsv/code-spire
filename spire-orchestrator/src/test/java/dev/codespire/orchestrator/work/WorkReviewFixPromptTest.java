@@ -117,9 +117,11 @@ class WorkReviewFixPromptTest {
     }
 
     @Test void aLeftThatNamesNoCheckOfTheBatchIsUnclear() {
-        for (String unclear : List.of("LEFT T1, T2: TEST", "LEFT T3: TEST", "LEFT: T1", "- LEFT the first check", "left t1: TEST"))
+        for (String unclear : List.of("LEFT T1, T2: TEST", "LEFT T3: TEST", "LEFT: T1", "- LEFT the first check", "left t1: TEST",
+                "comment LEFT T1", "LEFT T1: also T2", "LEFT unknown"))
             assertTrue(WorkReviewFixPrompt.leftUnclear(new StepSummary(List.of(), List.of(), List.of(unclear)), 2), unclear);
-        for (String clear : List.of("LEFT T1", "LEFT T2: TEST", "Left over code was removed", "renamed a helper"))
+        for (String clear : List.of("LEFT T1", "LEFT T2: TEST", "Left over code was removed", "renamed a helper",
+                "Used a LEFT JOIN", "LEFT T1: no retries left", "LEFT T2: LEFT JOIN failed"))
             assertFalse(WorkReviewFixPrompt.leftUnclear(new StepSummary(List.of(), List.of(), List.of(clear)), 2), clear);
     }
 

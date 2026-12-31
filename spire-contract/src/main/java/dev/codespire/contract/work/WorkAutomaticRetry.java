@@ -72,6 +72,7 @@ public final class WorkAutomaticRetry {
             Map.entry("review_fix_checks_unreported", Rule.BOTH),
             Map.entry("review_fix_checks_insufficient", Rule.BOTH),
             Map.entry("review_fix_checks_unlocated", Rule.BOTH),
+            Map.entry("review_fix_checks_external", Rule.BOTH),
             Map.entry("review_fix_checks_rerun_refused", Rule.BOTH),
             Map.entry("review_fix_checks_not_restarted", Rule.BOTH),
             Map.entry("review_fix_conflict_left", Rule.BOTH),

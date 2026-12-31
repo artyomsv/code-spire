@@ -4,10 +4,9 @@ import { formatEventTime } from '../../format';
 import { formatCost } from '../../money';
 import CopyField from '../CopyField';
 import type { Decision, DecisionProps } from './useDecision';
-import { REVIEW_FIX_EVENTS } from './useReviewFixes';
+import { REVIEW_FIX_EVENTS, reviewFixQuery } from './useReviewFixes';
 import { isVerifyResultGate, noChecksOutcome, resultReason, retryCannotChangeResult } from './VerifyResult';
-import { STEPS_BINDING, workReviewFixes } from './workPreparationApi';
-import { workKeys } from './workQueries';
+import { STEPS_BINDING } from './workPreparationApi';
 
 const HOUR_MILLISECONDS = 3_600_000;
 
@@ -43,7 +42,7 @@ function retryCopy(item: WorkItemDetail): string {
 function useIsRepair(item: WorkItemDetail): boolean | undefined {
   const fixedReview = isVerifyResultGate(item)
     && item.events.some(event => REVIEW_FIX_EVENTS.includes(event.type) && event.generation === item.generation);
-  const reviewFix = useQuery({ queryKey: workKeys.reviewFixesOf(item.id, item.generation), queryFn: () => workReviewFixes(item.id), enabled: fixedReview });
+  const reviewFix = useQuery({ ...reviewFixQuery(item), enabled: fixedReview });
   if (item.land?.fixInProgress) return true;
   return fixedReview ? reviewFix.data?.inProgress : false;
 }

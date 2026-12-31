@@ -3,7 +3,7 @@ package dev.codespire.orchestrator.work;
 /**
  * A head no review looks at: its checks failed, it conflicts with its base, or both.
  *
- * @param evidence why the checks failed; without targets when that is not known
+ * @param evidence the counted failures and whether they locate work for a repair
  * @param sameModel whether the fix shares the review's model
  * @param base what to merge before fixing the head, or null
  */
@@ -14,6 +14,13 @@ record WorkReviewCheckRepair(String reviewId, WorkReviewChecks.Evidence evidence
 
     /** Whether the head has room: yes; no, a Recheck may not replace its round; no, it had its round; no, one merged this base commit. */
     enum Place { FREE, HELD, MADE, TRIED }
+
+    /** A complete read with no located work. A conflict or a related code clue still needs its repair. */
+    boolean externalOnly() {
+        return base == null && cause == Cause.CHECKS_FAILED && evidence.outcome() == WorkReviewChecks.Outcome.UNLOCATED
+                && !evidence.retryable() && !evidence.targets().isEmpty()
+                && evidence.targets().stream().allMatch(target -> target.cause().external());
+    }
 
     boolean conflicts() {
         return WorkReviewFixRows.conflicts(base);
@@ -30,6 +37,7 @@ record WorkReviewCheckRepair(String reviewId, WorkReviewChecks.Evidence evidence
 
     /** Why the item is handed over when {@link #startsAt} says no. */
     String reasonAt(Place place) {
+        if (externalOnly()) return "review_fix_checks_external";
         if (place == Place.TRIED) return "review_fix_conflict_already_tried";
         if (place == Place.MADE || place == Place.HELD && checksLocated()) return "review_fix_already_made";
         return switch (evidence.outcome()) {

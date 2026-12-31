@@ -111,7 +111,11 @@ export default {
       ['Dashboard API', '`web`, `ws`, and each package above', 'REST under `/api`. WebSockets: reviews, runs, run transcript, work items, attention, timeline.'],
     ] },
     { h: 'Data it owns', p: [
+<<<<<<< HEAD
       'Postgres schema `orchestrator`, 208 migrations through V216 (some numbers were never used). The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item (each one fixes findings or failed checks, and can end because CI failed on its push), settings and registries, the charge ledger, factory runs (why each failed, in parts, among them), API keys and seats, work items, and dead letters.',
+=======
+      'Postgres schema `orchestrator`, 208 migrations through V217 (some numbers were never used). The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item (each one fixes findings or failed checks, and can end because CI failed on its push), settings and registries, the charge ledger, factory runs (why each failed, in parts, among them), API keys and seats, work items, and dead letters.',
+>>>>>>> spire-base-b1c250c0ec5ab37dc2340aa04fe19c48bfe09516
       'V164 queues run and charge changes for work-item readers. V194 adds `parked_fix_id` and `parked_available` to `work_delivery_effect` and notifies work-item readers when either changes. V195 adds notifications for run and pull request changes that affect Push again. V162 keeps superseded batches in `work_review_fix` and limits uniqueness to current batches. V196 restricts supersession to handed rounds without a fixed head. V197 records the unpublished delivery attempt on `factory_run`.',
       'Sensitive fields (findings, context, credentials, work outbox) are encrypted with Tink before they are stored.',
     ] },

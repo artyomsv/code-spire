@@ -191,6 +191,7 @@ class WorkReviewChecksTest {
         source.tail = new LogTail(tooLong.repeat(40_000), true, 6_000_000L);
         WorkReviewChecks.Evidence evidence = source.read(Duration.ofMillis(200));
         assertEquals(INSUFFICIENT, evidence.outcome());
+        assertTrue(evidence.retryable());
         assertEquals(new CheckLogNotice(HEAD, LOG_KIB, 1, 1, 6_000_000L), evidence.logs());
     }
 

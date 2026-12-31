@@ -54,6 +54,20 @@ public interface CheckReruns {
         return Possible.not(State.IMPOSSIBLE);
     }
 
+    enum Settlement { SETTLED, PENDING, REFUSED }
+
+    record Observation(String head, List<String> runIds, List<FailedCheck> failed) {
+        public Observation {
+            runIds = List.copyOf(runIds);
+            failed = List.copyOf(failed);
+        }
+    }
+
+    /** Read only. Check claimed workflows and current failed jobs even when no more requests are allowed. */
+    default Settlement settlement(RepoRef repo, Observation observation) {
+        return Settlement.SETTLED;
+    }
+
     /** Runs the failed jobs of {@code runs} again. A run that has changed since is left alone: a person may have cancelled it. */
     default Answer start(RepoRef repo, List<Run> runs) {
         return Answer.REFUSED;

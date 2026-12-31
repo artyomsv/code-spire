@@ -74,5 +74,8 @@ class WorkReviewCheckReadLogTest {
 
     @Test void aReadThatAnsweredSaysNothing() {
         assertEquals(List.of(), warningsOf(new Fake()::read));
+        Fake source = new Fake();
+        source.tail = new LogTail("Could not download plugin TEST-private: connection timed out", true);
+        assertEquals(List.of(), warningsOf(source::read));
     }
 }

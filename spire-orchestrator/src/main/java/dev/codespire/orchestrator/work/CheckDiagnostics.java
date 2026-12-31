@@ -17,7 +17,7 @@ import java.util.stream.Collectors;
  * What a failed job's log says, as structure only: a source position with the tool's error code or a known phrase, or
  * the name of a failing test. The rest of the line is dropped, never quoted: an assertion message or a printed argument
  * can hold a credential no scrub knows. The repair has the repository and can run the check to see the whole text. A
- * line without a position or a test, such as "step failed" or an exit code, is not evidence.
+ * line without a position or a test can explain an external failure but cannot locate code to repair.
  */
 final class CheckDiagnostics {
     static final String UNAVAILABLE = "Diagnostics unavailable for this job.";
@@ -56,6 +56,30 @@ final class CheckDiagnostics {
 
     private CheckDiagnostics() {}
 
+    record Log(List<String> facts, Set<CheckCause> signals) {
+        static final Log EMPTY = new Log(List.of(), Set.of());
+
+        CheckCause external(String conclusion) {
+            if ("timed_out".equals(conclusion))
+                return signals.stream().allMatch(signal -> signal == CheckCause.TIME_LIMIT)
+                        ? CheckCause.TIME_LIMIT : CheckCause.UNKNOWN;
+            if (!"failure".equals(conclusion) || signals.size() != 1) return CheckCause.UNKNOWN;
+            return signals.iterator().next();
+        }
+    }
+
+    record Diagnosis(CheckCause cause, String message) {
+        static final Diagnosis UNKNOWN = new Diagnosis(CheckCause.UNKNOWN, UNAVAILABLE);
+    }
+
+    static Diagnosis diagnose(Log log, List<String> places, String conclusion) {
+        String message = message(log == null ? List.of() : log.facts(), places == null ? List.of() : places);
+        if (!UNAVAILABLE.equals(message)) return new Diagnosis(CheckCause.CODE, message);
+        if (log == null || places == null || conclusion == null) return Diagnosis.UNKNOWN;
+        CheckCause cause = log.external(conclusion);
+        return cause.external() ? new Diagnosis(cause, cause.explanation()) : Diagnosis.UNKNOWN;
+    }
+
     static String clean(SecretScrub scrub, String line) {
         return scrub.cleanDiagnosticLine(plain(line)).strip();
     }
@@ -73,6 +97,7 @@ final class CheckDiagnostics {
      * not hold is dropped, and a name of which nothing is left is {@link #UNNAMED}.
      */
     static String jobName(SecretScrub scrub, String name, List<String> definitions) {
+        if (name == null || definitions == null) return UNNAMED;
         String whole = clean(scrub, name); // a job can be called "tests (docker)" without any matrix
         String kept = held(whole, definitions) ? whole : Arrays.stream(withoutMatrix(whole).split(" / ")).map(String::strip)
                 .filter(part -> held(part, definitions)).collect(Collectors.joining(" / "));
