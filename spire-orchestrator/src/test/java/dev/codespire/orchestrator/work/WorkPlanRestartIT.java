@@ -31,6 +31,16 @@ class WorkPlanRestartIT extends WorkStepsFixture {
                 "{\"name\":\"main\",\"commit\":{\"sha\":\"" + head + "\"}}")));
     }
 
+    @Test void staleRestartCannotApproveTheReusedPlan() throws Exception {
+        String id = building("autonomous", 291, 2);
+        control.suspend(id, "tracker", "TEST-takeover", "900123", null);
+        assertEquals(200, control.resume(id, "TEST-admin", request(id)).status());
+        var waiting = store.load(id);
+        assertFalse(waiting.draft().planApproved());
+        assertEquals(waiting.preparation().binding(), waiting.gate().artifact());
+        assertStaleApprovalStops(id, "plan");
+    }
+
     @Test void rebuildWaitsForOneNewPlanGateEvenUnderAutomaticPolicy() throws Exception {
         String id = building("autonomous", 291, 2);
         String checkpoint = last().runId();

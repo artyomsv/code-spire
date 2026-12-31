@@ -6,9 +6,10 @@ import * as auth from '../../auth';
 import { FakeSocket } from '../../test/fakeSocket';
 import { queryWrapper } from '../../test/queryWrapper';
 import * as api from './approvalsApi';
+import * as preparation from './workPreparationApi';
 import DecisionDialog from './DecisionDialog';
 import { useWorkItemChanges } from './useWorkItemChanges';
-import { deferred, deliveredExecution, detail, openGate, showDetail, SIGNED_IN } from './workItemTestFixture';
+import { BINDING, deferred, deliveredExecution, detail, openGate, showDetail, SIGNED_IN, waitingItem } from './workItemTestFixture';
 
 const gate = { ...openGate().gate, phase: 'land', artifact: 'b'.repeat(40) };
 const policy = 'policy_changed_requires_new_decision';
@@ -64,6 +65,20 @@ describe.each(['DecisionBox', 'DecisionDialog'])('%s', surface => {
     expect(await button(request)).toBeEnabled();
     expect(screen.getByText(/Some evidence could not be checked/)).toBeInTheDocument();
     expect(api.answer).not.toHaveBeenCalled();
+    expect(api.refreshLand).not.toHaveBeenCalled();
+  });
+
+  it.each(['plan', 'review'])('warns that a stale %s approval stops the item without offering land actions', async phase => {
+    const current = { ...openGate().gate, phase };
+    vi.spyOn(preparation, 'preparationEvidence').mockResolvedValue({ reason: null, detail: null,
+      specification: 'TEST-specification', instruction: 'TEST-step', binding: BINDING });
+    vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...waitingItem(), phase, reason: 'approval_required', gate: current });
+    vi.mocked(api.approvals).mockResolvedValue([{ ...openGate(), gate: current,
+      freshness: { gateId: current.id, version: current.version, changes: [policy], incomplete: false } }]);
+    show();
+    expect(await screen.findByText(/approving closes this decision and stops the item/)).toBeInTheDocument();
+    expect(screen.getByText(/factory policy changed/)).toBeInTheDocument();
+    expect(screen.queryByText(/new land decision|Retry land|Stop land|Recover land/i)).toBeNull();
     expect(api.refreshLand).not.toHaveBeenCalled();
   });
 

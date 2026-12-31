@@ -144,10 +144,13 @@ class WorkGateEvidenceIT extends WorkGateEvidenceFixture {
     @Test
     void anUnusedMappingChangesTheRevisionAndRequiresANewDecision() throws Exception {
         WorkItemEvent item = open();
+        assertNull(item.preparation());
+        assertNull(item.gate().artifact());
         addUnusedMapping();
         assertEquals(item.policyRevision() + 1, policies.get(repository).revision());
         assertEquals(item.policy(), transitions.select(transitions.observe(item), item));
         refused(item.gate(), "policy_changed_requires_new_decision");
+        assertEquals("stopped", store.load(itemId).workflowStatus());
     }
 
     @Test

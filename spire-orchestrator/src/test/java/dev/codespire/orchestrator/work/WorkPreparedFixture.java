@@ -238,6 +238,36 @@ abstract class WorkPreparedFixture extends WorkFixture {
     void register(String id) {
         var outcome=transitions.prepare(id,store.history(id).size(),preparation("TEST-prepared-admin"));assertEquals(200,outcome.status(),outcome.reason());
     }
+    /** Ordinary plan and review gates stop on stale consent, even with the same selection. */
+    void assertStaleApprovalStops(String id, String phase) {
+        WorkItemEvent waiting = store.load(id);
+        WorkGate gate = waiting.gate();
+        assertEquals(phase, gate.phase());
+        assertEquals("OPEN", gate.state());
+        addUnusedMapping();
+        int revision = store.history(id).size();
+        io.restassured.RestAssured.given().contentType("application/json")
+                .body(new WorkGateResource.Revision(gate.version(), "TEST-refresh", null))
+                .post("/api/approvals/" + gate.id() + "/refresh-land").then().statusCode(409)
+                .body("reason", org.hamcrest.Matchers.is("gate_changed"));
+        assertEquals(revision, store.history(id).size());
+
+        var answer = transitions.answer(gate.id(), gate.version(), "TEST-stale", true, null, "TEST-admin");
+        assertEquals(409, answer.status());
+        assertEquals("policy_changed_requires_new_decision", answer.reason());
+        WorkItemEvent stopped = store.load(id);
+        assertEquals(revision + 1, store.history(id).size());
+        assertEquals("GATE_SUPERSEDED", stopped.milestone());
+        assertEquals(answer.reason(), stopped.reason());
+        assertEquals(phase, stopped.phase());
+        assertEquals("stopped", stopped.workflowStatus());
+        assertEquals(gate.id(), stopped.gate().id());
+        assertEquals("SUPERSEDED", stopped.gate().state());
+        assertEquals(waiting.progress().reserve(false), stopped.progress());
+        assertEquals(waiting.draft(), stopped.draft());
+        assertEquals(waiting.preparation(), stopped.preparation());
+    }
+
     void saveCeiling(String name) {
         var policy = policies.get(repository);
         Map<String, WorkPolicyRegistry.Pin> mapping = new HashMap<>();

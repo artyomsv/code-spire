@@ -141,6 +141,28 @@ class WorkLandFixIT extends WorkLandFixFixture {
         assertEquals("build",fixing.phase());assertEquals("active",fixing.workflowStatus(),fixing.reason());
         dispatchedFix();
     }
+    @Test void staleReviewOfALandFixKeepsTheExistingRepairHandOff() throws Exception {
+        String id = approved("autonomous-land-review-approve");
+        openAt(HEAD, "unstable", "failure");
+        land.drain();
+        var fix = dispatchedFix();
+        pushed(id, fix, built(id, fix, FIXED));
+        var gate = store.load(id).gate();
+        assertEquals("review", gate.phase());
+        addUnusedMapping();
+        var result = transitions.answer(gate.id(), gate.version(), "TEST-stale", true, null, "TEST-admin");
+        assertEquals(409, result.status());
+        assertEquals("land_fix_stopped", result.reason());
+        var history = store.history(id);
+        var stopped = (WorkItemEvent) history.get(history.size() - 2).payload();
+        assertEquals("GATE_SUPERSEDED", stopped.milestone());
+        assertEquals("policy_changed_requires_new_decision", stopped.reason());
+        assertEquals(gate.id(), stopped.gate().id());
+        assertEquals("SUPERSEDED", stopped.gate().state());
+        handedAtLand(id, "land_fix_stopped");
+        assertNull(store.load(id).gate());
+    }
+
     @Test void aBlockedReviewOfAFixIsHanded() throws Exception {
         String id=approved("autonomous-land-review-approve");openAt(HEAD,"unstable","failure");land.drain();
         RunCommand.ExecuteWorkRun fix=dispatchedFix();pushed(id,fix,built(id,fix,FIXED));reviewGateAnswered(id);
