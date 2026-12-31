@@ -769,7 +769,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   registries and selects one as the place for images of checks; nothing saves an image there yet. The words for each reason and cause are in
   `registryWords.ts` only, and an unknown one gets a general sentence, never a pass. A passed test proves that the app can save and read: never say
   that strangers cannot read. `needsSecret` must compare a login as `TypedRegistry` and `ImageRegistries.login` do: change them together. A row is green only when it is selected and
-  `secretSet`. Every answer is the whole list, so the page does one thing at a time (docs/CONTRACT.md, "Image registries"; docs/UNVERIFIED.md, "The saved registries").
+  `secretSet`. An edit and a delete (`?revision=`) send the revision that was shown. Never turn on the log categories of Apache HttpClient that `application.yml` turns off: they print logins. Every answer is the whole list, so the page does one thing at a time (docs/CONTRACT.md, "Image registries"; docs/UNVERIFIED.md, "The saved registries").
 
 - **Agent images with a toolchain** (artyomsv/code-spire#634, V171, ADR-032 amended 2026-12-24; live-proven the same day on Docker with this repository, in docs/factory/JAVA-BUILDS-ACCEPTANCE.md). An operator lists
   images as `harness/name=image` (`SPIRE_FACTORY_TOOLCHAIN_IMAGES`, chart `factory.toolchainImages`); a build setup picks the name, never an image

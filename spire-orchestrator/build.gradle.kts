@@ -59,6 +59,7 @@ dependencies {
     testImplementation("io.quarkus:quarkus-test-kafka-companion")
     testImplementation("io.rest-assured:rest-assured")
     testImplementation("org.wiremock:wiremock:3.13.3")
+    testImplementation("org.apache.httpcomponents.client5:httpclient5:5.6.4") // RegistryTransportLogTest: what the client of an image registry logs
     testImplementation(testFixtures(project(":spire-object-store")))
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testImplementation("org.flywaydb:flyway-database-postgresql")

@@ -17,6 +17,7 @@ import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
@@ -55,7 +56,7 @@ public class ImageRegistryResource {
      * @param path      empty when images are at the top
      * @param secretSet false when the saved secret cannot be read or the saved address is not usable: type them again
      * @param selected  whether the app saves its images here
-     * @param revision  send it back with an edit
+     * @param revision  send it back with an edit and with a delete
      */
     public record RegistryView(UUID id, String address, String path, String username, boolean secretSet, boolean selected,
                                long revision) {
@@ -112,11 +113,12 @@ public class ImageRegistryResource {
         return views(saved);
     }
 
+    /** @param revision the one that the person saw, so that a login that was saved meanwhile is not deleted */
     @DELETE
     @Path("/{id}")
     @Consumes(MediaType.WILDCARD)
-    public List<RegistryView> delete(@PathParam("id") UUID id) {
-        List<Shown> left = refusing(() -> registries.delete(id));
+    public List<RegistryView> delete(@PathParam("id") UUID id, @QueryParam("revision") Long revision) {
+        List<Shown> left = refusing(() -> registries.delete(id, required(revision)));
         LOG.infof("Deleted image registry %s and its login", id);
         return views(left);
     }
@@ -132,10 +134,15 @@ public class ImageRegistryResource {
     }
 
     private static Edit edit(UUID id, RegistryInput in) {
-        if (in == null || in.revision() == null) {
+        long seenRevision = required(in == null ? null : in.revision());
+        return new Edit(id, seenRevision, typed(in));
+    }
+
+    private static long required(Long revision) {
+        if (revision == null) {
             throw new RegistryRefused(RegistryRefused.REVISION_REQUIRED);
         }
-        return new Edit(id, in.revision(), typed(in));
+        return revision;
     }
 
     private static TypedRegistry typed(RegistryInput in) {

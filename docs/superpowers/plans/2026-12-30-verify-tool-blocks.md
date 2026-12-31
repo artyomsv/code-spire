@@ -336,7 +336,7 @@ CheckImages.Resolved resolve(RunCommand.VerifyWork command, String agentImage, B
 @Test void aPersonMayAcceptAnImageThatIsUnavailable();
 ```
 
-- [ ] **Step 2: Implement.** Resolve after `mayGoOn` and before `verifyHeld`, inside `WorkerStopped.after`. `VerifyOutcomes` names `check_image_unavailable` after a failed check and before `verify_could_not_run`. Register the registry secret in `LiveSecrets` before use. New wire components go through withers that name every component once; null decodes as "no tools".
+- [ ] **Step 2: Implement.** Resolve after `mayGoOn` and before `verifyHeld`, inside `WorkerStopped.after`. `VerifyOutcomes` names `check_image_unavailable` after a failed check and before `verify_could_not_run`. Register the registry secret in `LiveSecrets` before use. Turn the four log categories of Apache HttpClient off in the run worker's configuration, as in the orchestrator's `application.yml`, with the test of `RegistryTransportLogTest`. New wire components go through withers that name every component once; null decodes as "no tools".
 - [ ] **Step 3: The orchestrator seals the selected registry into the command in `claim`,** with `aadForRun(runId)`. The target worker's `toolImages` decides whether a check with tools may go.
 - [ ] **Step 4: Push; CI is green.** Commit `Run each check in an image with its own tools`.
 

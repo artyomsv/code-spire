@@ -144,11 +144,13 @@ class ImageRegistryRows {
         }
     }
 
-    void delete(UUID id) {
+    /** @return false when the row has another revision, and then nothing was deleted */
+    boolean delete(UUID id, long revision) {
         try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("DELETE FROM image_registry WHERE id = ?")) {
+             PreparedStatement ps = c.prepareStatement("DELETE FROM image_registry WHERE id = ? AND revision = ?")) {
             ps.setObject(1, id);
-            ps.executeUpdate();
+            ps.setLong(2, revision);
+            return ps.executeUpdate() == 1;
         } catch (SQLException e) {
             throw failed("delete an image registry", e);
         }

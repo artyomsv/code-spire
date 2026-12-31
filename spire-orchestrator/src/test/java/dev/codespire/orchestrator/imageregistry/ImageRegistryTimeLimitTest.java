@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -44,6 +45,19 @@ class ImageRegistryTimeLimitTest {
             throw new ImageStoreException(ImageStoreFault.REFUSED_WRITE);
         }, stops::incrementAndGet));
         assertEquals(2, stops.get());
+    }
+
+    /** The close of the image store waits for a clean-up, for 3 seconds at most. */
+    @Test
+    void aSlowCleanUpDoesNotChangeTheResult() {
+        Duration limit = Duration.ofSeconds(1);
+
+        assertEquals(Optional.empty(), ImageRegistryTestCall.within(limit, () -> { }, () -> {
+            LockSupport.parkNanos(limit.plusMillis(500).toNanos());
+            stops.incrementAndGet();
+        }));
+
+        assertEquals(1, stops.get());
     }
 
     @Test

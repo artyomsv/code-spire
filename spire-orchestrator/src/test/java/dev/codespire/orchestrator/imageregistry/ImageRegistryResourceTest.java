@@ -58,7 +58,7 @@ class ImageRegistryResourceTest extends ImageRegistryFixture {
         select(second).statusCode(200).body("selected", contains(false, true));
         assertTrue(registries.hasSelected());
 
-        delete(second).statusCode(200).body("id", contains(first)).body("selected", contains(false));
+        delete(second, 1).statusCode(200).body("id", contains(first)).body("selected", contains(false));
         assertFalse(registries.hasSelected(), "nobody chose the one that is left");
         added("c.invalid", "");
         read().body("selected", contains(false, false));
@@ -181,6 +181,31 @@ class ImageRegistryResourceTest extends ImageRegistryFixture {
         assertEquals(List.of("TEST-admin"), rows("SELECT updated_by FROM image_registry WHERE revision = 2"));
     }
 
+    /** Somebody saved another login in this row while the question "Delete?" was open. */
+    @Test
+    void aDeleteNeedsTheRevisionThatWasShown() throws SQLException {
+        String id = added(HOST, "old");
+        change(id, with(registry(HOST, "new"), "revision", 1)).statusCode(200);
+
+        delete(id, 1).statusCode(409).body("reason", equalTo("registry_changed"));
+        given().when().delete(PATH + "/" + id).then().statusCode(400)
+                .body("reason", equalTo("registry_revision_required"));
+        assertEquals(List.of("new"), rows("SELECT path_prefix FROM image_registry"));
+
+        delete(id, 2).statusCode(200).body("$", hasSize(0));
+    }
+
+    /** Without the check of the service in front of it, and without its lock. */
+    @Test
+    void theDeleteItselfRefusesAnotherRevision() throws SQLException {
+        UUID id = UUID.fromString(added(HOST, "team"));
+
+        assertFalse(table.delete(id, 2));
+        assertEquals(List.of("team"), rows("SELECT path_prefix FROM image_registry"));
+        assertTrue(table.delete(id, 1));
+        assertEquals(List.of(), rows("SELECT path_prefix FROM image_registry"));
+    }
+
     @ParameterizedTest
     @CsvSource({"host, TEST/not a host", "path_prefix, /TEST/"})
     void aRowWithAnAddressThatIsNotAcceptedCanBeRepairedAndDeleted(String column, String value) throws SQLException {
@@ -194,7 +219,7 @@ class ImageRegistryResourceTest extends ImageRegistryFixture {
         change(id, with(registry(HOST, "team"), "revision", 1)).statusCode(200)
                 .body("find { it.id == '" + id + "' }.secretSet", equalTo(true));
         sql(damage);
-        delete(id).statusCode(200).body("id", contains(other));
+        delete(id, 2).statusCode(200).body("id", contains(other));
     }
 
     @Test
@@ -214,7 +239,7 @@ class ImageRegistryResourceTest extends ImageRegistryFixture {
         change(gone, with(registry(HOST, ""), "revision", 1)).statusCode(404)
                 .body("reason", equalTo("registry_unknown"));
         select(gone).statusCode(404).body("reason", equalTo("registry_unknown"));
-        delete(gone).statusCode(404).body("reason", equalTo("registry_unknown"));
+        delete(gone, 1).statusCode(404).body("reason", equalTo("registry_unknown"));
     }
 
     /** The database quotes the row that it refuses, with its address. The check of the log is in the fixture. */

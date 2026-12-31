@@ -96,12 +96,17 @@ public class ImageRegistries {
         return shown();
     }
 
-    /** Deletes the login. Images stay in the registry. When it was the selected one, none is selected afterwards. */
+    /**
+     * Deletes the login. Images stay in the registry. When it was the selected one, none is selected afterwards.
+     *
+     * @param seenRevision the revision that was read
+     */
     @Transactional
-    List<Shown> delete(UUID id) {
+    List<Shown> delete(UUID id, long seenRevision) {
         rows.lockForChange();
-        known(id, rows.all());
-        rows.delete(id);
+        if (known(id, rows.all()).revision() != seenRevision || !rows.delete(id, seenRevision)) {
+            throw new RegistryRefused(RegistryRefused.CHANGED);
+        }
         return shown();
     }
 

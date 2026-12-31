@@ -21,6 +21,7 @@ import java.util.concurrent.TimeoutException;
 @ApplicationScoped
 class ImageRegistryTestCall {
 
+    /** For the test alone. The clean-up of one that has just ended can add 3 seconds to the answer, and does not change it. */
     private static final Duration LIMIT = Duration.ofSeconds(30);
 
     /** @return why the registry cannot be used, or empty when an image was saved there and read back */

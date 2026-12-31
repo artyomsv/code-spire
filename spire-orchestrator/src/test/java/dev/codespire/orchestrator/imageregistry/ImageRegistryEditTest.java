@@ -9,7 +9,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-/** An edit whose row was changed after it was read, which the lock should prevent. */
+/** An edit and a delete whose row was changed after it was read, which the lock should prevent. */
 class ImageRegistryEditTest {
 
     private static final UUID ID = new UUID(0, 1);
@@ -28,7 +28,17 @@ class ImageRegistryEditTest {
         assertEquals("registry_changed", refused.reason());
     }
 
-    /** Overrides each method that an edit reaches, because the others open a database. */
+    @Test
+    void aDeleteThatRemovedNoRowIsAStaleOne() {
+        ImageRegistries registries = new ImageRegistries();
+        registries.rows = new RowsChangedMeanwhile();
+
+        RegistryRefused refused = assertThrows(RegistryRefused.class, () -> registries.delete(ID, 1));
+
+        assertEquals("registry_changed", refused.reason());
+    }
+
+    /** Overrides each method that an edit or a delete reaches, because the others open a database. */
     private static final class RowsChangedMeanwhile extends ImageRegistryRows {
 
         @Override
@@ -42,6 +52,11 @@ class ImageRegistryEditTest {
 
         @Override
         boolean update(RegistryRow row, String actor) {
+            return false;
+        }
+
+        @Override
+        boolean delete(UUID id, long revision) {
             return false;
         }
     }

@@ -113,8 +113,8 @@ abstract class ImageRegistryFixture {
         return answered(given().when().put(PATH + "/" + id + "/selected").then());
     }
 
-    static ValidatableResponse delete(String id) {
-        return answered(given().when().delete(PATH + "/" + id).then());
+    static ValidatableResponse delete(String id, long revision) {
+        return answered(given().queryParam("revision", revision).when().delete(PATH + "/" + id).then());
     }
 
     static ValidatableResponse test(Object input) {

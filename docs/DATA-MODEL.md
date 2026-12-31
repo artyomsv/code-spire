@@ -675,7 +675,7 @@ one form: a lower-case host, with its port when it has one, no scheme, no slash 
   treated as one whose secret cannot be read: it is listed as it is, sent nowhere, and can be edited and deleted.
 - `selected`: the one registry that gets the images. A partial unique index allows one row at most. The first row is selected; a
   delete of the selected row leaves none.
-- `revision`: raised by each save of the row, not by selecting it. An edit with an older one is refused, by the `UPDATE` itself too.
+- `revision`: raised by each save of the row, not by selecting it. An edit or a delete with an older one is refused, by the `UPDATE` or the `DELETE` itself too.
 - `updated_by`, `updated_at`: who saved or selected it last, as the stable subject.
 
 Every change takes one advisory lock first (`ImageRegistryRows.lockForChange`), so two first registries cannot both be selected.
