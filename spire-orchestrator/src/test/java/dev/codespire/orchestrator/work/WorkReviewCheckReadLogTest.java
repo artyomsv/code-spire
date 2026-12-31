@@ -82,11 +82,8 @@ class WorkReviewCheckReadLogTest {
         WorkReviewChecks.Evidence evidence = source.read();
         assertNull(evidence.logs());
         assertEquals(WorkReviewChecks.Outcome.INSUFFICIENT, evidence.outcome());
-<<<<<<< HEAD
-=======
         // The checks stay named for the person who takes over. Without a location they start no repair.
         assertEquals(List.of("build", "other"), evidence.targets().stream().map(WorkReviewFixPrompt.Target::location).toList());
->>>>>>> spire-base-1d87067a377dbc5bec834000c1915711a92b7a86
         assertEquals(List.of(CheckDiagnostics.UNAVAILABLE, CheckDiagnostics.UNAVAILABLE),
                 evidence.targets().stream().map(WorkReviewFixPrompt.Target::message).toList());
     }
