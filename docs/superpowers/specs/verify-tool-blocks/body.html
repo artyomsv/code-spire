@@ -138,7 +138,7 @@ function draw() {
   $('tabs').innerHTML = SCREENS.map(([id, n]) => `<a class="chip ${id === S.screen ? 'on' : ''}" href="#${id}">${n}</a>`).join('');
   $('rail').innerHTML = '<div class="label">Operate</div>' + ['Dashboard','Reviews','Work items','Runs'].map(rail).join('') + '<div class="label">Configure</div>' + ['Repositories','Accounts','AI providers','Image registries','General'].map(rail).join('');
   function rail(n) { const go = { 'Work items': 'verify', Repositories: 'setup', 'Image registries': 'registry' }[n]; return `<a class="${n === now[2] ? 'active' : go ? '' : 'disabled'}" ${go ? `href="#${go}"` : ''}>${n}${n === 'Image registries' ? '<span class="new">new</span>' : ''}</a>`; }
-  $('title').textContent = now[2]; $('screen').innerHTML = VIEWS[S.screen]();
+  $('title').textContent = now[2]; const view = new Map(Object.entries(VIEWS)).get(S.screen); if (typeof view === 'function') $('screen').innerHTML = view();
 }
 const swap = (i, j) => { [S.checks[i], S.checks[j]] = [S.checks[j], S.checks[i]]; S.picker = null; };
 const ACT = new Map(Object.entries({
@@ -151,7 +151,7 @@ const ACT = new Map(Object.entries({
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); const act = b && ACT.get(b.dataset.act); if (!act) return; act(b.dataset); const id = b.id; draw(); if (id) $(id)?.focus(); });
 document.addEventListener('input', e => { const i = e.target.dataset.cmd; if (i !== undefined) S.checks[i].cmd = e.target.value; });
 document.addEventListener('change', e => { if (e.target.dataset.cmd !== undefined) draw(); });
-const route = () => { const h = location.hash.slice(1); if (SCREENS.some(s => s[0] === h)) S.screen = h; draw(); };
+const route = () => { const h = location.hash.slice(1), known = SCREENS.find(s => s[0] === h); if (known) S.screen = known[0]; draw(); };
 addEventListener('hashchange', route);
 window.claude?.hot?.snapshot(() => S);
 const start = d => { if (d?.checks) Object.assign(S, d); route(); };
