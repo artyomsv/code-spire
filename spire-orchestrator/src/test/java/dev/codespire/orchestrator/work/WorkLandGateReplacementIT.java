@@ -96,8 +96,16 @@ class WorkLandGateReplacementIT extends WorkLandThreadsFixture {
         addUnusedMapping();
         refresh(before.gate(), "TEST-stale", POLICY);
         WorkItemEvent fresh = replacement(before, POLICY);
+        List<EventEnvelope> history = store.history(id);
+        given().queryParam("item", id).get("/api/approvals").then().statusCode(200)
+                .body("[0].prReviewDetail", org.hamcrest.Matchers.containsString("Approve this new land decision"));
+        assertEquals(history, store.history(id));
+        given().contentType("application/json").body(new WorkGateResource.Answer(fresh.gate().version() + 1, "TEST-version", true, null))
+                .post("/api/approvals/" + fresh.gate().id() + "/answer").then().statusCode(409).body("reason", is("gate_changed"));
+        assertEquals(history, store.history(id));
         refresh(before.gate(), "TEST-stale", "gate_changed");
         refresh(fresh.gate(), "TEST-fresh", "land_refresh_unavailable");
+        assertEquals(history, store.history(id));
         assertEquals(fresh.gate(), store.load(id).gate());
         assertEquals(0, count("SELECT count(*) FROM work_land_effect WHERE work_item_id=?", id));
         assertEquals(0, merges());

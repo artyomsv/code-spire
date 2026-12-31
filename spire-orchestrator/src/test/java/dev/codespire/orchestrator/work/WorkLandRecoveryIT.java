@@ -189,6 +189,26 @@ class WorkLandRecoveryIT extends WorkLandFixture {
     }
 
     @Test
+    void recoveryOfAnUnknownItemCreatesNoHistory() {
+        String id = "work-v1-" + "0".repeat(64);
+        WorkItemControl.LandRequest request = new WorkItemControl.LandRequest(id, 1, "TEST-admin", "TEST-recover");
+        assertThrows(jakarta.ws.rs.NotFoundException.class, () -> control.recoverLand(request));
+        assertTrue(store.history(id).isEmpty());
+    }
+
+    @Test
+    void unavailablePreparationLeavesTheHistoricalStopIntact() throws Exception {
+        String id = atLandGate();
+        stop(id, POLICY);
+        List<EventEnvelope> history = store.history(id);
+        forge.stubFor(get(urlEqualTo("/repos/" + scope + "/issues/71")).willReturn(aResponse().withStatus(503)));
+        post(id, history.size() - 1, new Expected(409, "work_item_changed"));
+        assertEquals(history, store.history(id));
+        post(id, history.size(), new Expected(503, "artifacts_unavailable"));
+        assertEquals(history, store.history(id));
+    }
+
+    @Test
     void changedPreparationBlocksRecovery() throws Exception {
         String id = atLandGate();
         WorkItemEvent stopped = stop(id, POLICY);

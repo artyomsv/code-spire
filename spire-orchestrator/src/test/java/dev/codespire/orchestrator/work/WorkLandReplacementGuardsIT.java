@@ -1,10 +1,12 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.work.*;
 import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -137,6 +139,20 @@ class WorkLandReplacementGuardsIT extends WorkContinuedLandFixture {
         addUnusedMapping();
         execute("UPDATE work_land_effect SET state='uncertain' WHERE work_item_id=?", id);
         refused(store.load(id), "readmission_merge_unconfirmed");
+    }
+
+    @Test
+    void continuedLandWithoutControlCannotReplaceAStaleGate() throws Exception {
+        String id = atLandGate();
+        WorkItemEvent continued = continueLand(id, HEAD);
+        addUnusedMapping();
+        append(id, continued.controlled(null).withMilestone("TEST-control-lost"));
+        List<EventEnvelope> history = store.history(id);
+        WorkItemTransitions.Outcome outcome = answer(continued.gate());
+        assertEquals(409, outcome.status());
+        assertEquals("land_ownership_unconfirmed", outcome.reason());
+        assertEquals(history, store.history(id));
+        assertEquals(0, merges());
     }
 
     @Test
