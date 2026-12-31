@@ -7,9 +7,12 @@ import {createInterface} from 'node:readline'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {promisify} from 'node:util'
 import {ready, run} from './runner.mjs'
+import {matrix, runtimeFor, checkClient, checkBroker, summarize} from './matrix.mjs'
 
 const revision = '2860d2292b24430562032cbee1fee33d33801590'
-const image = 'redpandadata/redpanda:v26.1.12'
+const pairs = process.argv[2] === '--matrix' ? matrix : matrix.slice(0, 1)
+if (process.argv.length > 2 && (pairs.length === 1 || process.argv.length !== 3))
+  throw Error('usage: node run.mjs [--matrix]')
 const address = '127.0.0.1:34992'
 const dir = import.meta.dirname
 const scratch = mkdtempSync(join(tmpdir(), 'restart-'))
@@ -20,7 +23,7 @@ const {signal} = controller
 for (const event of ['SIGINT', 'SIGTERM']) process.once(event, () => controller.abort())
 console.log(report)
 
-function log(row) {
+function write(row) {
   appendFileSync(report, JSON.stringify({time: new Date().toISOString(), ...row}) + '\n')
 }
 
@@ -35,28 +38,38 @@ async function command(file, args, timeout = 30000, options = {}) {
   }
 }
 
-async function build() {
+async function checkoutMaster() {
   await command('git', ['clone', '--quiet', '--no-checkout', resolve(dir, '../..'), checkout], 120000)
   const git = (...args) => command('git', ['-C', checkout, ...args], 60000)
   await git('checkout', '--detach', revision)
   if (await git('rev-parse', 'HEAD') !== revision || await git('status', '--porcelain'))
     throw Error('dirty baseline')
-  const path = join(scratch, 'runtime.txt')
-  await command('./gradlew', ['--no-daemon', '--no-configuration-cache', '--quiet',
-    '--init-script', join(dir, 'runtime.gradle'), ':spire-orchestrator:exportRestartRuntime'],
-    1200000, {cwd: checkout, env: {...process.env, RESTART_CLASSPATH: path}})
-  if (await git('status', '--porcelain')) throw Error('baseline modified during resolution')
-  const runtime = readFileSync(path, 'utf8')
-  const jars = runtime.split(delimiter).map(p => p.split('/').at(-1))
-  log({event: 'runtime', jars: jars.filter(j => /^(kafka-clients|smallrye-reactive-messaging-kafka)-/.test(j))})
-  // One long classpath argument can exceed the Linux per-argument limit.
-  const args = join(scratch, 'classpath.args')
-  writeFileSync(args, '-cp ' + JSON.stringify(scratch + delimiter + runtime))
-  await command('javac', ['-proc:none', '@' + args, '-d', scratch, join(dir, 'Probe.java')], 60000)
-  return '@' + args
 }
 
-function trial(classpath) {
+async function resolveRuntime(client) {
+  const path = join(scratch, (client ?? 'runtime') + '.txt')
+  const task = client ? 'exportRestartClient' : 'exportRestartRuntime'
+  await command('./gradlew', ['--no-daemon', '--no-configuration-cache', '--quiet',
+    '--init-script', join(dir, 'runtime.gradle'), ':spire-orchestrator:' + task],
+    1200000, {cwd: checkout, env: {...process.env, RESTART_CLASSPATH: path, RESTART_CLIENT: client}})
+  if (await command('git', ['-C', checkout, 'status', '--porcelain'])) throw Error('baseline modified during resolution')
+  return readFileSync(path, 'utf8')
+}
+
+async function build(runtime, requested, log) {
+  const {baseline} = runtimeFor(runtime)
+  const replacement = requested && requested !== baseline ? await resolveRuntime(requested) : undefined
+  const {classpath, expected} = runtimeFor(runtime, requested, replacement)
+  const jars = classpath.split(delimiter).map(p => p.split('/').at(-1))
+  log({event: 'runtime', baseline, expected, jars: jars.filter(j => /^(kafka-clients|smallrye-reactive-messaging-kafka)-/.test(j))})
+  // One long classpath argument can exceed the Linux per-argument limit.
+  const args = join(scratch, 'classpath.args')
+  writeFileSync(args, '-cp ' + JSON.stringify(scratch + delimiter + classpath))
+  await command('javac', ['-proc:none', '@' + args, '-d', scratch, join(dir, 'Probe.java')], 60000)
+  return {classpath: '@' + args, expected}
+}
+
+function trial({classpath, expected}, broker, imageId, log) {
   const name = 'restart-' + randomUUID()
   let child, pending, failure
   const docker = (...args) => command('docker', args)
@@ -88,12 +101,16 @@ function trial(classpath) {
     async open() {
       log({event: 'creating', name})
       const container = await docker('run', '-d', '--name', name, '-p', address + ':19092',
-        '--volume', '/var/lib/redpanda/data', image, 'redpanda', 'start', '--mode', 'dev-container',
+        '--volume', '/var/lib/redpanda/data', imageId, 'redpanda', 'start', '--mode', 'dev-container',
         '--smp=1', '--memory=1G', '--node-id=0',
         '--kafka-addr=INTERNAL://0.0.0.0:9092,EXTERNAL://0.0.0.0:19092',
         '--advertise-kafka-addr=INTERNAL://127.0.0.1:9092,EXTERNAL://' + address)
-      log({event: 'container', name, container, imageId: await docker('inspect', '-f', '{{.Image}}', name)})
       await ready(this)
+      const running = {event: 'container', name, container,
+        imageId: await docker('inspect', '-f', '{{.Image}}', name),
+        binary: await docker('exec', name, 'redpanda', '--version')}
+      log(running)
+      checkBroker(broker, imageId, running)
       child = spawn('java', ['-Djava.util.logging.manager=org.jboss.logmanager.LogManager',
         classpath, 'Probe', address], {stdio: ['pipe', 'pipe', 'ignore']})
       child.on('error', () => fail('spawn'))
@@ -107,7 +124,9 @@ function trial(classpath) {
         if (row.event === 'failed') pending?.reject(Error('probe-command'))
         if (pending?.event === row.event) pending.resolve(row)
       })
-      await request(null, 'started', 30000)
+      const started = await request(null, 'started', 30000)
+      checkClient(expected, started)
+      log({event: 'verified', fetchLogging: started.fetchLogging})
       await request('init', 'initialized', 10000)
     },
     async close() {
@@ -122,15 +141,47 @@ function trial(classpath) {
   }
 }
 
-log({event: 'baseline', revision, image, address, topic: 'TEST-restart', partition: 0, group: 'TEST-restart-group'})
-try {
-  const classpath = await build()
+const images = new Map()
+async function pull(image) {
   await command('docker', ['pull', image], 300000)
-  if (!await run(() => trial(classpath), log, undefined, signal)) process.exitCode = 1
-} catch (error) {
-  log({event: 'setup-failure', reason: error.message})
-  console.error(error.message)
-  process.exitCode = 1
+  return command('docker', ['image', 'inspect', '-f', '{{.Id}}', image])
+}
+
+try {
+  let runtime, failure
+  try {
+    await checkoutMaster()
+    runtime = await resolveRuntime()
+    write({event: 'master-runtime', revision, jars: runtime.split(delimiter)
+      .filter(path => path.endsWith('.jar')).map(path => path.split('/').at(-1))})
+  } catch (error) {
+    failure = error
+  }
+  for (const pair of pairs) {
+    const rows = []
+    const log = row => {
+      rows.push(row)
+      write({pair: pair.id, ...row})
+    }
+    const image = 'redpandadata/redpanda:' + pair.broker
+    log({event: 'baseline', revision, image, requested: pair.client, address,
+      topic: 'TEST-restart', partition: 0, group: 'TEST-restart-group'})
+    try {
+      if (failure) throw failure
+      const probe = await build(runtime, pair.client, log)
+      if (!images.has(image)) images.set(image, await pull(image))
+      const imageId = images.get(image)
+      log({event: 'image', imageId})
+      await run(() => trial(probe, pair.broker, imageId, log), log, undefined, signal)
+    } catch (error) {
+      log({event: 'setup-failure', reason: error.message})
+      console.error(pair.id, error.message)
+    }
+    const summary = summarize(rows)
+    log({event: 'summary', ...summary})
+    console.log(pair.id, JSON.stringify(summary))
+    if (summary.successes !== summary.attempts.length) process.exitCode = 1
+  }
 } finally {
   rmSync(scratch, {recursive: true, force: true})
 }

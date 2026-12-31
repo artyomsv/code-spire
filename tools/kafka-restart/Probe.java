@@ -23,6 +23,7 @@ public final class Probe {
     static final Duration LIMIT = Duration.ofSeconds(5);
     static volatile Map<String,Object> observation = Map.of();
     static volatile boolean logging;
+    static final Map<String,Long> sent = new java.util.concurrent.ConcurrentHashMap<>();
 
     static synchronized void emit(String event, Map<String,?> fields) {
         try {
@@ -83,7 +84,9 @@ public final class Probe {
                     marker = record.value() != null && record.value().matches("TEST-[0-9]+-(before|after)")
                             ? record.value() : "unexpected";
                     offset = record.offset();
-                    emit("received", Map.of("marker", marker, "offset", offset));
+                    var start = sent.get(marker);
+                    emit("received", Map.of("marker", marker, "offset", offset,
+                            "deliveryMs", start == null ? "missing" : (System.nanoTime() - start) / 1e6));
                     try {
                         consumer.commitSync(Map.of(TP, new OffsetAndMetadata(offset + 1)), LIMIT);
                     } catch (Exception e) {
@@ -149,7 +152,12 @@ public final class Probe {
                 new StringSerializer(), new StringSerializer());
         var input = new BufferedReader(new InputStreamReader(System.in));
         var source = KafkaConsumer.class.getProtectionDomain().getCodeSource().getLocation();
-        emit("started", Map.of("client", new java.io.File(source.toURI()).getName(), "fetchLogging", logging));
+        var version = new Properties();
+        try (var stream = KafkaConsumer.class.getResourceAsStream("/kafka/kafka-version.properties")) {
+            if (stream != null) version.load(stream);
+        }
+        emit("started", Map.of("client", new java.io.File(source.toURI()).getName(),
+                "version", version.getProperty("version", "unknown"), "fetchLogging", logging));
         for (String command; (command = input.readLine()) != null;) {
             try {
                 switch (command) {
@@ -161,6 +169,7 @@ public final class Probe {
                     case "sample" -> snapshot(admin);
                     default -> {
                         if (!command.startsWith("TEST-")) throw new IllegalArgumentException();
+                        sent.put(command, System.nanoTime());
                         var ack = producer.send(new ProducerRecord<>(TP.topic(), TP.partition(), null, command))
                                 .get(16, TimeUnit.SECONDS);
                         emit("published", Map.of("marker", command, "offset", ack.offset()));
