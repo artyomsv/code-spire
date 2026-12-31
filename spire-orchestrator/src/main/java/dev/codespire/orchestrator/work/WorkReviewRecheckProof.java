@@ -71,7 +71,7 @@ class WorkReviewRecheckProof {
     // HeldResults emits this exact detail. Other publisher failures can include a push attempt.
     static final String NO_CHECKPOINT = "The held build produced no observed checkpoint";
     static final String FAILED_RUN = """
-            r.status='failed' AND r.ended_at IS NOT NULL AND r.failure_cause='WORKER_FAILED'
+            r.kind='BUILD' AND r.status='failed' AND r.ended_at IS NOT NULL AND r.failure_cause='WORKER_FAILED'
             AND r.failure_detail=? AND r.work_ready_at IS NULL AND r.checkpoint_head IS NULL
             AND r.pushed_ref IS NULL AND r.pr_number IS NULL AND r.pr_url IS NULL
             AND r.unpublished_attempt_id IS NULL

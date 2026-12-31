@@ -71,7 +71,7 @@ class WorkReviewRecheckFailureIT extends WorkReviewRecheckFixture {
         String id = delivered(61);
         RunResult.RunFailed failed = noCheckpoint(id);
         RunResult.RunFailed other = new RunResult.RunFailed(failed.runId(), "AGENT_FAILED", "TEST failure",
-                false, failed.tokenUsage(), List.of()).withStepSummary(failed.stepSummary());
+                false, failed.tokenUsage(), List.of()).withFacts(failed.facts()).withStepSummary(failed.stepSummary());
         executeWith("UPDATE work_run_effect SET result_payload=? WHERE run_id=?",
                 encryption.encrypt(mapper.writeValueAsBytes(other), "work-run-result:" + failed.runId()), failed.runId());
         refused(id);
