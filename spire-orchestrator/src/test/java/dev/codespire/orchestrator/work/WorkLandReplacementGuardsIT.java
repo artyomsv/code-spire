@@ -4,6 +4,7 @@ import dev.codespire.contract.work.*;
 import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
+import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -147,7 +148,10 @@ class WorkLandReplacementGuardsIT extends WorkContinuedLandFixture {
     @Test
     void expiryWinsOverFreshness() throws Exception {
         WorkItemEvent item = stale();
-        clockAt(item.gate().expiresAt());
+        // Compare at the exact gate deadline. The sweep fixture truncates to database microseconds.
+        QuarkusMock.installMockForType(new WorkClock() {
+            @Override public Instant now() { return item.gate().expiresAt(); }
+        }, WorkClock.class);
         assertEquals("gate_expired", answer(item.gate()).reason());
         assertEquals("EXPIRED", store.load(item.workItemId()).gate().state());
     }

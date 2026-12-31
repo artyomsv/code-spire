@@ -82,7 +82,8 @@ class WorkReviewCheckReadLogTest {
         WorkReviewChecks.Evidence evidence = source.read();
         assertNull(evidence.logs());
         assertEquals(WorkReviewChecks.Outcome.INSUFFICIENT, evidence.outcome());
-        assertTrue(evidence.targets().isEmpty());
+        assertEquals(List.of(CheckDiagnostics.UNAVAILABLE, CheckDiagnostics.UNAVAILABLE),
+                evidence.targets().stream().map(WorkReviewFixPrompt.Target::message).toList());
     }
 
     private static void assertLocatedByAnnotation(SharedLog source) {
