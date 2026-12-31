@@ -166,15 +166,7 @@ class WorkScanSkipTest extends WorkScanFixture {
                 WorkEvidence.intake(() -> sources.client(registered), candidate.issue(), null));
 
         try (var log = new ScanLog()) {
-            var stale = new WorkSourceScanner.Check(registered, revision - 1, candidate);
-            assertFalse(scanner.handleEvidence(stale, null, answer));
-            execute("UPDATE work_source SET scan_cursor='9' WHERE id=?", source);
-            assertFalse(scanner.handleEvidence(check, null, answer));
-            execute("UPDATE work_source SET scan_cursor=NULL WHERE id=?", source);
-            execute("UPDATE work_scan_candidate SET issue_key='71' WHERE source_id=? AND issue_id='50061'", source);
-            assertFalse(scanner.handleEvidence(check, null, answer));
-            execute("UPDATE work_scan_candidate SET issue_key='61' WHERE source_id=? AND issue_id='50061'", source);
-
+            verifyStaleChecks(check, answer);
             verifyRollback(check, answer);
             assertTrue(log.messages.isEmpty());
 
@@ -184,6 +176,17 @@ class WorkScanSkipTest extends WorkScanFixture {
             assertEquals(1, count("SELECT count(*) FROM work_scan_seen WHERE source_id=?", source));
             assertEquals("50062", batch.next(registered).issue().ref().issueId());
         }
+    }
+
+    private void verifyStaleChecks(WorkSourceScanner.Check check, WorkEvidence answer) throws Exception {
+        var stale = new WorkSourceScanner.Check(check.source(), check.policyRevision() - 1, check.candidate());
+        assertFalse(scanner.handleEvidence(stale, null, answer));
+        execute("UPDATE work_source SET scan_cursor='9' WHERE id=?", source);
+        assertFalse(scanner.handleEvidence(check, null, answer));
+        execute("UPDATE work_source SET scan_cursor=NULL WHERE id=?", source);
+        execute("UPDATE work_scan_candidate SET issue_key='71' WHERE source_id=? AND issue_id='50061'", source);
+        assertFalse(scanner.handleEvidence(check, null, answer));
+        execute("UPDATE work_scan_candidate SET issue_key='61' WHERE source_id=? AND issue_id='50061'", source);
     }
 
     private void verifyRollback(WorkSourceScanner.Check check, WorkEvidence answer) throws Exception {

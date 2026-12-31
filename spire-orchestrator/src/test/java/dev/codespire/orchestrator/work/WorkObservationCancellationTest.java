@@ -23,8 +23,13 @@ class WorkObservationCancellationTest extends WorkFixture {
 
     @Test
     void cancellationBeforeTheTicketAnswersPreventsProbeDispatch() throws Exception {
-        var result = cancelDuring(() -> trackerBlockedOn(1));
-        assertEquals(1, result.reading().requests());
+        try {
+            var result = WorkEvidence.closureOnly(() -> trackerBlockedOn(1), issue);
+            assertEquals(1, result.reading().requests());
+            assertEquals("tracker_unavailable", assertInstanceOf(WorkEvidence.class, result).failure());
+        } finally {
+            releaseWorker();
+        }
         assertEquals(1, calls.get(), "only the ticket was requested");
         assertEquals(0, sourceRefusals());
     }
@@ -85,9 +90,13 @@ class WorkObservationCancellationTest extends WorkFixture {
             caller.interrupt();
             return task.get(5, TimeUnit.SECONDS);
         } finally {
-            release.complete(null);
-            if (blocked.isDone()) assertTrue(blocked.join().join(Duration.ofSeconds(5)));
+            releaseWorker();
         }
+    }
+
+    private void releaseWorker() throws Exception {
+        release.complete(null);
+        assertTrue(blocked.get(5, TimeUnit.SECONDS).join(Duration.ofSeconds(5)));
     }
 
     private long sourceRefusals() throws java.sql.SQLException {
