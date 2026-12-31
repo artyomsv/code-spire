@@ -1,4 +1,3 @@
-import type { WorkItemSummary } from './components/work-items/workItemTypes';
 import type { ChipFilter, ReviewChecksState, ReviewPageParams, ReviewRepository } from './reviewListTypes';
 import type { PayerModels, SeatCost } from './reviewPayers';
 import { apiFetch } from './auth';
@@ -7,7 +6,6 @@ import { reviewPath, type PostingRetry } from './postingApi';
 
 export { throwResponse } from './apiError';
 export { retryPosting, type PostingRetry } from './postingApi';
-import { workReason } from './components/work-items/workReasons';
 import type { WorkItemDetail } from './components/work-items/workItemDetailTypes';
 import type { SeverityCounts } from './severityCounts';
 import type { ReviewRestart } from './reviewRestart';
@@ -28,36 +26,7 @@ export interface WorkItemOutcome { reason: string; detail?: string }
 
 export { resumeWorkItem } from './components/work-items/resumeApi';
 
-/**
- * Land commands are audited, so each carries a note,
- * and a refusal such as "the pull request moved" is said in words.
- */
-async function landCommand(item: WorkItemSummary, action: 'retry-land' | 'recover-land' | 'stop-land', note: string): Promise<WorkItemOutcome> {
-  const response = await apiFetch(`/api/work-items/${encodeURIComponent(item.id)}/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ expectedRevision: item.revision, note }) });
-  if (!response.ok) {
-    const body = await response.text();
-    let reason: string | undefined;
-    try { reason = (JSON.parse(body) as { reason?: string }).reason; } catch { /* not a refusal the API shaped */ }
-    throw new Error(reason ? workReason(reason) : `${response.status}: ${body}`);
-  }
-  return response.json();
-}
-
-/** A fresh land gate on the head that was verified and reviewed; refused when the pull request moved since. */
-export async function retryLand(item: WorkItemSummary, note: string): Promise<WorkItemOutcome> {
-  return landCommand(item, 'retry-land', note);
-}
-
-/** Recheck a historical stop without approving or restarting the work. */
-export async function recoverLand(item: WorkItemSummary, note: string): Promise<WorkItemOutcome> {
-  return landCommand(item, 'recover-land', note);
-}
-
-/** Stops work locally without closing a pull request or recalling a sent merge. */
-export async function stopLand(item: WorkItemSummary, note: string): Promise<WorkItemOutcome> {
-  return landCommand(item, 'stop-land', note);
-}
+export { recoverLand, retryLand, stopLand } from './components/work-items/landApi';
 
 /** Fetched from the forge for the current detail request. Of these the server keeps only the title (ADR-043). */
 export interface WorkItemTracker {
