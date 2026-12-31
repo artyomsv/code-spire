@@ -1,0 +1,69 @@
+package dev.codespire.orchestrator.work;
+
+import dev.codespire.contract.port.PullRequestSink;
+import dev.codespire.contract.port.PullRequestSink.Proposal;
+import dev.codespire.contract.port.PullRequestSink.ProposalState;
+import dev.codespire.contract.work.WorkItemEvent.ClosureDelivery;
+import dev.codespire.orchestrator.factory.MachineAccounts;
+import dev.codespire.orchestrator.provider.ProviderClients;
+import dev.codespire.orchestrator.provider.ScmProvider;
+import dev.codespire.orchestrator.work.WorkSourceRegistry.Source;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import jakarta.transaction.Transactional;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/** One fresh set of forge observations before taking the item lock. */
+@ApplicationScoped
+class WorkDeliveryVerifier {
+    @Inject MachineAccounts accounts;
+    @Inject ProviderClients clients;
+    @Inject WorkScanWaits waits;
+
+    enum Mode { DIRECT, SCAN, READMISSION }
+
+    /** Null discards the entire attempt. An empty history needs no forge account. */
+    @Transactional(Transactional.TxType.NOT_SUPPORTED)
+    List<ClosureDelivery> verify(Source source, Map<Long, String> pulls, Mode mode) {
+        if (pulls.isEmpty()) return List.of();
+        try {
+            ScmProvider account = accounts.resolve(source.repositoryId()).orElseThrow();
+            PullRequestSink sink = clients.pullRequestSink(account);
+            Runnable beforeRequest = () -> waits.proposal(source, account);
+            if (mode == Mode.SCAN && pulls.size() > WorkProposalBatch.limit(source)) {
+                if (!WorkProposalBatch.confirmed(source, pulls, sink, beforeRequest)) return null;
+                return pulls.entrySet().stream().map(p -> new ClosureDelivery(p.getKey(), p.getValue(), false)).toList();
+            }
+            return new Reads(source, sink, beforeRequest).individual(pulls, mode);
+        } catch (WorkScanWaits.Paused paused) {
+            throw paused;
+        } catch (RuntimeException unavailable) {
+            Instant retry = WorkRateWait.retryAtOf(unavailable);
+            if (mode == Mode.SCAN && retry != null) {
+                waits.rateLimited(source, retry);
+                throw new WorkScanWaits.Paused();
+            }
+            return null;
+        }
+    }
+
+    private record Reads(Source source, PullRequestSink sink, Runnable beforeRequest) {
+        List<ClosureDelivery> individual(Map<Long, String> pulls, Mode mode) {
+            List<ClosureDelivery> evidence = new ArrayList<>();
+            for (Map.Entry<Long, String> pull : pulls.entrySet()) {
+                if (mode == Mode.SCAN) beforeRequest.run();
+                Proposal result = sink.readProposal(source.repository(), pull.getKey()).orElseThrow();
+                if (result.ref().number() != pull.getKey() || !pull.getValue().equals(result.ref().url())) return null;
+                boolean merged = result.state() == ProposalState.MERGED;
+                boolean closedUnmerged = result.state() == ProposalState.CLOSED && result.commit() == null;
+                if (!merged && !closedUnmerged) return null;
+                if (merged && mode == Mode.READMISSION) return null;
+                evidence.add(new ClosureDelivery(pull.getKey(), pull.getValue(), merged));
+            }
+            return List.copyOf(evidence);
+        }
+    }
+}

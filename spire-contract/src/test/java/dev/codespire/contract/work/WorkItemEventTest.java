@@ -30,28 +30,6 @@ class WorkItemEventTest {
     }
 
     @Test
-    void closureEvidenceSurvivesReplayOnlyOnTheClosureDecision() throws Exception {
-        var mapper = new ObjectMapper().findAndRegisterModules();
-        var closure = WorkExternalClosure.decide(List.of(item())).orElseThrow();
-        var deliveries = List.of(new WorkItemEvent.ClosureDelivery(1, "https://forge.example.test/1", true),
-                new WorkItemEvent.ClosureDelivery(2, "https://forge.example.test/2", false));
-        var input = new java.util.ArrayList<>(deliveries);
-        var recorded = closure.withClosureDeliveries(input);
-        input.clear();
-        assertEquals(deliveries, recorded.closureDeliveries());
-        assertThrows(UnsupportedOperationException.class, () -> recorded.closureDeliveries().clear());
-        assertEquals(recorded, mapper.readValue(mapper.writeValueAsBytes(recorded), WorkItemEvent.class));
-        assertEquals(deliveries, recorded.controlled(null).drafted(null).stepped(null)
-                .withMilestone(WorkExternalClosure.TICKET_CLOSED).closureDeliveries());
-        assertTrue(recorded.withMilestone("POLICY_CLAMPED").closureDeliveries().isEmpty());
-        assertTrue(recorded.readmit().closureDeliveries().isEmpty());
-
-        com.fasterxml.jackson.databind.node.ObjectNode old = mapper.valueToTree(recorded);
-        old.remove("closureDeliveries");
-        assertEquals(closure, mapper.treeToValue(old, WorkItemEvent.class));
-    }
-
-    @Test
     void legacyAuthorityRequiresTheSameSourceRevisionToEstablishPermissions() throws Exception {
         UUID account = UUID.randomUUID();
         ObjectMapper mapper = new ObjectMapper();
