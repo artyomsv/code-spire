@@ -28,7 +28,7 @@ final class RegistryProbe {
             write(image, written);
             requireKept(image);
         } catch (ImageStoreException failed) {
-            if (failed.fault() == ImageStoreFault.REFUSED_LOGIN && written.isEmpty()) {
+            if (failed.fault() == ImageStoreFault.REFUSED_LOGIN && written.size() == 1) {
                 // The first request was refused, so nothing is there. Each further try with a wrong login can lock an account.
                 written.clear();
             }
@@ -42,12 +42,12 @@ final class RegistryProbe {
     private void write(ProbeImage image, Deque<String> written) {
         written.push(blob(image.layer()));
         repository.upload(image.layer());
-        repository.upload(image.config());
         written.push(blob(image.config()));
-        repository.putManifest(Digests.of(image.manifest()), MediaTypes.MANIFEST, image.manifest());
+        repository.upload(image.config());
         written.push(manifest(image.manifest()));
-        repository.putManifest(Digests.of(image.index()), MediaTypes.INDEX, image.index());
+        repository.putManifest(Digests.of(image.manifest()), MediaTypes.MANIFEST, image.manifest());
         written.push(manifest(image.index()));
+        repository.putManifest(Digests.of(image.index()), MediaTypes.INDEX, image.index());
     }
 
     private void requireKept(ProbeImage image) {
