@@ -24,6 +24,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The REST read a refused rollup query falls back to reads the branch's requirements too: a green REST read never
@@ -45,7 +46,7 @@ class GitHubReviewFallbackTest {
         RequirementsJson.none(api);
         api.stubFor(post(urlEqualTo("/graphql")).willReturn(okJson("{\"errors\":[{\"type\":\"FORBIDDEN\"}]}")));
         api.stubFor(get(urlPathEqualTo(BASE + "/pulls/42")).willReturn(okJson("{\"number\":42,\"state\":\"open\","
-                + "\"merged\":false,\"head\":{\"sha\":\"" + RollupJson.HEAD + "\"},\"base\":{\"ref\":\"main\"}}")));
+                + "\"merged\":false,\"mergeable_state\":\"clean\",\"head\":{\"sha\":\"" + RollupJson.HEAD + "\"},\"base\":{\"ref\":\"main\"}}")));
         api.stubFor(get(urlPathEqualTo(BASE + "/commits/" + RollupJson.HEAD + "/status"))
                 .willReturn(okJson("{\"total_count\":0,\"statuses\":[]}")));
         api.stubFor(get(urlPathEqualTo(BASE + "/commits/" + RollupJson.HEAD + "/check-runs")).willReturn(okJson(
@@ -86,6 +87,36 @@ class GitHubReviewFallbackTest {
         ReviewChecks read = read(CheckScope.REQUIRED);
         assertEquals(new CheckSummary(Checks.PASSED, 1, 1, List.of()), read.pullRequest().checks());
         assertEquals(CheckScope.ALL, read.counted());
+    }
+
+    @Test
+    void landAndReviewKeepTheStatusBesideTheSuccessfulRunOfItsName() {
+        api.stubFor(get(urlPathEqualTo(BASE + "/commits/" + RollupJson.HEAD + "/status")).willReturn(okJson("""
+                {"total_count":1,"statuses":[{"context":"lint","state":"failure","description":"Check the release notes"}]}
+                """)));
+        RequirementsJson.rule(api, "main", "lint");
+        api.stubFor(get(urlPathEqualTo(BASE + "/git/ref/heads/main"))
+                .willReturn(okJson("{\"object\":{\"sha\":\"" + "d".repeat(40) + "\"}}")));
+        CheckSummary land = lander.read(repo, 42).checks();
+        assertEquals(Checks.FAILED, land.state());
+        assertEquals(2, land.total());
+        assertEquals(1, land.failed().size());
+        assertTrue(land.failed().getFirst().commitStatus());
+        assertEquals("Check the release notes", land.failed().getFirst().title());
+        assertEquals(land, read(CheckScope.REQUIRED).pullRequest().checks());
+    }
+
+    @Test
+    void onlyAllCountsAnOptionalStatusWithoutADescription() {
+        api.stubFor(get(urlPathEqualTo(BASE + "/commits/" + RollupJson.HEAD + "/status")).willReturn(okJson("""
+                {"total_count":1,"statuses":[{"context":"external","state":"failure","description":null}]}
+                """)));
+        RequirementsJson.rule(api, "main", "lint");
+        assertEquals(new CheckSummary(Checks.PASSED, 1, 1, List.of()), read(CheckScope.REQUIRED).pullRequest().checks());
+        CheckSummary all = read(CheckScope.ALL).pullRequest().checks();
+        assertEquals(Checks.FAILED, all.state());
+        assertTrue(all.failed().getFirst().commitStatus());
+        assertEquals("", all.failed().getFirst().title());
     }
 
     /** A REST status names no app and carries no flag: under a pin on its name, nothing says it is the pinned one. */

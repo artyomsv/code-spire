@@ -12,6 +12,7 @@ function show(overrides: Partial<AutomaticRetryView>) {
 }
 
 it.each([
+  ['status', 'If a counted commit status fails with a description, the factory withdraws this approval request and starts one repair.'],
   ['conflict', 'The pull request conflicts with its base branch: the factory starts one repair.'],
   ['base_files', 'The base branch changes a file of this pull request and still conflicts: the factory starts one repair.'],
   ['review', 'The review of this commit passes: the factory asks for the land approval.'],
@@ -44,6 +45,10 @@ it.each(['retry_new_conflict', 'retry_land_conflict'])('says when and why the on
   expect(note?.textContent).toBe(`The factory already started one more repair on this commit by itself, on ${formatEventTime(AT)}, `
     + 'because the pull request conflicts with its base branch. It starts no other one on this commit.');
   expect(within(note!).queryByRole('list')).toBeNull();
+});
+
+it('explains a repair triggered after review', () => {
+  expect(show({ state: 'used', change: 'retry_land_status' })).toHaveTextContent('a commit status failed after review');
 });
 
 it('names what can still happen after the repair was used', () => {

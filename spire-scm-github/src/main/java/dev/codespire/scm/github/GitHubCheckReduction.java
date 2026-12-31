@@ -48,7 +48,7 @@ final class GitHubCheckReduction {
             state = worse(state, entry);
             if (keep(entry, failed)) {
                 failed.add(new FailedCheck(status.path("context").asText(""), status.path("state").asText(""),
-                        cap(status.path("description").asText(""), MAX_TEXT), "", List.of()));
+                        cap(status.path("description").asText(""), MAX_TEXT), "", List.of()).asCommitStatus());
             }
         }
         for (JsonNode run : checkRuns) {

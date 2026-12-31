@@ -52,7 +52,22 @@ class MergeStateTest {
     }
 
     @Test
+    void aDescribedFailurePinsOnlyTheObservedHeadWithoutClaimingAConflict() {
+        FailedCheck status = new FailedCheck("external", "failure", "TEST reason", null, List.of()).asCommitStatus();
+        LandState pull = new LandState("open", false, null, null, HEAD, "feature", "release", TIP, true, "clean",
+                new CheckSummary(Checks.FAILED, 1, 1, List.of(status)));
+        ChecksVerdict verdict = ChecksVerdict.of(pull, HEAD);
+        assertTrue(verdict.needsBase());
+        assertFalse(verdict.conflicting());
+        assertEquals(new MergeState(false, "release", TIP), verdict.merge());
+        assertFalse(ChecksVerdict.of(pull, TIP).needsBase());
+        assertNull(ChecksVerdict.of(pull, TIP).merge());
+    }
+
+    @Test
     void onlyAFullCommitCanBeMerged() {
+        assertFalse(new MergeState(false, " ", TIP).repairable());
+        assertFalse(new MergeState(false, null, TIP).repairable());
         assertTrue(new MergeState(true, "main", TIP).repairable());
         assertFalse(new MergeState(true, "main", "").repairable());
         assertFalse(new MergeState(true, "main", null).repairable());

@@ -22,7 +22,7 @@ abstract class WorkAutomaticRetryFixture extends WorkReviewRecheckFixture {
     static final String LATER_TIP = "5".repeat(40);
     /** What every pull request of these tests changes. */
     static final String SHARED_FILE = "TEST-file";
-    private static final Set<String> REPAIRS = Set.of("retry_new_conflict", "retry_land_conflict");
+    private static final Set<String> REPAIRS = Set.of("retry_new_conflict", "retry_land_conflict", "retry_land_status");
     @Inject WorkPullRequestWatch watch;
     /** The land gate that the last approval answered. */
     UUID answered;
