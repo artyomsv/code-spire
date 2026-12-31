@@ -4742,7 +4742,7 @@ images. `tools.sh --self-test` proves the order and the refusals of a publish ag
 
 On 2026-12-31 the same recipes, built on a PC (amd64), ran on a local kind cluster (Kubernetes 1.37) in a namespace that enforces
 `restricted` pod security. Each of the 12 tools started in a pod of its own, on the base and with the tools it needs, as user
-1001 with no capability; it could write the cache folder and not the tools. Four real projects passed there: Spring Petclinic
+1001 with no capability; it could write the cache folder and not the tools. Two real projects passed there, each in two ways: Spring Petclinic
 with Maven and with Gradle 9 on JDK 17 (84 tests each, 4 of them skipped in the Maven run), and Express with npm and with
 pnpm on Node 24 (1234 tests each). The pods were written by hand in the shape of `VerifyPods.checks`: no seal, no network policy
 and no proxy, so the downloads went straight to the internet. `check-block.sh` stacked the images, not the application.
