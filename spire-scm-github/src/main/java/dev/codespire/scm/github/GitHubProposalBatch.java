@@ -33,7 +33,13 @@ final class GitHubProposalBatch {
             boolean merged = row.path("merged").booleanValue();
             ProposalState state = merged ? ProposalState.MERGED : ProposalState.CLOSED;
             if (!state.name().equals(row.path("state").textValue())) return Map.of();
-            var proposal = new Proposal(new PullRequestRef(number, url), state, null, null);
+            PullRequestRef ref;
+            try {
+                ref = new PullRequestRef(number, url);
+            } catch (IllegalArgumentException malformedIdentity) {
+                return Map.of();
+            }
+            var proposal = new Proposal(ref, state, null, null);
             if (results.put(number, proposal) != null) return Map.of();
         }
         return results;

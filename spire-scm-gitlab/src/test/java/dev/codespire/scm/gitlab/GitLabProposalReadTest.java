@@ -13,30 +13,39 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GitLabProposalReadTest extends GitLabPullRequestFixture {
+    static final String ANSWER = """
+            [{"iid":8,"id":7,"web_url":"https://test/8","state":"merged"},
+             {"iid":7,"id":8,"web_url":"https://test/7","state":"closed"}]
+            """;
+
     @Test
     void batchRequiresExactlyTheRequestedEndedProposals() {
-        String answer = """
-                [{"iid":8,"id":7,"web_url":"https://test/8","state":"merged"},
-                 {"iid":7,"id":8,"web_url":"https://test/7","state":"closed"}]
-                """;
         var url = urlEqualTo(MRS + "?scope=all&state=all&per_page=50&iids%5B%5D=7&iids%5B%5D=8");
         var numbers = List.of(7L, 8L);
-        wireMock.stubFor(get(url).willReturn(json(answer)));
+        wireMock.stubFor(get(url).willReturn(json(ANSWER)));
         var results = sink.readEndedProposals(REPO, numbers);
         wireMock.verify(1, getRequestedFor(url));
         assertEquals(PullRequestSink.ProposalState.CLOSED, results.get(7L).state());
         assertEquals("https://test/7", results.get(7L).ref().url());
         assertEquals(PullRequestSink.ProposalState.MERGED, results.get(8L).state());
         assertEquals("https://test/8", results.get(8L).ref().url());
+    }
 
+    @Test
+    void oneMalformedOrUnconfirmedRowInvalidatesTheBatch() {
+        var url = urlEqualTo(MRS + "?scope=all&state=all&per_page=50&iids%5B%5D=7&iids%5B%5D=8");
+        var numbers = List.of(7L, 8L);
         for (String invalid : List.of(
+                ANSWER.replace("https://test/8", "invalid link"),
+                ANSWER.replace("https://test/8", "ftp://test/8"),
+                ANSWER.replace("https://test/8", ""),
                 "[]",
-                answer.replace("closed", "opened"),
-                answer.replace("merged", "unknown"),
-                answer.replace("iid\":8", "iid\":7"),
-                answer.replace("iid\":8", "iid\":9"),
-                answer.replace("iid\":8", "iid\":8.5"),
-                answer.replace("closed\"", "closed\",\"merge_commit_sha\":\"abc\""))) {
+                ANSWER.replace("closed", "opened"),
+                ANSWER.replace("merged", "unknown"),
+                ANSWER.replace("iid\":8", "iid\":7"),
+                ANSWER.replace("iid\":8", "iid\":9"),
+                ANSWER.replace("iid\":8", "iid\":8.5"),
+                ANSWER.replace("closed\"", "closed\",\"merge_commit_sha\":\"abc\""))) {
             wireMock.stubFor(get(url).willReturn(json(invalid)));
             assertTrue(sink.readEndedProposals(REPO, numbers).isEmpty(), invalid);
         }

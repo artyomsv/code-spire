@@ -14,32 +14,41 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GitHubProposalReadTest extends GitHubPullRequestFixture {
+    static final String ANSWER = """
+            {"data":{"repository":{
+              "p7":{"number":7,"url":"https://test/7","state":"CLOSED","merged":false},
+              "p8":{"number":8,"url":"https://test/8","state":"MERGED","merged":true}}}}
+            """;
+
     @Test
     void batchRequiresExactlyTheRequestedEndedProposals() {
-        String answer = """
-                {"data":{"repository":{
-                  "p7":{"number":7,"url":"https://test/7","state":"CLOSED","merged":false},
-                  "p8":{"number":8,"url":"https://test/8","state":"MERGED","merged":true}}}}
-                """;
         var url = urlEqualTo("/graphql");
         var numbers = List.of(7L, 8L);
-        wireMock.stubFor(post(url).willReturn(json(answer)));
+        wireMock.stubFor(post(url).willReturn(json(ANSWER)));
         var results = sink.readEndedProposals(REPO, numbers);
         wireMock.verify(1, postRequestedFor(url));
         assertEquals(PullRequestSink.ProposalState.CLOSED, results.get(7L).state());
         assertEquals("https://test/7", results.get(7L).ref().url());
         assertEquals(PullRequestSink.ProposalState.MERGED, results.get(8L).state());
         assertEquals("https://test/8", results.get(8L).ref().url());
+    }
 
+    @Test
+    void oneMalformedOrUnconfirmedRowInvalidatesTheBatch() {
+        var url = urlEqualTo("/graphql");
+        var numbers = List.of(7L, 8L);
         for (String invalid : List.of(
+                ANSWER.replace("https://test/8", "invalid link"),
+                ANSWER.replace("https://test/8", "ftp://test/8"),
+                ANSWER.replace("https://test/8", ""),
                 "{\"data\":{\"repository\":{}}}",
-                answer.replace("CLOSED", "OPEN"),
-                answer.replace("true", "false"),
-                answer.replace("false", "true"),
-                answer.replace("true", "null"),
-                answer.replace("number\":8", "number\":7"),
-                answer.replace("p7", "p9"),
-                answer.replace("url", "missing"))) {
+                ANSWER.replace("CLOSED", "OPEN"),
+                ANSWER.replace("true", "false"),
+                ANSWER.replace("false", "true"),
+                ANSWER.replace("true", "null"),
+                ANSWER.replace("number\":8", "number\":7"),
+                ANSWER.replace("p7", "p9"),
+                ANSWER.replace("url", "missing"))) {
             wireMock.stubFor(post(url).willReturn(json(invalid)));
             assertTrue(sink.readEndedProposals(REPO, numbers).isEmpty(), invalid);
         }

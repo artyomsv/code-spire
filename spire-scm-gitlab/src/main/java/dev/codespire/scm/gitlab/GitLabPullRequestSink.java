@@ -121,7 +121,12 @@ public class GitLabPullRequestSink implements PullRequestSink, PullRequestCloser
         for (JsonNode row : rows) {
             JsonNode id = row.path("iid");
             if (!id.isIntegralNumber() || !id.canConvertToLong() || !numbers.contains(id.longValue())) return Map.of();
-            PullRequestRef ref = read(row, "GET", path);
+            PullRequestRef ref;
+            try {
+                ref = read(row, "GET", path);
+            } catch (GitLabApiException | IllegalArgumentException malformedIdentity) {
+                return Map.of();
+            }
             Proposal result = proposal(ref, row).orElse(null);
             if (result == null || result.state() == ProposalState.OPEN) return Map.of();
             if (results.put(ref.number(), result) != null) return Map.of();

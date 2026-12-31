@@ -13,15 +13,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BitbucketCloudProposalReadTest extends BitbucketCloudPullRequestFixture {
+    static final String ANSWER = """
+            {"values":[{"id":7,"links":{"html":{"href":"https://test/7"}},"state":"DECLINED"},
+                       {"id":8,"links":{"html":{"href":"https://test/8"}},"state":"MERGED"}]}
+            """;
+
     @Test
     void batchRequiresExactlyTheRequestedEndedProposals() {
-        String answer = """
-                {"values":[{"id":7,"links":{"html":{"href":"https://test/7"}},"state":"DECLINED"},
-                           {"id":8,"links":{"html":{"href":"https://test/8"}},"state":"MERGED"}]}
-                """;
         var url = urlEqualTo(PRS + "?state=DECLINED&state=SUPERSEDED&state=MERGED&pagelen=50&q=id%3D7+OR+id%3D8");
         var numbers = List.of(7L, 8L);
-        wireMock.stubFor(get(url).willReturn(json(answer)));
+        wireMock.stubFor(get(url).willReturn(json(ANSWER)));
         var results = sink.readEndedProposals(REPO, numbers);
         wireMock.verify(1, getRequestedFor(url));
         assertEquals(PullRequestSink.ProposalState.CLOSED, results.get(7L).state());
@@ -29,17 +30,25 @@ class BitbucketCloudProposalReadTest extends BitbucketCloudPullRequestFixture {
         assertEquals(PullRequestSink.ProposalState.MERGED, results.get(8L).state());
         assertEquals("https://test/8", results.get(8L).ref().url());
 
-        wireMock.stubFor(get(url).willReturn(json(answer.replace("DECLINED", "SUPERSEDED"))));
+        wireMock.stubFor(get(url).willReturn(json(ANSWER.replace("DECLINED", "SUPERSEDED"))));
         assertEquals(PullRequestSink.ProposalState.CLOSED, sink.readEndedProposals(REPO, numbers).get(7L).state());
+    }
 
+    @Test
+    void oneMalformedOrUnconfirmedRowInvalidatesTheBatch() {
+        var url = urlEqualTo(PRS + "?state=DECLINED&state=SUPERSEDED&state=MERGED&pagelen=50&q=id%3D7+OR+id%3D8");
+        var numbers = List.of(7L, 8L);
         for (String invalid : List.of(
+                ANSWER.replace("https://test/8", "invalid link"),
+                ANSWER.replace("https://test/8", "ftp://test/8"),
+                ANSWER.replace("https://test/8", ""),
                 "{\"values\":[]}",
-                answer.replace("DECLINED", "OPEN"),
-                answer.replace("MERGED", "unknown"),
-                answer.replace("id\":8", "id\":7"),
-                answer.replace("id\":8", "id\":9"),
-                answer.replace("id\":8", "id\":null"),
-                answer.replace("DECLINED\"", "DECLINED\",\"merge_commit\":{\"hash\":\"abc\"}"))) {
+                ANSWER.replace("DECLINED", "OPEN"),
+                ANSWER.replace("MERGED", "unknown"),
+                ANSWER.replace("id\":8", "id\":7"),
+                ANSWER.replace("id\":8", "id\":9"),
+                ANSWER.replace("id\":8", "id\":null"),
+                ANSWER.replace("DECLINED\"", "DECLINED\",\"merge_commit\":{\"hash\":\"abc\"}"))) {
             wireMock.stubFor(get(url).willReturn(json(invalid)));
             assertTrue(sink.readEndedProposals(REPO, numbers).isEmpty(), invalid);
         }

@@ -124,7 +124,12 @@ public class BitbucketCloudPullRequestSink implements PullRequestSink, PullReque
         for (JsonNode row : rows) {
             JsonNode id = row.path("id");
             if (!id.isIntegralNumber() || !id.canConvertToLong() || !numbers.contains(id.longValue())) return Map.of();
-            PullRequestRef ref = read(row, "GET", path);
+            PullRequestRef ref;
+            try {
+                ref = read(row, "GET", path);
+            } catch (BitbucketApiException | IllegalArgumentException malformedIdentity) {
+                return Map.of();
+            }
             Proposal result = proposal(ref, row).orElse(null);
             if (result == null || result.state() == ProposalState.OPEN) return Map.of();
             if (results.put(ref.number(), result) != null) return Map.of();
