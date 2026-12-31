@@ -64,8 +64,10 @@ final class StoredWork {
     }
 
     HeldPublish.StoredImage imagePolicy() {
-        boolean skippedForDisk = candidate != null && answer == StoreAnswer.ON_DISK;
-        return skippedForDisk || answer == StoreAnswer.MISSING
+        // A drop can win while the build is still ready. Only the claim keeps the disk in place.
+        boolean stillOnDisk = candidate != null && answer == StoreAnswer.ON_DISK
+                && (!(worker.runtime instanceof PublisherImages) || !needsTheStore(candidate.execution().runId()));
+        return stillOnDisk || answer == StoreAnswer.MISSING
                 ? HeldPublish.StoredImage.ALLOW_PULL : HeldPublish.StoredImage.LOCAL_ONLY;
     }
 

@@ -158,7 +158,8 @@ in the worker outbox until broker acknowledgement and bars that issuance even af
 The owner of a committed claim, including a worker recovering an unstarted publication, can choose where to
 read, issue a store link and start a publisher for the approved head. Docker uses the local image after
 preflight. If a whole disk lets a fresh request skip preflight, Docker can still pull the image when the
-publisher prefers a complete HTTPS object. A prune during creation returns a claim only if its start
+publisher prefers a complete HTTPS object and the disk is still whole after claim. If the disk disappeared,
+Docker requires a local image. A missing image during creation returns a claim only if its start
 mark is still absent. Recovery observes a possible earlier push even if the image tag has gone. A lost started
 publisher still yields `PUBLICATION_UNKNOWN`. Disk publication, review repairs and the publisher's handling
 of a missing store object retain their existing paths.

@@ -83,6 +83,24 @@ class StoredPublisherImageTest extends StoredPublisherImageCase {
     }
 
     @Test
+    void losingTheDiskBeforeClaimReturnsThePermitWhenTheImageIsMissing() {
+        host.isWhole = true;
+        pruned = true;
+        worker.publications = new WorkPublicationClaims() {
+            @Override boolean claim(PublishWorkRun request, PermitTries tries) {
+                host.isWhole = false;
+                return publications.claim(request, tries);
+            }
+        };
+        worker.publish(first);
+        assertTrue(inspected.isEmpty());
+        assertEquals(1, publisherCalls);
+        assertTrue(declined.isDeclined(first));
+        assertEquals("ready", rowOf(build).state());
+        assertTrue(host.marks.isEmpty());
+    }
+
+    @Test
     void aPermitOutsideTheWorkerClockStillReachesDatabaseEligibility() {
         worker.publish(expired());
         assertEquals(List.of("TEST-image"), inspected);
