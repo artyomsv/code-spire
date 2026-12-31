@@ -806,7 +806,8 @@ and a window that begins in the middle of a scan does not cost the round; hidden
     with the previous failure count. `WorkScanAccessTest` and `WorkTitleAccessTest` cover repeated refusals and restoration with a stand-in.
     A failed, missing or suppressed list check also preserves the queue and requires a fresh client. A check that starts
     costs one request even if the scan times out before the answer arrives. A suppressed check costs none. A rate limit on
-    either request pauses the scan until the usual bounded retry time. `WorkScanCostTest` covers the budget boundary and
+    either request pauses the scan until the usual bounded retry time. A late source refusal still hides titles under the original
+    read time and account revision. An opening refusal preserves the queue even if recording it outlasts the observation. `WorkScanCostTest` covers the budget boundary and
     blocked retries. `WorkScanSkipTest` covers both statuses and page advancement with a stand-in.
     `WorkScanSkipStateTest` checks that a refusal on either intake read leaves existing work unchanged and admits
     no new work. A later read can restore the title, resume stopped work or clear a pending closure check.

@@ -58,9 +58,16 @@ class WorkTitleAccess {
         }
     }
 
+    // Only the observation opening this client needs advance notice of a refusal.
+    private static final ScopedValue<Probe> OPENING = ScopedValue.newInstance();
+
+    static WorkSource open(Supplier<WorkSource> factory, Probe probe) {
+        return ScopedValue.where(OPENING, probe).call(factory::get);
+    }
+
     /** The client that {@code opening} makes; it reads the repository or project itself, so it can be refused already. */
     WorkSource watched(WorkSourceRegistry.Source source, Supplier<WorkSource> opening) {
-        return new Watched(source, ofSource(new Read(source, now()), opening));
+        return new Watched(source, ofSource(new Read(source, now()), opening, OPENING.orElse(Probe.UNCOUNTED)));
     }
 
     /** Whether this client asked the list after a refused ticket: one request more, which a counted read adds to its own. */
@@ -85,7 +92,7 @@ class WorkTitleAccess {
         Probe UNCOUNTED = new Probe() {};
         default void refused(WorkSource.Fetch.Refusal ticket) {}
         default void sending() {}
-        default boolean cancelled() { return false; }
+        default void openingRefused() {}
     }
 
     static Fetched fetch(WorkSource client, WorkIssueLocation issue, Probe probe) {
@@ -103,10 +110,17 @@ class WorkTitleAccess {
     }
 
     private <T> T ofSource(Read read, Supplier<T> asking) {
+        return ofSource(read, asking, Probe.UNCOUNTED);
+    }
+
+    private <T> T ofSource(Read read, Supplier<T> asking, Probe opening) {
         try {
             return asking.get();
         } catch (RuntimeException failure) {
-            if (accessLost(failure)) mark(refused(read), REFUSE_SOURCE, null);
+            if (accessLost(failure)) {
+                opening.openingRefused();
+                mark(refused(read), REFUSE_SOURCE, null);
+            }
             throw failure;
         }
     }
@@ -229,7 +243,7 @@ class WorkTitleAccess {
                 Instant retryAt = WorkSourceException.retryAtOf(failure);
                 if (retryAt != null) return new Access(ticket, Check.LIMITED, retryAt);
                 if (!accessLost(failure)) return new Access(ticket, Check.INCONCLUSIVE, null);
-                if (!probe.cancelled()) mark(refused(read), REFUSE_SOURCE, null);
+                mark(refused(read), REFUSE_SOURCE, null);
                 return new Access(ticket, Check.REFUSED, null);
             }
         }
