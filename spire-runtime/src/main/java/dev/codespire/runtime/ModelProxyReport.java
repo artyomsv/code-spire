@@ -21,17 +21,21 @@ import java.util.Set;
  */
 public record ModelProxyReport(int requests, Map<String, Integer> unauthorized, List<String> refusedPaths,
         Map<String, Integer> rateLimited, ModelLimits lastLimits, List<RequestId> requestIds,
-        Map<String, String> lastError) {
+        List<Outcome> outcomes) {
 
     public ModelProxyReport(int requests, Map<String, Integer> unauthorized, List<String> refusedPaths,
             Map<String, Integer> rateLimited, ModelLimits lastLimits, List<RequestId> requestIds) {
-        this(requests, unauthorized, refusedPaths, rateLimited, lastLimits, requestIds, Map.of());
+        this(requests, unauthorized, refusedPaths, rateLimited, lastLimits, requestIds, List.of());
     }
 
-    /** Only the final completed request can corroborate the terminal error. */
+    /** The latest completion on a route. An empty digest supersedes any earlier error. */
+    public record Outcome(String route, String digest) {
+    }
+
+    /** Only the last completed model call can corroborate the terminal error. */
     public String errorDigestOn(Set<String> modelCallPaths) {
-        return lastError.entrySet().stream().filter(entry -> modelCallPaths.contains(entry.getKey()))
-                .map(Map.Entry::getValue).findFirst().orElse("");
+        return outcomes.reversed().stream().filter(outcome -> modelCallPaths.contains(outcome.route()))
+                .map(Outcome::digest).findFirst().orElse("");
     }
 
     /** The id the vendor gave an answer on {@code route}. */
@@ -61,7 +65,7 @@ public record ModelProxyReport(int requests, Map<String, Integer> unauthorized, 
         unauthorized = Map.copyOf(Objects.requireNonNull(unauthorized, "unauthorized"));
         refusedPaths = List.copyOf(Objects.requireNonNull(refusedPaths, "refusedPaths"));
         rateLimited = Map.copyOf(Objects.requireNonNull(rateLimited, "rateLimited"));
-        lastError = Map.copyOf(lastError);
+        outcomes = List.copyOf(outcomes);
         requestIds = List.copyOf(Objects.requireNonNull(requestIds, "requestIds"));
         long answered = 0;
         for (int count : unauthorized.values()) {

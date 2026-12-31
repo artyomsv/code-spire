@@ -31,6 +31,23 @@ class ModelProxyLogParserTest {
     }
 
     @Test
+    void theLastModelCompletionWinsAcrossRoutesAndAccountChecks() {
+        String digest = "b".repeat(64);
+        String failure = "spire-model POST /TEST/model -> 400 error=" + digest;
+        String success = "spire-model POST /TEST/other -> 200";
+        String account = "spire-model GET /TEST/account -> 200";
+        Set<String> routes = Set.of("/TEST/model", "/TEST/other");
+
+        ModelProxyReport report = ModelProxyLogParser.parse(List.of(failure, success, account));
+        assertEquals("", report.errorDigestOn(routes));
+        assertEquals(digest, report.errorDigestOn(Set.of("/TEST/model")));
+        assertEquals(digest, ModelProxyLogParser.parse(List.of(failure, success, failure, account))
+                .errorDigestOn(routes));
+        assertEquals("", ModelProxyLogParser.parse(List.of(failure, "spire-model POST /TEST/model -> 200"))
+                .errorDigestOn(routes));
+    }
+
+    @Test
     void aFourOhOneIsCountedUnderItsOwnRouteWhateverTheRoute() {
         ModelProxyReport report = ModelProxyLogParser.parse(List.of(
                 "spire-model POST /TEST/model -> 401",

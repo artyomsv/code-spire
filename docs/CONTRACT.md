@@ -378,8 +378,9 @@ ends with no bundle prints `{"event":"nothing_to_publish"}` beside its agent as 
 
 **Review prompt safety refusals.** For harness `REVIEW` and `RECONCILE` runs, `RunFailed.cause` can carry
 `PROMPT_SAFETY_REFUSED` when the vendor's safety filter rejects the review prompt.
-Codex requires the last reported error to match the message fingerprint from the model proxy’s final
-HTTP 400 response on a model route. An unconfirmed refusal remains an agent failure even before
+Codex requires the last completed model call to return HTTP 400 with a message fingerprint
+matching the last reported error. A later account check has no effect. A later successful model
+call rules out confirmation. An unconfirmed refusal remains an agent failure even before
 any output, so it cannot trigger a no-response restart. Like `AGENT_FAILED`, a confirmed refusal
 has `retryable=false` and `agentMayHaveSpent=true` because earlier calls may have incurred charges.
 The shared transient failure policy excludes this cause. The existing rules for scrubbing `facts` and

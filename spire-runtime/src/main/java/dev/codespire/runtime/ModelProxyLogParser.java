@@ -57,7 +57,7 @@ public final class ModelProxyLogParser {
         for (String line : lines) {
             read += line.length() + 1L;
             if (read > MAX_LOG_CHARS) {
-                tally.lastError = Map.of();
+                tally.outcomes.clear();
                 break;
             }
             if (line.length() <= MAX_LINE_CHARS) {
@@ -75,7 +75,7 @@ public final class ModelProxyLogParser {
         private final Set<String> refused = new LinkedHashSet<>();
         private final Map<String, String> requestIds = new LinkedHashMap<>();
         private ModelLimits lastLimits;
-        private Map<String, String> lastError = Map.of();
+        private final LinkedHashMap<String, String> outcomes = new LinkedHashMap<>();
 
         void add(String line) {
             Matcher limit = LIMIT.matcher(line);
@@ -90,8 +90,11 @@ public final class ModelProxyLogParser {
             }
             Matcher request = LINE.matcher(line);
             if (request.matches()) {
-                lastError = request.group(3).equals("400") && request.group(4) != null
-                        ? Map.of(request.group(2), request.group(4)) : Map.of();
+                String digest = request.group(3).equals("400") && request.group(4) != null ? request.group(4) : "";
+                outcomes.putLast(request.group(2), digest);
+                if (outcomes.size() > MAX_ROUTES) {
+                    outcomes.pollFirstEntry();
+                }
                 addRequest(request.group(2), request.group(3));
             }
         }
@@ -125,9 +128,13 @@ public final class ModelProxyLogParser {
         }
 
         ModelProxyReport report() {
+            // Without a candidate digest the completion order cannot affect any lookup.
+            List<ModelProxyReport.Outcome> evidence = outcomes.values().stream().allMatch(String::isEmpty)
+                    ? List.of() : outcomes.entrySet().stream()
+                            .map(entry -> new ModelProxyReport.Outcome(entry.getKey(), entry.getValue())).toList();
             return new ModelProxyReport(requests, unauthorized, List.copyOf(refused), clamped(), lastLimits,
                     requestIds.entrySet().stream()
-                            .map(entry -> new ModelProxyReport.RequestId(entry.getKey(), entry.getValue())).toList(), lastError);
+                            .map(entry -> new ModelProxyReport.RequestId(entry.getKey(), entry.getValue())).toList(), evidence);
         }
 
         /**
