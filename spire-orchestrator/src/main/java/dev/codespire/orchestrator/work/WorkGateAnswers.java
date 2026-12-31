@@ -221,11 +221,8 @@ public class WorkGateAnswers {
         if (!"land".equals(item.phase())) {
             fresh = WorkItemLifecycle.verifyResultGate(item, previous, history.size(), checked.now(),
                     UUID.randomUUID(), item.progress().execution().verification());
-        } else if (WorkContinuedLand.authorized(item.policy(), history)) {
-            fresh = WorkGateOpenings.approvalGate(item, previous,
-                    new WorkItemLifecycle.GateOpening(history.size(), checked.now(), UUID.randomUUID()));
         } else {
-            fresh = WorkItemLifecycle.landHanded(item, WorkLandSweep.LAND_POLICY_CHANGED);
+            fresh = WorkLandGateAnswers.replacement(item, history, checked.now());
         }
         store.appendDecision(c, history, fresh, "reopen:" + answer.cause());
         return new Outcome(409, reason, fresh);

@@ -58,6 +58,13 @@ public class WorkItemResource {
         var result=control.retryLand(new WorkItemControl.LandRequest(id,input.expectedRevision(),subject,input.note()));
         return jakarta.ws.rs.core.Response.status(result.status()).entity(result.body()).build();
     }
+    @POST @Path("/{id}/recover-land") @RolesAllowed("spire-admin")
+    @Consumes(MediaType.APPLICATION_JSON)
+    public jakarta.ws.rs.core.Response recoverLand(@PathParam("id") String id, LandCommand input) {
+        String subject = landOperator(input);
+        var result = control.recoverLand(new WorkItemControl.LandRequest(id, input.expectedRevision(), subject, input.note()));
+        return jakarta.ws.rs.core.Response.status(result.status()).entity(result.body()).build();
+    }
     @POST @Path("/{id}/stop-land") @RolesAllowed("spire-admin")
     @Consumes(MediaType.APPLICATION_JSON)
     public jakarta.ws.rs.core.Response stopLand(@PathParam("id") String id, WorkStopInput input) {
@@ -149,7 +156,7 @@ public class WorkItemResource {
                        /** What the factory pushed to it in this attempt, the oldest first; null when the history cannot be read. */
                        List<WorkPushes.Push> pushes,
                        /** Current generation only. Absent in lists and before the first draft start. */
-                       List<WorkDraftHistory.Phase> draftRetries) {}
+                       List<WorkDraftHistory.Phase> draftRetries, boolean landRecoverable) {}
 
     /**
      * @param message GitHub's own words when it refused, so the operator reads the cause and not a code

@@ -19,6 +19,7 @@ public class WorkItemControl {
     @Inject WorkPolicyRegistry policies;
     @Inject WorkItemTransitions transitions;
     @Inject WorkItemStops stops;
+    @Inject WorkLandRecovery recovery;
     @Inject WorkLandRetry landRetry;
     @Inject WorkLandReads landReads;
     @Inject dev.codespire.orchestrator.repository.RepositoryAccounts accounts;
@@ -80,6 +81,11 @@ public class WorkItemControl {
                     observed.artifacts().failure(), observed.artifacts().detail(), reference);
         return landRetry.controlled(request,observed,head.sha());
     }
+    public WorkItemTransitions.Outcome recoverLand(LandRequest request) {
+        validateOperator(request);
+        return recovery.recover(request);
+    }
+
     /** Stop is independent of the external reads needed to retry land. */
     public WorkItemTransitions.Outcome stopLand(LandRequest request) {
         if (request == null || request.expected() < 1)
@@ -91,7 +97,7 @@ public class WorkItemControl {
     }
     /** A land command: the item, the revision the operator saw, the verified operator and their note. */
     public record LandRequest(String id,long expected,String subject,String note) {}
-    /** Both land commands are audited, so both need a verified operator and a note, like resume. */
+    /** Land commands are audited, so they need a verified operator and a note, like resume. */
     private void validateOperator(LandRequest request) {
         if(request.subject()==null || request.subject().isBlank() || request.note()==null || request.note().isBlank())
             throw new jakarta.ws.rs.BadRequestException("A verified operator and a note are required");

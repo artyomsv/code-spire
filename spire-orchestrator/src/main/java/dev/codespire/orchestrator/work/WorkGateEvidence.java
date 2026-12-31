@@ -94,7 +94,7 @@ record WorkGateEvidence(List<EventEnvelope> history, WorkItemTransitions.Observa
     }
 
     /** Late usage accounting may add spend without changing the attempt or its build, head and verification. */
-    private static boolean sameAttempt(WorkProgress opened, WorkProgress current) {
+    static boolean sameAttempt(WorkProgress opened, WorkProgress current) {
         return opened.steps() == current.steps() && Objects.equals(opened.attemptId(), current.attemptId())
                 && Objects.equals(opened.attemptPhase(), current.attemptPhase())
                 && Objects.equals(opened.attemptState(), current.attemptState())

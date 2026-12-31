@@ -2,6 +2,8 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.work.ResolveGate;
+import dev.codespire.contract.work.WorkGateOpenings;
+import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkRunBinding;
@@ -12,7 +14,9 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 /** Evidence for an explicit land answer. The forge read precedes the registry and item locks. */
 @ApplicationScoped
@@ -49,11 +53,19 @@ public class WorkLandGateAnswers {
             return new Outcome(409, "work_item_changed", current);
         if (conflict != null && answer.command().channel() == ResolveGate.Channel.PR_REVIEW && (answer.measured() == null || !evidence.reviewerAllowed()))
             return new Outcome(403, "approval_permission_required", current);
-        if (replacement && (!answer.observed().source().enabled() || !bound(current)))
+        if (replacement && !current.progress().reserved())
             return new Outcome(409, "land_ownership_unconfirmed", current);
-        if (continued && !WorkLandReads.owned(current, answer.observed().source()))
+        return refusal(c, current, answer.observed(), new WorkLandReads.AnswerRequirements(continued, replacement), evidence.failure());
+    }
+
+    Outcome refusal(Connection c, WorkItemEvent current, Observation observed, WorkLandReads.AnswerRequirements requirements,
+                    String failure) throws SQLException {
+        boolean replacement = requirements.replacement();
+        boolean continued = requirements.continued();
+        if (replacement && (!observed.source().enabled() || !bound(current)))
             return new Outcome(409, "land_ownership_unconfirmed", current);
-        String failure = evidence.failure();
+        if (continued && !WorkLandReads.owned(current, observed.source()))
+            return new Outcome(409, "land_ownership_unconfirmed", current);
         if (failure != null) return new Outcome("land_read_failed".equals(failure) ? 503 : 409, failure, current);
         if (!continued && !replacement) return null;
         if (WorkReadmission.mergeUnconfirmed(c, current))
@@ -62,13 +74,20 @@ public class WorkLandGateAnswers {
         return capability.explicitLand(current) ? null : new Outcome(409, "land_capability_unavailable", current);
     }
 
+    static WorkItemEvent replacement(WorkItemEvent checked, List<EventEnvelope> history, Instant now) {
+        if (!WorkContinuedLand.authorized(checked.policy(), history))
+            return WorkItemLifecycle.landHanded(checked, WorkLandSweep.LAND_POLICY_CHANGED);
+        return WorkGateOpenings.approvalGate(checked, (WorkItemEvent) history.getLast().payload(),
+                new WorkItemLifecycle.GateOpening(history.size(), now, UUID.randomUUID()));
+    }
+
     // A failed repair may own control while the gate still names the original delivered build.
-    private static boolean bound(WorkItemEvent item) {
+    static boolean bound(WorkItemEvent item) {
         WorkExecution execution = item.progress().execution();
-        if (!item.progress().reserved() || item.preparation() == null || execution == null || execution.pullRequest() == null
+        if (item.preparation() == null || execution == null || execution.pullRequest() == null
                 || execution.landing() != null || execution.reviewId() == null) return false;
         WorkRunBinding build = execution.build();
-        return item.workItemId().equals(build.workItemId()) && item.generation() == build.generation()
+        return build != null && item.workItemId().equals(build.workItemId()) && item.generation() == build.generation()
                 && item.preparation().binding().equals(build.preparationBinding());
     }
 }
