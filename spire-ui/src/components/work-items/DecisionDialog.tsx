@@ -8,6 +8,7 @@ import DecisionFindings, { DecisionProblems } from './DecisionFindings';
 import DecisionReplaced, { isDecisionOver } from './DecisionReplaced';
 import DecisionTerms, { DecisionTracker } from './DecisionTerms';
 import DecisionTexts from './DecisionTexts';
+import { landRestriction } from './landReasons';
 import { useDecision, type Decision, type DecisionProps } from './useDecision';
 import { decisionPage } from './workNavigation';
 
@@ -55,12 +56,16 @@ function Frame({ decision, title, onClose, footer, children }: FrameProps) {
 /** Nothing to answer yet, or nothing any more. */
 function Waiting({ decision, itemId }: DecisionProps & { itemId: string }) {
   const { apart, reading, error, isLoaded, answering } = decision;
+  const item = decision.item;
+  const restriction = item?.land?.handedOver && item.reason === 'land_policy_changed'
+    ? landRestriction(item.policyReason, item.effectiveModes.LAND) : null;
   return <>
     {!isLoaded && !error && !apart && <p className="prov-note" role="status" aria-busy="true">Loading the decision…</p>}
     {apart && <p className="prov-note" role="status" aria-busy={reading}>The decision and the item were read at different moments and name
       different gates, so no answer is offered. {reading ? 'Reading both again…' : 'Close the dialog and open it again.'}</p>}
     {/* Leaving now would hide what the server says about the answer. */}
     {answering !== null && <p className="prov-note" role="status">Recording your decision. The dialog unlocks when the server answers.</p>}
+    {isLoaded && answering === null && restriction && <p className="prov-note">{restriction}</p>}
     {isLoaded && answering === null && <p className="prov-note">{decision.item?.land?.handedOver
       ? 'Land is waiting for you. Open the item to check the restriction, Retry land or Stop land.'
       : 'This item has no open decision.'} <Link to={`/work-items/${encodeURIComponent(itemId)}`}>View the item and its available actions</Link>.</p>}

@@ -121,6 +121,7 @@ describe.each(['DecisionBox', 'DecisionDialog'])('%s', surface => {
       await button('Stop land');
     } else {
       expect(await screen.findByText(/Land is waiting for you/)).toHaveTextContent('Retry land or Stop land');
+      expect(screen.getByText(/No eligible label selects a profile/)).toBeInTheDocument();
     }
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
     expect(api.answer).toHaveBeenCalledTimes(1);
