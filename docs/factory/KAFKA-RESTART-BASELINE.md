@@ -93,3 +93,65 @@ and remove only that disposable container with `docker rm -fv NAME`.
 Run the runner tests without Docker or Java using
 `node --test tools/kafka-restart/*.test.mjs`. They use a simulated clock
 and broker observations. They cannot establish live delivery.
+
+## Version matrix on 2026-12-31
+
+Run from the repository root with the prerequisites above. Reserve at
+least 66 minutes for stopped time alone. The default command still runs
+only the master row.
+
+```sh
+node --test tools/kafka-restart/*.test.mjs
+node tools/kafka-restart/run.mjs --matrix
+```
+
+The [matrix report](kafka-restart-2026-12-31.jsonl) records exit-one setup
+failures for all four rows. The shared checkout of master
+`2860d2292b24430562032cbee1fee33d33801590` passed the clean-tree check.
+Its Gradle 9.9.4 wrapper stopped with `JDK missing` before resolving the
+enforced Quarkus 3.38.3 platform. Docker was also absent. The table shows
+requested versions. Effective Kafka and SmallRye versions, differences
+from master, image IDs, broker versions and compatibility remain unknown.
+
+| Pair | Redpanda | Kafka client | 240 s | 330 s | 420 s | Successes / stops |
+| --- | --- | --- | --- | --- | --- | --- |
+| master | v26.1.12 | platform | unrun | unrun | unrun | 0 / 0 |
+| reported | v26.1.12 | 4.2.1 | unrun | unrun | unrun | 0 / 0 |
+| alternate-broker | v26.1.11 | 4.2.1 | unrun | unrun | unrun | 0 / 0 |
+| alternate-client | v26.1.12 | 4.2.0 | unrun | unrun | unrun | 0 / 0 |
+| Total | | | | | | 0 / 0 |
+
+All twelve slots lack measured stopped time, first delivery latency and
+fetch error sequences. No outage passed or failed. The earlier
+[drain acceptance](DRAIN-ACCEPTANCE.md) associated three restarts with
+stalls on the testing branch. The first-fetch `FENCED_LEADER_EPOCH`
+reported for two channels on the third outage in artyomsv/code-spire#749
+is a lead. This run is **inconclusive**. A clean series could miss an
+intermittent stall, and an isolated epoch error could precede recovery.
+Even a difference in rates between pairs would need repeatable evidence
+linking fetch behavior to unread offsets before attributing a cause.
+There is no basis here for a version change or retiring the workaround.
+
+### Compare a completed run
+
+- Compare each adjacent patch alternative with `reported`. Keep the
+  independent master series even if its client is already 4.2.1. Each
+  row uses the same probe, settings, schedule and deadlines above.
+- `master-runtime.jars` lists the shared resolved jars. The external
+  Gradle task resolves a differing client alone, without transitives or
+  the platform constraint. Only its jar replaces the original in the
+  probe classpath. Compare `runtime.baseline`, `runtime.expected` and
+  `runtime.jars` with `started.client` and `started.version`. The latter
+  two come from the loaded consumer class location and Kafka version
+  resource. Each image tag is pulled once and run by ID. Compare
+  `image.imageId` with `container.imageId` and `container.binary`.
+  Mismatches prevent the workload from starting.
+- Group JSONL events by `pair`. Each `summary.attempts` entry gives the
+  outcome, actual `stoppedMs`, and `firstDeliveryMs` from immediately
+  before sending the after marker to its first receipt on the JVM
+  monotonic clock. Receipt can precede the producer acknowledgement.
+  Compare ordered `fetch` codes, including repeats, with timestamped
+  events before and after restart on both successes and failures.
+  A null value means unavailable. Check `started.fetchLogging` before
+  interpreting an empty sequence. Keep setup failures, partial trials
+  and unrun slots visible alongside the count of completed stops.
