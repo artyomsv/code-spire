@@ -83,6 +83,55 @@ class CheckImageTest {
     }
 
     @Test
+    void onlyAWholeReferenceWithADigestIsPinned() {
+        String digest = "@sha256:" + "1".repeat(64);
+        for (String repository : List.of("ghcr.io/artyomsv/spire-tool-jdk", "registry.invalid/test/jdk21:21.0.4_7-1",
+                "localhost/x", "localhost:5000/x", "registry:5000/a/b", "10.0.0.1:5000/a.b/c__d/e--f",
+                "Registry.invalid/test/x")) {
+            assertTrue(ToolBlock.isPinned(repository + digest), repository);
+        }
+        for (String repository : List.of("", "x", "test/x", "https://registry.invalid/test/x",
+                "user:TEST@registry.invalid/test/x", "registry.invalid", "registry.invalid/", "registry.invalid/Test/x",
+                "registry.invalid//x", "registry.invalid/test/x/", "registry.invalid/../x", "registry.invalid/a...b",
+                "registry.invalid/-x", "registry.invalid:/x", "registry.invalid:port/x", "-registry.invalid/x",
+                "registry..invalid/x", "registry.invalid/test/x:",
+                "registry.invalid/test/x:-1",
+                "registry.invalid/test/x:" + "1".repeat(129), "registry.invalid/test/x y",
+                "registry.invalid/test/x" + digest)) {
+            assertFalse(ToolBlock.isPinned(repository + digest), repository);
+        }
+        for (String end : List.of("", "@sha256:" + "1".repeat(63), "@sha256:" + "A".repeat(64),
+                digest + "\n", "@sha512:" + "1".repeat(64))) {
+            assertFalse(ToolBlock.isPinned("registry.invalid/test/x" + end), end);
+        }
+        assertFalse(ToolBlock.isPinned(null));
+    }
+
+    private static void refusedBlock(String id, Map<String, String> environment) {
+        assertThrows(IllegalArgumentException.class, () -> new ToolBlock(id, JDK.image(), List.of(), environment));
+    }
+
+    @Test
+    void aBlockWithoutAnIdIsRefused() {
+        refusedBlock(" ", Map.of());
+        refusedBlock(null, Map.of());
+    }
+
+    @Test
+    void aVariableThatAnImageCannotHoldIsRefused() {
+        for (String name : List.of("", "JAVA_HOME=bad", "JAVA\0HOME", "1A", "A-B", "A B")) {
+            refusedBlock("x", Map.of(name, "1"));
+        }
+        refusedBlock("x", Map.of("A", "1\0B=2"));
+
+        Map<String, String> noValue = new LinkedHashMap<>();
+        noValue.put("JAVA_HOME", null);
+        assertThrows(NullPointerException.class, () -> new ToolBlock("x", JDK.image(), List.of(), noValue));
+
+        assertEquals(Map.of("_a1", ""), new ToolBlock("x", JDK.image(), List.of(), Map.of("_a1", "")).environment());
+    }
+
+    @Test
     void aBlockKeepsItsPathOrderAndSortsItsEnvironment() {
         List<String> path = new ArrayList<>(List.of("/opt/spire/tools/b", "/opt/spire/tools/a"));
         Map<String, String> environment = new LinkedHashMap<>();

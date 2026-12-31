@@ -39,12 +39,16 @@ public final class ToolChoice {
         return Optional.empty();
     }
 
-    /** The image for the list; no tools is the agent image. A refused list has no image. */
+    /**
+     * The image for the list; no tools is the agent image. A refused list has no image. The exception does not say why:
+     * a reason can repeat what a person typed, and an exception ends in a log. Ask {@link #refusal} for it.
+     */
     public static CheckImage image(ToolCatalog catalog, List<String> ids) {
-        Optional<String> refusal = refusal(catalog, ids);
-        if (refusal.isPresent()) throw new IllegalArgumentException(refusal.get());
-        if (ids.isEmpty()) return CheckImage.AGENT;
-        List<ToolBlock> blocks = ids.stream().map(id -> catalog.find(id).orElseThrow().block()).toList();
+        // One copy, so that the image is made of the list that was checked.
+        List<String> chosen = List.copyOf(ids);
+        if (refusal(catalog, chosen).isPresent()) throw new IllegalArgumentException("This list of tools is refused");
+        if (chosen.isEmpty()) return CheckImage.AGENT;
+        List<ToolBlock> blocks = chosen.stream().map(id -> catalog.find(id).orElseThrow().block()).toList();
         return new CheckImage(catalog.base(), blocks);
     }
 }

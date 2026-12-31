@@ -7,10 +7,12 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.util.AbstractList;
 import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ToolChoiceTest {
@@ -76,6 +78,34 @@ class ToolChoiceTest {
         IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
                 () -> ToolChoice.image(catalog, List.of("maven39")));
 
-        assertEquals("tool_needs:maven39:JDK", refused.getMessage());
+        assertEquals("This list of tools is refused", refused.getMessage());
+    }
+
+    @Test
+    void theExceptionDoesNotRepeatWhatWasTyped() {
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                () -> ToolChoice.image(catalog, List.of("TEST-typed")));
+
+        assertFalse(refused.getMessage().contains("TEST-typed"), refused.getMessage());
+    }
+
+    @Test
+    void theImageIsMadeOfTheListThatWasChecked() {
+        List<String> changing = new AbstractList<>() {
+            private int reads;
+
+            @Override
+            public String get(int index) {
+                return reads++ == 0 ? "jdk21" : "maven39";
+            }
+
+            @Override
+            public int size() {
+                return 1;
+            }
+        };
+
+        assertEquals(List.of("jdk21"),
+                ToolChoice.image(catalog, changing).blocks().stream().map(ToolBlock::id).toList());
     }
 }

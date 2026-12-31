@@ -36,25 +36,40 @@ class ToolCatalogTest {
         for (String word : words) assertTrue(message.contains(word), message);
     }
 
+    /** Nothing is published yet. The change that adds the published digests names the tools here. */
     @Test
-    void theShippedCatalogNamesEveryImageByDigest() {
-        ToolCatalog shipped = ToolCatalog.shipped();
+    void theShippedCatalogHasNoToolYet() {
+        assertEquals(List.of(), ToolCatalog.shipped().tools());
+    }
 
-        for (Tool tool : shipped.tools()) {
-            assertTrue(tool.block().image().matches("^[^@]+@sha256:[0-9a-f]{64}$"), tool.id());
-        }
-        if (!shipped.tools().isEmpty()) {
-            assertTrue(shipped.base().matches("^[^@]+@sha256:[0-9a-f]{64}$"), shipped.base());
+    /** As above: the change that adds the digests names the base here. */
+    @Test
+    void theShippedCatalogHasNoBaseYet() {
+        assertNull(ToolCatalog.shipped().base());
+    }
+
+    @Test
+    void aBaseWithoutToolsIsKept() {
+        assertEquals(PINNED, parse(BASE + "tools: []\n").base());
+    }
+
+    @Test
+    void anEntryThatIsNoMapIsRefused() {
+        refused(BASE + "tools: [jdk21]\n", "entry 1", "is not a map");
+    }
+
+    @Test
+    void anEnvironmentValueMayBeEmptyAndIsText() {
+        assertEquals(Map.of("JAVA_TOOL_OPTIONS", ""), parse(BASE + ENTRY + "    environment: {JAVA_TOOL_OPTIONS: ''}\n")
+                .tools().getFirst().block().environment());
+        for (String value : List.of("1", "true", "null", "[a]")) {
+            refused(BASE + ENTRY + "    environment: {A: " + value + "}\n", "tool 'jdk21'", "text in 'environment.A'");
         }
     }
 
     @Test
-    void everyPathOfABlockIsBelowItsOwnFolder() {
-        for (Tool tool : ToolCatalog.shipped().tools()) {
-            for (String path : tool.block().path()) {
-                assertTrue(path.startsWith("/opt/spire/tools/"), tool.id() + ": " + path);
-            }
-        }
+    void aVariableThatTheBlockRefusesNamesTheTool() {
+        refused(BASE + ENTRY + "    environment: {'JAVA_HOME=bad': x}\n", "tool 'jdk21'", "is refused", "a name of");
     }
 
     private static String withPath(String path) {

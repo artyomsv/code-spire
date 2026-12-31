@@ -80,11 +80,12 @@ public final class ToolCatalog {
 
         String base = optionalText(root, "base", "the file");
         if (base == null && !tools.isEmpty()) throw invalid("the file", "lists tools and has no 'base'");
-        if (base != null && !ToolBlock.isPinned(base)) throw invalid("'base'", "has no image digest");
+        if (base != null && !ToolBlock.isPinned(base))
+            throw invalid("'base'", "needs an image as host/path@sha256:<digest>");
         return new ToolCatalog(base, tools);
     }
 
-    /** The image every tool block fits on, by digest; null while the catalog lists no tool. */
+    /** The image every tool block fits on, by digest; null when the file names no base. */
     public String base() {
         return base;
     }
@@ -118,11 +119,22 @@ public final class ToolCatalog {
 
         String toolId = text(entry, "id", name);
         String image = text(entry, "image", name);
-        if (!ToolBlock.isPinned(image)) throw invalid(name, "has an image without a digest");
+        if (!ToolBlock.isPinned(image)) throw invalid(name, "needs an image as host/path@sha256:<digest>");
         if (absent(entry, "path")) throw invalid(name, "has no 'path'");
-        ToolBlock block = new ToolBlock(toolId, image, path(entry, name), environment(entry, name));
         return new Tool(toolId, text(entry, "label", name), text(entry, "group", name),
-                kind(text(entry, "kind", name), name), needs(entry, name), block, optionalText(entry, "fault", name));
+                kind(text(entry, "kind", name), name), needs(entry, name),
+                block(toolId, image, path(entry, name), environment(entry, name), name),
+                optionalText(entry, "fault", name));
+    }
+
+    private static ToolBlock block(String id, String image, List<String> path, Map<String, String> environment,
+                                   String name) {
+        try {
+            return new ToolBlock(id, image, path, environment);
+        } catch (IllegalArgumentException e) {
+            // The block does not know which entry it comes from.
+            throw invalid(name, "is refused: " + e.getMessage());
+        }
     }
 
     /** A block writes only below its own folder, so every `PATH` entry it adds is there. */
@@ -190,7 +202,9 @@ public final class ToolCatalog {
             // It would go around the rule for 'path'. Any letter case, so that no reader has to know which one counts.
             if (field.equalsIgnoreCase("PATH"))
                 throw invalid(name, "sets '" + field + "' in 'environment'; its folders belong in 'path'");
-            values.put(field, requireText(map.get(field), "environment." + field, name));
+            // An empty value is a value: it clears a variable of the image below.
+            if (!map.get(field).isTextual()) throw invalid(name, "needs text in 'environment." + field + "'");
+            values.put(field, map.get(field).textValue());
         }
         return values;
     }

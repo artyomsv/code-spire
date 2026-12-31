@@ -13,22 +13,43 @@ import java.util.regex.Pattern;
  *
  * @param image the layer's image by digest, {@code repository@sha256:…}
  * @param path the {@code PATH} entries it adds, in the order given
- * @param environment the variables it sets, kept in name order so that a hash over them is stable
+ * @param environment the variables it sets; a value may be empty. Kept in name order so that a hash over them is stable
  */
 public record ToolBlock(String id, String image, List<String> path, Map<String, String> environment) {
 
-    private static final Pattern PINNED = Pattern.compile("[^@\\s]+@sha256:[0-9a-f]{64}");
+    private static final String HOST_PART = "[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?";
+
+    // A host has a dot or a port, or is localhost. Without that a runtime reads the first word as a part of the path
+    // and asks a registry of its own choice.
+    private static final String HOST = "(?:" + HOST_PART + "(?:\\." + HOST_PART + ")+(?::[0-9]{1,5})?|"
+            + HOST_PART + ":[0-9]{1,5}|localhost)";
+
+    private static final String PATH_PART = "[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*";
+
+    private static final Pattern PINNED = Pattern.compile(HOST + "(?:/" + PATH_PART + ")+"
+            + "(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?@sha256:[0-9a-f]{64}");
+
+    /** An image keeps a variable as {@code name=value}, so a name with "=" would set another variable. */
+    private static final Pattern VARIABLE = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 
     public ToolBlock {
         if (id == null || id.isBlank()) throw new IllegalArgumentException("A tool block has an id");
         if (!isPinned(image)) throw new IllegalArgumentException("A tool block names its image by digest");
         path = path == null ? List.of() : List.copyOf(path);
         TreeMap<String, String> sorted = new TreeMap<>(environment == null ? Map.of() : environment);
-        sorted.values().forEach(value -> Objects.requireNonNull(value, "An environment variable has a value"));
+        sorted.forEach((name, value) -> {
+            Objects.requireNonNull(value, "An environment variable has a value");
+            if (!VARIABLE.matcher(name).matches())
+                throw new IllegalArgumentException("An environment variable has a name of letters, digits and _");
+            if (value.indexOf('\0') >= 0) throw new IllegalArgumentException("An environment value holds no NUL");
+        });
         environment = Collections.unmodifiableMap(sorted);
     }
 
-    /** Whether the reference names an image by its digest, never by a tag alone. */
+    /**
+     * Whether the reference is {@code host[:port]/path[:tag]@sha256:…}: a whole image reference with its registry,
+     * named by digest and never by a tag alone.
+     */
     public static boolean isPinned(String image) {
         return image != null && PINNED.matcher(image).matches();
     }
