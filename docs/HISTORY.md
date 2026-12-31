@@ -6324,7 +6324,47 @@ failure and see when to re-admit or stop. V213 sends change notices for dispatch
 attempt state so an open page follows the same snapshot without polling. Older results
 keep their recorded outcome even when the cause was never stored.
 
-<<<<<<< HEAD
+A run worker now drops the publication credentials from its log filter when it releases
+a retired build (artyomsv/code-spire#677). Retirement, publication and the retention
+sweep share the same cleanup for the build credentials, store link and data key, and
+publication credentials. Handing back a permit still drops only its publication credentials.
+On each heartbeat, even with no leases, the worker checks its locally registered run IDs
+in one database read. It drops the log filter entries for committed releases only. A
+failed read leaves every entry in place for the next tick and does not affect liveness.
+Tests cover the release marker, retries and heartbeat writes. `TwoWorkersSecretsTest`
+covers an idle worker dropping all three entries on the first heartbeat that sees
+another worker's committed release while a second held build stays protected.
+Dropping references does not guarantee immediate erasure from JVM memory. This
+cleanup has not been verified live.
+
+## Automatic review repairs migration collisions reported by commit status (2026-12-30)
+
+The GitHub review rollup used to discard the explanation that REST returned for a failed commit status.
+Both reads now mark the status explicitly and retain its bounded description. This lets a reader distinguish
+the migration check from a job even when both use the name `fast tests`. The reads now also identify the live base for these
+failures. A clean check batch can merge that exact commit before the fixer starts. V214 distinguishes
+conflict targets from clean merges and preserves existing mixed conflict and check batches.
+When failed checks skip an automatic review, a counted status description can now start the repair
+without a job log or rerun. The fixer receives scrubbed text in a separate data fence. A concurrent
+conflict and failing jobs share the same repair.
+
+Clean and conflicting merges now give the fixer the same migration instructions. A temporary Git
+fixture reproduces a stale V43 suggestion. A deterministic stand-in uses the check against the pinned
+base to move two branch migrations to V44 and V45 and update their references.
+
+The periodic watch can now withdraw an unanswered land gate when a counted status fails after review.
+It verifies the head, base and failure again and starts the same pinned repair in the transaction that
+supersedes the gate. The item page explains what can trigger this repair.
+A missing live base waits for another read without spending an attempt. Repeated observations of
+the same head and generation share one decision. The targets are encrypted and bounded. Raw status
+text stays out of events, logs and hand-off reasons.
+
+For either trigger the publisher updates the existing branch only under its expected-head guard.
+The repaired commit goes through checks and review on the same pull request. A clear review can
+arrive before checks finish, so a worker checks the live head and counted results again before
+opening a fresh land gate. A late failure returns to repair or hand-off. The old gate cannot approve that commit. Live verification is pending
+under “The order of database migrations” in `UNVERIFIED.md`.
+
 ## Unchanged repository policies keep open decisions (2026-12-30)
 
 Saving identical ceiling and label pins used to advance the revision and make an
@@ -6370,45 +6410,3 @@ records which plan decisions bind written text or a preparation and why review
 permission alone cannot establish the pull request's current head. Stale plan
 and review approvals retain their stop and repair hand-off rules. Extending
 replacement to either phase remains a separate scope decision.
-=======
-A run worker now drops the publication credentials from its log filter when it releases
-a retired build (artyomsv/code-spire#677). Retirement, publication and the retention
-sweep share the same cleanup for the build credentials, store link and data key, and
-publication credentials. Handing back a permit still drops only its publication credentials.
-On each heartbeat, even with no leases, the worker checks its locally registered run IDs
-in one database read. It drops the log filter entries for committed releases only. A
-failed read leaves every entry in place for the next tick and does not affect liveness.
-Tests cover the release marker, retries and heartbeat writes. `TwoWorkersSecretsTest`
-covers an idle worker dropping all three entries on the first heartbeat that sees
-another worker's committed release while a second held build stays protected.
-Dropping references does not guarantee immediate erasure from JVM memory. This
-cleanup has not been verified live.
-
-## Automatic review repairs migration collisions reported by commit status (2026-12-30)
-
-The GitHub review rollup used to discard the explanation that REST returned for a failed commit status.
-Both reads now mark the status explicitly and retain its bounded description. This lets a reader distinguish
-the migration check from a job even when both use the name `fast tests`. The reads now also identify the live base for these
-failures. A clean check batch can merge that exact commit before the fixer starts. V214 distinguishes
-conflict targets from clean merges and preserves existing mixed conflict and check batches.
-When failed checks skip an automatic review, a counted status description can now start the repair
-without a job log or rerun. The fixer receives scrubbed text in a separate data fence. A concurrent
-conflict and failing jobs share the same repair.
-
-Clean and conflicting merges now give the fixer the same migration instructions. A temporary Git
-fixture reproduces a stale V43 suggestion. A deterministic stand-in uses the check against the pinned
-base to move two branch migrations to V44 and V45 and update their references.
-
-The periodic watch can now withdraw an unanswered land gate when a counted status fails after review.
-It verifies the head, base and failure again and starts the same pinned repair in the transaction that
-supersedes the gate. The item page explains what can trigger this repair.
-A missing live base waits for another read without spending an attempt. Repeated observations of
-the same head and generation share one decision. The targets are encrypted and bounded. Raw status
-text stays out of events, logs and hand-off reasons.
-
-For either trigger the publisher updates the existing branch only under its expected-head guard.
-The repaired commit goes through checks and review on the same pull request. A clear review can
-arrive before checks finish, so a worker checks the live head and counted results again before
-opening a fresh land gate. A late failure returns to repair or hand-off. The old gate cannot approve that commit. Live verification is pending
-under “The order of database migrations” in `UNVERIFIED.md`.
->>>>>>> spire-base-ecabda6c86cc1d3b733e2e72ab2931683d65d629
