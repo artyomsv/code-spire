@@ -2,7 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import dev.codespire.contract.port.PullRequestLander.Block;
-import dev.codespire.contract.port.PullRequestLander.BlockItem;
+import dev.codespire.contract.port.BlockItem;
 import dev.codespire.contract.port.PullRequestLander.BlockRule;
 import dev.codespire.contract.port.PullRequestLander.MergeBlocks;
 import dev.codespire.contract.review.*;

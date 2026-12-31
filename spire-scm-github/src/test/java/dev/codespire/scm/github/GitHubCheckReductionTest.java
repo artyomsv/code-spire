@@ -108,6 +108,44 @@ class GitHubCheckReductionTest {
     }
 
     @Test
+    void identicalNamesAndTitlesKeepDistinctOriginsEvenWithIncompleteHistory() {
+        ObjectNode job = completed("quality", "failure");
+        job.withObject("/output").put("title", "TEST-description");
+        CheckSummary summary = GitHubCheckReduction.reduce(statuses("quality", "failure"), List.of(job));
+        assertEquals(2, summary.failed().size());
+        FailedCheck status = summary.failed().getFirst();
+        FailedCheck run = summary.failed().getLast();
+        assertTrue(status.commitStatus());
+        assertFalse(run.commitStatus());
+        assertEquals("TEST-description", status.title());
+        assertEquals(status.title(), run.title());
+        assertEquals("900100", run.runRef());
+        CheckSummary partial = GitHubCheckReduction.incomplete(summary);
+        assertEquals(List.of(false, true, false), partial.failed().stream().map(FailedCheck::commitStatus).toList());
+        assertFalse(partial.toString().contains("TEST-description"));
+    }
+
+    @Test
+    void missingAndBlankDescriptionsNeverBorrowTheContextName() {
+        ArrayNode rows = mapper.createArrayNode();
+        rows.addObject().put("context", "lint").put("state", "failure");
+        rows.addObject().put("context", "build").put("state", "failure").put("description", "  ");
+        CheckSummary summary = GitHubCheckReduction.reduce(rows, List.of());
+        assertEquals(2, summary.failed().size());
+        assertTrue(summary.failed().stream().allMatch(check -> check.commitStatus() && check.title().isBlank()));
+    }
+
+    @Test
+    void onlyFailedStatusesContributeBoundedDescriptions() {
+        ArrayNode rows = statuses("queued", "pending", "done", "success");
+        rows.addObject().put("context", "quality").put("state", "failure")
+                .put("description", "x".repeat(GitHubCheckReduction.MAX_TEXT + 1));
+        CheckSummary summary = GitHubCheckReduction.reduce(rows, List.of());
+        assertEquals(1, summary.failed().size());
+        assertEquals(GitHubCheckReduction.MAX_TEXT, summary.failed().getFirst().title().length());
+    }
+
+    @Test
     void neutralAndSkippedPass() {
         CheckSummary summary = GitHubCheckReduction.reduce(statuses("TEST-ci", "success"),
                 List.of(completed("TEST-a", "success"), completed("TEST-b", "neutral"), completed("TEST-c", "skipped")));

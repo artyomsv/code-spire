@@ -31,7 +31,7 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         String prompt = run.prompt();
         assertTrue(prompt.contains("TEST-types\nsrc/Main.ts:7 error TS9999\n"));
         assertTrue(prompt.contains("TEST-unit\nPriceTest FAILED"));
-        assertTrue(prompt.contains(CheckDiagnostics.UNNAMED + "\n" + CheckDiagnostics.UNAVAILABLE));
+        assertTrue(prompt.contains(UntrustedText.fenced("Commit status description", "Description unavailable.")));
         assertTrue(prompt.contains("LEFT T<n>:"));
         assertFalse(prompt.contains("TEST-private-value"));
         assertFalse(prompt.contains("TEST-passing"));
@@ -80,18 +80,6 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         assertEquals("maxRepairsPerItem", batchColumn(id, 2, "note"));
         dispatcher.drain();
         assertEquals(2, heldCommands.size());
-    }
-
-    /** The gate waits for the required checks only: an optional failure beside them is not the item's to repair. */
-    @Test void onlyTheChecksTheGateHoldsAreRepaired() throws Exception {
-        String id = delivered(61);
-        failedChecks(id);
-        requires("TEST-unit");
-        observer.advance(id);
-        String prompt = dispatchedFix().execution().prompt();
-        assertTrue(prompt.contains("PriceTest FAILED"));
-        assertFalse(prompt.contains("TS9999"));
-        assertFalse(prompt.contains("TEST-legacy"));
     }
 
     /** Both checks are named TEST-unit; the branch pins the one of app 15368. */

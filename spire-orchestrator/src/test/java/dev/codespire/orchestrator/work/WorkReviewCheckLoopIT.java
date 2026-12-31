@@ -224,7 +224,9 @@ class WorkReviewCheckLoopIT extends WorkReviewChecksFixture {
     @Test void failureWithoutDiagnosticsEndsThePreviousRoundWithoutSpendingARun() throws Exception {
         String id = pushedCheckRepair(delivered(61));
         skipped(id, ChecksWaitStatus.CHECKS_FAILED);
-        checks(FIXED, "failure");
+        checks(FIXED, null);
+        forge.stubFor(get(urlPathEqualTo("/repos/" + scope + "/commits/" + FIXED + "/status"))
+                .willReturn(okJson("{\"statuses\":[{\"context\":\"TEST-ci\",\"state\":\"failure\"}]}")));
         gateReads(FIXED);
         observer.advance(id);
         handedAtReview(id, "review_fix_checks_unlocated", FIXED);

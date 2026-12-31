@@ -3,7 +3,9 @@ package dev.codespire.runworker;
 import dev.codespire.secrets.SecretScrub;
 import org.jboss.logging.Logger;
 
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
@@ -48,6 +50,28 @@ final class LiveSecrets {
     static void forget(String key) {
         HELD.remove(key);
         HELD.remove(key + STORE); // They end with the run they belong to.
+    }
+
+    static void forgetBuild(String runId) {
+        forget(runId); // Also removes the store entry, even when the run entry is absent.
+        forget(runId + WorkRunWorker.PUBLICATION_SECRETS);
+    }
+
+    /** A detached snapshot, including builds for which only a store or permit remains. */
+    static Set<String> candidateRunIds() {
+        Set<String> ids = new HashSet<>();
+        for (String key : HELD.keySet()) {
+            if (key.startsWith(SignInSession.SIGN_IN_SECRETS) || key.contains(WorkVerifyWorker.CHECK_SECRETS)) continue;
+            ids.add(runIdOf(key));
+        }
+        return ids;
+    }
+
+    private static String runIdOf(String key) {
+        if (key.endsWith(STORE)) return key.substring(0, key.length() - STORE.length());
+        String publication = WorkRunWorker.PUBLICATION_SECRETS;
+        if (key.endsWith(publication)) return key.substring(0, key.length() - publication.length());
+        return key;
     }
 
     static boolean isEmpty() {

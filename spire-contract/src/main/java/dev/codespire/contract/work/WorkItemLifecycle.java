@@ -284,7 +284,7 @@ public final class WorkItemLifecycle {
         return state(item,"stopped","pr_closed_by_human","PULL_REQUEST_CLOSED",superseded(item.gate(),"pr_closed"),item.progress().reserve(false));
     }
     /** An open gate on a terminal item would later expire and overwrite why it ended, so the fact supersedes it. */
-    private static WorkGate superseded(WorkGate gate,String fact) {
+    static WorkGate superseded(WorkGate gate,String fact) {
         return gate!=null && "OPEN".equals(gate.state())?gate.resolve("SUPERSEDED",null,"system",fact,null):gate;
     }
     /** Whether this generation recorded the merge of that pull request; a later fact does not hide it. */
