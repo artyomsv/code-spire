@@ -2,7 +2,7 @@ import { landRestriction } from './landReasons';
 import { stoppedByOperator } from './workCommandReasons';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { resumeWorkItem, retryLand, type WorkItemDetail } from '../../api';
+import { recoverLand, resumeWorkItem, retryLand, type WorkItemDetail } from '../../api';
 import StopWorkItem, { useStoppingWorkItem } from './StopWorkItem';
 import { canAdminister } from '../../auth';
 import { useMe } from '../../hooks/useMe';
@@ -67,13 +67,24 @@ export default function WorkItemActions({ item, started, changed, isLocked = fal
     }
     catch (failure) { if (active.current) setError(String(failure)); } finally { if (active.current) setAction(null); }
   }
-  async function retry() {
+  const recoverable = item.landRecoverable === true && item.phase === 'land' && item.workflowStatus === 'stopped' && !retiredSource(item);
+  async function requestLand() {
     const number = started(); setAction('retry'); setError('');
     try {
-      const outcome = await retryLand(item, landNote);
-      if (active.current) changed(outcome.detail ? workRefusal(outcome.reason, outcome.detail) : undefined, number);
+      const outcome = await (recoverable ? recoverLand : retryLand)(item, landNote);
+      if (active.current) {
+        const notice = outcome.reason === 'approval_required'
+          ? 'Review the new land decision separately. The pull request is still open.'
+          : workReason(outcome.reason);
+        changed(recoverable ? notice : outcome.detail ? workRefusal(outcome.reason, outcome.detail) : undefined, number);
+      }
+    } catch (failure) {
+      if (active.current) {
+        const message = failure instanceof Error ? failure.message : String(failure);
+        if (recoverable) changed(message, number);
+        else setError(message);
+      }
     }
-    catch (failure) { if (active.current) setError(String(failure instanceof Error ? failure.message : failure)); }
     finally { if (active.current) setAction(null); }
   }
   /**
@@ -130,10 +141,11 @@ export default function WorkItemActions({ item, started, changed, isLocked = fal
   // A generated item's specification and plan are written by the factory; the server refuses to copy its ticket.
   const canCompose = !pendingDraft && !stoppedByOperator(item) && !retired && !attempted && item.generated !== true
     && ['awaiting_input', 'capability_unavailable', 'not_eligible', 'stopped', 'waiting_approval'].includes(item.workflowStatus);
-  if (!canResume && !canReadmit && !canCompose && !stoppable) return null;
+  if (!recoverable && !canResume && !canReadmit && !canCompose && !stoppable) return null;
   const restriction = handedAtLand && item.reason === 'land_policy_changed'
     ? landRestriction(item.policyReason, item.effectiveModes.LAND) : null;
-  const landHint = handedAtLand && !landNote.trim() ? 'Write a land note to unlock Retry land.' : null;
+  const landAction = recoverable ? 'Recover land' : 'Retry land';
+  const landHint = (handedAtLand || recoverable) && !landNote.trim() ? `Write a land note to unlock ${landAction}.` : null;
   return <div className="work-actions">
     {publicationFailed && <p className="factory-note">{workReason(item.reason)}</p>}
     {canResume && item.reason === 'review_fix_forge_refused' && <p className="factory-note">
@@ -144,15 +156,16 @@ export default function WorkItemActions({ item, started, changed, isLocked = fal
       <ResumeDialog id={item.id} revision={item.revision} started={started} cancel={() => setDialog(false)}
         done={number => { if (active.current) { setDialog(false); changed(undefined, number); } }} />}
     {restriction && <p className="factory-note">{restriction}</p>}
-    {handedAtLand && <SettingField label="Land note" scope="work item" hint="Required. Explain why land may be tried again.">
+    {recoverable && <p className="factory-note">Recover land requests a new decision on the same reviewed commit or hands land back to you if policy prevents it. It cannot approve, merge or rebuild.</p>}
+    {(handedAtLand || recoverable) && <SettingField label="Land note" scope="work item" hint="Required. Explain why land may be tried again.">
       <textarea aria-label="Land note" disabled={busy !== null} value={landNote} onChange={event => setLandNote(event.target.value)} /></SettingField>}
     {landHint && <p id={landHintId} className="prov-sub">{landHint}</p>}
     <div className="prov-actions">
       {offer && <button className="btn sm" type="button" disabled={busy !== null || push.data !== undefined && push.variables?.parkedAttemptId === offer.parkedAttemptId}
         onClick={() => void deliver(offer)}>{busy === 'push' ? 'Requesting delivery…' : 'Push again'}</button>}
-      {handedAtLand && <button className="btn sm" type="button" disabled={busy !== null || !landNote.trim()}
-        aria-describedby={landHint ? landHintId : undefined} onClick={() => void retry()}>
-        {busy === 'retry' ? 'Retrying land…' : 'Retry land'}</button>}
+      {(handedAtLand || recoverable) && <button className="btn sm" type="button" disabled={busy !== null || !landNote.trim()}
+        aria-describedby={landHint ? landHintId : undefined} onClick={() => void requestLand()}>
+        {busy === 'retry' ? (recoverable ? 'Recovering land…' : 'Retrying land…') : landAction}</button>}
       {canResume && <button className="btn sm" type="button" disabled={busy !== null || dialog}
         onClick={() => item.workflowStatus === 'suspended' ? setDialog(true) : void resume(false)}>
         {busy === 'resume' ? 'Rechecking…' : 'Recheck and resume'}</button>}

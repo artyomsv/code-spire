@@ -3,6 +3,8 @@ import type { LimitNumbers, LimitRef } from './raiseLimitsApi';
 import type { Preparation, WorkBuild, WorkControl, WorkExecution } from './workPreparationApi';
 
 export interface WorkItemDetail extends WorkItemSummary {
+  /** History proves a stale land stop. The command also checks live evidence. */
+  landRecoverable?: boolean;
   control?: WorkControl | null;
   preparation?: Preparation | null;
   /** The factory writes this item's specification and plan (M4 slice 3): readmit may regenerate them. */

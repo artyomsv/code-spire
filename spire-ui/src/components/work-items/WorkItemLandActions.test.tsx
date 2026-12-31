@@ -3,7 +3,8 @@ import { expect, it, vi } from 'vitest';
 import * as api from '../../api';
 import * as auth from '../../auth';
 import type { WorkItemDetail as Detail } from '../../api';
-import { detail, showDetail, deliveredExecution, readmitOffered } from './workItemTestFixture';
+import * as decisions from './approvalsApi';
+import { openGate, SIGNED_IN, detail, showDetail, deliveredExecution, readmitOffered } from './workItemTestFixture';
 
 function landView(state: string, handedOver: boolean, stoppable: boolean): NonNullable<Detail['land']> {
   return { state, reason: null, message: null, checks: null, method: 'merge', ticketRule: 'comment', branchDeleted: null, note: null,
@@ -22,7 +23,7 @@ async function showHanded(reason = 'land_blocked', selection: Partial<Detail> = 
 it.each<[string, string, RegExp]>([
   ['no_eligible_label', '', /No eligible label selects a profile/],
   ['policy_clamped', 'off', /Land is off for this item/],
-  ['policy_selected', 'auto_if_green', /Automatic land alone/],
+  ['policy_selected', 'auto_if_green', /Automatic land allows a new decision only after Continue/],
 ])('explains the %s restriction with land mode %s and offers both actions', async (policyReason, mode, message) => {
   await showHanded('land_policy_changed', { policyReason, effectiveModes: mode ? { LAND: mode } : {},
     land: landView('not_started', true, true) });
@@ -98,4 +99,47 @@ it('offers Stop work item once the merge was sent', async () => {
 });
 it('still offers re-admission for a completed item that did not land', async () => {
   expect(await readmitOffered({ ...detail(), phase: 'complete', workflowStatus: 'completed', reason: 'all_phases_completed', progress: { execution: deliveredExecution(false) } })).toBe(true);
+});
+
+const historical: Detail = { ...detail(), phase: 'land', workflowStatus: 'stopped', reason: 'policy_changed_requires_new_decision',
+  progress: { execution: deliveredExecution(false) }, revision: 31, landRecoverable: true };
+
+it.each(['viewer', 'missing proof'])('hides Recover land for %s even with a freshness reason', async scenario => {
+  vi.spyOn(auth, 'fetchMe').mockResolvedValue(scenario === 'viewer' ? { ...SIGNED_IN, roles: ['spire-viewer'] } : SIGNED_IN);
+  vi.spyOn(api, 'getWorkItem').mockResolvedValue({ ...historical, landRecoverable: scenario === 'viewer' });
+  vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-title', body: '', trackerStatus: 'open' });
+  showDetail('?step=intake');
+  await screen.findByText('TEST-title');
+  await act(async () => {});
+  expect(screen.queryByRole('button', { name: 'Recover land' })).toBeNull();
+});
+
+it.each(['gate', 'hand-off', 'conflict'])('refreshes the displayed revision after recovery returns a %s', async outcome => {
+  vi.spyOn(auth, 'fetchMe').mockResolvedValue(SIGNED_IN);
+  const read = vi.spyOn(api, 'getWorkItem').mockResolvedValue(historical);
+  const gate = { ...openGate().gate, phase: 'land', artifact: 'b'.repeat(40), itemRevision: 32 };
+  const answer = vi.spyOn(decisions, 'answer').mockResolvedValue();
+  vi.spyOn(decisions, 'approvals').mockResolvedValue([{ ...openGate(), gate }]);
+  const recover = vi.spyOn(api, 'recoverLand').mockImplementation(async () => {
+    if (outcome === 'gate') {
+      read.mockResolvedValue({ ...historical, landRecoverable: false, workflowStatus: 'waiting_approval',
+        reason: 'approval_required', revision: 32, gate });
+      return { reason: 'approval_required' };
+    }
+    read.mockResolvedValue({ ...handedItem('land_policy_changed'), revision: 32 });
+    if (outcome === 'conflict') throw new Error('TEST-another operator recovered land');
+    return { reason: 'land_policy_changed' };
+  });
+  showDetail('?step=intake');
+  const button = await screen.findByRole('button', { name: 'Recover land' });
+  expect(button).toBeDisabled();
+  expect(screen.getByText(/It cannot approve, merge or rebuild/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Retry land' })).toBeNull();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Land note' }), { target: { value: 'TEST-check again' } });
+  fireEvent.click(button);
+  expect(await screen.findByRole('button', { name: outcome === 'gate' ? 'Approve' : 'Retry land' })).toBeInTheDocument();
+  expect(recover).toHaveBeenCalledWith(historical, 'TEST-check again');
+  expect(screen.queryByRole('button', { name: 'Recover land' })).toBeNull();
+  if (outcome === 'conflict') expect(screen.getByText('TEST-another operator recovered land')).toBeVisible();
+  expect(answer).not.toHaveBeenCalled();
 });
