@@ -14,20 +14,23 @@ import static io.restassured.RestAssured.given;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** An item whose first check repair left a check, because its log said nothing in the part that was read. */
-abstract class WorkReviewRecheckFixture extends WorkReviewChecksFixture {
+abstract class WorkReviewRecheckFixture extends WorkCheckRerunFixture {
     @Inject CheckLogLimit limit;
 
     @AfterEach void clearLimit() {
         limit.set(null);
     }
 
-    private RunCommand.ExecuteWorkRun mixedDispatch(String id) throws Exception {
+    private void mixedChecks(String id) throws Exception {
         limit.set(16);
         // Keep the failure outside the first tail and inside the second. Long padding lines
         // avoid spending the check reader's time budget parsing thousands of unrelated lines.
         String padding = (".".repeat(1023) + "\n").repeat(20);
         failedChecks(id, "WorkGateChannelsIT > example FAILED\n" + padding);
         requires("TEST-types", "TEST-unit");
+    }
+
+    private RunCommand.ExecuteWorkRun mixedDispatch(String id) {
         observer.advance(id);
         RunCommand.ExecuteWorkRun first = dispatchedFix();
         assertTrue(first.execution().prompt().contains("src/Main.ts:7"));
@@ -41,6 +44,21 @@ abstract class WorkReviewRecheckFixture extends WorkReviewChecksFixture {
     }
 
     RunResult.RunFailed noCheckpoint(String id, Map<String, Long> usage) throws Exception {
+        mixedChecks(id);
+        return failWithoutCheckpoint(id, usage);
+    }
+
+    void noCheckpointAfterRerun(String id) throws Exception {
+        mixedChecks(id);
+        eligiblePair();
+        observer.advance(id);
+        runsAgain(id);
+        sent(1);
+        theForgeHadTimeToAnswer(id);
+        failWithoutCheckpoint(id, Map.of("INPUT", 7L));
+    }
+
+    private RunResult.RunFailed failWithoutCheckpoint(String id, Map<String, Long> usage) {
         RunCommand.ExecuteWorkRun first = mixedDispatch(id);
         RunResult.RunFailed failed = new RunResult.RunFailed(first.runId(), "PUBLISHER_FAILED",
                 "The held build produced no observed checkpoint", true, usage, List.of())
@@ -54,6 +72,7 @@ abstract class WorkReviewRecheckFixture extends WorkReviewChecksFixture {
     }
 
     RunResult.RunWorkReady mixed(String id) throws Exception {
+        mixedChecks(id);
         RunCommand.ExecuteWorkRun first = mixedDispatch(id);
         RunResult.RunWorkReady ready = new RunResult.RunWorkReady(first.runId(), first.work(), FIXED,
                 List.of("TEST-file"), Map.of("INPUT", 7L), 9)

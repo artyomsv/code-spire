@@ -1,16 +1,11 @@
 package dev.codespire.orchestrator.work;
 
-import dev.codespire.contract.command.ActionCommand;
-import dev.codespire.orchestrator.pipeline.CommandsEmitter;
-import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.review.checks.ChecksReader;
 import dev.codespire.orchestrator.review.checks.ChecksVerdict;
 import dev.codespire.orchestrator.review.checks.ChecksWait;
 import io.quarkus.arc.ClientProxy;
-import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -33,21 +28,6 @@ class WorkCheckRerunGreenIT extends WorkCheckRerunFixture {
                 {"id":12,"name":"TEST-types","status":"completed","conclusion":"success","app":{"slug":"github-actions"},
                  "details_url":"https://example.invalid/actions/runs/1/job/12"}""");
         return id;
-    }
-
-    private void reviewerAccount(Optional<String> credential) {
-        QuarkusMock.installMockForType(new WorkerCredentials() {
-            @Override public Optional<String> packForReview(String reviewId) { return credential; }
-        }, WorkerCredentials.class);
-    }
-
-    /** The heads whose review was started. */
-    private List<String> startedReviews() {
-        List<String> heads = new ArrayList<>();
-        QuarkusMock.installMockForType(new CommandsEmitter() {
-            @Override public void emit(ActionCommand command) { heads.add(((ActionCommand.FetchDiff) command).commit()); }
-        }, CommandsEmitter.class);
-        return heads;
     }
 
     @Test void greenChecksStartTheReviewAfterItsWindowToo() throws Exception {
