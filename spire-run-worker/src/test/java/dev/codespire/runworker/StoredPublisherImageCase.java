@@ -84,7 +84,8 @@ abstract class StoredPublisherImageCase extends HeldBuildCase {
 
         @Override public Finalization publishHeld(RunHandle run, HeldPublish publish) {
             publisherCalls++;
-            assertEquals(HeldPublish.StoredImage.LOCAL_ONLY, publish.storedImage());
+            assertEquals(isWhole ? HeldPublish.StoredImage.ALLOW_PULL : HeldPublish.StoredImage.LOCAL_ONLY,
+                    publish.storedImage());
             if (pruned) throw new PublisherImages.Missing();
             return super.publishHeld(run, publish);
         }

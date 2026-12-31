@@ -7,6 +7,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
@@ -31,26 +32,40 @@ final class PublisherPullRows {
         ps.setString(3, image);
     }
 
+    record Generation(UUID id, Optional<Fetch> failure) {}
+
     /** Lost work has a fixed end even if no worker ever writes its completion. Reading never spends a failure. */
-    Optional<Fetch> failure(PublishWorkRun request, String image) {
+    Optional<Generation> current(PublishWorkRun request, String image) {
         String sql = """
-                SELECT coalesce(failure, CASE WHEN deadline <= clock_timestamp() THEN 'TIMED_OUT' END)
+                SELECT pull_id, coalesce(failure, CASE WHEN deadline <= clock_timestamp() THEN 'TIMED_OUT' END)
                 FROM runworker.publisher_image_pull
                 """ + DELIVERY;
         try (Connection c = source.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
             identify(ps, request, image);
             try (ResultSet row = ps.executeQuery()) {
-                return row.next() ? Optional.ofNullable(row.getString(1)).map(Fetch::valueOf) : Optional.empty();
+                if (!row.next()) return Optional.empty();
+                return Optional.of(new Generation(row.getObject(1, UUID.class),
+                        Optional.ofNullable(row.getString(2)).map(Fetch::valueOf)));
             }
         } catch (SQLException failure) {
             throw unavailable(failure);
         }
     }
 
-    void restored(PublishWorkRun request, String image) {
+    Optional<Fetch> failure(PublishWorkRun request, String image) {
+        return current(request, image).flatMap(Generation::failure);
+    }
+
+    void restored(PublishWorkRun request, String image, UUID generation) {
         try (Connection c = source.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "DELETE FROM runworker.publisher_image_pull" + DELIVERY)) {
+                "DELETE FROM runworker.publisher_image_pull" + DELIVERY + """
+                 AND pull_id=? AND EXISTS (
+                    SELECT 1 FROM runworker.work_run w WHERE w.run_id=publisher_image_pull.run_id
+                    AND w.state='publishing' AND w.permit_id=publisher_image_pull.attempt_id AND w.permit_issued_at=?)
+                """)) {
             identify(ps, request, image);
+            ps.setObject(4, generation);
+            ps.setTimestamp(5, Timestamp.from(request.permit().issuedAt()));
             ps.executeUpdate();
         } catch (SQLException failure) {
             throw unavailable(failure);

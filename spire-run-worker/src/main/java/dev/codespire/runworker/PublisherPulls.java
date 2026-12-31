@@ -3,6 +3,7 @@ package dev.codespire.runworker;
 import dev.codespire.contract.command.RunCommand.PublishWorkRun;
 import dev.codespire.runtime.PublisherImages;
 import dev.codespire.runtime.PublisherImages.Fetch;
+import dev.codespire.secrets.WithoutText;
 import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -53,13 +54,18 @@ public class PublisherPulls {
 
     Decision inspect(PublisherImages runtime, PublishWorkRun request, String image) {
         return switch (runtime.inspectPublisherImage(image)) {
-            case PRESENT -> {
-                rows.restored(request, image);
-                yield Decision.PRESENT;
-            }
+            case PRESENT -> Decision.PRESENT;
             case ABSENT -> failure(request, image).isPresent() ? Decision.FAILED : Decision.DECLINE;
             case INSPECTION_FAILED -> Decision.INSPECTION_FAILED;
         };
+    }
+
+    Optional<PublisherPullRows.Generation> current(PublishWorkRun request, String image) {
+        return rows.current(request, image);
+    }
+
+    void restored(PublishWorkRun request, String image, UUID generation) {
+        rows.restored(request, image, generation);
     }
 
     /** Only a successful claim may act on this answer. */
@@ -108,10 +114,18 @@ public class PublisherPulls {
     private void complete(Local key, Pull pull, Fetch outcome) {
         // remove waits for any registration in compute to commit. Later callers cannot join this generation.
         active.remove(key, pull);
+        save(pull.id(), outcome);
+    }
+
+    void save(UUID generation, Fetch outcome) {
+        boolean interrupted = Thread.interrupted();
         try {
-            rows.complete(pull.id(), outcome);
+            rows.complete(generation, outcome);
         } catch (IllegalStateException unavailable) {
-            LOG.warn("Could not save publisher image readiness. The original pull deadline still applies.");
+            LOG.warnf(WithoutText.of(unavailable), "Could not save publisher image readiness for pull %s."
+                    + " The original pull deadline still applies.", generation);
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
         }
     }
 

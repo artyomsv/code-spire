@@ -74,6 +74,24 @@ class StoredPublisherImageTest extends StoredPublisherImageCase {
     }
 
     @Test
+    void aWholeDiskSkipsPreflightButAllowsTheStorePublisherToPull() {
+        host.isWhole = true;
+        worker.publish(first);
+        assertTrue(inspected.isEmpty());
+        assertEquals(1, publisherCalls);
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
+    }
+
+    @Test
+    void aPermitOutsideTheWorkerClockStillReachesDatabaseEligibility() {
+        worker.publish(expired());
+        assertEquals(List.of("TEST-image"), inspected);
+        assertTrue(worker.pulls.current(first, "TEST-image").isEmpty());
+        assertTrue(fetched.isEmpty());
+        assertEquals("ready", rowOf(build).state());
+    }
+
+    @Test
     void anotherWorkerRetriesTheExactDeclineUntilAccepted() {
         worker.results = new RunResultReporter() {
             @Override public boolean report(RunResult result) {

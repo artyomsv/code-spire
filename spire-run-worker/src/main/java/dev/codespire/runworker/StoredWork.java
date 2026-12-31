@@ -25,7 +25,7 @@ final class StoredWork {
     private final WorkRunWorker worker;
     private WorkRunStore.Held candidate;
     private StoreAnswer answer = StoreAnswer.ON_DISK;
-    private boolean failedPull;
+    private boolean inspectedImage;
 
     StoredWork(WorkRunWorker worker) {
         this.worker = worker;
@@ -47,7 +47,7 @@ final class StoredWork {
     /** Remember the store answer for just this try. Never issue a link or choose a publication place here. */
     boolean isUnanswered(RunCommand.PublishWorkRun request) {
         answer = StoreAnswer.ON_DISK;
-        failedPull = false;
+        inspectedImage = false;
         if (worker.declined.isDeclined(request)) {
             return true;
         }
@@ -64,7 +64,9 @@ final class StoredWork {
     }
 
     HeldPublish.StoredImage imagePolicy() {
-        return answer == StoreAnswer.MISSING ? HeldPublish.StoredImage.ALLOW_PULL : HeldPublish.StoredImage.LOCAL_ONLY;
+        boolean skippedForDisk = candidate != null && answer == StoreAnswer.ON_DISK;
+        return skippedForDisk || answer == StoreAnswer.MISSING
+                ? HeldPublish.StoredImage.ALLOW_PULL : HeldPublish.StoredImage.LOCAL_ONLY;
     }
 
     /** Only after clearing returned publishers. A lost decline race also ends this copy of the command. */
@@ -74,7 +76,6 @@ final class StoredWork {
             return true;
         }
         if (!WorkPublicationClaims.isFor(candidate, request.permit()) || worker.cancelled(request.runId())
-                || !request.permit().validAt(java.time.Instant.now())
                 || worker.store.revoked(candidate.execution())) {
             return false;
         }
@@ -84,10 +85,9 @@ final class StoredWork {
         }
         String image = candidate.unit().publisher().image();
         return switch (worker.pulls.inspect(images, request, image)) {
-            case PRESENT -> true;
             case INSPECTION_FAILED -> throw new RuntimeCallFailedException("Cannot inspect the publisher image");
-            case FAILED -> {
-                failedPull = true;
+            case PRESENT, FAILED -> {
+                inspectedImage = true;
                 yield true;
             }
             case DECLINE -> {
@@ -109,7 +109,7 @@ final class StoredWork {
         // Recovery has no in-memory inspection result, including after a lost commit reply.
         boolean recovered = operation == Operation.RECOVERY && worker.runtime instanceof PublisherImages
                 && worker.stored.confirmed(held.execution().runId()).isPresent();
-        return (failedPull || recovered) && new FailedPublisherPull(worker).settle(held, handle);
+        return (inspectedImage || recovered) && new FailedPublisherPull(worker).settle(held, handle);
     }
 
     /**

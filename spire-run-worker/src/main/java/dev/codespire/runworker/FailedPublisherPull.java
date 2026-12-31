@@ -14,22 +14,27 @@ record FailedPublisherPull(WorkRunWorker worker) {
         PublishWorkRun request = held.permit();
         String image = held.unit().publisher().image();
         WorkerStopped.check(worker.registry::isStopping);
-        Optional<PublisherImages.Fetch> failure = worker.pulls.failure(request, image);
-        if (failure.isEmpty()) {
+        Optional<PublisherPullRows.Generation> generation = worker.pulls.current(request, image);
+        if (generation.isEmpty()) {
             return false;
         }
         PublicationRuntime arm = (PublicationRuntime) worker.runtime;
         if (!arm.publisherGone(handle, request.permit().deliveryAttemptId()) || arm.isWholeOnDisk(handle)) {
             return false;
         }
-        return switch (worker.pulls.inspect((PublisherImages) arm, request, image)) {
-            case PRESENT, DECLINE -> false;
+        var pull = generation.orElseThrow();
+        return switch (((PublisherImages) arm).inspectPublisherImage(image)) {
+            case PRESENT -> {
+                worker.pulls.restored(request, image, pull.id());
+                yield false;
+            }
             case INSPECTION_FAILED -> {
                 worker.declined.giveBackUnstarted(request);
                 yield true;
             }
-            case FAILED -> {
-                finish(held, failure.orElseThrow());
+            case ABSENT -> {
+                if (pull.failure().isEmpty()) yield false;
+                finish(held, pull.failure().orElseThrow());
                 yield true;
             }
         };

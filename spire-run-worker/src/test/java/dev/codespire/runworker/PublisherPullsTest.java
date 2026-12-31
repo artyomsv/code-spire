@@ -15,6 +15,7 @@ import dev.codespire.runtime.PublisherImages;
 import dev.codespire.runtime.PublisherImages.Fetch;
 import dev.codespire.runtime.PublisherImages.Presence;
 import io.quarkus.test.junit.QuarkusTest;
+import java.lang.reflect.Proxy;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
@@ -23,6 +24,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -124,7 +126,7 @@ class PublisherPullsTest extends HeldBuildCase {
     }
 
     @Test
-    void failureSurvivesRestartAndHostChangeUntilTheImageIsPresent() throws Exception {
+    void failureSurvivesRestartAndInspectionByAnotherHost() throws Exception {
         host.outcome = Fetch.TIMED_OUT;
         assertTrue(pulls.decline(host, first, IMAGE));
         release.countDown();
@@ -143,7 +145,7 @@ class PublisherPullsTest extends HeldBuildCase {
         assertEquals(Optional.of(Fetch.TIMED_OUT), pulls.failure(fresh, IMAGE));
         next.presence = Presence.PRESENT;
         assertEquals(PRESENT, pulls.inspect(next, fresh, IMAGE));
-        assertTrue(pulls.failure(fresh, IMAGE).isEmpty());
+        assertEquals(Optional.of(Fetch.TIMED_OUT), pulls.failure(fresh, IMAGE));
     }
 
     @Test
@@ -152,9 +154,16 @@ class PublisherPullsTest extends HeldBuildCase {
         UUID old = UUID.randomUUID();
         UUID current = UUID.randomUUID();
         assertEquals(PublisherPullRows.Decline.REGISTERED, rows.decline(first, IMAGE, old));
-        rows.restored(first, IMAGE);
-        PublishWorkRun fresh = later(first);
+        PublishWorkRun claimed = later(first);
+        assertTrue(publications.claim(claimed));
+        rows.restored(claimed, IMAGE, old);
+        assertTrue(declined.giveBackUnstarted(claimed));
+        PublishWorkRun fresh = later(claimed);
         assertEquals(PublisherPullRows.Decline.REGISTERED, rows.decline(fresh, IMAGE, current));
+        PublishWorkRun next = later(fresh);
+        assertTrue(publications.claim(next));
+        rows.restored(next, IMAGE, old);
+        rows.restored(claimed, IMAGE, current);
         rows.complete(old, Fetch.PULL_FAILED);
         assertTrue(rows.failure(fresh, IMAGE).isEmpty());
         rows.complete(current, Fetch.STILL_MISSING);
@@ -184,6 +193,39 @@ class PublisherPullsTest extends HeldBuildCase {
 
     private void expire() throws SQLException {
         execute("UPDATE runworker.publisher_image_pull SET deadline=clock_timestamp() WHERE run_id=?", first.runId());
+    }
+
+    @Test
+    void anInterruptedFetchCanSaveItsOutcomeBeforeRestoringTheInterrupt() throws Exception {
+        assertTrue(pulls.decline(host, first, IMAGE));
+        until(() -> !host.fetched.isEmpty());
+        pulls.stop();
+        until(work::isEmpty);
+        assertEquals(Optional.of(Fetch.INTERRUPTED), pulls.failure(first, IMAGE));
+    }
+
+    @Test
+    void aFailedWriteLogsTheGenerationAndRestoresTheInterruptWithoutLoggingDatabaseText() {
+        DataSource unavailable = (DataSource) Proxy.newProxyInstance(DataSource.class.getClassLoader(),
+                new Class<?>[] {DataSource.class}, (proxy, method, arguments) -> {
+                    assertFalse(Thread.currentThread().isInterrupted());
+                    throw new SQLException("TEST-secret");
+                });
+        PublisherPulls stopped = new PublisherPulls(unavailable, work);
+        UUID generation = UUID.randomUUID();
+        try {
+            String log = LoggedText.of(PublisherPulls.class, () -> {
+                Thread.currentThread().interrupt();
+                stopped.save(generation, Fetch.INTERRUPTED);
+                assertTrue(Thread.interrupted());
+            });
+            assertTrue(log.contains(generation.toString()));
+            assertTrue(log.contains(SQLException.class.getName()));
+            assertFalse(log.contains("TEST-secret"));
+        } finally {
+            Thread.interrupted();
+            stopped.stop();
+        }
     }
 
     @Test
@@ -250,6 +292,10 @@ class PublisherPullsTest extends HeldBuildCase {
         until(() -> !host.fetched.isEmpty());
         host.presence = Presence.PRESENT;
         assertEquals(PRESENT, pulls.inspect(host, first, IMAGE));
+        UUID generation = pulls.current(first, IMAGE).orElseThrow().id();
+        PublishWorkRun claimed = later(first);
+        assertTrue(publications.claim(claimed));
+        pulls.restored(claimed, IMAGE, generation);
         runs.terminal(superseded(other));
         release.countDown();
         until(work::isEmpty);

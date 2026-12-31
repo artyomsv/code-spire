@@ -72,6 +72,21 @@ class FailedPublisherPullTest extends StoredPublisherImageCase {
         assertEquals(assertFailed(next, Fetch.PULL_FAILED), fixture.reported.getLast());
     }
 
+    @Test
+    void aLosingHostWithTheImageCannotEraseTheClaimantsFailure() throws Exception {
+        denied();
+        PublishWorkRun refused = later(first);
+        host.presence = Presence.PRESENT;
+        inspecting = () -> assertTrue(declined.decline(refused, PUBLISHER_IMAGE_PULL));
+        worker.publish(refused);
+        assertWaiting();
+        inspecting = () -> { };
+        host.presence = Presence.ABSENT;
+        PublishWorkRun next = later(refused);
+        worker.publish(next);
+        assertFailed(next, Fetch.PULL_FAILED);
+    }
+
     private enum ClaimFault { BEFORE_COMMIT, LOST_REPLY }
 
     /** The automatic retry is refused after the first fault. */
@@ -176,6 +191,18 @@ class FailedPublisherPullTest extends StoredPublisherImageCase {
         assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
         assertEquals(List.of(true), host.marks);
         assertEquals(1, fetched.size());
+    }
+
+    @Test
+    void aClaimantClearsTheFailureOnlyAfterConfirmingRestoration() throws Exception {
+        denied();
+        host.presence = Presence.PRESENT;
+        pruned = true;
+        PublishWorkRun next = later(first);
+        worker.publish(next);
+        assertEquals(3, inspected.size());
+        assertTrue(declined.isDeclined(next));
+        assertTrue(worker.pulls.current(first, "TEST-image").isEmpty());
     }
 
     @Test

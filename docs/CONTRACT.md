@@ -155,8 +155,10 @@ publisher's exact image on the publishing daemon after confirming the stored obj
 disk. It returns each eligible permit while the image is absent and the pull is pending. Each decline stays
 in the worker outbox until broker acknowledgement and bars that issuance even after the image arrives.
 
-Only a fresh claim can choose where to read, issue a store link and start a publisher for the approved head.
-Docker creates that publisher from the local image. A prune during creation returns a claim only if its start
+The owner of a committed claim, including a worker recovering an unstarted publication, can choose where to
+read, issue a store link and start a publisher for the approved head. Docker uses the local image after
+preflight. If a whole disk lets a fresh request skip preflight, Docker can still pull the image when the
+publisher prefers a complete HTTPS object. A prune during creation returns a claim only if its start
 mark is still absent. Recovery observes a possible earlier push even if the image tag has gone. A lost started
 publisher still yields `PUBLICATION_UNKNOWN`. Disk publication, review repairs and the publisher's handling
 of a missing store object retain their existing paths.
@@ -166,8 +168,8 @@ The worker database keeps a fingerprint of the reference, a pull ID, a deadline 
 A new permit, restart or change of host cannot reset the deadline. Rejected scheduling or interruption counts
 as the failure. If the worker disappears or loses the result, the next lookup at or after eleven minutes from
 reservation counts it as a timeout. This allows one minute beyond Docker's ten-minute pull timeout. A late
-completion cannot change that decision. Local inspection always comes first. A present image clears the decision,
-and a daemon fault is distinct from absence. A refused or failed claim leaves the saved failure intact.
+completion cannot change that decision. Preflight is read-only. Only after claim can the worker confirm local
+presence and clear the matching pull generation. A daemon fault is distinct from absence. A refused or failed claim leaves the saved failure intact.
 The first successful claimant for that delivery checks absence again. If the claim commit reply was lost,
 recovery must take ownership of the committed claim before acting. Only the owner of that exact unstarted
 publication can record `PUBLISHER_FAILED` with `pushed=false`. The detail gives a fixed pull outcome and
