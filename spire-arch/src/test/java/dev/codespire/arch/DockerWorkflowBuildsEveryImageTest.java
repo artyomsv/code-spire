@@ -19,7 +19,8 @@ class DockerWorkflowBuildsEveryImageTest {
      * read only images the workflow names, so a published image the workflow leaves out — built by
      * hand, as the publisher, model proxy and egress proxy were until 2026-11-14 — passed them all
      * while nothing ever sent it a per-build value. Test fixtures under {@code src/test} are not
-     * published and are exempt.
+     * published and are exempt. The base of the check tool images is built by tools.yml, and
+     * {@code ApkUpgradeIsNotCachedTest} checks what that workflow sends.
      */
     @Test
     void everyImageThatUpgradesOsPackagesIsBuiltByTheWorkflow() throws IOException {
@@ -28,7 +29,8 @@ class DockerWorkflowBuildsEveryImageTest {
         List<String> unbuilt = new ArrayList<>();
         for (Path file : DockerBuildSources.dockerfilesThatUpgradeOsPackages().keySet()) {
             String relative = RootBuild.repoRoot().relativize(file).toString().replace('\\', '/');
-            if (!relative.contains("/src/test/") && !built.contains(file)) {
+            if (!relative.contains("/src/test/") && !relative.equals(DockerBuildSources.TOOLS_BASE_DOCKERFILE)
+                    && !built.contains(file)) {
                 unbuilt.add(relative);
             }
         }

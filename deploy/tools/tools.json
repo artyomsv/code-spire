@@ -1,0 +1,397 @@
+{
+  "base": {
+    "version": "debian13",
+    "build": 1,
+    "smoke": "test \"$(id -u)\" = 1001 && git --version && curl --version && unzip -v | head -1 && test -s /etc/ssl/certs/ca-certificates.crt && mkdir /opt/spire/cache/test && test -z \"$(find / -xdev -perm /6000 -type f 2>/dev/null)\""
+  },
+  "tools": [
+    {
+      "id": "jdk17",
+      "label": "JDK 17.0.21.1 (Temurin)",
+      "group": "Java",
+      "kind": "JDK",
+      "needs": [],
+      "tool": "jdk",
+      "version": "17.0.21.1_2",
+      "build": 1,
+      "recipe": "archive",
+      "path": [
+        "/opt/spire/tools/jdk/17.0.21.1_2/bin"
+      ],
+      "environment": {
+        "JAVA_HOME": "/opt/spire/tools/jdk/17.0.21.1_2"
+      },
+      "smoke": "java -version 2>&1 | grep -F '17.0.21.1+2' && \"$JAVA_HOME/bin/javac\" -version",
+      "licence": "GPL-2.0-only WITH Classpath-exception-2.0",
+      "licenceFiles": [
+        "NOTICE",
+        "legal/java.base/LICENSE"
+      ],
+      "source": "https://github.com/adoptium/jdk17u",
+      "checksumFrom": "https://api.adoptium.net/v3/assets/latest/17/hotspot",
+      "amd64": {
+        "url": "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz",
+        "sha256": "0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4"
+      },
+      "arm64": {
+        "url": "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_aarch64_linux_hotspot_17.0.21.1_2.tar.gz",
+        "sha256": "1d808f4b558e9de63d8ba3ead21ffc8b9de204894eff3c19d52c1480aa17cc58"
+      }
+    },
+    {
+      "id": "jdk21",
+      "label": "JDK 21.0.13.1 (Temurin)",
+      "group": "Java",
+      "kind": "JDK",
+      "needs": [],
+      "tool": "jdk",
+      "version": "21.0.13.1_2",
+      "build": 1,
+      "recipe": "archive",
+      "path": [
+        "/opt/spire/tools/jdk/21.0.13.1_2/bin"
+      ],
+      "environment": {
+        "JAVA_HOME": "/opt/spire/tools/jdk/21.0.13.1_2"
+      },
+      "smoke": "java -version 2>&1 | grep -F '21.0.13.1+2' && \"$JAVA_HOME/bin/javac\" -version",
+      "licence": "GPL-2.0-only WITH Classpath-exception-2.0",
+      "licenceFiles": [
+        "NOTICE",
+        "legal/java.base/LICENSE"
+      ],
+      "source": "https://github.com/adoptium/jdk21u",
+      "checksumFrom": "https://api.adoptium.net/v3/assets/latest/21/hotspot",
+      "amd64": {
+        "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz",
+        "sha256": "bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e"
+      },
+      "arm64": {
+        "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_aarch64_linux_hotspot_21.0.13.1_2.tar.gz",
+        "sha256": "8c72816a6b308842d5ed1f13e5826b69c567da4784f7238d7e800efa71fe54b1"
+      }
+    },
+    {
+      "id": "jdk25",
+      "label": "JDK 25.0.5.1 (Temurin)",
+      "group": "Java",
+      "kind": "JDK",
+      "needs": [],
+      "tool": "jdk",
+      "version": "25.0.5.1_2",
+      "build": 1,
+      "recipe": "archive",
+      "path": [
+        "/opt/spire/tools/jdk/25.0.5.1_2/bin"
+      ],
+      "environment": {
+        "JAVA_HOME": "/opt/spire/tools/jdk/25.0.5.1_2"
+      },
+      "smoke": "java -version 2>&1 | grep -F '25.0.5.1+2' && \"$JAVA_HOME/bin/javac\" -version",
+      "licence": "GPL-2.0-only WITH Classpath-exception-2.0",
+      "licenceFiles": [
+        "NOTICE",
+        "legal/java.base/LICENSE"
+      ],
+      "source": "https://github.com/adoptium/jdk25u",
+      "checksumFrom": "https://api.adoptium.net/v3/assets/latest/25/hotspot",
+      "amd64": {
+        "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz",
+        "sha256": "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0"
+      },
+      "arm64": {
+        "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_aarch64_linux_hotspot_25.0.5.1_2.tar.gz",
+        "sha256": "c37879e0d08eeb1baa69fcbb7758cd455b7b1c0ceab1e2a136ccb1713c530984"
+      }
+    },
+    {
+      "id": "graalvm21",
+      "label": "JDK 21.0.2 (GraalVM Community)",
+      "group": "Java",
+      "kind": "JDK",
+      "needs": [],
+      "tool": "graalvm",
+      "version": "21.0.2",
+      "build": 1,
+      "recipe": "archive",
+      "path": [
+        "/opt/spire/tools/graalvm/21.0.2/bin"
+      ],
+      "environment": {
+        "JAVA_HOME": "/opt/spire/tools/graalvm/21.0.2"
+      },
+      "smoke": "java -version 2>&1 | grep -F 'GraalVM CE 21.0.2' && \"$JAVA_HOME/bin/javac\" -version",
+      "licence": "GPL-2.0-only WITH Classpath-exception-2.0",
+      "licenceFiles": [
+        "LICENSE_NATIVEIMAGE.txt",
+        "legal/java.base/LICENSE"
+      ],
+      "source": "https://github.com/oracle/graal/tree/jdk-21.0.2",
+      "checksumFrom": "https://github.com/graalvm/graalvm-ce-builds/releases/tag/jdk-21.0.2",
+      "amd64": {
+        "url": "https://github.com/graalvm/graalvm-ce-builds/releases/download/jdk-21.0.2/graalvm-community-jdk-21.0.2_linux-x64_bin.tar.gz",
+        "sha256": "b048069aaa3a99b84f5b957b162cc181a32a4330cbc35402766363c5be76ae48"
+      },
+      "arm64": {
+        "url": "https://github.com/graalvm/graalvm-ce-builds/releases/download/jdk-21.0.2/graalvm-community-jdk-21.0.2_linux-aarch64_bin.tar.gz",
+        "sha256": "a34be691ce68f0acf4655c7c6c63a9a49ed276a11859d7224fd94fc2f657cd7a"
+      },
+      "fault": "The last GraalVM Community build of Java 21, from January 2024. It has none of the later security fixes."
+    },
+    {
+      "id": "maven39",
+      "label": "Maven 3.9.16",
+      "group": "Java",
+      "kind": "MAVEN",
+      "needs": [
+        "JDK"
+      ],
+      "tool": "maven",
+      "version": "3.9.16",
+      "build": 1,
+      "recipe": "archive",
+      "path": [
+        "/opt/spire/tools/maven/3.9.16/bin"
+      ],
+      "environment": {},
+      "smoke": "mvn --version | grep -F 'Apache Maven 3.9.16'",
+      "licence": "Apache-2.0",
+      "licenceFiles": [
+        "LICENSE",
+        "NOTICE"
+      ],
+      "source": "https://github.com/apache/maven",
+      "checksumFrom": "https://downloads.apache.org/maven/maven-3/3.9.16/binaries/",
+      "amd64": {
+        "url": "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.16/apache-maven-3.9.16-bin.tar.gz",
+        "sha256": "80ffca22aed9e8b9713a232f3394fd81d7f20322df75efdb2b047dbd3e3a23bb"
+      },
+      "arm64": {
+        "url": "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.16/apache-maven-3.9.16-bin.tar.gz",
+        "sha256": "80ffca22aed9e8b9713a232f3394fd81d7f20322df75efdb2b047dbd3e3a23bb"
+      }
+    },
+    {
+      "id": "gradle8",
+      "label": "Gradle 8.14.9",
+      "group": "Java",
+      "kind": "GRADLE",
+      "needs": [
+        "JDK"
+      ],
+      "tool": "gradle",
+      "version": "8.14.9",
+      "build": 1,
+      "recipe": "archive",
+      "path": [
+        "/opt/spire/tools/gradle/8.14.9/bin"
+      ],
+      "environment": {},
+      "smoke": "gradle --version --no-daemon | grep -F 'Gradle 8.14.9'",
+      "licence": "Apache-2.0",
+      "licenceFiles": [
+        "LICENSE",
+        "NOTICE"
+      ],
+      "source": "https://github.com/gradle/gradle",
+      "checksumFrom": "https://services.gradle.org/distributions/gradle-8.14.9-bin.zip.sha256",
+      "amd64": {
+        "url": "https://services.gradle.org/distributions/gradle-8.14.9-bin.zip",
+        "sha256": "a74b0d619ee5e00f660528209c00d653b176ff2bdd98f449573c5817c74cb8ff"
+      },
+      "arm64": {
+        "url": "https://services.gradle.org/distributions/gradle-8.14.9-bin.zip",
+        "sha256": "a74b0d619ee5e00f660528209c00d653b176ff2bdd98f449573c5817c74cb8ff"
+      }
+    },
+    {
+      "id": "gradle9",
+      "label": "Gradle 9.9.4",
+      "group": "Java",
+      "kind": "GRADLE",
+      "needs": [
+        "JDK"
+      ],
+      "tool": "gradle",
+      "version": "9.9.4",
+      "build": 1,
+      "recipe": "archive",
+      "path": [
+        "/opt/spire/tools/gradle/9.9.4/bin"
+      ],
+      "environment": {},
+      "smoke": "gradle --version --no-daemon | grep -F 'Gradle 9.9.4'",
+      "licence": "Apache-2.0",
+      "licenceFiles": [
+        "LICENSE",
+        "NOTICE"
+      ],
+      "source": "https://github.com/gradle/gradle",
+      "checksumFrom": "https://services.gradle.org/distributions/gradle-9.9.4-bin.zip.sha256",
+      "amd64": {
+        "url": "https://services.gradle.org/distributions/gradle-9.9.4-bin.zip",
+        "sha256": "b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b"
+      },
+      "arm64": {
+        "url": "https://services.gradle.org/distributions/gradle-9.9.4-bin.zip",
+        "sha256": "b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b"
+      }
+    },
+    {
+      "id": "kotlin25",
+      "label": "Kotlin compiler 2.5.0",
+      "group": "Kotlin",
+      "kind": "KOTLIN",
+      "needs": [
+        "JDK"
+      ],
+      "tool": "kotlin",
+      "version": "2.5.0",
+      "build": 1,
+      "recipe": "archive",
+      "path": [
+        "/opt/spire/tools/kotlin/2.5.0/bin"
+      ],
+      "environment": {},
+      "smoke": "kotlinc -version 2>&1 | grep -F 'kotlinc-jvm 2.5.0'",
+      "licence": "Apache-2.0",
+      "licenceFiles": [
+        "license/LICENSE.txt",
+        "license/NOTICE.txt"
+      ],
+      "source": "https://github.com/JetBrains/kotlin",
+      "checksumFrom": "https://github.com/JetBrains/kotlin/releases/tag/v2.5.0",
+      "amd64": {
+        "url": "https://github.com/JetBrains/kotlin/releases/download/v2.5.0/kotlin-compiler-2.5.0.zip",
+        "sha256": "eed3e0c994d7588d27f74e80c5623a97118006d78ed2c5bb756af97903815a27"
+      },
+      "arm64": {
+        "url": "https://github.com/JetBrains/kotlin/releases/download/v2.5.0/kotlin-compiler-2.5.0.zip",
+        "sha256": "eed3e0c994d7588d27f74e80c5623a97118006d78ed2c5bb756af97903815a27"
+      }
+    },
+    {
+      "id": "node22",
+      "label": "Node 22.24.0",
+      "group": "Node",
+      "kind": "NODE",
+      "needs": [],
+      "tool": "node",
+      "version": "22.24.0",
+      "build": 1,
+      "recipe": "archive",
+      "path": [
+        "/opt/spire/tools/node/22.24.0/bin"
+      ],
+      "environment": {},
+      "smoke": "node --version | grep -Fx 'v22.24.0' && npm --version",
+      "licence": "MIT",
+      "licenceFiles": [
+        "LICENSE"
+      ],
+      "source": "https://github.com/nodejs/node",
+      "checksumFrom": "https://nodejs.org/dist/v22.24.0/SHASUMS256.txt",
+      "amd64": {
+        "url": "https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.gz",
+        "sha256": "041b90ba23e6cdf953295aa9eb437e4eba1e161eb492d52b63c1860ae428a463"
+      },
+      "arm64": {
+        "url": "https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-arm64.tar.gz",
+        "sha256": "c43161714546e5d65752727747aa2cec49248b03429bc26d406a8c1b097cee85"
+      }
+    },
+    {
+      "id": "node24",
+      "label": "Node 24.24.0",
+      "group": "Node",
+      "kind": "NODE",
+      "needs": [],
+      "tool": "node",
+      "version": "24.24.0",
+      "build": 1,
+      "recipe": "archive",
+      "path": [
+        "/opt/spire/tools/node/24.24.0/bin"
+      ],
+      "environment": {},
+      "smoke": "node --version | grep -Fx 'v24.24.0' && npm --version",
+      "licence": "MIT",
+      "licenceFiles": [
+        "LICENSE"
+      ],
+      "source": "https://github.com/nodejs/node",
+      "checksumFrom": "https://nodejs.org/dist/v24.24.0/SHASUMS256.txt",
+      "amd64": {
+        "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.gz",
+        "sha256": "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937"
+      },
+      "arm64": {
+        "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-arm64.tar.gz",
+        "sha256": "b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8"
+      }
+    },
+    {
+      "id": "yarn4",
+      "label": "Yarn 4.19.0",
+      "group": "Node",
+      "kind": "YARN",
+      "needs": [
+        "NODE"
+      ],
+      "tool": "yarn",
+      "version": "4.19.0",
+      "build": 1,
+      "recipe": "yarn",
+      "path": [
+        "/opt/spire/tools/yarn/4.19.0/bin"
+      ],
+      "environment": {},
+      "smoke": "yarn --version | grep -Fx '4.19.0'",
+      "licence": "BSD-2-Clause",
+      "licenceFiles": [
+        "LICENSE.md"
+      ],
+      "source": "https://github.com/yarnpkg/berry",
+      "checksumFrom": "https://registry.npmjs.org/@yarnpkg/cli-dist/4.19.0",
+      "amd64": {
+        "url": "https://registry.npmjs.org/@yarnpkg/cli-dist/-/cli-dist-4.19.0.tgz",
+        "sha256": "96a5c3ec72472c44e16042caded154ad4c5cf267ab42ed337a9aa1f501a4f735"
+      },
+      "arm64": {
+        "url": "https://registry.npmjs.org/@yarnpkg/cli-dist/-/cli-dist-4.19.0.tgz",
+        "sha256": "96a5c3ec72472c44e16042caded154ad4c5cf267ab42ed337a9aa1f501a4f735"
+      }
+    },
+    {
+      "id": "pnpm12",
+      "label": "pnpm 12.31.0",
+      "group": "Node",
+      "kind": "PNPM",
+      "needs": [],
+      "tool": "pnpm",
+      "version": "12.31.0",
+      "build": 1,
+      "recipe": "pnpm",
+      "path": [
+        "/opt/spire/tools/pnpm/12.31.0"
+      ],
+      "environment": {},
+      "smoke": "pnpm --version | grep -Fx '12.31.0'",
+      "licence": "MIT",
+      "licenceFiles": [
+        "LICENSE",
+        "THIRD-PARTY-NOTICES.md"
+      ],
+      "source": "https://github.com/pnpm/pnpm",
+      "checksumFrom": "https://github.com/pnpm/pnpm/releases/tag/v12.31.0",
+      "amd64": {
+        "url": "https://github.com/pnpm/pnpm/releases/download/v12.31.0/pnpm-linux-x64.tar.gz",
+        "sha256": "d944b01e5fd762fef32b70e8ffcfbf52ff59d3c4d68f3c0b0122a4d24ca07c6a"
+      },
+      "arm64": {
+        "url": "https://github.com/pnpm/pnpm/releases/download/v12.31.0/pnpm-linux-arm64.tar.gz",
+        "sha256": "5bc2b54b4840527a9490445953c73c15613042f90a17a046aa80d01ea7677327"
+      }
+    }
+  ]
+}

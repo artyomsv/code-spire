@@ -1,0 +1,19 @@
+Code Spire — deploy/tools (the recipes of the check tool images)
+
+Copyright 2026 Artjoms Stukans
+
+Licensed under the Apache License, Version 2.0 (the "License"); you may not use
+these files except in compliance with the License. The full license text is in
+licenses/Apache-2.0.txt at the repository root, and at:
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed
+under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+CONDITIONS OF ANY KIND, either express or implied. See the License for the
+specific language governing permissions and limitations under the License.
+
+The tools these recipes unpack keep their own licences (tools.json, "licence"),
+and the texts are inside each image. yarn/LICENSE.md, pnpm/LICENSE and
+pnpm/THIRD-PARTY-NOTICES.md are the vendors' own files.
+See LICENSING.md at the repository root for the full map and the reasoning.

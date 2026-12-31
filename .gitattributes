@@ -6,6 +6,8 @@
 #  - *.sh          : same, for infra/ init + migration helper scripts.
 #  - db migrations : Flyway checksums the file bytes; CRLF != the LF the DB was
 #                    migrated with -> "checksum mismatch" against a restored DB.
+#  - wrapper-test  : a Maven wrapper that runs in a Linux container, for the same reason as gradlew.
 gradlew   text eol=lf
 *.sh      text eol=lf
 *.sql     text eol=lf
+deploy/tools/wrapper-test/** text eol=lf

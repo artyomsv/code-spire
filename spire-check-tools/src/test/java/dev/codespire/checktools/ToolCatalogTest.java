@@ -112,6 +112,16 @@ class ToolCatalogTest {
     }
 
     @Test
+    void anEnvironmentThatSetsThePathIsRefused() {
+        for (String variable : List.of("PATH", "Path", "path")) {
+            refused(BASE + ENTRY + "    environment: {" + variable + ": /usr/bin}\n", "tool 'jdk21'",
+                    "sets '" + variable + "' in 'environment'");
+        }
+        assertEquals(Map.of("MODULE_PATH", "x"), parse(BASE + ENTRY + "    environment: {MODULE_PATH: x}\n")
+                .tools().getFirst().block().environment());
+    }
+
+    @Test
     void theOptionalFieldsMayBeAbsent() {
         Tool tool = parse(BASE + ENTRY).tools().getFirst();
 

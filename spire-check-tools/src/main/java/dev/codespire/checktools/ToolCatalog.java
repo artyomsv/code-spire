@@ -187,6 +187,9 @@ public final class ToolCatalog {
         Map<String, String> values = new LinkedHashMap<>();
         for (Iterator<String> fields = map.fieldNames(); fields.hasNext(); ) {
             String field = fields.next();
+            // It would go around the rule for 'path'. Any letter case, so that no reader has to know which one counts.
+            if (field.equalsIgnoreCase("PATH"))
+                throw invalid(name, "sets '" + field + "' in 'environment'; its folders belong in 'path'");
             values.put(field, requireText(map.get(field), "environment." + field, name));
         }
         return values;

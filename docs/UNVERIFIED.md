@@ -4715,3 +4715,18 @@ supersession, a released reservation and no new gate, build, review round or
 merge. During a land repair, check for the existing land_fix_stopped hand-off
 after the review stop. Compare with a held verify result and an eligible land
 decision, each of which should open a separate decision under the new rules.
+
+## Check tool images (2026-12-31)
+
+The recipes in `deploy/tools` and the workflow `tools` have built and run on one amd64 PC only. Nothing is published and
+nothing uses the images. `tools.sh --self-test` proves the order and the refusals of a publish against stub `docker`,
+`curl` and `cosign`.
+
+At the first run by hand from master, check these:
+
+- The arm64 images build and every tool runs on the arm64 runner. On the PC only the checksums of the arm64 files were read.
+- The push by digest writes the layers that were checked, and the index holds amd64 and arm64.
+- How GHCR answers for a package that does not exist yet, with a login. Without a login it is 403, so the plan takes 403 as
+  "new" and asks again before it writes a tag.
+- `cosign verify` accepts each index, a second run is refused for an existing tag, and each new package is public.
+- `ToolCatalog` reads the printed `check-tools.yaml`.
