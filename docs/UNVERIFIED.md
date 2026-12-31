@@ -129,6 +129,13 @@ The claims of the review worker have the round since 2026-12-29, and an older ro
 older round are not used by the new one. No real worker ran two rounds at the same time. The older review itself can still reach the forge
 when its post was already on its way: then the pull request shows both, and the new round posts its own.
 
+## Limits of the automatic repair of failed checks (2026-12-31)
+
+Read in the code, not seen live. A failed commit status with a description counts as located work, so a coverage or licence status starts a
+paid repair without a try of its own (`WorkReviewCheckRead.render`). Failed jobs beside it can still run again first. After a repair of such a status, a clear review waits for the
+checks as `review_waiting_for_checks` with no limit in time (`WorkReview.check`), so a check that never reports holds the item. An item with a
+closed ticket and a merged or open pull request is read again on each scan, also with no end.
+
 ## Failed checks that run again (2026-12-28)
 
 Check a workflow awaiting approval, a green review gate with factory workflow reads denied and a

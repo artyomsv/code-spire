@@ -1,6 +1,6 @@
 ---
-headline: Check repair can recover from a stalled GitHub job log without a manual Recheck
+headline: A job log that stops half way is read a second time
+refs: artyomsv/code-spire#747
 ---
-- After five seconds waiting for a log body, check repair discards the partial log and tries
-  once more if time remains. Each timeout warns with job ID, HTTP version, response status, bytes read
-  and declared length or `unknown` without exposing log contents.
+- When the text of a job log takes more than five seconds after GitHub started to answer, the app asks once more, if there is time.
+  Before, a repair could wait for a person because of it. A very large log on a slow connection can fail both times.

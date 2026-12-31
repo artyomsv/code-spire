@@ -1,20 +1,12 @@
 ---
-headline: Automatic review reruns failed checks at most once per pull request head
+headline: Failed checks run again at most once for each commit, before a repair is paid
+refs: artyomsv/code-spire#775
 ---
-- Each work item gets one automatic rerun round for eligible failures on a pull request head.
-  Recheck and service restarts keep that limit, even if the forge never answered.
-  A new commit gets its own round.
-- Automatic review now retries eligible failed checks before spending a repair, even when a
-  test or source error is already located. Jobs in the same workflow run share one request.
-- After a rerun, automatic review waits for the workflows to finish. Passing checks resume
-  the review without spending a repair. Only remaining failures are considered for repair.
-  A refused rerun still allows repair of a located failure. Unavailable logs stop delaying
-  that decision five minutes after the rerun request.
-- Repairs distinguish code failures from confirmed dependency download failures, runner
-  disconnects and job time limits. An infrastructure failure alone spends no repair.
-- When only confirmed infrastructure failures remain, review waits for a person without
-  starting a repair or pushing a commit. This also applies when a failing test recovers.
-- Automatic review can now push a verified code correction when only confirmed infrastructure
-  failures remain. The new commit must pass its own checks. Previously held builds stay held.
-- The item page names outstanding checks and explains why they failed. It shows when review
-  needs your help and when a pushed correction is waiting for fresh CI.
+- With automatic review and with automatic restart of skipped reviews, failed GitHub Actions jobs that can run again do so, at most once
+  for each commit of the pull request. The app then waits for them. When all pass, the review goes on and no repair is spent. A second
+  try of the same commit does not happen, also not after Recheck or a restart. It needs the token right "Actions: Read and write", as before.
+- A job starts no repair when its log shows only an outside cause: a failed download, a lost runner or a time limit. When the log also
+  names a place in the code or a failed test, a repair can start. When only jobs with an outside cause are left, the item waits for a person.
+- When a repair corrected the code and only jobs with a known outside cause are left, the correction is pushed, and the new commit must
+  pass its own checks. When the repair also merged the base branch, it waits for a person.
+- The item page lists the checks that are left, by name or by number, with the cause when it is known.
