@@ -18,7 +18,7 @@ abstract class WorkReviewRecheckFixture extends WorkReviewChecksFixture {
         limit.set(null);
     }
 
-    RunResult.RunWorkReady mixed(String id) throws Exception {
+    private RunCommand.ExecuteWorkRun mixedDispatch(String id) throws Exception {
         limit.set(16);
         // Keep the failure outside the first tail and inside the second. Long padding lines
         // avoid spending the check reader's time budget parsing thousands of unrelated lines.
@@ -30,6 +30,23 @@ abstract class WorkReviewRecheckFixture extends WorkReviewChecksFixture {
         assertTrue(first.execution().prompt().contains("src/Main.ts:7"));
         assertTrue(first.execution().prompt().contains("T2 [blocking check]"));
         assertFalse(first.execution().prompt().contains("WorkGateChannelsIT"));
+        return first;
+    }
+
+    RunResult.RunFailed noCheckpoint(String id) throws Exception {
+        RunCommand.ExecuteWorkRun first = mixedDispatch(id);
+        RunResult.RunFailed failed = new RunResult.RunFailed(first.runId(), "PUBLISHER_FAILED",
+                "The held build produced no observed checkpoint", true, Map.of("INPUT", 7L), List.of())
+                .withPayer(first.execution().payer())
+                .withStepSummary(new StepSummary(List.of(), List.of(), List.of("LEFT T2: TEST no location")));
+        saga.on(failed);
+        handedAtReview(id, "review_fix_checks_left", HEAD);
+        limit.set(32);
+        return failed;
+    }
+
+    RunResult.RunWorkReady mixed(String id) throws Exception {
+        RunCommand.ExecuteWorkRun first = mixedDispatch(id);
         RunResult.RunWorkReady ready = new RunResult.RunWorkReady(first.runId(), first.work(), FIXED,
                 List.of("TEST-file"), Map.of("INPUT", 7L), 9)
                 .withStepSummary(new StepSummary(List.of(), List.of(), List.of("LEFT T2: TEST no location")));
