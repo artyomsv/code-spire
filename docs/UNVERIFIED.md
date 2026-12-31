@@ -4092,7 +4092,8 @@ raw logs or reports. `WorkReviewCheckLogLimitIT` uses synthetic 792 KiB and 3261
 
 Synthetic streams, WireMock and a loopback socket fixture use shortened GitHub job-log deadlines.
 The socket tests simulate recovery on one fresh GET and two consecutive stalls ending in 408.
-Live recovery remains unverified. The historical cause is unknown and the HTTP/2 upgrade hypothesis
+A synthetic blocked DNS lookup tests redirect deadline expiry before the next GET.
+Live recovery and DNS timing remain unverified. The historical cause is unknown and the HTTP/2 upgrade hypothesis
 is unproven. Slow headers and redirects can still consume the shared 20 seconds.
 
 On a live forge, verify that a stalled body ends within five seconds of successful headers and that

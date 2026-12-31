@@ -1225,7 +1225,10 @@ are measured, an annotation failure does not prevent clearing an earlier size wa
 set as a whole. Failure annotations come from the first 100 annotations on each check run.
 
 For a GitHub job log, each wait for headers is capped at the lesser of the request limit (normally
-10 seconds) and the time left for the download, including redirects. Successful headers start a fixed
+10 seconds) and the time left for the download, including redirects. The same download deadline bounds
+the wait for redirect DNS validation. The configured host is trusted. For other hosts the guard
+refuses unspecified, loopback, link-local, IPv4 private, IPv6 site-local and IPv6 unique-local
+addresses. Other special-use ranges may still be reachable. Successful headers start a fixed
 five-second body limit. More bytes do not extend it. An earlier download deadline or cancellation by
 the shared check read takes precedence. On body expiry the adapter discards the partial log.
 If time remains and the caller has not cancelled, it retries the original authenticated GET once

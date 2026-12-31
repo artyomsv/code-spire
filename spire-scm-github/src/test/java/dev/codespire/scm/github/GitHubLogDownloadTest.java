@@ -8,7 +8,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
+import java.net.InetAddress;
 import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
@@ -17,6 +20,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Timeout(15)
 class GitHubLogDownloadTest {
@@ -51,6 +55,31 @@ class GitHubLogDownloadTest {
         server.stubFor(get(urlEqualTo("/TEST-hop")).willReturn(aResponse().withFixedDelay(4000)));
         expectTimeout(client, new GitHubLogDownload.Limits(Duration.ofSeconds(1), BodyTail.BODY_LIMIT));
         server.verify(1, getRequestedFor(urlEqualTo("/TEST-hop")));
+    }
+
+    @Test
+    void redirectLookupCannotOutliveTheDownloadBudgetOrSendAnotherGet() throws Exception {
+        String host = "localhost".equals(client.baseUri.getHost()) ? "127.0.0.1" : "localhost";
+        String hop = "http://" + host + ":" + server.port() + "/TEST-hop";
+        server.stubFor(get(urlEqualTo(PATH)).willReturn(aResponse().withStatus(302).withHeader("Location", hop)));
+        CountDownLatch stopped = new CountDownLatch(1);
+        GitHubRedirects redirects = new GitHubRedirects(client.baseUri, "GET", PATH, name -> stallLookup(stopped));
+        GitHubLogDownload.Limits limits = new GitHubLogDownload.Limits(Duration.ofSeconds(1), BodyTail.BODY_LIMIT);
+        GitHubLogDownload download = new GitHubLogDownload(client, PATH, limits);
+        GitHubApiException failure = assertTimeoutPreemptively(Duration.ofSeconds(3), () ->
+                assertThrows(GitHubApiException.class, () -> download.read(4, redirects)));
+        assertEquals(408, failure.status());
+        assertTrue(stopped.await(1, TimeUnit.SECONDS));
+        server.verify(0, getRequestedFor(urlEqualTo("/TEST-hop")));
+    }
+
+    private static InetAddress[] stallLookup(CountDownLatch stopped) {
+        try {
+            Thread.sleep(Duration.ofSeconds(10));
+        } catch (InterruptedException cancelled) {
+            stopped.countDown();
+        }
+        return new InetAddress[0];
     }
 
     @Test

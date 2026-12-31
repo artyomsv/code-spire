@@ -6,8 +6,19 @@ import java.net.URI;
 import java.net.UnknownHostException;
 import java.net.http.HttpResponse;
 
-/** Cross-host redirects must resolve only to public addresses. The configured host is trusted. */
-record GitHubRedirects(URI baseUri, String method, String path) {
+/**
+ * Trust the configured host. For other hosts reject unspecified, loopback, link-local,
+ * site-local (IPv4 private or IPv6 fec0::/10) and IPv6 unique-local (fc00::/7) addresses.
+ */
+record GitHubRedirects(URI baseUri, String method, String path, Resolver resolver) {
+    interface Resolver {
+        InetAddress[] lookup(String host) throws UnknownHostException;
+    }
+
+    GitHubRedirects(URI baseUri, String method, String path) {
+        this(baseUri, method, path, InetAddress::getAllByName);
+    }
+
     URI resolveLocation(URI current, HttpResponse<?> response) {
         int status = response.statusCode();
         String location = response.headers().firstValue("Location")
@@ -33,7 +44,7 @@ record GitHubRedirects(URI baseUri, String method, String path) {
             return;
         }
         try {
-            for (InetAddress address : InetAddress.getAllByName(host)) {
+            for (InetAddress address : resolver.lookup(host)) {
                 if (isPrivateAddress(address)) {
                     throw new GitHubApiException(status, method, path,
                             "redirect to non-public address refused: " + host);
