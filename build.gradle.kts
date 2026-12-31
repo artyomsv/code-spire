@@ -242,6 +242,7 @@ val fastTestModules = listOf(
     "spire-http",
     "spire-llm",
     "spire-llm-catalog",
+    "spire-check-tools",
     "spire-scm-bitbucket",
     "spire-scm-github",
     "spire-scm-gitlab",

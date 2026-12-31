@@ -4732,3 +4732,28 @@ supersession, a released reservation and no new gate, build, review round or
 merge. During a land repair, check for the existing land_fix_stopped hand-off
 after the review stop. Compare with a held verify result and an eligible land
 decision, each of which should open a separate decision under the new rules.
+
+## Check tool images (2026-12-31)
+
+The pull request part of the workflow `tools` built the base and all 12 tools of `deploy/tools`, checked their layers and
+ran them, on amd64 (CI run 52950437057, 2026-12-31). The publish part never ran. Nothing is published and nothing uses the
+images. `tools.sh --self-test` proves the order and the refusals of a publish against stub `docker`,
+`curl` and `cosign`.
+
+On 2026-12-31 the same recipes, built on a PC (amd64), ran on a local kind cluster (Kubernetes 1.37) in a namespace that enforces
+`restricted` pod security. Each of the 12 tools started in a pod of its own, on the base and with the tools it needs, as user
+1001 with no capability; it could write the cache folder and not the tools. Four real projects passed there: Spring Petclinic
+with Maven and with Gradle 9 on JDK 17 (84 tests each, 4 of them skipped in the Maven run), and Express with npm and with
+pnpm on Node 24 (1234 tests each). The pods were written by hand in the shape of `VerifyPods.checks`: no seal, no network policy
+and no proxy, so the downloads went straight to the internet. `check-block.sh` stacked the images, not the application.
+
+At the first run by hand from master, check these:
+
+- The arm64 images build and every tool runs on the arm64 runner. Until now only the checksums of the arm64 files were read.
+- The push by digest writes the layers that were checked, and the index holds amd64 and arm64.
+- How GHCR answers for a package that does not exist yet, with a login. Without a login it is 403, so the plan takes 403 as
+  "new" and asks again before it writes a tag.
+- `cosign verify` accepts each index, a second run is refused for an existing tag, and each new package is public.
+- The Trivy scan of each image runs and its report reaches Code scanning. It has not run at all.
+- `ToolCatalog` reads the printed `check-tools.yaml`. `ToolsJsonTest` reads the rows of `tools.json` with made-up digests, not
+  the printed file.

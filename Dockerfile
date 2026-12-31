@@ -18,6 +18,7 @@ COPY gradlew settings.gradle.kts gradle.properties build.gradle.kts ./
 COPY gradle/ gradle/
 COPY spire-agent-image/build.gradle.kts spire-agent-image/
 COPY spire-arch/build.gradle.kts spire-arch/
+COPY spire-check-tools/build.gradle.kts spire-check-tools/
 COPY spire-context-code/build.gradle.kts spire-context-code/
 COPY spire-context-confluence/build.gradle.kts spire-context-confluence/
 COPY spire-context-github/build.gradle.kts spire-context-github/

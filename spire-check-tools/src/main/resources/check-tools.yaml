@@ -1,0 +1,11 @@
+# The tools a check command can use. A release ships this file, so it says exactly which bytes a tool name means.
+#
+# Do not write entries by hand: the workflow "tools" prints this file from deploy/tools/tools.json when it publishes.
+# Never remove an id that a stored setup names; mark a version with a security fault with "fault".
+#
+# base: repository@sha256:...      the image every tool fits on; required when tools are listed
+# tools:
+#   - id, label, group, kind (JDK, MAVEN, GRADLE, KOTLIN, NODE, YARN, PNPM)
+#     needs (kinds, optional), image (repository@sha256:...), path (list),
+#     environment (map, optional), fault (one sentence, optional)
+tools: []
