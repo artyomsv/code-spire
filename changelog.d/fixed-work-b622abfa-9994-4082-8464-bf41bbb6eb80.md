@@ -15,3 +15,6 @@ headline: Saving an unchanged repository policy keeps open decisions valid
 - The work item and decision dialog warn when the rules, source account,
   approval permissions or applied labels have changed. Request a new land
   decision without approving or merging, then review the result separately.
+- Administrators can choose Recover land on older items stopped by a stale
+  decision. It requests a fresh decision or explains why land must wait,
+  without rebuilding or merging the pull request.

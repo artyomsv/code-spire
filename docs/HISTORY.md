@@ -6353,3 +6353,11 @@ tracker leaves confirmed policy and account changes visible. A policy save
 notifies open views through the work-item feed. A land refresh checks for a
 conflict under lock so that reverting a label cannot turn the request into
 approval. A replacement requires another review and a separate submission.
+
+## Recovery of historical land stops (2026-12-31)
+
+Administrators can recover a decision superseded by a freshness change before
+replacement was available. The detail page and command check the old opening
+and stopped event, including Retry openings and intervening scans. Recovery
+rechecks the reviewed head and records the operator on a fresh decision or
+hand-off. The original generation, execution, limits and history stay intact.

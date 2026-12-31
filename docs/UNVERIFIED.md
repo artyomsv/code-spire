@@ -4556,3 +4556,11 @@ evidence. Verify that repeated reads leave history and forge actions untouched.
 Undo a label change before requesting a new land decision and confirm no merge
 or approval. Race a live update with a conflict and check for a separate review
 with an empty note, or a hand-off with Retry land and Stop land.
+
+On an upgraded test installation, use a pre-upgrade land stop with a superseded
+decision. Confirm that only an administrator can request recovery. Race two
+sessions at the same revision and verify one outcome, the operator and note,
+the original head and unchanged build count. Confirm no merge before a separate
+answer. Repeat with restricted policy and verify Retry land and Stop land.
+Check a moved or closed pull request and an outstanding merge for refusal.
+Recovery of any affected production item remains an operator decision.

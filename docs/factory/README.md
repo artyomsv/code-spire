@@ -107,6 +107,20 @@ Restore a qualifying label and mapping or enable land approval as needed. Enter 
 the open pull request again. Only the same reviewed commit can get a new decision.
 To end the wait without merging, enter a **Stop note** and confirm **Stop land**.
 
+## Recover an earlier land stop
+
+Older versions could stop land when policy, approval authority or applied labels
+changed before an answer. An administrator can open the stopped item and check
+**Full history** for the superseded decision. When the history confirms the
+original decision and the same work, enter a **Land note** and choose **Recover land**.
+Re-admission would start a new generation.
+
+Recovery checks the current rules, review and open pull request on the original
+commit. It never rebuilds, approves or merges. Review and answer the new decision
+separately, or follow the restriction shown with **Retry land** and **Stop land**.
+If another operator acted first, check the refreshed item before doing anything
+else. Rejected, expired and unrelated stops have no recovery action.
+
 ## Stop a stranded work item
 
 As an administrator, open **Work items** and select the item. Enter why work should end

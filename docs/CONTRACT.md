@@ -823,6 +823,23 @@ authority, preparation, merge uncertainty and the open pull request on the same 
 a selected profile and effective `approve`, or `auto_if_green` after Continue at land in this generation.
 Either opens one explicit decision. Stop needs no remote read.
 
+Work-item detail sets `landRecoverable` for an enabled source and a historical
+`land/stopped` supersession for one of the three freshness reasons above. The read
+checks the original reserved opening, including Retry, and the exact resolution
+that released it. Only policy observations, clamps and late usage may intervene
+without changing the work. This flag makes no claim about live forge state.
+
+An administrator can send `POST /api/work-items/{id}/recover-land` with
+`expectedRevision` and a nonblank `note`. The server uses the authenticated subject.
+It checks the revision and history before remote reads and again under lock,
+then applies the same binding, authority, review, merge and head checks as for
+replacement. HTTP 200 reports `approval_required` or `land_policy_changed`. The
+`GATE_OPENED` or `LAND_HANDED` event records the operator, note and observed head
+in control, without another supersession. Reload detail and decisions after
+success or HTTP 409. A stale revision gives `work_item_changed`, an ineligible
+history gives `land_recovery_unavailable`, and unavailable remote evidence can
+return HTTP 503. Recovery never grants consent or starts an attempt.
+
 Hand-off reasons: `land_head_moved`, `land_checks_timeout`, `land_checks_not_code`, `land_blocked`,
 `land_pr_draft`, `land_merge_refused`, `land_merge_method_not_allowed`, `land_fix_attempts_exhausted`,
 `land_item_limit_reached`, `land_fix_review_blocked`, `land_fix_run_failed`, `land_fix_stopped`,
