@@ -1075,9 +1075,9 @@ failed checks gets it too when its checks can no longer finish. Failed checks on
 not finished included, are repaired in the same batch, kind
 `checks` with `base_tip` set; checks whose logs name no place do not stop the repair. Checks that are green start the
 review, and land repairs the conflict. The hand-off reasons name the conflict: `review_fix_conflict_left` (any target
-of the batch left, or not reported: nothing was pushed, so the conflict stands), `review_fix_conflict_run_failed`, `review_fix_conflict_already_tried`, `review_fix_conflict_limit_reached`,
-and `review_fix_merge_missing` (marks are left, or the base's commit is not in the build). `review_fix_protected_paths`
-is for every kind of batch: the gate refused it, and the batch's note names the files. A batch that merges the base and
+of the batch left, or not reported: nothing was pushed, so the conflict stands), `review_fix_conflict_run_failed`, `review_fix_conflict_already_tried` and `review_fix_conflict_limit_reached`.
+Both clean and conflicting merges can end in `review_fix_merge_missing` if markers remain or the pinned commit is absent. `review_fix_protected_paths`
+is for every kind of batch: the gate refused it, and the batch's note names the files. A conflict batch that
 was handed over for a failed run, a missing merge or protected files does not use its head up: a Recheck makes a new
 one, and the earlier one stays in the list, superseded (`WorkReviewFixHeads.release`, V162). One whose fixer left a target does, for the base commit that it merged. A push
 that conflicts again ends its batch as `conflicted`. With another Review mode the item waits with
@@ -1092,14 +1092,14 @@ forge last wins (`conflict_read_at`).
 **One round for each base commit (artyomsv/code-spire#754).** A round answers a conflict only when it merged this very base commit. This holds for a
 person's Recheck, for "Raise limits" and for the automatic try (below):
 
-- **With a conflict,** a head is used only by a round that is not superseded and merged this base commit (`base_tip`), or by one that is not settled: it is
+- **With a conflict,** a head is used only by a conflict round that is not superseded and merged this base commit (`base_tip`), or by one that is not settled: it is
   `fixing`, has a `fixed_head` or a `pushed_ref`, or a run or a delivery of the item is not finished. A `/fix` that may still push is asked for first. So a conflict that appears after a repair of
   checks or findings on the same head can be repaired.
 - **Without a conflict** every round of the head counts, as before.
 - **The older round becomes `superseded`** in the transaction that inserts the new one, never before it. When a limit stops the start, the older one stays as it is and no round is inserted beside it.
-- **The head keeps its memory.** A superseded round of findings or checks still counts when a conflict replaced it: a later round of the same head has a
-  `base_tip`. Otherwise a conflict that goes away would give the same checks or findings a second repair. A round that never ran, because of a limit, does not count.
-- **The reason tells the truth.** `review_fix_conflict_already_tried` is written only when a round of this head merged this base commit.
+- **The head keeps its memory.** A superseded round of findings or checks still counts when a conflict replaced it: a later round of the same head has
+  `repairs_conflict` set. Otherwise a conflict that goes away would give the same checks or findings a second repair. A round that never ran, because of a limit, does not count.
+- **The reason tells the truth.** `review_fix_conflict_already_tried` is written only when a conflict round of this head merged this base commit.
   When another round uses the head, it is `review_fix_already_made`.
 
 Each round's `targetKind` is `findings` (including pre-V156 rounds), `checks` or `conflict`. `superseded` is true when the round was set aside, so
@@ -1143,14 +1143,65 @@ uses the bound build settings and verify policy, pushes to the original branch w
 failed head as the lease and returns to review with a new attempt and reviewer request.
 Each new head remains subject to the cumulative item limits: its repairs, and the time, cost and calls of the whole item.
 
+**Commit statuses.** GitHub's review rollup and REST reads count a commit status separately from a check run
+of the same name. A counted failing status keeps the verdict red even when that run succeeds. In the failed
+list, `FailedCheck.commitStatus` identifies the status and `title` holds its untrusted description, capped at
+2,000 characters. A missing or null description gives an empty title. Statuses have no job log or annotation
+handle. Runs, synthetic failures and older records without the flag default to false.
+
+For a counted failing status with a nonblank description, the open pull request's current destination
+and full commit identify the base to merge. REST looks up the branch ref. The review rollup uses
+`baseRef.target.oid`. The base recorded at the last push can be stale. A missing branch, unknown merge
+state or unverified tip defers repair until another read. A changed head invalidates the observation.
+
+With Review `auto`, a skipped review on the current open head can start one repair from that
+description alone. No context name, prefix, file location or job handle is required. Pending checks
+still defer a clean repair. A conflict and the failures already known share one batch and one allowance.
+The reader strips controls and masks credentials and sensitive data before keeping up to 1,500 characters
+per status in encrypted targets. Each description has its own untrusted data fence inside the 18,000-character
+check section. A status with no usable text remains blocking beside other evidence but cannot start a batch.
+A job title alone supplies no evidence. Only jobs enter diagnostic discovery and rerun selection.
+Raw status text stays out of logs, work item events and hand-off reasons. Treat embedded instructions,
+delimiters and suggested version numbers as untrusted data.
+
+A pinned check batch starts at the observed head. Workspace preparation merges the recorded commit
+before the fixer starts, even if the destination advances. The prompt identifies both commits.
+Only an actual conflict adds a blocking conflict target and sets `work_review_fix.repairs_conflict`
+(V214). Clean batches retain the ordinary check limits, retry rules and hand-off reasons. A new base
+alone gives them no extra round.
+
+After either kind of merge, the fixer compares the observed head with the pinned base. The pinned
+commit determines the highest migration version for each service across all its migration folders,
+including nested folders. A status suggestion may be stale. The fixer must move only affected branch
+additions in numeric order above that maximum and update their filename and version references in
+code, tests and documentation. Base migrations, unrelated services and protected files stay intact.
+Where available, the fixer runs `node tools/migrations/order.mjs check --base <pinned-tip> --head HEAD`
+after committing the repair.
+
+**Publication after status repair.** Both a skipped review and a withdrawal at the land gate (see
+Automatic try) use the same delivery path. The permit names the verified repair, the merged base tip
+and the expected old head of the existing branch. A competing push stops publication even if updating
+that branch would fast-forward it. Finding the permitted commit already there confirms delivery.
+The same pull request returns to review without the previous review decision.
+
+A skipped review for failed checks or a posted blocker on the new head goes through the normal repair
+limits. For a clear review, the observer reads the counted checks again on the open pull request.
+A worker reads at most once per attempt and round each minute. If the head conflicts with its base,
+pending checks go through conflict repair because the conflict can prevent them from starting.
+Otherwise, pending checks, a different live
+head or a transient read failure keep the item at review (`review_waiting_for_checks`). Final failures
+go through the counted repair or hand-off path. A clear result for the current completed round
+allows a fresh gate when all counted checks pass or there are none. Duplicate delivery reports and delayed reviews of the
+old head cannot open it. The new gate names the repaired commit and needs its own approval.
+
 **Check repair evidence.** `WorkReviewChecks.read(item, red, scope)` gets the failed checks of the gate's own verdict
-(`ChecksVerdict.red`) and uses the repository's bound reviewer to read their logs. The gate selects the counted
-failures. In ALL scope the repair may omit a proven redundant summary before numbering targets. Each
+(`ChecksVerdict.red`) and uses the repository's bound reviewer to read job logs. The gate selects the counted
+failures. In ALL scope the repair may omit a proven redundant summary before numbering targets. Each job in
 `FailedCheck` carries `logRef`, the handle of that very check's log, so a check is never looked up by its name: an
 optional check of another app with the same name is not a target, and two workflows that both name a job `test` are two
 checks. Only a cancelled run that a newer run of its workflow replaced is left out. A result that is neither passing
 (`success`, `neutral`, `skipped`) nor running is a failure, so `cancelled` and `action_required` are targets. Targets
-are numbered by name. No failed check, or one without a name or a conclusion, returns `INSUFFICIENT`. The REST read of
+are numbered by name. An empty failure list, an unnamed job or a missing conclusion returns `INSUFFICIENT`. The REST read of
 the check runs (`GitHubHeadChecks`, for the land path too) fails when GitHub sends one run twice or fewer runs than it
 reports, because rows that moved between two pages can hide a job. Revalidate the skipped run and delivery under the
 decision locks after reading evidence. The reader itself neither requests a run nor changes the item.
@@ -1240,9 +1291,9 @@ read fresh evidence. With targets, the same cumulative limits apply as for findi
 handed round names the exhausted policy limit in `note`. Recheck preserves the limit
 hand-off in history. Neither outcome dispatches a run or charges the skipped review.
 
-**Checks run again first** (artyomsv/code-spire#788). When no failed check of a skip names a place, or one could not be read, and
-nothing conflicts, the factory runs them again before it hands the item over (`WorkCheckReruns`). `CheckReruns.possible` says
-whether it can: every failed check is known, each is a job of the forge's own CI that failed or ran out of time, and its run ended the
+**Checks run again first** (artyomsv/code-spire#788). When a skipped review has no usable repair evidence and
+nothing conflicts, the factory tries to run failed jobs again before it hands the item over (`WorkCheckReruns`). `CheckReruns.possible` says
+whether it can: every submitted job is known, each is a job of the forge's own CI that failed or ran out of time, and its run ended the
 same way (never cancelled) with that job in its newest attempt. No job of the run may be cancelled, also one that the review does not
 wait for, because the forge starts what depends on a failed job too. A run with jobs at work is waited for. Each try is a row of
 `work_check_rerun`, written under the item lock; the item then waits at `review_checks_run_again` (one `REVIEW_WAITING` event, and no
@@ -1292,15 +1343,22 @@ review that waits on a conflict takes the ordinary Recheck and is refused only w
 
 **Automatic try (artyomsv/code-spire#754; built, not live-proven).** An item that a review fix or a land fix handed over goes on by itself, once,
 when something that matters has changed. `WorkPullRequestWatch` reads the pull requests of a batch of at most 20 items every 2 minutes, so with more items one waits for a later pass, and
-`WorkAutomaticRetries` decides on that read. The rule is `WorkAutomaticRetry` (`spire-contract`). Three changes count:
+`WorkAutomaticRetries` decides on that read. The rule is `WorkAutomaticRetry` (`spire-contract`). Four changes count.
 
 | Change | Reason of the mark | The test | What starts |
 |---|---|---|---|
+| Status failed after review | `retry_land_status` | the current head still has a clear posted review and an open, unexpired land gate. A failing status with usable text is counted in the repository's review scope | supersede the gate and start one pinned checks batch, including any simultaneous conflict |
 | New conflict | `retry_new_conflict`, `retry_land_conflict` | the pull request is `dirty` at a base commit that no round or land fix merged into this head. When one merged an older base commit, the base must since have changed a file that the pull request changes too; a list that is not whole counts as such a change | one `conflict` batch on the held head |
 | Review passed | `retry_review_passed` | at review only: the review of the held head is posted, complete, not degraded and nothing blocks, and the execution has no `reviewId` yet. The pull request does not conflict, and its merge state is known | the review phase completes and a land gate opens; no build |
 | Land is clear | `retry_land_cause_gone` | at land only: merge state `clean`, `unstable` or `has_hooks`, checks passed, and the review of the head does not block | a new land gate; no build |
 
-A new conflict is asked first. Which change may continue an item depends on its hand-off:
+At an open land gate the watch checks the live head, base branch, tip and failure again after gathering evidence.
+The decision rechecks the opening snapshot, review, policy, authority and scope under the decision locks.
+A previous repair of this head in this generation, a busy item or an exhausted limit leaves the gate alone.
+Withdrawal, the mark and the repair start commit together. No approval, land attempt or comparison of changed
+files is required. An answer to the withdrawn gate cannot start land.
+
+After a hand-off the watch considers a new conflict first. The hand-off determines which changes count.
 
 | Hand-off | Goes on by itself for |
 |---|---|
@@ -1310,7 +1368,8 @@ A new conflict is asked first. Which change may continue an item depends on its 
 | `review / active / review_blockers_open` with Review `auto` (not a hand-off) | a new conflict |
 | `land_fix_run_failed`; `land_fix_stopped` with the note `publication_failed` | a new conflict; a clear land. Not when a person cancelled the run |
 | `review_fix_stopped` and `land_fix_stopped` otherwise, `review_fix_protected_paths`, `review_fix_head_moved`, `review_fix_manual_fix_pushed`, every limit reason, `land_fix_review_blocked`, `land_fix_attempts_exhausted`, and each land hand-off that follows no fix | nothing: a person decides |
-| `suspended`, `stopped`, an open gate, unknown usage | nothing |
+| Open land gate after passed review | a described failing status only |
+| `suspended`, `stopped`, any other open gate, unknown usage | nothing |
 
 *A person ended the round* when a run of it has a `run_cancel` row, when a run is `cancelled` and has no `work_ready_at` (it was stopped
 while it worked), or when the round is `review_fix_stopped` with no note. A `cancelled` run alone proves nothing: every hand-off holds the runs of
@@ -1320,7 +1379,7 @@ the item, and the run worker then ends them. Nor does a hold row. A person's own
 *All of these must hold too.* Review is `auto`, and land is `approve` for the two that open a gate and for a conflict at land. The pull request is open,
 not a draft, and its live head is the head that the item holds. Everything is settled: no run of the item and no `/fix` of the pull request is
 queued, running or uncertain, no run since the round began waits for delivery without a hold or has a `pushed_ref`, and every delivery is `delivered` or
-`refused`. No review of the head runs. At land a repair needs a fix attempt that is left.
+`refused`. No review of the head runs. A conflict retry after a land hand-off needs a remaining land fix attempt.
 
 *Once.* `AUTOMATIC_RETRY` is a milestone of the item: phase `review`, or `land` for a clear land; the reason names the change, the correlation is
 `auto-retry:<head>:<repair or continue>`, and no person is named. It is written under the item lock, in the transaction that starts the build or opens the
@@ -1330,7 +1389,7 @@ the history, never from the correlation, and a Recheck does not renew it. The ev
 or `GATE_OPENED` land. A try never merges and never uses an earlier approval. A repair that started from land is a review fix: when it fails, the item
 waits at review.
 
-*The limits stay.* The limits of the stored policy are asked first, before anything is read from the tracker. The try itself is decided on the policy of now, its limits included. When a limit is used up and a change is there, the item is handed over once more with
+*The limits stay.* The limits of the stored policy are asked first, before anything is read from the tracker. The try itself is decided on the policy of now, its limits included. After a hand-off, when a limit is used up and a change is there, the item is handed over once more with
 `review_fix_conflict_limit_reached`, `review_fix_item_limit_reached` or `land_item_limit_reached`, with no mark and no round, and "Raise limits" is offered. A try that
 could not start for another cause (the ticket or a file list cannot be read, a label is gone) is looked at again after 15 minutes, or at once when
 the item, the head, the base commit, the merge state or the policy differs. That is kept in memory only.
@@ -1341,7 +1400,7 @@ computed from the same functions as the watch, with no remote call:
 | Component | Values |
 |---|---|
 | `state` | `waiting`; `used` (a repair mark exists for this head); `limit` (a limit stops every start that is left, or the item was handed over for one; it comes before `used`); `person` (nothing starts by itself) |
-| `waitsFor` | what can still start now, of `conflict`, `base_files`, `review`, `land`; empty unless `waiting` or `used`. `base_files` stands in place of `conflict` when an older base commit was merged already |
+| `waitsFor` | what can still start now, of `status`, `conflict`, `base_files`, `review`, `land`; empty unless `waiting` or `used`. `base_files` stands in place of `conflict` when an older base commit was merged already |
 | `change`, `at` | the reason and the time of the repair mark; null unless `used` |
 | `busy` | a run, a delivery, a fix or a review is at work, and nothing starts before it ends; false when nothing is waited for |
 

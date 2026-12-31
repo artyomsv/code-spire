@@ -85,9 +85,43 @@ consumption and offset commits continue.
 
 The check in `fast tests` runs on every pull request (artyomsv/code-spire#732), and the first run of `migration-order.yml` put the
 red status on artyomsv/code-spire#735 (2026-12-28). That a red status beside a green check of one required name stops a merge is
-GitHub's documented rule, not seen here. To settle it: read the merge box of such a pull request. That an agent follows the new rule
-in the prompt of a conflict repair is not measured. The status has no log, so a work item whose pull request has it and no conflict
-goes to a person: a repair is not told the text of a status, and the check cannot run again.
+GitHub's documented rule. The merge box for such a pull request still needs live verification.
+
+WireMock tests cover the factory's GraphQL and REST reads of a failing status alongside a successful run of the same name.
+They cover scope, descriptions, stale pull request bases, missing live refs, rate limits and permanent refusals. A constructed check batch
+in `WorkReviewCheckHandoffIT` covers the head, destination, pinned tip and check-only report.
+`CleanBaseMergeTest` checks the merge parents and empty conflict list in a temporary Git workspace after
+the destination advances. The skipped-review tests in `WorkReviewStatusRepairIT` and
+`WorkReviewConflictGuardIT` cover a status-only repair, missing-base recovery and a mixed conflict batch.
+`WorkReviewStatusEvidenceTest` covers diagnostic isolation and evidence bounds. These are automated cases.
+
+`WorkAutomaticRetryStatusIT` exercises the periodic watch after review with an unanswered land gate,
+including a missing base tip and a simultaneous conflict. `WorkStatusDecisionRaceIT` pauses decisions before locking to cover
+both approval orders, concurrent watches, a replacement gate, a manual fix and a moved head or generation.
+They also simulate a restart with empty retry memory and inject a database failure before commit to check
+that the gate and repair allowance survive rollback. `WorkStatusPublicationIT` follows the permit through
+delivery and review on the same pull request. It covers duplicate notifications, an old review result,
+a queued read, absent or pending checks, conflict repair when a required check never starts after a clear
+review, a late failure after a clear review and hand-off after a permanent base read refusal.
+It also covers a blocked review and a distinct gate awaiting approval after a clear review
+and green checks. `PinnedStatusPublishTest` uses a local Git origin to exercise the pinned review permit with
+the expected head and a competing fast-forward. These Java cases still need a CI run.
+
+`MergedBasePromptTest` covers the instructions for clean and conflicting merges. In a temporary Git
+repository, `tools/migrations/test/repair.test.mjs` reproduces a V43 suggestion before the base reaches
+V43. The real order check rejects the clean merge. A deterministic stand-in follows the new diagnostics
+and moves branch V42 and V43 to V44 and V45, retaining the nested folder. The test checks SQL contents,
+code, test and documentation references, unchanged base migrations and a second service, then verifies
+the repaired commit passes against the same base.
+
+**Remaining live checks.** In an authorized repository, record both factory pull requests adding
+differently named migrations with the same version. Leave the second land gate unanswered and merge
+the first. Capture the failing status on the old head and the withdrawal without approval. Verify
+one automatic repair, the exact merged base and the updated migration names, versions and references.
+Confirm that the first migration is unchanged and the order check passes. Record the new head on
+the same pull request, its checks, fresh review and new unanswered land gate. Confirm that the old
+gate cannot authorize land. Record the result and any gaps here. The skipped-review trigger also
+needs live confirmation with a status that has no job log.
 
 ## A ticket that cannot be read for a while (2026-12-30)
 
@@ -1259,6 +1293,21 @@ of its own when the topic has a partition for it (artyomsv/code-spire#679). Two 
 `TwoWorkersBuildTest` and `TwoWorkersWatchdogTest`. On a real cluster `TwoWorkersOnKindIT` sweeps beside a check that has just made its Secret. There the
 answer of the database is a stand-in.
 
+`WorkRunWorkerTest` covers immediate local cleanup when a worker removes a retired build.
+`LiveSecretsTest` covers store and publication entries held alone, repeated cleanup and
+continued log protection for another build and a check of the same run.
+`LeaseHeartbeatLivenessTest` covers idle ticks, batched reads and retries after a failed
+read or close. Only heartbeat writes count for liveness. `ReleasedBuildSecretsTest` uses
+PostgreSQL to check visibility before and after commit. Finished but held builds,
+pending removals, missing rows, active runs, checks and sign-ins keep their protection.
+
+`TwoWorkersSecretsTest` uses two workers with distinct lease owners on one PostgreSQL
+database. After the second worker commits the release, the first still scrubs all three
+entries until its first idle heartbeat. A separate held build stays protected across
+both heartbeats. The workers share a JVM and a fake runtime. This cleanup has not been
+verified live.
+Cleanup removes references from the log filter. JVM memory may still contain the values.
+
 **What is open.**
 - **On one Docker daemon two workers ran live once,** on 2026-12-26 with two names (docs/factory/SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md): each build was checked by the other one. That a removal of one waits for a use by the other was not seen by itself.
   On Kubernetes two ran live too, and one checked and delivered what the other one had built. No worker was killed on Kubernetes while it had a check.
@@ -1280,7 +1329,6 @@ answer of the database is a stand-in.
   creating its unit, the wrong worker remembers the cancel. The unit then runs until its own time limit.
 - **Two Docker hosts on v0.6.1 or older left volumes behind.** A run worker that did not find a finished build of its arm recorded it as removed, and the volumes stayed on the other host. Since
   artyomsv/code-spire#680 the row names the host. Nothing finds the volumes that stayed before that.
-- **A secret stays in memory.** When one worker releases a held build, another one that worked on it keeps the credentials for its log filter until it stops.
 
 **What would settle it.** The kill of a run worker that checks, beside a living one, on a cluster and on a Docker host with several partitions; and a check in one of them
 while the other one sweeps on that Docker host.

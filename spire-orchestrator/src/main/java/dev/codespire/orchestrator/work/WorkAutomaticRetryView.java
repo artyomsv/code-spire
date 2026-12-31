@@ -26,11 +26,12 @@ import javax.sql.DataSource;
 public class WorkAutomaticRetryView {
     @Inject DataSource dataSource;
     @Inject WorkReviewStatusReader statuses;
+    @Inject WorkReview reviews;
     @Inject WorkAutomaticRetryFacts retryFacts;
 
     /**
      * @param state waiting, used, limit or person
-     * @param waitsFor of conflict, base_files, review, land; empty unless waiting or used
+     * @param waitsFor of status, conflict, base_files, review, land; empty unless waiting or used
      * @param change the reason of the repair mark, for used
      * @param at when, for used
      * @param busy a run, a delivery, a fix or a review is at work, and nothing starts before it ends; false unless something is waited for
@@ -60,7 +61,10 @@ public class WorkAutomaticRetryView {
     }
 
     private WorkAutomaticRetryFacts.Facts facts(List<WorkItemEvent> history) {
-        WorkReviewStatusReader.Observation review = statuses.now(history.getLast());
+        WorkItemEvent item = history.getLast();
+        WorkReviewStatusReader.Observation review = statuses.now(item);
+        if (WorkAutomaticRetry.landGate(item) && (review.reason() != null || statuses.superseded(review)
+                || reviews.result(item, review).filter(WorkReview.Posted::clear).isEmpty())) return WorkAutomaticRetryFacts.Facts.NONE;
         try (Connection c = dataSource.getConnection()) {
             return retryFacts.of(c, history, review);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
@@ -69,7 +73,7 @@ public class WorkAutomaticRetryView {
     /** @param repair what a repair waits for: any conflict, or one that a move of the base makes worth another merge */
     private static List<String> waitsFor(WorkItemEvent item, Set<Kind> startable, String repair) {
         List<String> waitsFor = new ArrayList<>();
-        if (startable.contains(Kind.REPAIR)) waitsFor.add(repair);
+        if (startable.contains(Kind.REPAIR)) waitsFor.add(WorkAutomaticRetry.landGate(item) ? "status" : repair);
         if (startable.contains(Kind.CONTINUE)) waitsFor.add(WorkItemLifecycle.landHandedOver(item) ? "land" : "review");
         return List.copyOf(waitsFor);
     }

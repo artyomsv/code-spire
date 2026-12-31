@@ -20,6 +20,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /** Whether a waiting pull request conflicts with its base, by GraphQL and by REST (artyomsv/code-spire#664). */
 class GitHubReviewConflictTest {
@@ -117,10 +118,62 @@ class GitHubReviewConflictTest {
         api.verify(0, getRequestedFor(urlPathEqualTo(BASE + "/git/ref/heads/main")));
     }
 
+    @Test
+    void cleanStatusUsesOnlyTheLiveGraphQlTarget() {
+        String status = RollupJson.status("external", "FAILURE").replace("\"isRequired\"", "\"description\":\"TEST failure\",\"isRequired\"");
+        String answer = RollupJson.lastPage("main", status).replace("\"merged\":false",
+                "\"merged\":false,\"mergeable\":\"MERGEABLE\",\"baseRef\":null");
+        api.stubFor(post(urlEqualTo("/graphql")).willReturn(okJson(answer)));
+        assertEquals("", read().baseSha());
+        api.stubFor(post(urlEqualTo("/graphql")).willReturn(okJson(answer.replace("\"baseRef\":null",
+                "\"baseRef\":{\"target\":{\"oid\":\"" + TIP + "\"}}"))));
+        assertCleanPin(read(), TIP);
+    }
+
+    @Test
+    void bothRestReadsRefreshACleanStatusAfterCountingIt() {
+        rest("clean");
+        api.stubFor(get(urlPathEqualTo(BASE + "/commits/" + RollupJson.HEAD + "/status")).willReturn(okJson("""
+                {"total_count":1,"statuses":[{"context":"external","state":"failure","description":"TEST failure"}]}
+                """)));
+        String ref = BASE + "/git/ref/heads/main";
+        api.stubFor(get(urlPathEqualTo(ref)).willReturn(okJson("{\"object\":{\"sha\":\"" + TIP + "\"}}")));
+        assertCleanPin(read(), TIP);
+        assertCleanPin(lander.read(repo, 42), TIP);
+        api.stubFor(get(urlPathEqualTo(ref)).willReturn(aResponse().withStatus(404)));
+        assertCleanPin(read(), "");
+        assertCleanPin(lander.read(repo, 42), "");
+        RequirementsJson.rule(api, "main", "required-only");
+        assertEquals(STALE, read().baseSha());
+        api.verify(4, getRequestedFor(urlPathEqualTo(ref)));
+    }
+
+    @Test
+    void aLastingBaseRefRefusalReachesTheChecksReader() {
+        rest("dirty");
+        api.stubFor(get(urlPathEqualTo(BASE + "/git/ref/heads/main")).willReturn(aResponse().withStatus(403)));
+        assertEquals(403, assertThrows(GitHubApiException.class, this::read).status());
+    }
+
+    @Test
+    void aRateLimitedBaseRefLeavesTheRepairUnpinned() {
+        rest("dirty");
+        api.stubFor(get(urlPathEqualTo(BASE + "/git/ref/heads/main")).willReturn(aResponse().withStatus(429)));
+        assertEquals("", read().baseSha());
+    }
+
+    private static void assertCleanPin(LandState state, String tip) {
+        assertEquals(RollupJson.HEAD, state.headSha());
+        assertEquals(true, state.mergeable());
+        assertEquals("main", state.baseBranch());
+        assertEquals(tip, state.baseSha());
+        assertEquals(true, state.checks().failed().getFirst().describedStatus());
+    }
+
     private void rest(String state) {
         api.stubFor(post(urlEqualTo("/graphql")).willReturn(okJson("{\"errors\":[{\"type\":\"FORBIDDEN\"}]}")));
         api.stubFor(get(urlPathEqualTo(BASE + "/pulls/42")).willReturn(okJson("{\"number\":42,\"state\":\"open\","
-                + "\"merged\":false,\"mergeable_state\":\"" + state + "\",\"head\":{\"sha\":\"" + RollupJson.HEAD
+                + "\"merged\":false,\"mergeable\":" + "clean".equals(state) + ",\"mergeable_state\":\"" + state + "\",\"head\":{\"sha\":\"" + RollupJson.HEAD
                 + "\"},\"base\":{\"ref\":\"main\",\"sha\":\"" + STALE + "\"}}")));
         api.stubFor(get(urlPathEqualTo(BASE + "/commits/" + RollupJson.HEAD + "/status"))
                 .willReturn(okJson("{\"total_count\":0,\"statuses\":[]}")));

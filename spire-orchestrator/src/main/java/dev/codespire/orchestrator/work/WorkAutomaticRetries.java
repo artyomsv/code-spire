@@ -1,12 +1,16 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.port.PullRequestLander;
+import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.port.PullRequestLander.LandState;
 import dev.codespire.contract.work.WorkAutomaticRetry;
 import dev.codespire.contract.work.WorkAutomaticRetry.Change;
 import dev.codespire.contract.work.WorkAutomaticRetry.Ended;
 import dev.codespire.contract.work.WorkAutomaticRetry.Kind;
 import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.orchestrator.review.checks.ChecksReader;
+import dev.codespire.orchestrator.review.checks.ChecksVerdict;
+import dev.codespire.orchestrator.review.checks.ChecksWait;
 import dev.codespire.orchestrator.work.WorkAutomaticRetryStart.NotStarted;
 import dev.codespire.orchestrator.work.WorkAutomaticRetryStart.Seen;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -43,10 +47,14 @@ class WorkAutomaticRetries {
     @Inject WorkReviewFixModel models;
     @Inject WorkAutomaticRetryMemory memory;
     @Inject WorkAutomaticRetryStart start;
+    @Inject ChecksReader gate;
+    @Inject WorkReviewChecks checks;
 
     /** @param pullRequest the item's open pull request, as the forge reported it just now */
     void consider(WorkItemEvent item, LandState pullRequest) {
         if (WorkAutomaticRetry.allowed(item, BEST_ENDING).isEmpty()) return;
+        if (WorkAutomaticRetry.landGate(item) && (pullRequest.checks() == null
+                || pullRequest.checks().failed().stream().noneMatch(FailedCheck::describedStatus))) return;
         Seen seen = look(item, pullRequest).orElse(null);
         if (seen == null) return;
         WorkAutomaticRetryMemory.Facts facts = new WorkAutomaticRetryMemory.Facts(seen.revision(), seen.change(), pullRequest.headSha(),
@@ -54,9 +62,9 @@ class WorkAutomaticRetries {
         if (memory.waits(item.workItemId(), facts)) return;
         try {
             // First what the change is worth: a limit is no reason to take the item from what it still waits for.
-            if (seen.change().kind() == Kind.REPAIR && !baseMoveMatters(seen)) return;
+            if (seen.change().kind() == Kind.REPAIR && seen.change() != Change.LAND_STATUS && !baseMoveMatters(seen)) return;
             if (WorkAutomaticRetryStart.limitReached(seen) == null) attempt(seen);
-            else readAgain(seen).ifPresent(now -> log(now, start.handOver(now)));
+            else if (seen.change() != Change.LAND_STATUS) readAgain(seen).ifPresent(now -> log(now, start.handOver(now)));
         } catch (NotStarted reason) {
             memory.missed(item.workItemId(), facts);
             LOG.infof("Work item %s: %s, but the automatic try cannot start (%s); it is looked at again in %d minutes",
@@ -73,7 +81,7 @@ class WorkAutomaticRetries {
         if (review.review() == null) return Optional.empty();
         WorkAutomaticRetryFacts.Facts facts = facts(history, review);
         if (facts.busy() || facts.kinds().isEmpty()) return Optional.empty();
-        WorkReview.Posted posted = facts.kinds().contains(Kind.CONTINUE) && review.reason() == null
+        WorkReview.Posted posted = (WorkAutomaticRetry.landGate(item) || facts.kinds().contains(Kind.CONTINUE)) && review.reason() == null
                 ? reviews.result(item, review).orElse(null) : null;
         WorkAutomaticRetryLook look = new WorkAutomaticRetryLook(pullRequest, review, posted);
         return look.change(item, facts).map(change -> new Seen(history.size(), item, look, facts.mergedBases(), change));
@@ -87,15 +95,35 @@ class WorkAutomaticRetries {
 
     private void attempt(Seen seen) {
         WorkItemEvent item = seen.item();
-        WorkItemTransitions.Observation authority = transitions.observe(item.sourceId(), item.issue());
+        boolean atGate = seen.change() == Change.LAND_STATUS;
+        WorkItemTransitions.Observation authority = atGate ? transitions.observe(item) : transitions.observe(item.sourceId(), item.issue());
         if (authority.evidence().failure() != null) throw new NotStarted(authority.evidence().failure());
         if (seen.change() == Change.LAND_CLEAR) requireLandable(item);
+        WorkAutomaticRetryStart.Status status = atGate ? status(seen) : null;
+        if (atGate && status == null) return;
         boolean sameModel = seen.change().kind() == Kind.REPAIR && models.sameModel(item);
         Seen now = readAgain(seen).orElse(null);
         if (now == null) return;
-        WorkItemTransitions.Outcome outcome = start.start(new WorkAutomaticRetryStart.Try(now, authority, sameModel));
+        WorkItemTransitions.Outcome outcome = start.start(new WorkAutomaticRetryStart.Try(now, authority, sameModel, status));
         if (outcome != null) memory.started(item.workItemId());
         log(seen, outcome);
+    }
+
+    /** The watch sees all checks. Only failures counted by the review gate may supply repair targets. */
+    private WorkAutomaticRetryStart.Status status(Seen seen) {
+        WorkItemEvent item = seen.item();
+        LandState pr = seen.look().pullRequest();
+        ChecksWait.Run run = new ChecksWait.Run(seen.reviewId(), pr.headSha(), seen.look().review().round());
+        ChecksVerdict verdict = gate.read(ChecksWait.admitted(run, item.repositoryId()));
+        List<FailedCheck> described = verdict.red().stream().filter(FailedCheck::describedStatus).toList();
+        if (verdict.asked() == null || !verdict.pullRequestOpen() || verdict.merge() == null
+                || !verdict.merge().equals(ChecksVerdict.of(pr, pr.headSha()).merge())
+                || described.isEmpty() || !pr.checks().failed().containsAll(described)) return null;
+        WorkReviewChecks.Evidence evidence = checks.evidence(item, verdict);
+        if (evidence == null || evidence.outcome() != WorkReviewChecks.Outcome.READY
+                || evidence.targets().stream().noneMatch(t -> WorkReviewFixPrompt.isStatus(t) && WorkReviewFixPrompt.hasEvidence(t)))
+            return null;
+        return new WorkAutomaticRetryStart.Status(evidence, verdict.asked());
     }
 
     /**
@@ -108,8 +136,12 @@ class WorkAutomaticRetries {
         if (pullRequest == null) throw new NotStarted("pull_request_unreadable");
         WorkAutomaticRetryLook look = seen.look();
         if (!Objects.equals(pullRequest.baseSha(), look.pullRequest().baseSha())) return Optional.empty();
-        return Optional.of(new Seen(seen.revision(), item, new WorkAutomaticRetryLook(pullRequest, look.review(), look.posted()),
-                seen.mergedBases(), seen.change()));
+        WorkAutomaticRetryLook current = new WorkAutomaticRetryLook(pullRequest, look.review(), look.posted());
+        if (seen.change() == Change.LAND_STATUS && (!current.holds(item.progress().execution().head())
+                || !Objects.equals(pullRequest.baseBranch(), look.pullRequest().baseBranch())
+                || !Objects.equals(pullRequest.checks(), look.pullRequest().checks())
+                || !Objects.equals(pullRequest.mergeableState(), look.pullRequest().mergeableState()))) return Optional.empty();
+        return Optional.of(new Seen(seen.revision(), item, current, seen.mergedBases(), seen.change()));
     }
 
     /**

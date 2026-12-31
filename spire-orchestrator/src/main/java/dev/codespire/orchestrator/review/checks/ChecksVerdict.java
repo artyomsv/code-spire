@@ -116,6 +116,11 @@ public record ChecksVerdict(Kind kind, List<String> failed, String reason, PullR
         return merge != null && merge.conflicts();
     }
 
+    /** A failed status may describe a problem introduced on the base even when Git merges cleanly. */
+    public boolean needsBase() {
+        return conflicting() || red.stream().anyMatch(FailedCheck::describedStatus);
+    }
+
     /** A verdict that holds the review for {@code checks}. */
     private static ChecksVerdict red(List<FailedCheck> checks) {
         return new ChecksVerdict(Kind.RED, checks.stream().map(FailedCheck::name).toList(), null, PullRequestPhase.OPEN,
