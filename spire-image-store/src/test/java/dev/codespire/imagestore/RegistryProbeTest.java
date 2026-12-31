@@ -8,8 +8,10 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.any;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
@@ -60,10 +62,84 @@ class RegistryProbeTest extends SmallImage {
         }
     }
 
-    @Test
-    void aSlowDeletionNeitherChangesTheResultNorHoldsItUp() throws IOException {
+    /** A proxy in front of a registry can report a failure of a write that went through. */
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 2, 3})
+    void aPartThatIsKeptInAFailedWriteIsRemovedToo(int part) throws IOException {
         try (KeepingRegistry keeping = new KeepingRegistry()) {
-            keeping.deletionTakes = Duration.ofSeconds(30);
+            keeping.failsAfter = part;
+
+            assertEquals(ImageStoreFault.UNREACHABLE, fault(() -> store.test(login(keeping))));
+            store.close();
+
+            assertEquals(part + 1, keeping.written.size());
+            assertEquals(Set.of(), keeping.kept.keySet());
+        }
+    }
+
+    /** Each request with a wrong login counts, and some registries lock the account after a few. */
+    @Test
+    void aRefusedLoginIsNotTriedAgainForADeletion() {
+        registry.stubFor(any(anyUrl()).atPriority(HIGH)
+                .willReturn(refusal(401).withHeader("WWW-Authenticate", "Basic realm=\"TEST\"")));
+
+        assertEquals(ImageStoreFault.REFUSED_LOGIN, fault(() -> store.test(login())));
+        store.close();
+
+        // Without the login, and then with it.
+        String begin = "POST " + REPOSITORY + "blobs/uploads/";
+        assertEquals(List.of(begin, begin), asked(registry));
+    }
+
+    /** The login was good for the parts before, so what they left is removed. */
+    @Test
+    void aLoginThatIsRefusedLaterLeavesNothing() throws IOException {
+        try (KeepingRegistry keeping = new KeepingRegistry()) {
+            keeping.refuses = 2;
+            keeping.refusal = 401;
+
+            assertEquals(ImageStoreFault.REFUSED_LOGIN, fault(() -> store.test(login(keeping))));
+            store.close();
+
+            assertEquals(2, keeping.written.size());
+            assertEquals(Set.of(), keeping.kept.keySet());
+        }
+    }
+
+    @Test
+    void aRefusedDeletionDoesNotStopTheNextOne() throws IOException {
+        try (KeepingRegistry keeping = new KeepingRegistry()) {
+            keeping.refusesNextDeletion = true;
+
+            store.test(login(keeping));
+            store.close();
+
+            // The index is the first to go, and its deletion was refused.
+            assertEquals(Set.of(keeping.written.getLast()), keeping.kept.keySet());
+        }
+    }
+
+    /**
+     * A caller gives the test a limit. A result that waited for the deletions could come after it, and a good login would
+     * be reported as a time-out. Here no deletion ends before the result is there.
+     */
+    @Test
+    void theResultDoesNotWaitForTheDeletions() throws IOException {
+        try (KeepingRegistry keeping = new KeepingRegistry()) {
+            keeping.deletionsMayGo = new CountDownLatch(1);
+
+            store.test(login(keeping));
+            keeping.deletionsMayGo.countDown();
+            store.close();
+
+            assertEquals(Set.of(), keeping.kept.keySet());
+        }
+    }
+
+    @Test
+    void aDeletionThatNeverEndsHoldsTheCloseForAShortTimeOnly() throws IOException {
+        try (KeepingRegistry keeping = new KeepingRegistry()) {
+            keeping.deletionsMayGo = new CountDownLatch(1);
             long begin = System.nanoTime();
 
             store.test(login(keeping));

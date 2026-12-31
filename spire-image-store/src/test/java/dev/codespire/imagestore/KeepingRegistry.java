@@ -6,11 +6,11 @@ import com.sun.net.httpserver.HttpsServer;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -37,7 +37,16 @@ final class KeepingRegistry implements AutoCloseable {
     /** The number of the write, from 0, that is refused. */
     volatile int refuses = NOTHING;
 
-    volatile Duration deletionTakes = Duration.ZERO;
+    /** The status of that refusal. */
+    volatile int refusal = 403;
+
+    /** The number of the write, from 0, that is kept and still answered with a failure. */
+    volatile int failsAfter = NOTHING;
+
+    volatile boolean refusesNextDeletion;
+
+    /** Each deletion waits for it. */
+    volatile CountDownLatch deletionsMayGo = new CountDownLatch(0);
 
     private final HttpsServer server;
 
@@ -75,7 +84,7 @@ final class KeepingRegistry implements AutoCloseable {
     private int write(HttpExchange exchange, String path, byte[] body) {
         int number = written.size();
         if (number == refuses) {
-            return 403;
+            return refusal;
         }
         String query = exchange.getRequestURI().getQuery();
         String name = path.endsWith(UPLOAD) ? path.replace(UPLOAD, query.substring("digest=".length())) : path;
@@ -84,12 +93,16 @@ final class KeepingRegistry implements AutoCloseable {
         if (number != forgets) {
             kept.put(name, body);
         }
-        return 201;
+        return number == failsAfter ? 500 : 201;
     }
 
     private int remove(String path) {
+        if (refusesNextDeletion) {
+            refusesNextDeletion = false;
+            return 401;
+        }
         try {
-            Thread.sleep(deletionTakes);
+            deletionsMayGo.await();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return 500;

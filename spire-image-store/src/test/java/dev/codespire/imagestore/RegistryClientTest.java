@@ -18,7 +18,9 @@ import static com.github.tomakehurst.wiremock.client.WireMock.any;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -43,11 +45,9 @@ class RegistryClientTest extends StandInRegistries {
     /** A plain registry with a password file has no tokens. */
     @Test
     void aRegistryWithoutTokensGetsTheLoginItself() {
-        String basic = "Basic " + Base64.getEncoder()
-                .encodeToString((USER + ":" + SECRET).getBytes(StandardCharsets.UTF_8));
         registry.stubFor(any(anyUrl()).atPriority(HIGH + 1)
                 .willReturn(refusal(401).withHeader("WWW-Authenticate", "Basic realm=\"TEST\"")));
-        registry.stubFor(any(anyUrl()).atPriority(HIGH).withHeader("Authorization", equalTo(basic))
+        registry.stubFor(any(anyUrl()).atPriority(HIGH).withHeader("Authorization", equalTo(basic()))
                 .willReturn(aResponse().withStatus(200)));
 
         assertTrue(own().hasBlob(DIGEST));
@@ -69,11 +69,9 @@ class RegistryClientTest extends StandInRegistries {
     @ValueSource(strings = {"Bearer", "Bearer realm=\"\"", "Bearer realm=\"http://elsewhere.test/token\"",
             "Bearer realm=\"not an address\""})
     void aLoginIsUsedWhenTheTokenHasNoUsableRealm(String bearer) {
-        String basic = "Basic " + Base64.getEncoder()
-                .encodeToString((USER + ":" + SECRET).getBytes(StandardCharsets.UTF_8));
         registry.stubFor(any(anyUrl()).atPriority(HIGH + 1)
                 .willReturn(refusal(401).withHeader("WWW-Authenticate", "Basic realm=\"x\", " + bearer)));
-        registry.stubFor(any(anyUrl()).atPriority(HIGH).withHeader("Authorization", equalTo(basic))
+        registry.stubFor(any(anyUrl()).atPriority(HIGH).withHeader("Authorization", equalTo(basic()))
                 .willReturn(aResponse().withStatus(200)));
 
         assertTrue(own().hasBlob(DIGEST));
@@ -85,6 +83,44 @@ class RegistryClientTest extends StandInRegistries {
                 .willReturn(refusal(401).withHeader("WWW-Authenticate", "Bearer")));
 
         assertEquals(ImageStoreFault.FORBIDDEN_ADDRESS, fault(() -> own().hasBlob(DIGEST)));
+    }
+
+    /** Another port is another service, and it can belong to somebody else. */
+    @Test
+    void aServiceOnAnotherPortOfTheRegistryGetsNoLogin() {
+        String neighbour = at(TestNetwork.REGISTRY, elsewhere);
+        registry.stubFor(any(anyUrl()).atPriority(HIGH + 1)
+                .willReturn(refusal(401).withHeader("WWW-Authenticate", "Basic realm=\"TEST\"")));
+        registry.stubFor(get(anyUrl()).atPriority(HIGH).withHeader("Authorization", equalTo(basic()))
+                .willReturn(aResponse().withStatus(307).withHeader("Location", neighbour + "/document")));
+        registry.stubFor(post(anyUrl()).atPriority(HIGH).withHeader("Authorization", equalTo(basic()))
+                .willReturn(aResponse().withStatus(202).withHeader("Location", neighbour + "/upload")));
+        elsewhere.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(200)));
+
+        own().manifest(DIGEST);
+        own().upload(new byte[] {1});
+
+        assertEquals(List.of("/document", "/upload"), requests(elsewhere).stream()
+                .map(request -> URI.create(request.getUrl()).getPath()).toList());
+        requests(elsewhere).forEach(request -> assertNull(request.getHeader("Authorization"), request.getUrl()));
+    }
+
+    /** The registry names the realm, so the login goes there. The token is for the registry alone. */
+    @Test
+    void aTokenServerOnAnotherPortOfTheRegistryGetsTheLoginAndNoToken() {
+        String neighbour = at(TestNetwork.REGISTRY, elsewhere);
+        registry.stubFor(any(anyUrl()).atPriority(HIGH + 1).willReturn(refusal(401)
+                .withHeader("WWW-Authenticate", "Bearer realm=\"" + neighbour + "/token\"")));
+        registry.stubFor(any(anyUrl()).atPriority(HIGH).withHeader("Authorization", equalTo("Bearer own"))
+                .willReturn(aResponse().withStatus(307).withHeader("Location", neighbour + "/document")));
+        elsewhere.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(200)));
+        elsewhere.stubFor(get(tokenPath()).willReturn(token("own")));
+
+        own().manifest(DIGEST);
+
+        assertEquals(2, requests(elsewhere).size());
+        assertEquals(basic(), requests(elsewhere).getFirst().getHeader("Authorization"));
+        assertNull(requests(elsewhere).getLast().getHeader("Authorization"));
     }
 
     @Test
@@ -198,6 +234,10 @@ class RegistryClientTest extends StandInRegistries {
             assertEquals(ImageStoreFault.FORBIDDEN_ADDRESS, fault(() -> published(mixing).manifest(DIGEST)));
         }
         assertEquals(List.of(), asked(source));
+    }
+
+    private static String basic() {
+        return "Basic " + Base64.getEncoder().encodeToString((USER + ":" + SECRET).getBytes(StandardCharsets.UTF_8));
     }
 
     private static RegistryClient client(HostLookup lookup) {
