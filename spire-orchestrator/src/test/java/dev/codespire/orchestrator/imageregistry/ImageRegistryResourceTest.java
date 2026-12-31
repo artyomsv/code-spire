@@ -31,6 +31,9 @@ class ImageRegistryResourceTest extends ImageRegistryFixture {
     @Inject
     ImageRegistries registries;
 
+    @Inject
+    ImageRegistryRows table;
+
     @Test
     void theSecretIsNeverInAnAnswer() throws SQLException {
         String id = add(registry(HOST, "team")).statusCode(200).extract().path("[0].id");
@@ -167,6 +170,33 @@ class ImageRegistryResourceTest extends ImageRegistryFixture {
         assertEquals(List.of("first"), rows("SELECT path_prefix FROM image_registry"));
     }
 
+    /** Without the check of the service in front of it, and without its lock. */
+    @Test
+    void theUpdateItselfRefusesAnOldRevision() throws SQLException {
+        added(HOST, "first");
+        ImageRegistryRows.RegistryRow read = table.all().getFirst();
+
+        assertTrue(table.update(read, "TEST-admin"));
+        assertFalse(table.update(read, "TEST-other"));
+        assertEquals(List.of("TEST-admin"), rows("SELECT updated_by FROM image_registry WHERE revision = 2"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"host, TEST/not a host", "path_prefix, /TEST/"})
+    void aRowWithAnAddressThatIsNotAcceptedCanBeRepairedAndDeleted(String column, String value) throws SQLException {
+        String id = added(HOST, "team");
+        String other = added("b.invalid", "");
+        String damage = "UPDATE image_registry SET " + column + " = '" + value + "' WHERE id = '" + id + "'";
+        sql(damage);
+
+        read().body("$", hasSize(2)).body("find { it.id == '" + id + "' }.secretSet", equalTo(false))
+                .body("find { it.id == '" + other + "' }.secretSet", equalTo(true));
+        change(id, with(registry(HOST, "team"), "revision", 1)).statusCode(200)
+                .body("find { it.id == '" + id + "' }.secretSet", equalTo(true));
+        sql(damage);
+        delete(id).statusCode(200).body("id", contains(other));
+    }
+
     @Test
     void oneAddressAndPathIsSavedOnce() {
         added("a.invalid", "team");
@@ -204,10 +234,12 @@ class ImageRegistryResourceTest extends ImageRegistryFixture {
     void nothingIsPrintedWithItsSecretOrItsAddress() {
         TypedRegistry typed = TypedRegistry.of(HOST, "", "TEST-robot", SECRET);
         String printed = new ImageRegistryResource.RegistryInput(null, HOST, "", "TEST-robot", SECRET, 1L)
-                + typed.toString() + new ImageRegistries.Edit(UUID.randomUUID(), 1, typed);
+                + typed.toString() + new ImageRegistries.Edit(UUID.randomUUID(), 1, typed)
+                + new ImageRegistries.Shown(UUID.randomUUID(), HOST, "", "TEST-robot", true, true, 1);
 
         assertFalse(printed.contains("never-shown"), printed);
         assertFalse(printed.contains(HOST), printed);
+        assertFalse(printed.contains("TEST-robot"), printed);
     }
 
     @Test

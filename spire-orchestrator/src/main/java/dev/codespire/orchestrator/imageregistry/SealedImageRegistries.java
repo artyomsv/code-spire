@@ -35,7 +35,7 @@ public class SealedImageRegistries {
 
     /**
      * The selected registry for a command of this run. Empty when none is selected, and also when its saved secret cannot
-     * be read, which the log says.
+     * be read or its address is not accepted, which the log says.
      */
     public Optional<SealedImageRegistry> selected(Connection c, String runId) throws SQLException {
         Optional<RegistryRow> selected = rows.selected(c);
@@ -45,7 +45,7 @@ public class SealedImageRegistries {
         RegistryRow row = selected.orElseThrow();
         Optional<RegistryLogin> login = cipher.open(row);
         if (login.isEmpty()) {
-            LOG.warnf("The saved secret of image registry %s cannot be read, so no run worker gets it", row.id());
+            LOG.warnf("The saved login of image registry %s cannot be used, so no run worker gets it", row.id());
         }
         return login.map(open -> sealed(row, open, SealedImageRegistry.aadForRun(runId)));
     }

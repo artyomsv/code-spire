@@ -28,22 +28,32 @@ public class ImageRegistries {
     /**
      * A registry as an admin sees it. It has no field for the secret.
      *
-     * @param secretSet false when the saved secret cannot be read and must be typed again
+     * @param secretSet false when the saved secret cannot be read, or its address is not accepted any more: both are typed
+     *                  again
      */
-    record Shown(UUID id, RegistryAddress address, String username, boolean secretSet, boolean selected, long revision) {
+    record Shown(UUID id, String host, String pathPrefix, String username, boolean secretSet, boolean selected,
+                 long revision) {
+
+        @Override
+        public String toString() {
+            return "Shown[id=" + id + "]";
+        }
     }
 
     /** @param seenRevision the revision that was read */
     record Edit(UUID id, long seenRevision, TypedRegistry typed) {
     }
 
-    /** Whether an admin selected a registry. Its login may still be refused, or its secret unreadable. */
+    /**
+     * Whether an admin selected a registry. It is true also when the saved secret cannot be read, and then
+     * {@link SealedImageRegistries#selected} is empty.
+     */
     public boolean hasSelected() {
         return rows.hasSelected();
     }
 
     List<Shown> shown() {
-        return rows.all().stream().map(row -> new Shown(row.id(), row.address(), row.username(),
+        return rows.all().stream().map(row -> new Shown(row.id(), row.host(), row.pathPrefix(), row.username(),
                 cipher.open(row).isPresent(), row.selected(), row.revision())).toList();
     }
 
@@ -58,8 +68,7 @@ public class ImageRegistries {
         UUID id = UUID.randomUUID();
         requireFree(typed.address(), id, before);
         RegistryLogin login = new RegistryLogin(typed.address(), typed.username(), typed.secretOrNull());
-        rows.insert(new RegistryRow(id, login.address(), login.username(), cipher.seal(id, login), before.isEmpty(), 1),
-                actor);
+        rows.insert(row(id, login, before.isEmpty(), 1), actor);
         return shown();
     }
 
@@ -73,8 +82,9 @@ public class ImageRegistries {
         }
         RegistryLogin login = login(edit.typed(), saved);
         requireFree(login.address(), saved.id(), before);
-        rows.update(new RegistryRow(saved.id(), login.address(), login.username(), cipher.seal(saved.id(), login),
-                saved.selected(), saved.revision()), actor);
+        if (!rows.update(row(saved.id(), login, saved.selected(), edit.seenRevision()), actor)) {
+            throw new RegistryRefused(RegistryRefused.CHANGED);
+        }
         return shown();
     }
 
@@ -108,11 +118,16 @@ public class ImageRegistries {
                 : new RegistryLogin(typed.address(), typed.username(), typed.secretOrNull());
     }
 
+    private RegistryRow row(UUID id, RegistryLogin login, boolean isSelected, long revision) {
+        return new RegistryRow(id, login.address().host(), login.address().pathPrefix(), login.username(),
+                cipher.seal(id, login), isSelected, revision);
+    }
+
     private RegistryLogin login(TypedRegistry typed, RegistryRow saved) {
         if (typed.secretOrNull() != null) {
             return new RegistryLogin(typed.address(), typed.username(), typed.secretOrNull());
         }
-        if (!saved.address().equals(typed.address()) || !saved.username().equals(typed.username())) {
+        if (!saved.isAt(typed.address()) || !saved.username().equals(typed.username())) {
             throw new RegistryRefused(RegistryRefused.SECRET_REQUIRED);
         }
         return cipher.open(saved).orElseThrow(() -> new RegistryRefused(RegistryRefused.SECRET_REQUIRED));
@@ -124,7 +139,7 @@ public class ImageRegistries {
     }
 
     private static void requireFree(RegistryAddress address, UUID id, List<RegistryRow> rows) {
-        if (rows.stream().anyMatch(row -> row.address().equals(address) && !row.id().equals(id))) {
+        if (rows.stream().anyMatch(row -> row.isAt(address) && !row.id().equals(id))) {
             throw new RegistryRefused(RegistryRefused.EXISTS);
         }
     }

@@ -43,23 +43,33 @@ class ImageRegistryCipherTest {
         assertEquals(Optional.empty(), cipher.open(row(ID, ADDRESS, "TEST-robot", "not a ciphertext")));
     }
 
+    /** The secret itself opens here: a later version can be stricter than the one that saved the row. */
+    @Test
+    void anAddressThatIsNotAcceptedGivesNoLogin() {
+        String sealed = cipher.encryption.encryptString("TEST-secret",
+                ImageRegistryCipher.aad(ID, "TEST/not a host", "", "TEST-robot"));
+
+        assertEquals(Optional.empty(),
+                cipher.open(new RegistryRow(ID, "TEST/not a host", "", "TEST-robot", sealed, true, 1)));
+    }
+
     @Test
     void theSecretIsBoundToItsRowColumnAndLogin() {
         assertEquals("image-registry:" + ID + ":secret:16:registry.invalid4:team10:TEST-robot",
-                ImageRegistryCipher.aad(ID, ADDRESS, "TEST-robot"));
+                ImageRegistryCipher.aad(ID, "registry.invalid", "team", "TEST-robot"));
     }
 
     /** The first two would be the same text without the lengths. */
     @Test
     void twoLoginsNeverGiveTheSameText() {
         List<String> bound = List.of(
-                ImageRegistryCipher.aad(ID, RegistryAddress.of("registry.invalid", "a"), "b"),
-                ImageRegistryCipher.aad(ID, RegistryAddress.of("registry.invalid", ""), "ab"));
+                ImageRegistryCipher.aad(ID, "registry.invalid", "a", "b"),
+                ImageRegistryCipher.aad(ID, "registry.invalid", "", "ab"));
 
         assertEquals(2, bound.stream().distinct().count());
     }
 
     private static RegistryRow row(UUID id, RegistryAddress address, String username, String sealed) {
-        return new RegistryRow(id, address, username, sealed, true, 1);
+        return new RegistryRow(id, address.host(), address.pathPrefix(), username, sealed, true, 1);
     }
 }

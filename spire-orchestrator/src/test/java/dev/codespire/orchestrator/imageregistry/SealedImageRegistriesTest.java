@@ -73,8 +73,18 @@ class SealedImageRegistriesTest extends ImageRegistryFixture {
 
         assertEquals(Optional.empty(), selected("TEST-run"));
         assertTrue(registries.hasSelected());
-        assertTrue(logged().stream().anyMatch(line -> line.contains("cannot be read, so no run worker gets it")));
+        assertTrue(logged().stream().anyMatch(line -> line.contains("cannot be used, so no run worker gets it")));
         assertFalse(logged().stream().anyMatch(line -> line.contains("TEST-moved")));
+    }
+
+    @Test
+    void anAddressThatIsNotAcceptedIsNotSent() throws SQLException {
+        registries.add(TypedRegistry.of(HOST, "", "TEST-robot", SECRET), ACTOR);
+        sql("UPDATE image_registry SET host = 'TEST/not a host'");
+
+        assertEquals(Optional.empty(), selected("TEST-run"));
+        assertTrue(logged().stream().anyMatch(line -> line.contains("cannot be used, so no run worker gets it")));
+        assertFalse(logged().stream().anyMatch(line -> line.contains("not a host")));
     }
 
     private Optional<SealedImageRegistry> selected(String runId) throws SQLException {
@@ -84,6 +94,6 @@ class SealedImageRegistriesTest extends ImageRegistryFixture {
     }
 
     private static UUID idOf(List<ImageRegistries.Shown> shown, String host) {
-        return shown.stream().filter(row -> row.address().host().equals(host)).findFirst().orElseThrow().id();
+        return shown.stream().filter(row -> row.host().equals(host)).findFirst().orElseThrow().id();
     }
 }

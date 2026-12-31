@@ -27,9 +27,16 @@ class ImageRegistryRows {
     @Inject
     DataSource dataSource;
 
-    /** One registry, with its secret still encrypted. */
-    record RegistryRow(UUID id, RegistryAddress address, String username, String sealedSecret, boolean selected,
+    /**
+     * One registry, with its secret still encrypted. The address is only text here, so a row with one that is no longer
+     * accepted can still be listed, repaired and deleted.
+     */
+    record RegistryRow(UUID id, String host, String pathPrefix, String username, String sealedSecret, boolean selected,
                        long revision) {
+
+        boolean isAt(RegistryAddress address) {
+            return host.equals(address.host()) && pathPrefix.equals(address.pathPrefix());
+        }
 
         @Override
         public String toString() {
@@ -93,20 +100,25 @@ class ImageRegistryRows {
         }
     }
 
-    void update(RegistryRow row, String actor) {
+    /**
+     * @param row with the revision that it replaces
+     * @return false when the row has another revision, and then nothing was changed
+     */
+    boolean update(RegistryRow row, String actor) {
         String sql = "UPDATE image_registry SET host = ?, path_prefix = ?, username = ?, secret = ?, updated_by = ?,"
-                + " revision = revision + 1, updated_at = now() WHERE id = ?";
+                + " revision = revision + 1, updated_at = now() WHERE id = ? AND revision = ?";
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
             bindSaved(ps, row, actor);
-            ps.executeUpdate();
+            ps.setLong(7, row.revision());
+            return ps.executeUpdate() == 1;
         } catch (SQLException e) {
             throw failed("change an image registry", e);
         }
     }
 
     private static void bindSaved(PreparedStatement ps, RegistryRow row, String actor) throws SQLException {
-        ps.setString(1, row.address().host());
-        ps.setString(2, row.address().pathPrefix());
+        ps.setString(1, row.host());
+        ps.setString(2, row.pathPrefix());
         ps.setString(3, row.username());
         ps.setString(4, row.sealedSecret());
         ps.setString(5, actor);
@@ -143,9 +155,8 @@ class ImageRegistryRows {
     }
 
     private static RegistryRow row(ResultSet rs) throws SQLException {
-        return new RegistryRow(rs.getObject("id", UUID.class),
-                RegistryAddress.of(rs.getString("host"), rs.getString("path_prefix")), rs.getString("username"),
-                rs.getString("secret"), rs.getBoolean("selected"), rs.getLong("revision"));
+        return new RegistryRow(rs.getObject("id", UUID.class), rs.getString("host"), rs.getString("path_prefix"),
+                rs.getString("username"), rs.getString("secret"), rs.getBoolean("selected"), rs.getLong("revision"));
     }
 
     private static IllegalStateException failed(String what, SQLException e) {

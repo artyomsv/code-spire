@@ -610,22 +610,6 @@ encrypted with the AAD `worker-build-store:<id>`. When the orchestrator says tha
 `work_publication_declined` has one row for each permit that was not taken because the store gave no answer, or that was taken and given back because its publisher could not read the store: `attempt_id` and
 `issued_at` name the permit, and `reported_at` is null until the broker has the report. Rows go a day after the permit expired.
 No row of this schema holds a command with a store: `work_run.execution`, `work_run.permit` and `work_verify.command` are saved without it.
-
-## Image registries (orchestrator V221)
-
-`image_registry` has one row for each registry whose login an admin saved. `host` and `path_prefix` are unique together and in
-one form: a lower-case host, with its port when it has one, no scheme, no slash at an end of the path.
-
-- `username`, `secret`: the login. `secret` is encrypted with the AAD `image-registry:<id>:secret:<login>`. The login is `host`,
-  `path_prefix` and `username`, each with its length in front (`4:team`). So a secret that was moved to another row, or whose
-  address or user name was changed in the table, does not open, and no login is sent anywhere. Every save encrypts it again.
-  **Only `ImageRegistryCipher` may open it.**
-- `selected`: the one registry that gets the images. A partial unique index allows one row at most. The first row is selected; a
-  delete of the selected row leaves none.
-- `revision`: raised by each save of the row, not by selecting it. An edit with an older one is refused.
-- `updated_by`, `updated_at`: who saved or selected it last, as the stable subject.
-
-Every change takes one advisory lock first (`ImageRegistryRows.lockForChange`), so two first registries cannot both be selected.
 `work_run` gets:
 
 - `store_id`, `object_key`, `data_key`: written with the claim, before anything exists, so an uploaded object always has a row
@@ -678,6 +662,23 @@ A worker may record that a build is gone, drop its disk or end it at once only w
 **The object** is `<path>/<sha256 of the run id>/handoff.v1`: one git bundle, the one that the gate proved, encrypted with Tink streaming AEAD
 (`KeptWorkCipher`, `AES256_GCM_HKDF_1MB`) under the key of its row, with the run id as associated data. One bundle is enough:
 it holds everything from the base to the approved head, also after several plan steps (`OneBundleIsEnoughTest`).
+
+## Image registries (orchestrator V221)
+
+`image_registry` has one row for each registry whose login an admin saved. `host` and `path_prefix` are unique together and in
+one form: a lower-case host, with its port when it has one, no scheme, no slash at an end of the path.
+
+- `username`, `secret`: the login. `secret` is encrypted with the AAD `image-registry:<id>:secret:<login>`. The login is `host`,
+  `path_prefix` and `username`, each with its length in front (`4:team`). So a secret that was moved to another row, or whose
+  address or user name was changed in the table, does not open, and no login is sent anywhere. Every save encrypts it again.
+  **Only `ImageRegistryCipher` may open it.** A row whose address the app does not accept, after a change by hand or a stricter rule, is
+  treated as one whose secret cannot be read: it is listed as it is, sent nowhere, and can be edited and deleted.
+- `selected`: the one registry that gets the images. A partial unique index allows one row at most. The first row is selected; a
+  delete of the selected row leaves none.
+- `revision`: raised by each save of the row, not by selecting it. An edit with an older one is refused, by the `UPDATE` itself too.
+- `updated_by`, `updated_at`: who saved or selected it last, as the stable subject.
+
+Every change takes one advisory lock first (`ImageRegistryRows.lockForChange`), so two first registries cannot both be selected.
 
 ## Provider keys and budgets (orchestrator V159)
 

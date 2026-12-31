@@ -24,25 +24,27 @@ class ImageRegistryCipher {
     EncryptionService encryption;
 
     String seal(UUID id, RegistryLogin login) {
-        return encryption.encryptString(login.secret(), aad(id, login.address(), login.username()));
+        return encryption.encryptString(login.secret(),
+                aad(id, login.address().host(), login.address().pathPrefix(), login.username()));
     }
 
     /**
-     * The login, or empty when its secret cannot be read: the keyset of the installation was replaced, or somebody changed
-     * the row without a save.
+     * The login, or empty when it cannot be used: the keyset of the installation was replaced, somebody changed the row
+     * without a save, or the saved address is not one that this version accepts.
      */
     Optional<RegistryLogin> open(RegistryRow row) {
         try {
-            String secret = encryption.decryptString(row.sealedSecret(), aad(row.id(), row.address(), row.username()));
-            return Optional.of(new RegistryLogin(row.address(), row.username(), secret));
+            String secret = encryption.decryptString(row.sealedSecret(),
+                    aad(row.id(), row.host(), row.pathPrefix(), row.username()));
+            return Optional.of(new RegistryLogin(RegistryAddress.of(row.host(), row.pathPrefix()), row.username(), secret));
         } catch (IllegalStateException | IllegalArgumentException unreadable) {
             return Optional.empty();
         }
     }
 
     /** Each part has its length in front, so two different logins never give the same text. */
-    static String aad(UUID id, RegistryAddress address, String username) {
-        String parts = Stream.of(address.host(), address.pathPrefix(), username)
+    static String aad(UUID id, String host, String pathPrefix, String username) {
+        String parts = Stream.of(host, pathPrefix, username)
                 .map(part -> part.length() + ":" + part).collect(Collectors.joining());
         return "image-registry:" + id + ":secret:" + parts;
     }

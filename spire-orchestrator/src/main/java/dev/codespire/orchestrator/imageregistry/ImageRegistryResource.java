@@ -53,7 +53,7 @@ public class ImageRegistryResource {
     /**
      * @param address   the host, with a port when it has one
      * @param path      empty when images are at the top
-     * @param secretSet false when the saved secret cannot be read and must be typed again
+     * @param secretSet false when the saved secret cannot be read or the saved address is not usable: type them again
      * @param selected  whether the app saves its images here
      * @param revision  send it back with an edit
      */
@@ -154,7 +154,7 @@ public class ImageRegistryResource {
     }
 
     private static List<RegistryView> views(List<Shown> shown) {
-        return shown.stream().map(row -> new RegistryView(row.id(), row.address().host(), row.address().pathPrefix(),
+        return shown.stream().map(row -> new RegistryView(row.id(), row.host(), row.pathPrefix(),
                 row.username(), row.secretSet(), row.selected(), row.revision())).toList();
     }
 

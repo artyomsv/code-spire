@@ -512,7 +512,7 @@ selected place, reads it from there and frees the disk of the build. A build tha
 docs/superpowers/specs/2026-12-30-verify-tool-blocks-design.md). Where the app is to save the images that it makes for
 checks. Nothing reads them yet. `GET /api/settings/image-registries` gives a list, by address and path. Each row has `id`,
 `address` (the host, with its port), `path` (may be empty), `username`, `secretSet` (false when the saved secret cannot be read
-and must be typed again), `selected` and `revision`. No answer holds a secret. These calls answer the whole list:
+or the saved address is not usable: type the values again), `selected` and `revision`. No answer holds a secret. These calls answer the whole list:
 
 - `POST` adds a registry: `address`, `path`, `username`, `secret` (write-only). The first one is selected.
 - `PUT …/{id}` takes the same fields and the `revision` that was read. An empty `secret` means the saved one, and only while
