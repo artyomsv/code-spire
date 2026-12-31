@@ -32,6 +32,10 @@ interface Source {
 export function decisionRequests({ gate, note, words, draftName, send }: Source) {
   const bind = gate ? `${gate.id}:${gate.version}` : '';
   return {
+    refreshLand() {
+      if (gate?.phase === 'land') void send({ kind: true, bind: `${bind}:refresh-land`, approve: false,
+        done: 'Requested a new land decision.', run: key => approvalsApi.refreshLand(gate, key, note) });
+    },
     approve() {
       if (gate) void send({ kind: true, bind, approve: true, done: words.approved(gate.phase), run: key => approvalsApi.answer(gate, key, true, note) });
     },

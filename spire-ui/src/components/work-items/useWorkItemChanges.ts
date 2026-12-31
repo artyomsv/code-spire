@@ -47,8 +47,10 @@ function refresh(client: QueryClient, ids: readonly string[] | '*', mode: 'repla
   const cache = client.getQueryCache();
   const queries = cache.findAll({
     queryKey: workKeys.all,
-    predicate: ({ queryKey: [, kind, id] }) => !FORGE_READS.has(kind)
-      && (ids === '*' || kind === workKeys.queue()[1] || kind === workKeys.lists()[1] || kind === workKeys.allApprovals()[1]
+    predicate: ({ queryKey: [, kind, id, scope] }) => !FORGE_READS.has(kind)
+      && (ids === '*' || kind === workKeys.queue()[1] || kind === workKeys.lists()[1]
+        // The scoped preview checks the ticket. Only its own item or a shared change warrants that read.
+        || kind === workKeys.allApprovals()[1] && (typeof scope !== 'string' || ids.includes(scope))
         || typeof id === 'string' && ids.includes(id)),
   });
   for (const query of queries) {

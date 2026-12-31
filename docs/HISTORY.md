@@ -6536,6 +6536,7 @@ The tests check sanitized reporting, usage and payer, broker retry, retention an
 request. `DockerStoredPublicationGuardsIT` covers local creation with a missing image. A live prune between
 upload and approval still needs an isolated Docker host and test store.
 
+<<<<<<< HEAD
 ## Recheck after a checks-only repair made no checkpoint (2026-12-31)
 
 A repair could report unresolved checks and complete its build attempt even though the worker
@@ -6557,3 +6558,52 @@ and the repair that finished without one. Live verification remains in `docs/UNV
 The dashboard now explains ordinary **Recheck and resume** refusals with the shared work-item
 wording. If the response has no recognized reason code, the alert gives the HTTP status and
 keeps the response body private. Readmission and suspended resume keep their existing handling.
+=======
+## Unchanged repository policies keep open decisions (2026-12-30)
+
+Saving identical ceiling and label pins used to advance the revision and make an
+open decision stale. The registry now checks the expected revision and validates
+the pins under the repository lock, then skips both writes when the full policy
+matches. Tests that need a new revision add an unused label so the ticket keeps
+the same selection.
+
+## Fresh consent for stale land decisions (2026-12-30)
+
+A change to policy, decision authority or applied labels used to stop land when an
+operator approved the old decision. For an eligible initial or Retry decision, the
+factory now checks the open pull request and review, records the conflict and opens
+a replacement in one transaction. The generation and execution stay in place.
+A review of the same commit can arrive late, so replacement and subsequent Retry
+approvals on that head must identify the decision.
+Before a merge or repair, the factory checks the prepared base branch again.
+A changed target hands land back without spending a repair attempt.
+
+When the current selection rules out an explicit decision, the same checks now
+lead to a land hand-off. History keeps the original conflict on the superseded
+gate and records the current selection on the hand-off. Retry checks the open
+pull request and permission again. Stop leaves the pull request alone.
+
+## Decision warnings before an answer (2026-12-31)
+
+The item and dialog now read the same gate-bound comparison. An unavailable
+tracker leaves confirmed policy and account changes visible. A policy save
+notifies open views through the work-item feed. A land refresh checks for a
+conflict under lock so that reverting a label cannot turn the request into
+approval. A replacement requires another review and a separate submission.
+
+## Recovery of historical land stops (2026-12-31)
+
+Administrators can recover a decision superseded by a freshness change before
+replacement was available. The detail page and command check the old opening
+and stopped event, including Retry openings and intervening scans. Recovery
+rechecks the reviewed head and records the operator on a fresh decision or
+hand-off. The original generation, execution, limits and history stay intact.
+
+## Plan and review decision boundaries (2026-12-31)
+
+The [gate assessment](factory/AUTONOMY.md#why-plan-and-review-decisions-still-stop)
+records which plan decisions bind written text or a preparation and why review
+permission alone cannot establish the pull request's current head. Stale plan
+and review approvals retain their stop and repair hand-off rules. Extending
+replacement to either phase remains a separate scope decision.
+>>>>>>> spire-base-0a89192b459d65772d08c686a41aeb05c8ce1e3c

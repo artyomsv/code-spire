@@ -51,6 +51,8 @@ public class WorkLandRetry {
                 WorkPolicy.Selection selection = transitions.select(observed, item);
                 Outcome refused = refusal(history, new Retry(item, request, head), selection);
                 if (refused != null) return refused;
+                if (WorkReadmission.mergeUnconfirmed(c, item))
+                    return new Outcome(409, "readmission_merge_unconfirmed", item);
                 WorkItemEvent selected = item.decision(observed.policy().revision(), WorkItemTransitions.authority(observed.source()), selection,
                         item.phase(), item.workflowStatus(), item.reason(), item.milestone(), item.gate(), item.progress());
                 return opened(c, history, new Retry(selected, request, head));

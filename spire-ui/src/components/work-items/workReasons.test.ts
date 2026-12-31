@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { LAND_HANDOFF_REASONS, LAND_REASONS } from './landReasons';
-import { landReason, workReason, workRefusal } from './workReasons';
-import { REVIEW_FIX_HANDOFF_REASONS } from './reviewFixReasons';
+import { workReason, workRefusal } from './workReasons';
 
 /**
  * A stopped item has to say what to change. The pricing refusal carries its own payload — the token
@@ -99,6 +95,7 @@ it('offers a reload after a stale /fix save', () => {
   expect(workReason('fix_settings_changed')).toContain('Reload it');
 });
 
+<<<<<<< HEAD
 describe('land reasons (M4)', () => {
   it.each(['landed', 'pr_closed_by_human', 'land_head_moved', 'land_checks_timeout', 'land_checks_not_code', 'land_blocked', 'land_pr_draft',
     'land_merge_refused', 'land_merge_method_not_allowed', 'land_fix_attempts_exhausted', 'land_item_limit_reached', 'land_fix_review_blocked',
@@ -159,6 +156,8 @@ describe('every land reason (M4 land)', () => {
   });
 });
 
+=======
+>>>>>>> spire-base-0a89192b459d65772d08c686a41aeb05c8ce1e3c
 describe('preparation setting reasons (M4 slice 3)', () => {
   it.each(['preparation_invalid'])('every new reason has a sentence: %s', reason => {
     expect(workReason(reason)).not.toBe(reason);

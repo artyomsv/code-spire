@@ -184,7 +184,7 @@ class WorkVerifyGateEvidenceIT extends WorkVerifyGateFixture {
     @Test
     void failedChecksStillRequireRetryOrStopOnTheNewGate() throws Exception {
         WorkItemEvent item = openFailed();
-        saveCeiling("autonomous");
+        addUnusedMapping();
         WorkGate old = item.gate();
         var refused = transitions.answer(old.id(), old.version(), "TEST-retry", true, null, "TEST-admin");
         assertEquals(409, refused.status());
