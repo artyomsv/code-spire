@@ -6361,3 +6361,11 @@ replacement was available. The detail page and command check the old opening
 and stopped event, including Retry openings and intervening scans. Recovery
 rechecks the reviewed head and records the operator on a fresh decision or
 hand-off. The original generation, execution, limits and history stay intact.
+
+## Plan and review decision boundaries (2026-12-31)
+
+The [gate assessment](factory/AUTONOMY.md#why-plan-and-review-decisions-still-stop)
+records which plan decisions bind written text or a preparation and why review
+permission alone cannot establish the pull request's current head. Stale plan
+and review approvals retain their stop and repair hand-off rules. Extending
+replacement to either phase remains a separate scope decision.

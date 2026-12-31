@@ -344,6 +344,66 @@ The item's **Full history** keeps the supersession reason even when a new gate h
   stops the item, the factory queues cancellation of its held builds. **Re-admit under current
   policy**, when available, starts another generation. It cannot restore a cancelled run.
 
+### Why plan and review decisions still stop
+
+If a warning appears on **Plan** or **Review**, choose **Check decision again** and
+check the current rules before approving. If the policy, decision authority or applied
+labels still differ and the other checks pass, approval returns HTTP 409. The factory
+supersedes the decision, releases its reservation and records a stop. Check **Full
+history** and the available actions. An open pull request can prevent readmission.
+During a repair, the existing repair hand-off can follow the stop. **Recover land**
+cannot recover a superseded review or plan decision.
+
+The scope decision on offering fresh decisions for these phases is pending. The
+assessment below concerns reusing evidence for a **new question**. Consent never
+carries over. Every candidate would need the original opening and an unchanged
+item, generation, phase, attempt, step and artifacts. Under lock, recheck the
+observation, current authority, applied labels and actors, effective mode within
+admission limits, usage, capabilities and reservation before offering a decision.
+If the evidence is incomplete, leave reuse unavailable.
+
+#### Plan
+
+`WorkItemLifecycle.enter` can ask permission through `WorkGateOpenings.approvalGate`.
+An unwritten generated draft instead waits for the draft sweep. After writing,
+`WorkDraftLifecycle.afterWritten` can ask about the result. `WorkGate.artifactOf`
+distinguishes the following cases.
+
+| Plan decision | What the opening proves | Could the evidence be reused under new rules? |
+|---|---|---|
+| Permission to start plan without a preparation or draft | `approval_required` with a null artifact identifies the phase and attempt context only. | Insufficient for approving any text. A new permission request would need independently established inputs, executor availability and permission to start that phase. |
+| Generated result under `approve` | `plan_written` binds the plan SHA-256. The draft snapshot carries the approved specification, stored artifacts, base commit and setup revision. | Candidate for the same text only. Read and hash both stored artifacts, validate the specification link, step count, runs left and prompt budget, and check the current base tip and locked setup revision before registration. |
+| Generated result flagged by `PlanReview`, even under `auto` | Same result gate and digest. The hash alone cannot establish which paths the current rules protect. | Conditional on the generated checks above. Inspect every executable step again under current protections and show the findings for explicit review. Approval cannot waive the push gate. |
+| Supplied plan under `approve` | The preparation binding covers specification and plan identities and digests, base branch and commit, and versioned execution settings. | Candidate for the same preparation. Re-read tracker bodies or immutable stored bytes by origin, verify both digests and the full preparation, and validate steps, current base and execution settings. Establish setup revision separately where required. |
+| Prepared plan forced to review under `auto` | `PreparedPlanReview.needsPerson` can find protected references or have no readable steps. Both use the permission gate. | For findings, repeat the supplied checks and recompute protections. Missing steps give insufficient evidence until read and validated. A prepared, already approved draft can still bind just its plan hash, so compare the complete opening preparation too. |
+| Reused generated plan with approval cleared, including **Back to plan** | A preparation plus an unapproved draft takes precedence over the draft hash. The binding covers the reused artifacts and newly prepared base and settings. | Candidate only within the restart generation. Verify both stored identities and bytes, draft approvals, reset cursor, protections and remaining budget. Preserve the live branch-tip check and locked setup revision check in `WorkGateAnswers`. A matching binding alone proves neither is current. |
+
+On a successful answer, `WorkGateAnswers.approved` routes a written result through
+draft approval and registration. A reused plan regains its draft approval before
+prepared entry. Supplied artifacts go through `enterPrepared` without starting a
+plan run. A permission to start an unprepared phase cannot substitute for any of
+these artifact checks.
+
+#### Review
+
+Review uses the ordinary permission gate. It authorizes entering review. There is
+no separate gate approving the reviewer's verdict. `WorkGateEvidence` compares
+the execution in history with the locked item, but the gate artifact is the
+preparation binding, or null without a preparation. Neither proves the live head.
+
+| Review entry | What else the opening records | Reuse assessment and missing checks |
+|---|---|---|
+| After delivery | The execution snapshot can name a run, build attempt, pull request and delivered head. | Insufficient alone. Match the delivered run to the item, generation and preparation. Verify the repository, open pull request, branch and current head against that execution. Refuse missing or uncertain delivery. |
+| After **Continue** | Continue at review, or at land without a reusable reviewed head, records the chosen branch tip and clears the review ID. A changed tip also loses prior verification and acceptance. | Insufficient alone. Repeat delivery checks, confirm ownership and the saved target, and preserve the fresh round required by `WorkContinuedReview` even on an unchanged head. Check again for movement before the round starts. |
+| After a review or land repair when review needs approval | The preparation can stay identical across pushes to the same pull request. | Insufficient alone. Also match the active repair, its published execution and new head, exclude competing work and preserve the appropriate repair hand-off. An earlier result cannot clear the repaired head. |
+
+Re-entry through **Raise limits** still uses the phase permission rules. The
+check-repair restart in `WorkReviewRecheck` requires automatic review and starts
+no approval gate. For all review entries, keep the later checks in `WorkReview`. Before using a
+result, match the review ID, pull request, head, applicable round and posted run
+token. Require a completed, non-degraded result and evaluate open findings under
+the applicable blocking rule. A pending result cannot authorize land.
+
 ### Three answer channels
 
 A human should never have to learn a new tool to unblock work:

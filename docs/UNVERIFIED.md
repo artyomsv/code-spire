@@ -4564,3 +4564,15 @@ the original head and unchanged build count. Confirm no merge before a separate
 answer. Repeat with restricted policy and verify Retry land and Stop land.
 Check a moved or closed pull request and an outstanding merge for refusal.
 Recovery of any affected production item remains an operator decision.
+
+## Stale plan and review decisions (2026-12-31)
+
+On a test repository, open each kind of plan decision in the [gate assessment](factory/AUTONOMY.md#why-plan-and-review-decisions-still-stop).
+Include a protected reference under automatic policy and a reused plan after
+Back to plan. Repeat at review after delivery and after Continue. Add an unused
+mapping, scan, and check the item and dialog for a warning without land recovery
+actions. With all other evidence unchanged, approve and verify HTTP 409, one
+supersession, a released reservation and no new gate, build, review round or
+merge. During a land repair, check for the existing land_fix_stopped hand-off
+after the review stop. Compare with a held verify result and an eligible land
+decision, each of which should open a separate decision under the new rules.
