@@ -120,7 +120,7 @@ final class HeldPublication {
                 observeRepair(held, handle, operation);
                 return;
             }
-            Optional<RunResult> result = observed(held, handle);
+            Optional<RunResult> result = observed(held, handle, operation);
             result.ifPresent(end -> worker.store.terminal(finalOf(held, end)));
         } catch (WorkerStopped stopped) {
             // The row stays 'publishing' and its lease ages: the next worker observes the same publisher, if there can be one.
@@ -242,7 +242,7 @@ final class HeldPublication {
     }
 
     /** What the publisher did, or empty while nobody can say: its claim then stays recoverable. */
-    private Optional<RunResult> observed(WorkRunStore.Held held, RunHandle handle) {
+    private Optional<RunResult> observed(WorkRunStore.Held held, RunHandle handle, Operation operation) {
         String id = held.execution().runId();
         Earlier earlier = earlierOf(held, handle);
         if (earlier == Earlier.NOT_KNOWN) {
@@ -252,7 +252,7 @@ final class HeldPublication {
             // A thread of the last worker may start it right now: then its mark is there, and the next recovery reads that.
             return givenBack(held, NOT_MADE, worker.declined::giveBackUnstarted);
         }
-        if (earlier == Earlier.NOTHING && stored.endsBeforeStart(held, handle)) return Optional.empty();
+        if (earlier == Earlier.NOTHING && stored.endsBeforeStart(held, handle, operation)) return Optional.empty();
         // With no link the store is to blame. A publisher that is only read was there a moment ago, and needs no link.
         Publisher publisher = earlier == Earlier.A_PUBLISHER ? onlyToRead(held) : publisherOf(held);
         PublisherOutcome outcome = new PublisherOutcome();

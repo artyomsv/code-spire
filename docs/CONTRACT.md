@@ -167,9 +167,12 @@ A new permit, restart or change of host cannot reset the deadline. Rejected sche
 as the failure. If the worker disappears or loses the result, the next lookup at or after eleven minutes from
 reservation counts it as a timeout. This allows one minute beyond Docker's ten-minute pull timeout. A late
 completion cannot change that decision. Local inspection always comes first. A present image clears the decision,
-and a daemon fault is distinct from absence. Only a successful claim for the affected delivery can act on a saved
-failure. The claimant checks absence again and records `PUBLISHER_FAILED` with a safe pull outcome and
-no push only while it owns that exact unstarted publication. It preserves the original usage and payer.
+and a daemon fault is distinct from absence. A refused or failed claim leaves the saved failure intact.
+The first successful claimant for that delivery checks absence again. If the claim commit reply was lost,
+recovery must take ownership of the committed claim before acting. Only the owner of that exact unstarted
+publication can record `PUBLISHER_FAILED` with `pushed=false`. The detail gives a fixed pull outcome and
+advises checking image availability and registry access. The result preserves the original usage and payer.
+The usual failed-build retention period applies before release and object deletion.
 A replacement claim retires other attempts, and finishing or parking clears the run's pull state.
 
 Only a delivery in `publishing` with the same run ID, attempt UUID and exact permit `issuedAt` returns to `pending`.

@@ -9,11 +9,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunFailureFacts;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.contract.store.HeldIn;
 import dev.codespire.contract.work.WorkGate;
 import dev.codespire.contract.work.WorkPublicationPermit;
+import dev.codespire.orchestrator.factory.FactoryRunProjection;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import java.util.List;
@@ -144,6 +146,38 @@ class WorkPublisherImagePullIT extends WorkBuildStoreCase {
         assertEquals(1, effects(attempt, "state = 'delivered'"));
         assertEquals(1, permits.size());
         assertTrue(silent.isEmpty());
+    }
+
+    @Test
+    void aRepeatedTerminalFailureStopsDeliveryAndReleasesTheBuildOnce() throws Exception {
+        String charges = "SELECT count(*) FROM llm_charge WHERE subject_kind='RUN' AND subject_id=?";
+        long paid = count(charges, build.runId());
+        assertTrue(paid > 0);
+        saga.on(pull);
+        aMinuteLater();
+        String detail = "Docker could not pull the publisher image (PULL_FAILED). "
+                + "Check image availability and registry access on the publication host.";
+        RunResult.RunFailed failure = new RunResult.RunFailed(build.runId(), "PUBLISHER_FAILED", detail, true,
+                Map.of("INPUT", 7L), List.of()).withFacts(RunFailureFacts.NONE.withPushed(false));
+
+        saga.on(failure);
+        delivery.advance(attempt);
+        saga.on(failure);
+        saga.on(pull);
+        delivery.drain();
+
+        FactoryRunProjection.RunView run = runs.find(build.runId()).orElseThrow();
+        assertEquals("failed", run.status());
+        assertEquals("WORKER_FAILED", run.failureCause());
+        assertEquals(detail, run.failureDetail());
+        assertEquals(Boolean.FALSE, run.failure().pushed());
+        assertEquals(1, effects(attempt, "state = 'refused' AND reason = 'publication_failed'"));
+        assertEquals("stopped", store.load(itemOf(build)).workflowStatus());
+        assertEquals(1, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", build.runId()));
+        assertEquals(paid, count(charges, build.runId()));
+        assertEquals(2, permits.size());
+        assertTrue(silent.isEmpty());
+        assertTrue(asked.isEmpty());
     }
 
     @ParameterizedTest

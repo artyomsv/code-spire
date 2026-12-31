@@ -6348,7 +6348,14 @@ fresh claim can start publication, and a second prune before creation can return
 One failed pull is enough. If the image is still absent, the next successful claimant reports the failure
 with a safe reason. A lost fetch result times out eleven minutes after reservation.
 
-`StoredPublisherImageTest` uses a simulated daemon and store with the worker database to cover the
-six-minute wait, broker retry, competing claims, cancellation, revocation and recovery.
-`DockerStoredPublicationGuardsIT` covers local creation with a missing image. A live prune between
+A lost claim reply can leave a committed publication for recovery. The new owner now reads the
+saved pull outcome for that delivery. It checks the local image again before recording a failure.
+A start mark still takes precedence because a publisher might have pushed.
+
+Automated coverage in `StoredPublisherImageTest` and `FailedPublisherPullTest` uses the worker database with a simulated daemon and
+store. Cases include six minutes of waiting, denial, a ten-minute timeout, refused and ambiguous claims,
+lease and permit changes, cancellation, revocation, image restoration and recovery after a possible push.
+The tests check sanitized reporting, usage and payer, broker retry, retention and eventual object deletion.
+`WorkPublisherImagePullIT` checks that duplicate terminal reports leave the original charge and one hold
+request. `DockerStoredPublicationGuardsIT` covers local creation with a missing image. A live prune between
 upload and approval still needs an isolated Docker host and test store.

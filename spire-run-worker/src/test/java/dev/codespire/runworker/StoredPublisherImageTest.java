@@ -13,116 +13,18 @@ import dev.codespire.contract.command.RunCommand.PublishWorkRun;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.contract.work.WorkPublicationPermit;
-import dev.codespire.runtime.Finalization;
-import dev.codespire.runtime.HeldPublish;
-import dev.codespire.runtime.PublisherImages;
-import dev.codespire.runtime.PublisherImages.Fetch;
 import dev.codespire.runtime.PublisherImages.Presence;
 import dev.codespire.runtime.RunHandle;
 import io.quarkus.test.junit.QuarkusTest;
-import java.time.Clock;
 import java.time.Duration;
-import java.time.ZoneOffset;
 import java.time.Instant;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** Real claims, decline outbox and pull reservations. The store and Docker daemon are stand-ins. */
+/** Preflight and recovery for held builds whose publisher image can be pruned. */
 @QuarkusTest
-class StoredPublisherImageTest extends HeldBuildCase {
-    private final CountDownLatch release = new CountDownLatch(1);
-    private final List<String> fetched = new CopyOnWriteArrayList<>();
-    private final List<String> inspected = new CopyOnWriteArrayList<>();
-    private final WorkInHand background = new WorkInHand();
-    private ExecuteWorkRun build;
-    private PublishWorkRun first;
-    private Host host;
-    private Clock deliveryClock;
-    private WorkRunWorker worker;
-    private Fetch outcome = Fetch.READY;
-    private Runnable inspecting = () -> { };
-    private boolean pruned;
-
-    private final class Host extends HeldBuildArm implements PublisherImages {
-        volatile Presence presence = Presence.ABSENT;
-
-        Host() {
-            super(fixture.ids, fixture.events);
-            freesDisks = true;
-            isUnitKept = false;
-            isListed = false;
-            isWhole = false;
-            isPublisherGone = true;
-            takesBack = ignored -> { };
-        }
-
-        @Override public Presence inspectPublisherImage(String image) {
-            inspected.add(image);
-            inspecting.run();
-            return presence;
-        }
-
-        @Override public Fetch fetchPublisherImage(String image) {
-            fetched.add(image);
-            HeldBuildFixture.await(release);
-            if (outcome == Fetch.READY) presence = Presence.PRESENT;
-            return outcome;
-        }
-
-        @Override public Finalization publishHeld(RunHandle run, HeldPublish publish) {
-            assertEquals(HeldPublish.StoredImage.LOCAL_ONLY, publish.storedImage());
-            if (pruned) throw new PublisherImages.Missing();
-            return super.publishHeld(run, publish);
-        }
-    }
-
-    @BeforeEach
-    void storedOnly() {
-        build = fixture.waiting();
-        PublishWorkRun issued = permitOf(build);
-        WorkPublicationPermit permit = issued.permit();
-        deliveryClock = Clock.fixed(permit.issuedAt(), ZoneOffset.UTC);
-        first = issued.withPermit(new WorkPublicationPermit(permit.work(), permit.deliveryAttemptId(), permit.head(),
-                permit.issuedAt(), permit.issuedAt().plus(Duration.ofMinutes(5)), permit.protectedPaths()));
-        runs.acknowledged(rowOf(build).ready());
-        host = new Host();
-        worker = fixture.builds;
-        worker.runtime = host;
-        worker.pulls = new PublisherPulls(dataSource, background);
-        FakeStoredBuilds stored = (FakeStoredBuilds) worker.stored;
-        stored.isConfirmed = true;
-        stored.answer = StoreAnswer.THERE;
-    }
-
-    @AfterEach
-    void finishFetch() throws InterruptedException {
-        release.countDown();
-        worker.pulls.stop();
-        until(background::isEmpty);
-    }
-
-    private void returned(PublishWorkRun permit) throws Exception {
-        threads.submit(() -> worker.publish(permit)).get(5, TimeUnit.SECONDS);
-        assertEquals("ready", rowOf(build).state());
-        assertNull(rowOf(build).permit());
-        assertTrue(places.of(permit).isEmpty());
-        assertEquals(FakeDeclinedPermits.reportOf(permit, PUBLISHER_IMAGE_PULL), fixture.reported.getLast());
-        assertTrue(declined.isDeclined(permit));
-        assertFalse(publications.claim(permit));
-    }
-
-    /** Advance the durable pull clock one minute at a time. Each issuance is live by the real database clock. */
-    private PublishWorkRun nextMinute(PublishWorkRun previous) throws Exception {
-        deliveryClock = Clock.offset(deliveryClock, Duration.ofMinutes(1));
-        execute("UPDATE runworker.publisher_image_pull SET deadline=deadline-interval '1 minute' WHERE run_id=?", build.runId());
-        return later(previous);
-    }
-
+class StoredPublisherImageTest extends StoredPublisherImageCase {
     @Test
     void sixMinutesOfWaitingLeaveTheLaneFreeAndOnlyAFreshClaimPublishes() throws Exception {
         RunResult.RunWorkReady ready = rowOf(build).ready();
@@ -251,23 +153,6 @@ class StoredPublisherImageTest extends HeldBuildCase {
         assertNull(failureOf(build).facts().pushed());
         assertTrue(inspected.isEmpty());
         assertTrue(fetched.isEmpty());
-        assertTrue(host.marks.isEmpty());
-    }
-
-    @Test
-    void aFailedFetchEndsOnlyTheNextClaimWhileStillAbsent() throws Exception {
-        outcome = Fetch.PULL_FAILED;
-        returned(first);
-        release.countDown();
-        until(() -> worker.pulls.failure(first, "TEST-image").isPresent());
-        worker.publish(later(first));
-        RunResult.RunFailed failed = failureOf(build);
-        assertEquals("PUBLISHER_FAILED", failed.cause());
-        assertTrue(failed.detail().contains("publisher image"));
-        assertEquals(Boolean.FALSE, failed.facts().pushed());
-        assertEquals(failed, fixture.reported.getLast());
-        assertEquals(3, inspected.size());
-        assertEquals(1, fetched.size());
         assertTrue(host.marks.isEmpty());
     }
 }

@@ -14,13 +14,18 @@ import dev.codespire.runtime.PublisherImages.Presence;
 import dev.codespire.runtime.RegistryCredential;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayOutputStream;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
+import java.util.logging.StreamHandler;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -99,7 +104,19 @@ class DockerPublisherImagesTest {
     @Test
     void registryDenialDiscardsTheRawError() {
         completion = Completion.DENIED;
-        assertEquals(Fetch.PULL_FAILED, runtime.fetchPublisherImage(IMAGE));
+        Logger root = Logger.getLogger("");
+        ByteArrayOutputStream log = new ByteArrayOutputStream();
+        StreamHandler listener = new StreamHandler(log, new SimpleFormatter());
+        root.addHandler(listener);
+        try {
+            assertEquals(Fetch.PULL_FAILED, runtime.fetchPublisherImage(IMAGE));
+        } finally {
+            root.removeHandler(listener);
+            listener.close();
+        }
+        assertFalse(log.toString().contains("TEST-denied"));
+        assertFalse(log.toString().contains(SECRET));
+        assertFalse(log.toString().contains("TEST-user"));
         assertEquals(List.of(IMAGE), inspected);
     }
 

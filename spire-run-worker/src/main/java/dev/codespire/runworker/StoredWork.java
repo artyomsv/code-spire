@@ -3,6 +3,7 @@ package dev.codespire.runworker;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.store.HeldIn;
+import dev.codespire.runworker.RepairPublication.Operation;
 import dev.codespire.runtime.HeldPublish;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
@@ -104,8 +105,11 @@ final class StoredWork {
                 && worker.host.id().equals(held.publishedOn());
     }
 
-    boolean endsBeforeStart(WorkRunStore.Held held, RunHandle handle) {
-        return failedPull && new FailedPublisherPull(worker).settle(held, handle);
+    boolean endsBeforeStart(WorkRunStore.Held held, RunHandle handle, Operation operation) {
+        // Recovery has no in-memory inspection result, including after a lost commit reply.
+        boolean recovered = operation == Operation.RECOVERY && worker.runtime instanceof PublisherImages
+                && worker.stored.confirmed(held.execution().runId()).isPresent();
+        return (failedPull || recovered) && new FailedPublisherPull(worker).settle(held, handle);
     }
 
     /**

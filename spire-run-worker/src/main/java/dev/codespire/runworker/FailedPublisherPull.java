@@ -14,12 +14,12 @@ record FailedPublisherPull(WorkRunWorker worker) {
         PublishWorkRun request = held.permit();
         String image = held.unit().publisher().image();
         WorkerStopped.check(worker.registry::isStopping);
-        PublicationRuntime arm = (PublicationRuntime) worker.runtime;
-        if (!arm.publisherGone(handle, request.permit().deliveryAttemptId()) || arm.isWholeOnDisk(handle)) {
-            return false;
-        }
         Optional<PublisherImages.Fetch> failure = worker.pulls.failure(request, image);
         if (failure.isEmpty()) {
+            return false;
+        }
+        PublicationRuntime arm = (PublicationRuntime) worker.runtime;
+        if (!arm.publisherGone(handle, request.permit().deliveryAttemptId()) || arm.isWholeOnDisk(handle)) {
             return false;
         }
         return switch (worker.pulls.inspect((PublisherImages) arm, request, image)) {
@@ -39,7 +39,7 @@ record FailedPublisherPull(WorkRunWorker worker) {
     private void finish(WorkRunStore.Held held, PublisherImages.Fetch failure) {
         PublishWorkRun request = held.permit();
         String detail = "Docker could not pull the publisher image (" + failure.name()
-                + "). Check the image reference, registry access and credentials on the publication host.";
+                + "). Check image availability and registry access on the publication host.";
         RunResult result = new PublicationResults(worker.failures).failed(held, detail, false);
         if (worker.cancelled(request.runId()) || worker.store.revoked(held.execution())) {
             result = worker.cancelledResult(held.execution(), result);
