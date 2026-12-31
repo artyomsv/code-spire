@@ -34,7 +34,7 @@ class WorkDeliveryVerifier {
             PullRequestSink sink = clients.pullRequestSink(account);
             Runnable beforeRequest = () -> waits.proposal(source, account);
             if (mode == Mode.SCAN && pulls.size() > WorkProposalBatch.limit(source)) {
-                return WorkProposalBatch.verify(source, pulls, sink, beforeRequest);
+                return new WorkProposalBatch(sink, beforeRequest).verify(source, pulls);
             }
             return new Reads(source, sink, beforeRequest).individual(pulls, mode);
         } catch (WorkScanWaits.Paused paused) {

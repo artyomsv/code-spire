@@ -22,9 +22,12 @@ class WorkClosureRetryIT extends WorkLandFixture {
     private static final String EARLIER = "https://forge.example.test/TEST-pull/900";
     private static final String CURRENT = "https://forge.example.test/TEST-pull/901";
 
+    private enum History { CONSISTENT, CONFLICTING_URL }
+    private enum Outcome { OPEN, CLOSED, MERGED }
+
     private record Pending(WorkItemEvent item, List<EventEnvelope> history) {}
 
-    private Pending waitingAtLand(boolean conflictingHistory) throws Exception {
+    private Pending waitingAtLand(History history) throws Exception {
         String id = delivered(61);
         var current = store.load(id);
         // Restore the actual delivery before review so the land gate binds the current revision.
@@ -32,7 +35,7 @@ class WorkClosureRetryIT extends WorkLandFixture {
         var earlier = progress.execution().delivered(new PullRequestRef(900, EARLIER));
         append(id, WorkItemLifecycle.state(current, "active", current.reason(), "TEST_HISTORY", null,
                 progress.withExecution(earlier)));
-        if (conflictingHistory) {
+        if (history == History.CONFLICTING_URL) {
             var conflict = earlier.delivered(new PullRequestRef(900, "https://forge.example.test/other/900"));
             append(id, WorkItemLifecycle.state(current, "active", current.reason(), "TEST_HISTORY", null,
                     progress.withExecution(conflict)));
@@ -67,9 +70,10 @@ class WorkClosureRetryIT extends WorkLandFixture {
 
     private String earlierPath() { return "/repos/" + scope + "/pulls/900"; }
 
-    private ResponseDefinitionBuilder proposal(int number, String url, String state, boolean merged) {
+    private ResponseDefinitionBuilder proposal(int number, String url, Outcome outcome) {
         return okJson(mapper.createObjectNode().put("number", number).put("html_url", url)
-                .put("state", state).put("merged", merged).toString());
+                .put("state", outcome == Outcome.OPEN ? "open" : "closed")
+                .put("merged", outcome == Outcome.MERGED).toString());
     }
 
     enum Refusal { OPEN, MISSING, FAILED, WRONG_NUMBER, WRONG_URL }
@@ -77,14 +81,14 @@ class WorkClosureRetryIT extends WorkLandFixture {
     @ParameterizedTest
     @EnumSource(Refusal.class)
     void mergedDeliveryCannotCoverAnUnconfirmedDelivery(Refusal refusal) throws Exception {
-        var pending = waitingAtLand(false);
-        forge.stubFor(get(urlPathEqualTo(earlierPath())).willReturn(proposal(900, EARLIER, "closed", true)));
+        var pending = waitingAtLand(History.CONSISTENT);
+        forge.stubFor(get(urlPathEqualTo(earlierPath())).willReturn(proposal(900, EARLIER, Outcome.MERGED)));
         ResponseDefinitionBuilder response = switch (refusal) {
-            case OPEN -> proposal(901, CURRENT, "open", false);
+            case OPEN -> proposal(901, CURRENT, Outcome.OPEN);
             case MISSING -> aResponse().withStatus(404);
             case FAILED -> aResponse().withStatus(503);
-            case WRONG_NUMBER -> proposal(902, CURRENT, "closed", true);
-            case WRONG_URL -> proposal(901, "https://forge.example.test/other/901", "closed", true);
+            case WRONG_NUMBER -> proposal(902, CURRENT, Outcome.MERGED);
+            case WRONG_URL -> proposal(901, "https://forge.example.test/other/901", Outcome.MERGED);
         };
         forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(response));
         assertFalse(externalClose(pending.item().workItemId()));
@@ -93,9 +97,9 @@ class WorkClosureRetryIT extends WorkLandFixture {
     }
 
     @Test void conflictingHistoricalUrlsBlockClosureBeforeProposalReads() throws Exception {
-        var pending = waitingAtLand(true);
-        forge.stubFor(get(urlPathEqualTo(earlierPath())).willReturn(proposal(900, EARLIER, "closed", true)));
-        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(proposal(901, CURRENT, "closed", false)));
+        var pending = waitingAtLand(History.CONFLICTING_URL);
+        forge.stubFor(get(urlPathEqualTo(earlierPath())).willReturn(proposal(900, EARLIER, Outcome.MERGED)));
+        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(proposal(901, CURRENT, Outcome.CLOSED)));
         assertFalse(externalClose(pending.item().workItemId()));
         assertReads(0, 0, 0);
         stillPending(pending);
@@ -111,20 +115,24 @@ class WorkClosureRetryIT extends WorkLandFixture {
     }
 
     @Test void incrementalRetriesNeedOneFreshTicketAndAllDeliveriesTogether() throws Exception {
-        var pending = waitingAtLand(false);
+        var pending = waitingAtLand(History.CONSISTENT);
+        refuseFailedReads(pending);
+        confirmAfterReopen(pending);
+    }
+
+    private void refuseFailedReads(Pending pending) throws Exception {
         var item = pending.item();
-        String id = item.workItemId();
         var closed = ticket().put("id", 50061).put("number", 61)
                 .put("html_url", item.issue().link().toString()).put("state", "closed");
         forge.stubFor(get(urlPathEqualTo("/repos/" + scope + "/issues")).willReturn(okJson("[]")));
         forge.stubFor(get(urlEqualTo(issuePath())).willReturn(okJson(closed.toString())));
-        forge.stubFor(get(urlPathEqualTo(earlierPath())).willReturn(proposal(900, EARLIER, "closed", false)));
+        forge.stubFor(get(urlPathEqualTo(earlierPath())).willReturn(proposal(900, EARLIER, Outcome.CLOSED)));
         forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(aResponse().withStatus(503)));
         assertTrue(scanner.scan(source));
         assertReads(1, 1, 1);
         stillPending(pending);
 
-        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(proposal(901, CURRENT, "closed", true)));
+        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(proposal(901, CURRENT, Outcome.MERGED)));
         forge.stubFor(get(urlEqualTo(issuePath())).willReturn(aResponse().withStatus(503)));
         assertFalse(scanner.scan(source));
         assertReads(1, 0, 0);
@@ -136,14 +144,22 @@ class WorkClosureRetryIT extends WorkLandFixture {
         assertReads(1, 0, 0);
         stillPending(pending);
 
+        refuseReopenedPull(pending, closed.toString());
+    }
+
+    private void refuseReopenedPull(Pending pending, String closedTicket) throws Exception {
         // The unavailable pull has merged, but the earlier pull reopened without an item event.
-        forge.stubFor(get(urlEqualTo(issuePath())).willReturn(okJson(closed.toString())));
-        forge.stubFor(get(urlPathEqualTo(earlierPath())).willReturn(proposal(900, EARLIER, "open", false)));
+        forge.stubFor(get(urlEqualTo(issuePath())).willReturn(okJson(closedTicket)));
+        forge.stubFor(get(urlPathEqualTo(earlierPath())).willReturn(proposal(900, EARLIER, Outcome.OPEN)));
         assertTrue(scanner.scan(source));
         assertReads(1, 1, 0);
         stillPending(pending);
+    }
 
-        forge.stubFor(get(urlPathEqualTo(earlierPath())).willReturn(proposal(900, EARLIER, "closed", false)));
+    private void confirmAfterReopen(Pending pending) throws Exception {
+        var item = pending.item();
+        String id = item.workItemId();
+        forge.stubFor(get(urlPathEqualTo(earlierPath())).willReturn(proposal(900, EARLIER, Outcome.CLOSED)));
         assertTrue(scanner.scan(source));
         assertEquals(1, forge.findAll(getRequestedFor(urlPathEqualTo("/repos/" + scope + "/issues"))
                 .withQueryParam("since", matching(".+"))).size());

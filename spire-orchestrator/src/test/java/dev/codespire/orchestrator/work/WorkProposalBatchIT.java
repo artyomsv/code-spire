@@ -13,20 +13,29 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user="TEST-land-admin", roles="spire-admin")
 class WorkProposalBatchIT extends WorkLandFixture {
+    private enum History { ALL_UNMERGED, MIXED }
+    private record Batch(int start, int end, String firstState) {}
+
     @Test void retryRechecksEarlierPullsAfterASecondBatchRateLimit() throws Exception {
-        retryAfterRateLimit(false);
+        retryAfterRateLimit(History.ALL_UNMERGED);
     }
 
     @Test void mixedRetrySavesMergedIdentitiesFromBothBatches() throws Exception {
-        retryAfterRateLimit(true);
+        retryAfterRateLimit(History.MIXED);
     }
 
-    private void retryAfterRateLimit(boolean mixed) throws Exception {
+    private void retryAfterRateLimit(History history) throws Exception {
         String id = delivered(61);
         assertEquals(200, landTransitions.closedByHuman(id, "TEST-close", 901).status());
+        int size = WorkScanWaits.scanShare(sources.get(source).orElseThrow().type()) + 1;
+        deferLargeHistory(id, size);
+        pauseOnSecondBatch(id, history);
+        refuseReopenedPull(id, size, history);
+        confirmEntireHistory(id, size, history);
+    }
+
+    private void deferLargeHistory(String id, int size) throws Exception {
         var stopped = store.load(id);
-        var registered = sources.get(source).orElseThrow();
-        int size = WorkScanWaits.scanShare(registered.type()) + 1;
         String issues = "/repos/" + scope + "/issues";
         var closed = ticket().put("id", 50061).put("number", 61)
                 .put("html_url", stopped.issue().link().toString()).put("state", "closed");
@@ -51,9 +60,11 @@ class WorkProposalBatchIT extends WorkLandFixture {
         assertEquals(1, count("SELECT count(*) FROM work_closure_recheck WHERE work_item_id=?", id));
         assertEquals("completed", store.load(later).workflowStatus());
         assertEquals(0, proposals());
+    }
 
+    private void pauseOnSecondBatch(String id, History history) throws Exception {
         // Keep 901 reopenable even when another proposal in the first batch was merged.
-        batch(901, 951, "CLOSED", mixed);
+        batch(new Batch(901, 951, "CLOSED"), history);
         forge.stubFor(post(urlPathEqualTo("/graphql")).withRequestBody(containing("p951:"))
                 .willReturn(aResponse().withStatus(429).withHeader("Retry-After", "120")));
         nextWindow();
@@ -62,17 +73,21 @@ class WorkProposalBatchIT extends WorkLandFixture {
         assertEquals(WorkRateWait.REASON, sources.get(source).orElseThrow().health());
         assertEquals("stopped", store.load(id).workflowStatus());
         assertEquals(1, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND failures=0", source));
+    }
 
+    private void refuseReopenedPull(String id, int size, History history) throws Exception {
         // No item event accompanies the reopen. A saved prefix would now authorize completion.
-        batch(901, 951, "OPEN", mixed);
-        batch(951, 901 + size, "CLOSED", mixed);
+        batch(new Batch(901, 951, "OPEN"), history);
+        batch(new Batch(951, 901 + size, "CLOSED"), history);
         nextWindow();
         assertTrue(scanner.scan(source));
         assertEquals(3, proposals());
         assertEquals("stopped", store.load(id).workflowStatus());
         assertEquals(1, count("SELECT count(*) FROM work_closure_recheck WHERE work_item_id=?", id));
+    }
 
-        batch(901, 951, "CLOSED", mixed);
+    private void confirmEntireHistory(String id, int size, History history) throws Exception {
+        batch(new Batch(901, 951, "CLOSED"), history);
         nextWindow();
         assertTrue(scanner.scan(source));
         assertEquals(5, proposals());
@@ -81,7 +96,7 @@ class WorkProposalBatchIT extends WorkLandFixture {
         assertEquals(size, done.closureDeliveries().size());
         for (int i = 0; i < size; i++) {
             int number = 901 + i;
-            boolean merged = mixed && (number == 902 || number == 952);
+            boolean merged = history == History.MIXED && (number == 902 || number == 952);
             assertEquals(new ClosureDelivery(number, "https://forge.example.test/TEST-pull/" + number, merged),
                     done.closureDeliveries().get(i));
         }
@@ -92,14 +107,14 @@ class WorkProposalBatchIT extends WorkLandFixture {
         execute("UPDATE work_source SET scan_spent_since=now()-interval '6 minutes',scan_resume_at=NULL WHERE id=?", source);
     }
 
-    private void batch(int start, int end, String firstState, boolean mixed) {
+    private void batch(Batch range, History history) {
         var response = mapper.createObjectNode();
         var repository = response.putObject("data").putObject("repository");
         var request = post(urlPathEqualTo("/graphql"));
-        for (int number = start; number < end; number++) {
+        for (int number = range.start(); number < range.end(); number++) {
             request.withRequestBody(containing("p" + number + ":pullRequest(number:" + number + ")"));
-            boolean merged = mixed && number == start + 1;
-            String state = number == start ? firstState : "CLOSED";
+            boolean merged = history == History.MIXED && number == range.start() + 1;
+            String state = number == range.start() ? range.firstState() : "CLOSED";
             repository.putObject("p" + number).put("number", number)
                     .put("url", "https://forge.example.test/TEST-pull/" + number)
                     .put("state", merged ? "MERGED" : state).put("merged", merged);

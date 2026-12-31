@@ -7,10 +7,8 @@ import java.util.List;
 import java.util.Map;
 
 /** Never carry forge evidence across attempts. A pull can reopen without changing the item. */
-final class WorkProposalBatch {
+record WorkProposalBatch(PullRequestSink sink, Runnable beforeRequest) {
     private static final int SIZE = PullRequestSink.MAX_PROPOSALS_PER_READ;
-
-    private WorkProposalBatch() {}
 
     static int limit(WorkSourceRegistry.Source source) {
         // A paused candidate resumes without another list page. A title round can run first,
@@ -20,8 +18,7 @@ final class WorkProposalBatch {
                 - type.requestsToOpen() - 1;
     }
 
-    static List<ClosureDelivery> verify(WorkSourceRegistry.Source source, Map<Long, String> pulls,
-                                        PullRequestSink sink, Runnable beforeRequest) {
+    List<ClosureDelivery> verify(WorkSourceRegistry.Source source, Map<Long, String> pulls) {
         // A history that cannot fit even in a fresh window must not pin the scan checkpoint.
         if (pulls.size() > SIZE * limit(source)) return null;
         List<ClosureDelivery> evidence = new ArrayList<>();
