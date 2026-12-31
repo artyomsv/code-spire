@@ -5,6 +5,7 @@ import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunReviewArtifact;
 import dev.codespire.contract.review.ReviewRunBinding;
+import dev.codespire.orchestrator.review.restart.FailureOutlook;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -97,6 +98,8 @@ class HarnessReviewResultsTest {
         fixture.currentRun = 2;
 
         fixture.results().accept(answer(ONE_FINDING, ROUND_ONE), ROUND_ONE);
+        fixture.results().accept(failed("PROMPT_SAFETY_REFUSED"), RECONCILE_ONE);
+        assertTrue(fixture.outlooks.isEmpty());
 
         assertTrue(fixture.finishes.isEmpty(), fixture.finishes.toString());
         assertTrue(fixture.outcomes.isEmpty(), fixture.outcomes.toString());
@@ -201,6 +204,7 @@ class HarnessReviewResultsTest {
             HarnessResultsFixture round = new HarnessResultsFixture();
             round.results().accept(failed("PROMPT_SAFETY_REFUSED", "TEST-[redacted]"), binding);
 
+            assertEquals(List.of(FailureOutlook.PROMPT_SAFETY_REFUSED), round.outlooks);
             ReviewFailed failure = assertInstanceOf(ReviewFailed.class, round.outcomes.getFirst());
             assertEquals("harness-review", failure.phase());
             assertEquals("Harness review run failed: The vendor's safety filter rejected the review prompt"

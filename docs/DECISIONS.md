@@ -4185,6 +4185,16 @@ thread; and to send the held post again for hours, which would keep the review i
 Posting waits as the forge asks and tries smaller parts; after the last try the review ends as failed, and an administrator can use
 **Retry posting**. `post-refused` no longer reaches the automatic restart.
 
+**Amended 2026-12-31 — one restart for a rejected review prompt.** A manual retry on the same commit
+succeeded after the vendor's safety filter rejected a harness review prompt. For `PROMPT_SAFETY_REFUSED`
+the saga ends the round at `harness-review` without a quick retry. With failed-review restarts enabled,
+it schedules one new round after the configured interval if the series has room under its maximum and
+the due time falls within its window. Other restarts count toward that maximum and leave this allowance
+available. Review and reconciliation share it for the same review and commit. Scheduling spends it,
+even if the restart is cancelled. A manual **Re-run** resets the ordinary series but keeps this limit,
+as does returning to a previously reviewed commit. A second refusal needs a person to comment
+`/review` or select **Re-run**. The shared run policy and direct API reviews keep their existing rules.
+
 **Amended 2026-12-24 — a person's Re-run starts with every try (artyomsv/code-spire#727).** A Re-run on the same commit kept
 the counter of the round before it, so after a review that had used every try, the first temporary fault ended the
 Re-run. `markRerunStarted` now sets `attempt` to 1, as a new commit, a revived skip and an automatic restart already

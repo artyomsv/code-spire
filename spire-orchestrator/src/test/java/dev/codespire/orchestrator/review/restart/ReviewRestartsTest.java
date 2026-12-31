@@ -122,12 +122,12 @@ class ReviewRestartsTest extends RestartFakes {
     @Test
     void aRestartWaitsAtLeastAsLongAsTheForgeAsks() {
         assertEquals(NOW.plus(Duration.ofHours(1)),
-                restarts().schedule(REVIEW_ID, HEAD, Duration.ofHours(1)).orElseThrow().dueAt());
+                restarts().schedule(REVIEW_ID, HEAD, Duration.ofHours(1), FailureOutlook.CAN_GO_AWAY).orElseThrow().dueAt());
         assertEquals(NOW.plus(Duration.ofHours(1)), store.row.dueAt());
 
         store.row = null;
         assertEquals(NOW.plus(Duration.ofMinutes(15)),
-                restarts().schedule(REVIEW_ID, HEAD, Duration.ofMinutes(1)).orElseThrow().dueAt());
+                restarts().schedule(REVIEW_ID, HEAD, Duration.ofMinutes(1), FailureOutlook.CAN_GO_AWAY).orElseThrow().dueAt());
     }
 
     /** A review that ended before the correction: its last round gets the restart it never had, once. */
@@ -163,8 +163,83 @@ class ReviewRestartsTest extends RestartFakes {
         assertNull(store.row);
     }
 
+    @Test
+    void onlyOneSafetyRestartSurvivesReplaysManualResetAndReturningToTheHead() {
+        ReviewRestart first = safety(HEAD).orElseThrow();
+        assertEquals(restart(1, 1, State.SCHEDULED), first);
+        now = NOW.plus(Duration.ofHours(1));
+        assertEquals(Optional.of(first), safety(HEAD));
+        assertTrue(restarts().cancel(REVIEW_ID));
+        assertTrue(safety(HEAD).isEmpty());
+        restarts().forget(REVIEW_ID);
+        state = reviewing(HEAD, 2, "rerun");
+        assertTrue(safety(HEAD).isEmpty());
+        assertNull(store.row);
+        state = reviewing(NEXT_HEAD, 3, "push");
+        assertEquals(1, safety(NEXT_HEAD).orElseThrow().number());
+        state = reviewing(HEAD, 4, "push");
+        assertTrue(safety(HEAD).isEmpty());
+        assertEquals(3, store.row.round());
+        assertEquals(List.of("ReviewRestartScheduled", "ReviewRestartScheduled"), history);
+    }
+
+    @Test
+    void aConcurrentWinnerSuppliesThePendingTimeWithoutAnotherEvent() {
+        ReviewRestarts scheduler = restarts();
+        ReviewRestart winner = restart(1, 1, State.SCHEDULED);
+        now = NOW.plusSeconds(60);
+        scheduler.clock = clock();
+        scheduler.store = new InMemoryRestarts() {
+            @Override
+            public boolean scheduleSafety(ReviewRestart restart) {
+                row = winner;
+                return false;
+            }
+        };
+        assertEquals(Optional.of(winner),
+                scheduler.schedule(REVIEW_ID, HEAD, Duration.ZERO, FailureOutlook.PROMPT_SAFETY_REFUSED));
+        assertTrue(history.isEmpty());
+    }
+
+    @Test
+    void ordinaryRestartsCountTowardTheMaximumButLeaveOneSafetyRestart() {
+        schedule(HEAD).orElseThrow();
+        store.row = restart(1, 1, State.STARTED);
+        state = reviewing(HEAD, 2, RestartReview.TRIGGER);
+        assertEquals(2, safety(HEAD).orElseThrow().number());
+        store.row = restart(2, 2, State.STARTED);
+        state = reviewing(HEAD, 3, RestartReview.TRIGGER);
+        assertTrue(safety(HEAD).isEmpty());
+        assertEquals(State.STARTED, store.row.state());
+        assertEquals(2, history.size());
+    }
+
+    @Test
+    void ineligibleFailuresNeverSpendTheAllowance() {
+        values = Optional.of(new AutomaticRestart(true, false, 15, 24, 3));
+        assertTrue(safety(HEAD).isEmpty());
+        values = Optional.of(AutomaticRestart.DEFAULT);
+        assertTrue(safety(NEXT_HEAD).isEmpty());
+        store.row = restart(3, 3, State.STARTED);
+        assertTrue(safety(HEAD).isEmpty(), "newer row");
+        state = reviewing(HEAD, 4, RestartReview.TRIGGER);
+        assertTrue(safety(HEAD).isEmpty());
+        assertEquals(EndReason.MAXIMUM, store.reason);
+        store.row = restart(1, 1, State.STARTED);
+        state = reviewing(HEAD, 2, RestartReview.TRIGGER);
+        now = NOW.plus(Duration.ofHours(24));
+        assertTrue(safety(HEAD).isEmpty());
+        assertEquals(EndReason.WINDOW, store.reason);
+        assertTrue(store.spentHeads.isEmpty());
+        assertTrue(history.isEmpty());
+    }
+
+    private Optional<ReviewRestart> safety(String head) {
+        return restarts().schedule(REVIEW_ID, head, Duration.ZERO, FailureOutlook.PROMPT_SAFETY_REFUSED);
+    }
+
     private Optional<ReviewRestart> schedule(String head) {
-        return restarts().schedule(REVIEW_ID, head, Duration.ZERO);
+        return restarts().schedule(REVIEW_ID, head, Duration.ZERO, FailureOutlook.CAN_GO_AWAY);
     }
 
     private ReviewRestarts restarts() {

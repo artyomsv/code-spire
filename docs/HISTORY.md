@@ -6338,3 +6338,7 @@ failure causes and retry decisions.
 The review page now explains how to retry a rejected prompt with `/review` or **Re-run**.
 The review stores the explanation with its error so it survives an unavailable run link.
 Only the current round's restart record can announce a pending restart.
+
+V215 records one automatic restart per review and commit for a safety refusal. Review and
+reconciliation share the allowance. The usual restart settings apply and manual attempts
+remain available after the allowance is spent. Historical failures stay unchanged.

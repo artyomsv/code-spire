@@ -41,7 +41,11 @@ upgraded worker sends `PROMPT_SAFETY_REFUSED`, that the orchestrator stores it a
 details explain the safety filter rejection without exposing credentials. On each review page, check
 that the error still explains both `/review` and **Re-run** when run details are unavailable.
 With no restart scheduled, verify that no restart time appears and an administrator can
-confirm **Re-run** on the open pull request. Automatic recovery remains pending.
+confirm **Re-run** on the open pull request. Live automatic recovery remains unverified.
+With failed-review restarts enabled and a maximum above one, check that the first refusal schedules
+one restart at the configured interval. Verify that a second refusal on the same commit leaves the
+review failed without a pending time, including after **Re-run**, an orchestrator restart or a switch
+between review and reconciliation. Check that a new commit has its own allowance.
 
 ## Dead-letter storage during an outage and after a restart (2026-12-30)
 
