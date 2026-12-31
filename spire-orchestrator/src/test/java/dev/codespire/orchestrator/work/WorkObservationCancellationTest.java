@@ -100,6 +100,6 @@ class WorkObservationCancellationTest extends WorkFixture {
     }
 
     private long sourceRefusals() throws java.sql.SQLException {
-        return count("SELECT count(*) FROM work_source WHERE id=? AND titles_refused_at IS NOT NULL", source);
+        return count("SELECT count(*) FROM work_source WHERE id=? AND titles_refused_at > '-infinity'", source);
     }
 }
