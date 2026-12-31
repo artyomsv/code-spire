@@ -225,6 +225,17 @@ A second Docker host (deploy/README.md, "A second Docker host") moves the bounda
   was saved before uses its own keys, and a new path in the selected bucket takes those of the selected place. The card shows
   which one by the end of the access key. A typed key stays in its input and is cleared by a save. No key, no signed link and no text of the store reaches a log
   line or an exception: the client (`spire-object-store`) gives a named cause only.
+- **The login of an image registry** is in `image_registry` (V221). The secret has the AAD
+  `image-registry:<id>:secret:<login>`, where the login is the address, the path and the user name. So a secret that was moved to
+  another row, or whose address was changed in the table, does not open, and no request is sent with it. Only
+  `ImageRegistryCipher` may open it. It comes from the settings form only: no environment variable, ConfigMap or Secret holds
+  it, and `SPIRE_RUN_REGISTRY_*` is another login, for the agent and publisher images. No API returns it. A saved secret is
+  used only for the address, the path and the user name it was saved for, in a save and in a test; for another one it must be typed again.
+  A registry is called over HTTPS only, and its address is checked at each connect: loopback, link-local and unspecified addresses
+  are refused, and private ones are allowed. The login goes to the registry and to the token server that this registry names, and
+  nowhere else. A run worker is to get it encrypted in one command, with the AAD `run-registry:<runId>`, and no stored command may
+  keep it; no command carries it yet. No address, no login and no text of a registry reaches a log line or an exception. A fault of the
+  database is logged without its text too, because that text can quote the row.
 - **A finished build in a build store** (ADR-053, artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683 and artyomsv/code-spire#675). The agent's container gets no link and no key, on both
   arms. On Kubernetes no network rule opens the store for it. After it ended, a container of the publisher image encrypts one bundle and sends it. That container gets a signed
   link to one object and the data key of one build, and never the store's keys: only the run worker holds those, signs the

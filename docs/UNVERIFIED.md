@@ -4761,8 +4761,8 @@ At the first run by hand from master, check these:
 ## Check images made from published layers (2026-12-31)
 
 `spire-image-store` puts the layers of tools on a base image and saves the result in a registry. Its tests use stand-in
-registries over HTTPS, one real `registry:2.8.3` with a password file, and the Docker daemon of the test machine. No
-module uses it, and no container ran on an image that it made.
+registries over HTTPS, one real `registry:2.8.3` with a password file, and the Docker daemon of the test machine. The
+orchestrator uses only its test of a login, and no container ran on an image that it made.
 
 At the first use with the published tools, check these:
 
@@ -4774,3 +4774,11 @@ At the first use with the published tools, check these:
 - A site that reaches registries only through an HTTP proxy. The client uses none.
 - A layer of some hundred megabytes: the limit for one copy is 30 minutes, and a token may end meanwhile.
 - An arm64 image that runs on an arm64 node, and an archive that a daemon with the containerd image store loads.
+
+**The saved registries** (V221, Settings API `/api/settings/image-registries`). No login was saved and tested against a real registry
+through this API: its tests put a stand-in in place of the call, and the real client was only refused there, at addresses of the
+machine itself. Not tried either:
+
+- A slow registry that works but needs more than 30 seconds for the test. It is reported as `timed_out`, and a few bytes of the test image can
+  stay there.
+- A run worker that opens the sealed registry. No command carries one yet.

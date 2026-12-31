@@ -33,6 +33,7 @@ dependencies {
     implementation(project(":spire-llm-catalog")) // the public model catalog: parse, validate, resolve
     implementation(project(":spire-encryption")) // AES-GCM encryption at rest (ADR-009 / ADR-015)
     implementation(project(":spire-object-store")) // build storage: check and test the S3 settings
+    implementation(project(":spire-image-store")) // image registries: check an address and test a login
     implementation(project(":spire-http")) // forge API usage: the meter each GitHub client reports to
     implementation(project(":spire-scm-bitbucket")) // read-only: fetch PR metadata for manual register
     implementation(project(":spire-scm-github")) // read-only: fetch PR metadata for manual register

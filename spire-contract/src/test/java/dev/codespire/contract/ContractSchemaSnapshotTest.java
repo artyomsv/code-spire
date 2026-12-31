@@ -197,7 +197,10 @@ class ContractSchemaSnapshotTest {
             dev.codespire.contract.event.RunWorkerStatus.class,
             // A store rides three commands and the list of stores; where a build is kept rides its ready.
             dev.codespire.contract.store.SealedBuildStore.class, dev.codespire.contract.store.BuildStoreConnection.class,
-            dev.codespire.contract.store.HeldIn.class);
+            dev.codespire.contract.store.HeldIn.class,
+            // The image registry of a check travels encrypted, as a store does.
+            dev.codespire.contract.image.SealedImageRegistry.class,
+            dev.codespire.contract.image.ImageRegistryConnection.class);
 
     /**
      * Component ORDER is preserved, not sorted: it is part of the record's canonical constructor, and

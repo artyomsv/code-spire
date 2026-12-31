@@ -220,3 +220,9 @@ BuildStoreConnection(id: java.util.UUID, revision: long, endpoint: java.lang.Str
 
 # HeldIn
 HeldIn(kind: dev.codespire.contract.store.HeldIn$Kind, storeId: java.util.UUID, host: java.lang.String, why: java.lang.String)
+
+# SealedImageRegistry
+SealedImageRegistry(id: java.util.UUID, revision: long, connection: java.lang.String)
+
+# ImageRegistryConnection
+ImageRegistryConnection(id: java.util.UUID, revision: long, host: java.lang.String, pathPrefix: java.lang.String, username: java.lang.String, secret: java.lang.String)
