@@ -17,18 +17,8 @@ export function useDecisionReads(itemId: string, { isEnabled }: { isEnabled: boo
     queryKey: workKeys.openApproval(itemId), queryFn: workRead(() => approvalsApi.approvals(false, itemId)), enabled: isEnabled,
     select: open => open.find(row => row.workItemId === itemId) ?? null });
   const itemRead = useQuery({ queryKey: workKeys.item(itemId), queryFn: workRead(() => getWorkItem(itemId)), enabled: isEnabled });
-  // The two are read at different moments, and the item may come from the cache: they can name different gates. The
-  // words, the evidence and the binding checks follow the item while the answer goes to the decision's gate, so an old
-  // verify item beside a new land gate would offer Retry build and approve the land (review of PR 357, H-1). Only a
-  // pair that names one gate is loaded; a pair that does not is read again, once, and offers no answer meanwhile.
-  const bothRead = isEnabled && approval.data !== undefined && itemRead.data !== undefined;
-  const itemGate = itemRead.data?.gate ?? null;
-  const sameGate = !approval.data || itemRead.data?.workflowStatus === 'waiting_approval'
-    && itemGate?.state === 'OPEN' && approval.data.gate.state === 'OPEN' && itemGate.id === approval.data.gate.id && itemGate.version === approval.data.gate.version;
-  // Loaded once both answered: "no open decision" answers null, and a failed re-read keeps the last answer.
-  const loaded: Loaded | null = bothRead && sameGate ? { approval: approval.data ?? null, item: itemRead.data! } : null;
-  const apart = bothRead && !sameGate
-    ? `${approval.data?.gate.id}:${approval.data?.gate.version}/${itemGate?.id}:${itemGate?.version}` : null;
+  const { loaded, apart, itemGate, freshness, incomplete } = compareGate(
+    isEnabled && approval.isFetchedAfterMount ? approval.data : undefined, itemRead.data, approval.error);
   const reading = approval.isFetching || itemRead.isFetching;
   const client = useQueryClient(), rereadFor = useRef<string | null>(null);
   useEffect(() => {
@@ -37,7 +27,29 @@ export function useDecisionReads(itemId: string, { isEnabled }: { isEnabled: boo
     void client.invalidateQueries({ queryKey: workKeys.openApproval(itemId), exact: true });
     void client.invalidateQueries({ queryKey: workKeys.item(itemId), exact: true });
   }, [apart, reading, client, itemId]);
-  return { loaded, apart, reading, itemGate, readFailure: approval.error ?? itemRead.error,
+  return { loaded, apart, reading, itemGate, freshness, incomplete,
+    recheck() { void approval.refetch(); void itemRead.refetch(); },
+    readFailure: approval.error ?? itemRead.error,
     /** The title the server keeps, also while the two reads name different gates. */
     storedTitle: itemRead.data?.title ?? null };
+}
+
+function compareGate(approval: Loaded['approval'] | undefined, item: WorkItemDetail | undefined, error: Error | null) {
+  // The two are read at different moments, and the item may come from the cache: they can name different gates. The
+  // words, the evidence and the binding checks follow the item while the answer goes to the decision's gate, so an old
+  // verify item beside a new land gate would offer Retry build and approve the land (review of PR 357, H-1). Only a
+  // pair that names one gate is loaded; a pair that does not is read again, once, and offers no answer meanwhile.
+  const bothRead = approval !== undefined && item !== undefined;
+  const itemGate = item?.gate ?? null;
+  const sameGate = !approval || item?.workflowStatus === 'waiting_approval'
+    && itemGate?.state === 'OPEN' && approval.gate.state === 'OPEN' && itemGate.id === approval.gate.id && itemGate.version === approval.gate.version;
+  // Loaded once both answered: "no open decision" answers null, and a failed re-read keeps the last answer.
+  const loaded: Loaded | null = bothRead && sameGate ? { approval, item } : null;
+  const apart = bothRead && !sameGate
+    ? `${approval?.gate.id}:${approval?.gate.version}/${itemGate?.id}:${itemGate?.version}` : null;
+  const preview = loaded?.approval?.freshness;
+  const freshness = preview && preview.gateId === itemGate?.id && preview.version === itemGate.version
+    ? preview : null;
+  return { loaded, apart, itemGate, freshness,
+    incomplete: !!loaded?.approval && (!!error || preview !== undefined && (!freshness || freshness.incomplete)) };
 }

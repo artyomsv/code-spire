@@ -68,6 +68,19 @@ class FailedReviewRestartTest extends RestartFakes {
     }
 
     @Test
+    void aClaimantThatLostItsLeaseCannotSendTheRoundAgain() {
+        ReviewRestart stale = store.row;
+        store.row = new ReviewRestart(stale.failure(), stale.number(), stale.since(),
+                stale.dueAt().plus(ReviewRestartStore.CLAIM_LEASE), State.STARTING);
+        restart().resume(stale, AutomaticRestart.DEFAULT);
+        assertTrue(recorded.isEmpty());
+        resume();
+        restart().resumeWithoutSettings(stale);
+        assertEquals(1, fetches.size());
+        assertEquals(List.of("ReviewRestarted"), history);
+    }
+
+    @Test
     void aRepositoryThatWaitsForChecksWaits() {
         starts.waits = true;
         resume();
@@ -109,6 +122,15 @@ class FailedReviewRestartTest extends RestartFakes {
         hasAccount = false;
         resume();
         assertEquals(State.SCHEDULED, store.row.state());
+        assertTrue(recorded.isEmpty());
+    }
+
+    @Test
+    void anUnsettledRoundCannotKeepItsClaimPastTheWindow() {
+        state = reviewing(HEAD, 1, null);
+        now = NOW.plus(Duration.ofHours(24));
+        resume();
+        assertEquals(EndReason.WINDOW, store.reason);
         assertTrue(recorded.isEmpty());
     }
 

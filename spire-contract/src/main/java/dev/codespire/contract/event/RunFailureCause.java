@@ -67,6 +67,9 @@ public enum RunFailureCause {
      */
     AGENT_FAILED(false, true, "The agent stopped with an error"),
 
+    /** The vendor may refuse the prompt after the agent has already made paid calls. */
+    PROMPT_SAFETY_REFUSED(false, true, "The vendor's safety filter rejected the review prompt"),
+
     /**
      * The model provider errored or returned nothing at all, so the agent never got its answer.
      *

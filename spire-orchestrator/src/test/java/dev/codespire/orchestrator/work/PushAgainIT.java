@@ -46,7 +46,7 @@ class PushAgainIT extends WorkReviewFixFixture {
         var first = publications.getLast().permit();
         int builds = heldCommands.size(), sent = publications.size();
         saga.on(parked);
-        saveCeiling("autonomous");
+        addUnusedMapping();
         observedAgain(id);
         assertEquals("POLICY_OBSERVED", store.load(id).milestone());
         var paid = store.load(id).progress();

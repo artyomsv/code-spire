@@ -173,6 +173,26 @@ class WorkRefusalIT extends WorkStepsFixture {
         deliverRefusal(reopened.gate(), 200, "phase_started");
     }
 
+    @Test
+    void refusalPreviewDetectsAnItemRevisionAlone() throws Exception {
+        String id = building("autonomous", 252, 2);
+        passStep(id, "1".repeat(40), "TEST-first");
+        saga.on(refused());
+        WorkItemEvent waiting = store.load(id);
+        transitions.underLock(id, this::observeUnchangedPolicy);
+        int revision = store.history(id).size();
+        given().queryParam("item", id).get("/api/approvals").then().statusCode(200)
+                .body("[0].freshness.changes", equalTo(List.of("refusal_binding_changed")));
+        assertEquals(revision, store.history(id).size());
+        retryRefusal(waiting.gate(), 409, "refusal_rebound_requires_new_decision");
+    }
+
+    private WorkItemTransitions.Outcome observeUnchangedPolicy(Connection c, List<EventEnvelope> history, WorkItemEvent item)
+            throws java.sql.SQLException, java.io.IOException {
+        store.appendDecision(c, history, item.withMilestone("POLICY_OBSERVED"), "TEST-observe");
+        return new WorkItemTransitions.Outcome(200, item.reason(), item);
+    }
+
     // The refusal does not expire, so a policy save after it opened must not leave Retry and Deliver refused for good.
     @Test
     void aSaveAfterTheRefusalOpensTheSameDecisionAgain() throws Exception {

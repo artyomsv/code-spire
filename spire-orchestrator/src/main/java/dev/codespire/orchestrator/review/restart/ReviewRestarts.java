@@ -53,22 +53,38 @@ public class ReviewRestarts {
 
     Clock clock = Clock.systemUTC();
 
+    public record Policy(Duration atLeast, FailureOutlook outlook) {
+    }
+
+    private record Series(Failure failure, int number, Instant since) {
+    }
+
     /**
      * Schedules a restart of the round that is failing on {@code commit}, before the aggregate records its end: a crash
      * in between leaves the review in progress, and the redelivered failure finds its row. Empty when none is scheduled.
      * Never throws: the review must end as failed whatever happens here.
      *
-     * @param atLeast how long the restart waits at least: what a forge that refused the review asked for
+     * @param policy minimum wait requested by the forge and the outlook for this failure
      */
-    public Optional<ReviewRestart> schedule(String reviewId, String commit, Duration atLeast) {
+    public Optional<ReviewRestart> schedule(String reviewId, String commit, Policy policy) {
+        if (policy.outlook() == FailureOutlook.STAYS) return Optional.empty();
         try {
             Optional<AutomaticRestart> values = settings.current().filter(AutomaticRestart::failed);
             ReviewState state = lifecycle.currentState(reviewId);
             if (values.isEmpty() || !state.isReviewing() || !Objects.equals(commit, state.currentCommit())) {
                 return Optional.empty();
             }
-            ReviewRestart next = next(state, new Failure(reviewId, commit, state.round()), values.orElseThrow());
-            return record(notBefore(next, Instant.now(clock).plus(atLeast)), values.orElseThrow());
+            Failure failure = new Failure(reviewId, commit, state.round());
+            Optional<ReviewRestart> last = store.find(reviewId);
+            if (last.filter(row -> row.round() >= failure.round()).isPresent()) {
+                return last.filter(row -> pending(row, failure));
+            }
+            Instant now = Instant.now(clock);
+            Series series = last.filter(row -> continues(state, row))
+                    .map(row -> new Series(failure, row.number() + 1, row.since()))
+                    .orElse(new Series(failure, 1, now));
+            ReviewRestart next = next(series, values.orElseThrow(), now);
+            return record(notBefore(next, now.plus(policy.atLeast())), values.orElseThrow(), policy.outlook());
         } catch (RuntimeException failure) {
             LOG.warnf(failure, "review %s: its automatic restart could not be scheduled; it waits for a person", reviewId);
             return Optional.empty();
@@ -85,12 +101,18 @@ public class ReviewRestarts {
         Optional<AutomaticRestart> values = settings.current().filter(AutomaticRestart::failed);
         ReviewState state = lifecycle.currentState(reviewId);
         if (values.isEmpty() || state.status() != ReviewState.Status.FAILED || state.round() != round
-                || "post-comments".equals(state.failurePhase())
-                || store.find(reviewId).filter(row -> row.round() >= state.round()).isPresent()) {
+                || "post-comments".equals(state.failurePhase())) {
             return false;
         }
+        Optional<ReviewRestart> last = store.find(reviewId);
+        if (last.filter(row -> row.round() >= state.round()).isPresent()) return false;
         Failure failure = new Failure(reviewId, state.currentCommit(), state.round());
-        return record(next(state, failure, values.orElseThrow()), values.orElseThrow()).isPresent();
+        Instant now = Instant.now(clock);
+        Series series = last.filter(row -> continues(state, row))
+                .map(row -> new Series(failure, row.number() + 1, row.since()))
+                .orElse(new Series(failure, 1, now));
+        return record(next(series, values.orElseThrow(), now), values.orElseThrow(),
+                FailureOutlook.CAN_GO_AWAY).isPresent();
     }
 
     private static ReviewRestart notBefore(ReviewRestart restart, Instant earliest) {
@@ -99,18 +121,21 @@ public class ReviewRestarts {
     }
 
     /** The restart of this failure: the next of the series the failing round belongs to, or the first of a new one. */
-    private ReviewRestart next(ReviewState state, Failure failure, AutomaticRestart values) {
-        Instant now = Instant.now(clock);
-        Optional<ReviewRestart> last = store.find(failure.reviewId());
-        if (last.filter(row -> row.round() == failure.round()).isPresent()) return last.orElseThrow();
-        Optional<ReviewRestart> series = last.filter(row -> failure.head().equals(row.head())
-                && state.runTrigger() != null && SAME_SERIES.contains(state.runTrigger()));
-        return new ReviewRestart(failure, series.map(row -> row.number() + 1).orElse(1),
-                series.map(ReviewRestart::since).orElse(now), now.plus(values.interval()), State.SCHEDULED);
+    private static boolean continues(ReviewState state, ReviewRestart row) {
+        return Objects.equals(state.currentCommit(), row.head()) && state.runTrigger() != null
+                && SAME_SERIES.contains(state.runTrigger());
     }
 
-    private Optional<ReviewRestart> record(ReviewRestart restart, AutomaticRestart values) {
-        if (restart.state() != State.SCHEDULED) return Optional.empty();
+    private static ReviewRestart next(Series series, AutomaticRestart values, Instant now) {
+        return new ReviewRestart(series.failure(), series.number(), series.since(),
+                now.plus(values.interval()), State.SCHEDULED);
+    }
+
+    private static boolean pending(ReviewRestart row, Failure failure) {
+        return row.failure().equals(failure) && row.state() == State.SCHEDULED;
+    }
+
+    private Optional<ReviewRestart> record(ReviewRestart restart, AutomaticRestart values, FailureOutlook outlook) {
         Optional<EndReason> over = over(restart, restart.dueAt(), values);
         if (over.isPresent()) {
             store.scheduleEnded(restart, over.orElseThrow());
@@ -118,7 +143,12 @@ public class ReviewRestarts {
                     restart.round(), over.orElseThrow());
             return Optional.empty();
         }
-        store.schedule(restart);
+        boolean written = switch (outlook) {
+            case PROMPT_SAFETY_REFUSED -> store.scheduleSafety(restart);
+            case CAN_GO_AWAY -> store.schedule(restart);
+            case STAYS -> false;
+        };
+        if (!written) return store.find(restart.reviewId()).filter(row -> pending(row, restart.failure()));
         projection.appendEvent(restart.reviewId(), "result", "ReviewRestartScheduled", "restart " + restart.number()
                 + " of " + values.maximum() + " is due at " + restart.dueAt());
         return Optional.of(restart);

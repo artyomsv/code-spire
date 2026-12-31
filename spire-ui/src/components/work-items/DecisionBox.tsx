@@ -1,5 +1,6 @@
 import type { WorkItemDetail } from '../../api';
 import DecisionAnswers, { DecisionNote } from './DecisionAnswers';
+import DecisionFreshness from './DecisionFreshness';
 import DecisionFindings, { DecisionProblems } from './DecisionFindings';
 import DecisionReplaced, { isDecisionOver } from './DecisionReplaced';
 import DecisionTerms, { DecisionTracker } from './DecisionTerms';
@@ -49,6 +50,7 @@ export default function DecisionBox({ decision, item, step, isLocked }: Props) {
   const { phase } = texts;
   const isHidden = phase !== null && phase !== step.open;
   return <div className="decision-box">
+    <DecisionFreshness decision={decision} />
     <DecisionTerms decision={decision} />
     <DecisionFindings decision={decision} />
     <DecisionProblems decision={decision} />

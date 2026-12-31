@@ -12,6 +12,7 @@ import java.util.concurrent.*;
 /** Bounded transient reads through the selected tracker account; no artifact body is persisted here. */
 @ApplicationScoped
 public class WorkArtifacts {
+    static final String UNAVAILABLE = "artifacts_unavailable";
     @Inject WorkSourceRegistry sources;
     @Inject ObjectMapper mapper;
     @Inject WorkItemArtifacts stored;
@@ -45,7 +46,7 @@ public class WorkArtifacts {
         public static Evidence absent() { return new Evidence(null,null,null,null); }
         static Evidence refused(String failure,String detail) { return new Evidence(failure,null,null,detail); }
         static Evidence unavailable(ArtifactUnavailable cause) {
-            return new Evidence("artifacts_unavailable",null,null,null,List.of(),List.of(),cause.retryAt(),cause.unanswered);
+            return new Evidence(UNAVAILABLE,null,null,null,List.of(),List.of(),cause.retryAt(),cause.unanswered);
         }
     }
     public Reference resolve(WorkSourceRegistry.Source source,String key) {

@@ -131,6 +131,6 @@ final class ModelProxyContainer {
     /** What the model proxy saw, from its whole log, bounded like the egress proxy's. */
     ModelProxyReport reportOf(String id) {
         return ModelProxyLogParser.parse(
-                sidecars.logOf(id, Sidecars.LogBound.whole(ModelProxyLogParser.MAX_LOG_CHARS)));
+                sidecars.readLog(id, Sidecars.LogBound.whole(ModelProxyLogParser.MAX_LOG_CHARS)));
     }
 }

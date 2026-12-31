@@ -96,7 +96,7 @@ class WorkPublicationRecheckIT extends WorkReviewChecksFixture {
         String id = delivered(61);
         firstBatch(id);
         var parked = park(id);
-        saveCeiling("autonomous");
+        addUnusedMapping();
         observedAgain(id);
         assertEquals("POLICY_OBSERVED", store.load(id).milestone());
         var offer = fixResource.get(id).pushAgain();

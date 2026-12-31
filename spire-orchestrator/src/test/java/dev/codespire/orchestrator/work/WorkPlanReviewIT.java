@@ -1,9 +1,12 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.work.WorkItemEvent;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import java.util.List;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -15,6 +18,20 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user = "TEST-spec-admin", roles = "spire-admin")
 class WorkPlanReviewIT extends WorkPlanRunFixture {
+
+    @ParameterizedTest
+    @ValueSource(strings = {"plan-approve", "autonomous"})
+    void staleWrittenPlanCannotRegister(String profile) throws Exception {
+        String id = planRunning(profile, 153);
+        String text = plan(2);
+        if ("autonomous".equals(profile)) text = text.replace("TEST-instruction-2", "Edit Jenkinsfile.");
+        saga.on(artifact(dispatched(), text));
+        WorkItemEvent waiting = store.load(id);
+        assertState(waiting, "plan", "waiting_approval", "plan_written");
+        assertEquals(waiting.draft().plan().sha256(), waiting.gate().artifact());
+        assertStaleApprovalStops(id, "plan");
+        assertEquals(0, milestones(id, "DRAFT_REGISTERED"));
+    }
 
     @Test
     void autoWaitsForProtectedWorkAndRechecksTheRevision() throws Exception {

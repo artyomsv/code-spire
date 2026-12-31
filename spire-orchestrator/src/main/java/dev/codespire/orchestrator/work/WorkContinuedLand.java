@@ -30,12 +30,31 @@ final class WorkContinuedLand {
         return false;
     }
 
+    /** A head-only approval can predate a replacement, even after another Retry land on that head. */
+    static boolean hasReplacement(List<EventEnvelope> history) {
+        WorkItemEvent current = (WorkItemEvent) history.getLast().payload();
+        if (current.gate() == null) return false;
+        for (EventEnvelope envelope : history.reversed()) {
+            WorkItemEvent item = (WorkItemEvent) envelope.payload();
+            if (item.generation() != current.generation()) break;
+            if (WorkGateEvidence.GATE_SUPERSEDED.equals(item.milestone()) && WorkGateEvidence.isFreshnessConflict(item.reason())
+                    && item.gate() != null && "land".equals(item.gate().phase())
+                    && "SUPERSEDED".equals(item.gate().state())
+                    && java.util.Objects.equals(item.gate().artifact(), current.gate().artifact())) return true;
+        }
+        return false;
+    }
+
+    static boolean isExplicitAnswerRequired(List<EventEnvelope> history) {
+        return continued(history) || hasReplacement(history);
+    }
+
     /**
      * Whether an approval of this land must name its gate and head. A head that nobody verified is a person's commit that
      * Continue took over, in review too: every head the factory delivers was verified, or its missing checks were accepted.
      */
     static boolean mustName(List<EventEnvelope> history) {
-        return continued(history) || !WorkLandReads.verified((WorkItemEvent) history.getLast().payload());
+        return isExplicitAnswerRequired(history) || !WorkLandReads.verified((WorkItemEvent) history.getLast().payload());
     }
 
     static WorkItemEvent enterContinued(WorkItemEvent item, List<EventEnvelope> history, boolean approved,

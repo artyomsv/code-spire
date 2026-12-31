@@ -4,6 +4,7 @@ import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.async.ResultCallback;
 import com.github.dockerjava.api.exception.NotFoundException;
 import com.github.dockerjava.api.model.Frame;
+import dev.codespire.runtime.ProxyLog;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -76,25 +77,35 @@ final class Sidecars {
 
     /** A container's log lines, bounded as {@code bound} says. */
     List<String> logOf(String container, LogBound bound) {
-        StringBuilder log = new StringBuilder();
+        return readLog(container, bound).lines();
+    }
+
+    ProxyLog readLog(String container, LogBound bound) {
+        // A callback may still be finishing when the wait times out.
+        StringBuffer log = new StringBuffer();
         ResultCallback.Adapter<Frame> callback = new ResultCallback.Adapter<>() {
             @Override
             public void onNext(Frame frame) {
-                if (log.length() < bound.maxChars()) {
+                if (log.length() <= bound.maxChars()) {
                     log.append(new String(frame.getPayload(), StandardCharsets.UTF_8));
                 }
             }
         };
         var command = client.logContainerCmd(container).withStdOut(true).withStdErr(true);
         command = bound.tailLines() == Integer.MAX_VALUE ? command.withTailAll() : command.withTail(bound.tailLines());
+        boolean complete = false;
         try (ResultCallback.Adapter<Frame> stream = command.exec(callback)) {
-            stream.awaitCompletion(LOG_READ_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+            complete = stream.awaitCompletion(LOG_READ_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         } catch (IOException closing) {
-            // The answer is what was read before the stream failed to close.
+            complete = false;
         }
-        return Arrays.stream(log.toString().split("\\R")).map(String::strip).filter(line -> !line.isEmpty()).toList();
+        String text = log.toString();
+        // Check before stripping whitespace, which can hide a frame crossing the bound.
+        complete = complete && text.length() <= bound.maxChars();
+        List<String> lines = Arrays.stream(text.split("\\R")).map(String::strip).filter(line -> !line.isEmpty()).toList();
+        return new ProxyLog(lines, complete);
     }
 
     private static void pause(String what) {

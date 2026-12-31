@@ -45,6 +45,29 @@ class WorkResumedReviewHeadIT extends WorkReviewChecksFixture {
     }
 
     @Test
+    void staleReviewPermissionOnDeliveryCannotAdvanceToLand() throws Exception {
+        String id = deliverToReview(61, "autonomous-land-review-approve");
+        WorkItemEvent waiting = store.load(id);
+        assertEquals(HEAD, waiting.progress().execution().head());
+        assertEquals(waiting.preparation().binding(), waiting.gate().artifact());
+        reviewResult(id);
+        assertStaleApprovalStops(id, "review");
+        observer.advance(id);
+        assertEquals("stopped", store.load(id).workflowStatus());
+    }
+
+    @Test
+    void staleReviewPermissionAfterContinueStartsNoRound() throws Exception {
+        String id = waitingForReviewApproval();
+        WorkItemEvent waiting = store.load(id);
+        assertEquals(HEAD, waiting.progress().execution().head());
+        assertEquals(waiting.preparation().binding(), waiting.gate().artifact());
+        assertStaleApprovalStops(id, "review");
+        observer.advance(id);
+        startedRounds(id, 0);
+    }
+
+    @Test
     void aBranchThatMovedDuringTheWaitIsHandedOverAndNotReviewedAtTheOldHead() throws Exception {
         String id = waitingForReviewApproval();
         tip(id, MOVED);

@@ -90,7 +90,7 @@ public class FailedReviewRestart {
      */
     public void resume(ReviewRestart starting, AutomaticRestart values) {
         Claim claim = new Claim(starting, values);
-        rounds.holding(claim.reviewId(), () -> decide(claim)).ifPresent(start -> started(claim, start));
+        rounds.holding(claim.reviewId(), () -> decide(claim, Settings.AVAILABLE)).ifPresent(start -> started(claim, start));
     }
 
     /**
@@ -99,7 +99,7 @@ public class FailedReviewRestart {
      */
     public void resumeWithoutSettings(ReviewRestart starting) {
         Claim claim = new Claim(starting, AutomaticRestart.DEFAULT);
-        rounds.holding(claim.reviewId(), () -> decideWithoutSettings(claim)).ifPresent(start -> started(claim, start));
+        rounds.holding(claim.reviewId(), () -> decide(claim, Settings.UNAVAILABLE)).ifPresent(start -> started(claim, start));
     }
 
     /** After the lock: a waiting round is made readable (round-fenced in the store), and the start is recorded. */
@@ -113,15 +113,23 @@ public class FailedReviewRestart {
                 start.run().round(), restart.head());
     }
 
-    /** Under the round lock, so a Re-run, an archive, a stop or a push admitted first is never followed by this round. */
-    private Optional<Start> decide(Claim claim) {
-        ReviewState state = lifecycle.currentState(claim.reviewId());
-        return endsAt(state, claim.restart()) ? permitted(claim) : finishAccepted(claim, state);
-    }
+    private enum Settings { AVAILABLE, UNAVAILABLE }
 
-    private Optional<Start> decideWithoutSettings(Claim claim) {
+    /** Under the round lock, so a Re-run, an archive, a stop or a push admitted first is never followed by this round. */
+    private Optional<Start> decide(Claim claim, Settings settings) {
+        // A slow member of a sweep batch may reach this lock after another sweep reclaimed its lease.
+        // Only the current claimant may recover an accepted round or send its first command.
+        if (store.find(claim.reviewId()).filter(claim.restart()::equals).isEmpty()) return Optional.empty();
         ReviewState state = lifecycle.currentState(claim.reviewId());
-        if (!endsAt(state, claim.restart())) return finishAccepted(claim, state);
+        ReviewRestart restart = claim.restart();
+        // Scheduling precedes recording the failure. A delayed delivery may still settle this round.
+        boolean settling = state.isReviewing() && state.round() == restart.round()
+                && Objects.equals(state.currentCommit(), restart.head());
+        if (!settling && !endsAt(state, restart)) return finishAccepted(claim, state);
+        if (settings == Settings.AVAILABLE) {
+            if (!claim.values().failed()) return end(claim, EndReason.SWITCHED_OFF);
+            return settling ? putOff(claim, "the failed round is still settling") : permitted(claim);
+        }
         LOG.warnf("review %s: its restart waits: the Automatic restart settings cannot be read", claim.reviewId());
         return Optional.empty(); // still claimed, so it is looked at again after its lease
     }
@@ -139,7 +147,6 @@ public class FailedReviewRestart {
 
     /** No round was accepted for this claim (a first start, or a crash before that): the switch rules. */
     private Optional<Start> permitted(Claim claim) {
-        if (!claim.values().failed()) return end(claim, EndReason.SWITCHED_OFF);
         return credentials.packForReview(claim.reviewId()).map(credential -> admit(claim, credential))
                 .orElseGet(() -> putOff(claim, "no usable reviewer account can review it"));
     }

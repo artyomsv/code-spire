@@ -204,8 +204,8 @@ class WorkStatusDecisionRaceIT extends WorkStatusRetryFixture {
         Barrier barrier = new Barrier(1);
         var real = ClientProxy.unwrap(landReads);
         QuarkusMock.installMockForType(new WorkLandReads() {
-            @Override String answerFailure(WorkItemEvent item, WorkSourceRegistry.Source source) {
-                String failure = real.answerFailure(item, source);
+            @Override String answerFailure(WorkItemEvent item, WorkSourceRegistry.Source source, AnswerRequirements requirements) {
+                String failure = real.answerFailure(item, source, requirements);
                 assertNull(failure);
                 barrier.pause();
                 return null;

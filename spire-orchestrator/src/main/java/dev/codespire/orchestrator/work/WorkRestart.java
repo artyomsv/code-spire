@@ -78,9 +78,12 @@ class WorkRestart {
     public Observation observe(UUID sourceId, WorkIssueLocation issue) {
         WorkSourceRegistry.Source source=sources.get(sourceId).orElseThrow(()->new ServiceUnavailableException("Work source missing"));
         WorkPolicyRegistry.Policy policy=policies.get(source.repositoryId());
-        WorkEvidence evidence=source.enabled()?WorkEvidence.collect(()->sources.client(source),issue,null).orUnanswered()
+        return new Observation(source,policy,ticket(source,issue));
+    }
+
+    WorkEvidence ticket(WorkSourceRegistry.Source source, WorkIssueLocation issue) {
+        return source.enabled()?WorkEvidence.collect(()->sources.client(source),issue,null).orUnanswered()
                 :new WorkEvidence(issue,List.of(),"source_unavailable");
-        return new Observation(source,policy,evidence);
     }
 
     public Observation observe(WorkItemEvent item) {

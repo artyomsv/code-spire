@@ -48,7 +48,7 @@ export default function DecisionFindings({ decision }: DecisionProps) {
   return <>
     {isResult && <CheckResult decision={decision} />}
     {isRefusal && <RefusalEvidence item={item} />}
-    {gate.phase === 'land' && <LandPreview item={item} />}
+    {gate.phase === 'land' && !decision.needsLandRefresh && <LandPreview item={item} />}
     {isAcceptOffered && <AcceptUnverifiedNote />}
   </>;
 }

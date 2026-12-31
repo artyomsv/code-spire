@@ -48,6 +48,17 @@ abstract class WorkFixture {
     static final String LABEL = "TEST-autonomous";
     static final String SECRET = "TEST-work-hook-secret";
 
+    /** Change the revision without changing the selection on any fixture ticket. */
+    void addUnusedMapping() {
+        WorkPolicyRegistry.Policy policy = policies.get(repository);
+        WorkPolicyRegistry.Pin ceiling = WorkPolicyRegistry.Pin.of(policy.ceiling());
+        Map<String, WorkPolicyRegistry.Pin> mappings = new HashMap<>();
+        policy.mappings().forEach((label, value) -> mappings.put(label, WorkPolicyRegistry.Pin.of(value)));
+        mappings.put("TEST-unused-" + UUID.randomUUID(), ceiling);
+        policies.save(repository, new WorkPolicyRegistry.Input(policy.revision(), ceiling, mappings));
+        Assertions.assertEquals(policy.revision() + 1, policies.get(repository).revision());
+    }
+
     @BeforeEach void seedWork() {
         forge = new WireMockServer(WireMockConfiguration.options().dynamicPort().http2PlainDisabled(true)); forge.start();
         String slug = "TEST-" + UUID.randomUUID(); scope = "TEST-work/" + slug;

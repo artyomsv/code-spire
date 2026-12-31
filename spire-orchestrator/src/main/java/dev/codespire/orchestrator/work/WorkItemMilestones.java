@@ -39,7 +39,7 @@ final class WorkItemMilestones {
         for (EventEnvelope event : events) {
             WorkItemEvent state = (WorkItemEvent) event.payload();
             if (state.gate() != null && state.gate().resolver() != null) subjects.add(state.gate().resolver());
-            if (command(state) && state.control().operator() != null)
+            if (isCommand(event, state) && state.control().operator() != null)
                 subjects.add(state.control().operator());
             if (raised(state) && state.raise().operator() != null) subjects.add(state.raise().operator());
         }
@@ -58,19 +58,22 @@ final class WorkItemMilestones {
                 raise.profiles(), WorkLimitRaise.ProfileRef.of(state.policy().ceiling()), raise.extraRepairs());
     }
 
-    private static String operator(WorkItemEvent state) {
+    private static String operator(EventEnvelope event, WorkItemEvent state) {
         if (raised(state)) return state.raise().operator();
-        return command(state) ? state.control().operator() : null;
+        return isCommand(event, state) ? state.control().operator() : null;
     }
 
-    private static String note(WorkItemEvent state) {
+    private static String note(EventEnvelope event, WorkItemEvent state) {
         if (raised(state)) return state.raise().note();
-        if (command(state)) return state.control().note();
+        if (isCommand(event, state)) return state.control().note();
         return WorkVerifyAcceptance.MILESTONE.equals(state.milestone()) && state.gate() != null ? state.gate().note() : null;
     }
 
-    private static boolean command(WorkItemEvent state) {
-        return audited(state.milestone()) && state.control() != null;
+    private static boolean isCommand(EventEnvelope event, WorkItemEvent state) {
+        // Only the recovery outcome owns this note. A clamp and later scans copy the same control.
+        boolean recovery = (WorkGateEvidence.GATE_OPENED.equals(state.milestone()) || "LAND_HANDED".equals(state.milestone()))
+                && event.correlationId() != null && event.correlationId().startsWith(WorkLandRecovery.CAUSE);
+        return (audited(state.milestone()) || recovery) && state.control() != null;
     }
 
     private static WorkItemResource.Milestone milestone(EventEnvelope event) {
@@ -80,6 +83,6 @@ final class WorkItemMilestones {
         return new WorkItemResource.Milestone(event.sequence(), "POLICY_OBSERVED".equals(state.milestone()) ? event.eventType() : state.milestone(),
                 clamp ? state.policy().reason() : state.reason(), event.occurredAt(), state.phase(), state.workflowStatus(),
                 state.progress().attemptId(), gate.id(), gate.state(), gate.resolver(), state.generation(),
-                gate.artifact(), gate.channel(), operator(state), note(state), raise(state));
+                gate.artifact(), gate.channel(), operator(event, state), note(event, state), raise(state));
     }
 }

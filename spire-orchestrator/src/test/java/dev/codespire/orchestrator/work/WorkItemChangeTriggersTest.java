@@ -58,7 +58,7 @@ class WorkItemChangeTriggersTest extends WorkFixture {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"repository_land_settings", "repository_agent_internet", "repository", "work_source", "work_source_actor", "scm_provider", "repository_account"})
+    @ValueSource(strings = {"repository_land_settings", "repository_agent_internet", "repository", "work_source", "work_source_actor", "scm_provider", "repository_account", "work_repository_policy"})
     void aWriteToEachSharedTableNotifiesEveryItem(String table) throws Exception {
         try (NoticeTap tap = NoticeTap.listen()) {
             tap.drain(QUIET);
@@ -75,6 +75,7 @@ class WorkItemChangeTriggersTest extends WorkFixture {
                 }
                 case "repository" -> executeWith("UPDATE repository SET reviewer_may_approve = NOT reviewer_may_approve WHERE id=?", repository);
                 case "work_source" -> executeWith("UPDATE work_source SET name=? WHERE id=?", "TEST-renamed-" + UUID.randomUUID(), source);
+                case "work_repository_policy" -> addUnusedMapping();
                 case "work_source_actor" -> executeWith("UPDATE work_source_actor SET display_name=? WHERE source_id=?", "TEST-renamed-" + UUID.randomUUID(), source);
                 case "scm_provider" -> executeWith("UPDATE scm_provider SET name=? WHERE id=?", "TEST-renamed-" + UUID.randomUUID(), account);
                 case "repository_account" -> {

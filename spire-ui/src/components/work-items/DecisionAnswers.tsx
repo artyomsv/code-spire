@@ -43,7 +43,10 @@ export default function DecisionAnswers({ decision, isLocked = false, toTexts = 
   const isBusy = isLocked || answering !== null;
   if (isRefusal) return <RefusalActions gate={gate} item={item} note={note} answering={answering} isLocked={isLocked} send={send} />;
   return <>
-    {toTexts ?? <ForwardAnswers decision={decision} isBusy={isBusy} />}
+    {decision.needsLandRefresh
+      ? <button className="btn" type="button" disabled={isBusy} onClick={decision.refreshLand}>
+        {answering === true ? 'Requesting…' : 'Request new land decision'}</button>
+      : toTexts ?? <ForwardAnswers decision={decision} isBusy={isBusy} />}
     <button className="btn-ghost danger" type="button" disabled={isBusy} onClick={decision.reject}>{answering === false ? words.noBusy : words.no}</button>
   </>;
 }

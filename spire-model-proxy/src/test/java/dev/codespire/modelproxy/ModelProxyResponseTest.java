@@ -46,6 +46,27 @@ class ModelProxyResponseTest extends ProxyTestSupport {
     }
 
     @Test
+    void aCompleteBadRequestCarriesOnlyTheErrorFingerprintInTheLog() throws Exception {
+        String body = """
+                {"error":{"type":"TEST","message":"TEST refusal","code":null}}
+                """;
+        behaviour = exchange -> respond(exchange, 400, body);
+        ModelProxy proxy = start(apiKeyRoute(upstreamOrigin()));
+        assertEquals(body, post(proxy, "/v1/responses").body());
+        assertEquals(List.of("spire-model POST /v1/responses -> 400 error="
+                + "73759593971f4130a78fbbf540fb2d082884c895bb9b8f9e3b463888756dd761"), loggedLines());
+    }
+
+    @Test
+    void anOversizeErrorCannotConfirmItsPrefix() {
+        ErrorFingerprint error = new ErrorFingerprint(400);
+        byte[] prefix = "TEST refusal".getBytes(StandardCharsets.UTF_8);
+        error.accept(prefix, prefix.length);
+        error.accept(new byte[4096], 4096);
+        assertEquals("", error.suffix());
+    }
+
+    @Test
     void a400BodyEchoingTheKeyIsMasked() throws Exception {
         behaviour = exchange -> {
             exchange.getResponseHeaders().set("Content-Type", "application/json");

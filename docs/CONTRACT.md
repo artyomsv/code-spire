@@ -45,7 +45,7 @@ item, and only its six numbers and its repairs. The selected profile name is a
 display choice, not the whole effective policy. Events retain applied/ignored evidence and the
 source, account, repository and policy revisions. Humans register fetched specification and plan
 references; their versions bind later decisions. Dashboard answers, explicit tracker commands
-and supported current native PR approvals enter `ResolveGate` and persist `GATE_RESOLVED`.
+and supported current native PR approvals enter `ResolveGate`. Accepted answers persist `GATE_RESOLVED`.
 A comment activity on `cs.work-integration` carries `answer` (a complete command), `command` (`word`, and `bare` when the
 comment is `/approve` or `/reject` alone) and `occurredAt`, never the text. `command` is absent from an older gateway: a complete
 command still works, and any other comment is recorded. `unrestricted` is true only when the adapter knows that every reader of the
@@ -419,6 +419,39 @@ keeps the commit and can be refused before it starts a run. That page asks for i
 `GET /api/runs?reviewId=…&kind=REVIEW,RECONCILE&limit=1`: `kind` takes one kind or several with commas between them, and
 one unknown kind refuses the request. The publisher of an ordinary run that
 ends with no bundle prints `{"event":"nothing_to_publish"}` beside its agent as well as after it.
+
+**Review prompt safety refusals.** For harness `REVIEW` and `RECONCILE` runs, `RunFailed.cause` can carry
+`PROMPT_SAFETY_REFUSED` when the vendor's safety filter rejects the review prompt.
+Codex requires the last completed model call to return HTTP 400 with a message fingerprint
+matching the last reported error. A later account check has no effect. A later successful model
+call rules out confirmation. A capped or timed-out log still supplies request counts but cannot
+confirm a refusal. An unconfirmed refusal remains an agent failure even before
+any output, so it cannot trigger a no-response restart. Like `AGENT_FAILED`, a confirmed refusal
+has `retryable=false` and `agentMayHaveSpent=true` because earlier calls may have incurred charges.
+The shared transient failure policy excludes this cause. The existing rules for scrubbing `facts` and
+`detail` apply even when the vendor supplies no error code.
+
+For this cause, `HarnessReviewResults` includes the contract description, manual recovery
+instructions and any scrubbed detail in `ReviewFailed.error`. The review page shows that error
+even if it cannot load the linked run. To try again, comment `/review` on the pull request
+or select **Re-run** on the review page as an administrator. The page shows a restart time
+only when the current review's `restart.state` is `scheduled`.
+
+The saga uses the cause alone to offer a restart before recording terminal failure at
+`harness-review`. There is no quick retry. With failed-review restarts enabled and room in
+the configured maximum and time window, scheduling consumes one allowance shared by
+`REVIEW` and `RECONCILE` for that review ID and commit (V219). Cancellation and manual
+Re-run preserve that record. The first eligible sweep at or after the due time requests
+`RestartReview{commit,round}` for the failed round. Acceptance advances the round with
+trigger `auto-restart`. Each paid call uses its sending round's call slot. A redelivered
+failure keeps that slot and cannot fail the new round.
+
+The Codex adapter checks the last vendor error on a failed execution, including the message
+inside a vendor error envelope. It requires the specific usage policy refusal. Agent output
+quoting that message has no effect. The worker uses the review binding for both trusted and
+fork commands. Credential rejection, rate limits and blocked egress still take precedence.
+For builds, `/fix`, generated drafts and `FOLLOWUP`, the same refusal keeps the original wire
+cause of `HARNESS_EXIT_NONZERO` after output or `NO_MODEL_RESPONSE` before output.
 
 **A vendor limit on a run's credential (PR #485, 2026-12-02).** The model proxy writes one more log line kind,
 `spire-limit <route> <status> at=<epochSeconds> [<name>=<number> ...]`: for every 429, and for another status only when
@@ -834,12 +867,61 @@ request; after Continue the factory starts the round itself when the review is r
 | `LAND_RETRY_REQUESTED` | `land / waiting_approval`, a fresh gate on `execution.head()` | Retry land on a handed item |
 | `LAND_STOPPED` | `stopped / land_stopped_by_operator` | Stop on a handed item, on one at `land / capability_unavailable` or `land / not_eligible`, or on `land / active` while its land row has sent no merge (`pending`, `checking`, `waiting_checks`); that row is refused in the same transaction |
 
+An open row from `GET /api/approvals?history=false&item=…` includes
+`freshness {gateId, version, changes, incomplete}`. Only use it for that ID and version.
+The ordered list reports all known policy, authority and applied-label conflict reasons.
+An incomplete comparison can still report changes. This advisory read checks the ticket
+without writing workflow history. Global and historical lists skip the preview.
+
+An administrator can request replacement with `POST /api/approvals/{id}/refresh-land`
+and `{expectedVersion, idempotencyKey, note}`. The note is optional. This request cannot
+grant approval. The server checks the binding and conflict again under lock. A current
+decision returns HTTP 409 with `land_refresh_unavailable` and stays open. A confirmed
+freshness conflict follows the same replacement or hand-off and 409 contract as approval.
+
+An authorized approval can return HTTP 409 with `policy_changed_requires_new_decision`,
+`authority_changed_requires_new_decision` or `labels_changed_requires_new_decision`. The comparison
+uses the original `GATE_OPENED` or `LAND_RETRY_REQUESTED` event even after a scan. When explicit land
+remains permitted and the same open pull request and reviewed head are confirmed, one transaction
+appends `GATE_SUPERSEDED` with the reason and answer metadata, then `GATE_OPENED` with a new ID,
+deadline, current authority and selection. Its revision includes any intervening `POLICY_CLAMPED`.
+The reservation stays in place. No land attempt starts. Reload the open decisions after the conflict.
+For a pull request review, the server measures permission again after the remote reads and checks
+the override revision under lock. A lost permission or released reservation prevents replacement.
+For this replacement and later retries on that head in the generation, `prReviewAvailable` is false.
+Approval requires the new dashboard decision ID or the complete ticket command.
+
+When those same checks pass but the current selection disallows explicit land, the transaction
+appends `GATE_SUPERSEDED` and then `LAND_HANDED` with `land_policy_changed`, including any intervening
+`POLICY_CLAMPED`. The 409 keeps the original conflict reason. The item records the current selection,
+releases its reservation and waits without a gate or a new land effect. An unanswered ticket read
+returns 503 and leaves the decision open. Retry checks the expected revision, current policy and
+authority, preparation, merge uncertainty and the open pull request on the same head. It requires
+a selected profile and effective `approve`, or `auto_if_green` after Continue at land in this generation.
+Either opens one explicit decision. Stop needs no remote read.
+
+Work-item detail sets `landRecoverable` for an enabled source and a historical
+`land/stopped` supersession for one of the three freshness reasons above. The read
+checks the original reserved opening, including Retry, and the exact resolution
+that released it. Only policy observations, clamps and late usage may intervene
+without changing the work. This flag makes no claim about live forge state.
+
+An administrator can send `POST /api/work-items/{id}/recover-land` with
+`expectedRevision` and a nonblank `note`. The server uses the authenticated subject.
+It checks the revision and history before remote reads and again under lock,
+then applies the same binding, authority, review, merge and head checks as for
+replacement. HTTP 200 reports `approval_required` or `land_policy_changed`. The
+`GATE_OPENED` or `LAND_HANDED` event records the operator, note and observed head
+in control, without another supersession. Reload detail and decisions after
+success or HTTP 409. A stale revision gives `work_item_changed`, an ineligible
+history gives `land_recovery_unavailable`, and unavailable remote evidence can
+return HTTP 503. Recovery never grants consent or starts an attempt.
+
 Hand-off reasons: `land_head_moved`, `land_checks_timeout`, `land_checks_not_code`, `land_blocked`,
 `land_pr_draft`, `land_merge_refused`, `land_merge_method_not_allowed`, `land_fix_attempts_exhausted`,
 `land_item_limit_reached`, `land_fix_review_blocked`, `land_fix_run_failed`, `land_fix_stopped`,
 `land_account_unavailable`, `land_read_failed`, `land_policy_changed` (the labels, the policy revision or the
-source changed after approval, or the land authorization no longer holds; re-observed under the item lock before the merge is
-claimed, as delivery re-observes before its permit). `land_blocked` carries the rules that hold the merge and those that could
+source changed and prevented a new decision, or the authorization failed its final check before the merge claim). `land_blocked` carries the rules that hold the merge and those that could
 not be read (`LandView.blocks`). Before the merge, the reviewer's bot answers and resolves the threads the gate listed, when it was
 approved in the dashboard (`LandView.threads`, artyomsv/code-spire#655). While a land fix is in progress (derived from history
 under the lock, never by the decider), the build and deliver `approve` gates are skipped; verify and land
