@@ -14,8 +14,8 @@ not recorded here: their notes are on each GitHub Release.
   - With automatic review and with automatic restart of skipped reviews, failed GitHub Actions jobs that can run again do so, at most once
     for each commit of the pull request. The app then waits for them. When all pass, the review goes on and no repair is spent. A second
     try of the same commit does not happen, also not after Recheck or a restart. It needs the token right "Actions: Read and write", as before.
-  - A job starts no repair when its log shows only an outside cause: a failed download, a lost runner or a time limit. When the log also
-    names a place in the code or a failed test, a repair can start. When only jobs with an outside cause are left, the item waits for a person.
+  - A job starts no repair when its log shows only an outside cause: a failed download, a lost runner or a time limit. When its log or
+    GitHub names a place in the code or a failed test, a repair can start. When only jobs with an outside cause are left, the item waits for a person.
   - When a repair corrected the code and only jobs with a known outside cause are left, the correction is pushed, and the new commit must
     pass its own checks. When the repair also merged the base branch, it waits for a person.
   - The item page lists the checks that are left, by name or by number, with the cause when it is known.
@@ -30,7 +30,7 @@ not recorded here: their notes are on each GitHub Release.
     after about one minute, the second time after about five minutes. Each phase has two such tries. The item holds no slot while it waits.
     Each try can cost money. There is no try when a limit of the item is reached, when the cost of the run is not known, or when the run
     had too little memory.
-  - On Kubernetes the app asks the image registry up to two times more after a short fault. It waits two seconds in total at most.
+  - On Kubernetes the app asks the image registry up to two times more after a short fault. The waits between these tries are two seconds in total at most.
   - When an image cannot be read, the run page says what kind of fault it was. It says "missing" only when the registry said so.
   - The work item page links each run of the specification and the plan, with its result, the tries used and the time of the next one.
   - An item that already waits after such a fault does not start again by itself.
@@ -49,7 +49,7 @@ not recorded here: their notes are on each GitHub Release.
   - When such a status fails while a land approval is open, the app can withdraw the approval and start one repair for that commit, within
     the limits of the item.
   - A clash of migration numbers is repaired on the merged base branch: the migrations of the pull request get new numbers.
-  - After such a repair a land approval opens only when the checks pass and a new review is clear. A check that never reports keeps the
+  - After such a repair a land approval opens only when the checks that count pass and a new review is clear. A check that never reports keeps the
     item waiting.
 - **A failed message is kept when the database is away** (artyomsv/code-spire#812)
   - A message that could not be processed is shown in Settings → Dead-letter. When the database is away at that moment, the app now tries
@@ -57,7 +57,7 @@ not recorded here: their notes are on each GitHub Release.
   - The same failed message no longer appears twice after a restart.
 - **A work item ends when its ticket is closed outside the factory** (artyomsv/code-spire#810, artyomsv/code-spire#832)
   - An item that waits, is suspended or is stopped ends as **Completed** when its ticket is closed on GitHub, GitLab or Jira. Its open
-    decisions leave the list and stay in the history. This also happens to old items, soon after the update.
+    decisions leave the list and stay in the history. This also happens to old items, on one of the first scans after the update.
   - Nothing ends while a run works, a pull request of the item is open or was merged by hand, or the result of a push or a merge is not
     known. The app looks again on each scan.
   - A finished build of such an item that was not published is removed later.
