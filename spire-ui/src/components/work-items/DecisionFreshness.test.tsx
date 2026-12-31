@@ -67,6 +67,41 @@ describe.each(['DecisionBox', 'DecisionDialog'])('%s', surface => {
     expect(api.refreshLand).not.toHaveBeenCalled();
   });
 
+  it('ignores a warning for another version of this gate', async () => {
+    serve([]);
+    vi.mocked(api.approvals).mockResolvedValue([{ ...openGate(), gate, freshness: {
+      gateId: gate.id, version: gate.version + 1, changes: [policy], incomplete: false,
+    } }]);
+    show();
+    await button('Approve');
+    expect(screen.getByText(/Some evidence could not be checked/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: request })).toBeNull();
+  });
+
+  it('drops the note and request key when the stale evidence has reverted', async () => {
+    serve([policy]);
+    vi.mocked(api.refreshLand).mockImplementationOnce(async () => {
+      serve([]);
+      throw new api.DecisionConflict('TEST-current', 'land_refresh_unavailable');
+    });
+    show();
+    const refresh = await button(request);
+    fireEvent.change(note(), { target: { value: 'TEST-note' } });
+    fireEvent.click(refresh);
+    const approve = await button('Approve');
+    await waitFor(() => expect(approve).toBeEnabled());
+    expect(note()).toHaveValue('');
+    expect(api.answer).not.toHaveBeenCalled();
+    serve([policy]);
+    notice();
+    const again = await button(request);
+    fireEvent.change(note(), { target: { value: 'TEST-note' } });
+    fireEvent.click(again);
+    const calls = vi.mocked(api.refreshLand).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[1][1]).not.toBe(calls[0][1]);
+  });
+
   it('distinguishes an unreadable ticket from confirmed drift', async () => {
     serve([], true);
     show();

@@ -41,7 +41,7 @@ export function useDecisionReads(itemId: string, { isEnabled }: { isEnabled: boo
   const freshness = preview && preview.gateId === itemGate?.id && preview.version === itemGate.version
     ? preview : null;
   return { loaded, apart, reading, itemGate, freshness,
-    incomplete: !!loaded?.approval && (!!approval.error || !!preview && (!freshness || freshness.incomplete)),
+    incomplete: !!loaded?.approval && (!!approval.error || preview !== undefined && (!freshness || freshness.incomplete)),
     recheck() { void approval.refetch(); void itemRead.refetch(); },
     readFailure: approval.error ?? itemRead.error,
     /** The title the server keeps, also while the two reads name different gates. */
