@@ -132,7 +132,7 @@ public class ImageRegistries {
         if (typed.secretOrNull() != null) {
             return new RegistryLogin(typed.address(), typed.username(), typed.secretOrNull());
         }
-        if (!saved.username().equals(typed.username())) {
+        if (!saved.isAt(typed.address()) || !saved.username().equals(typed.username())) {
             throw new RegistryRefused(RegistryRefused.SECRET_REQUIRED);
         }
         return cipher.open(saved).orElseThrow(() -> new RegistryRefused(RegistryRefused.SECRET_REQUIRED));

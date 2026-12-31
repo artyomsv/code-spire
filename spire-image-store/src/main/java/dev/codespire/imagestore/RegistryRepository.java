@@ -111,7 +111,7 @@ final class RegistryRepository {
 
     /** Whether a tag names this very image. A registry that does not say which image it names counts as "no". */
     boolean isTagOf(String tag, String digest) {
-        return find("manifests/" + tag, MediaTypes.ANY_MANIFEST).isPresent();
+        return find("manifests/" + tag, MediaTypes.ANY_MANIFEST).filter(digest::equals).isPresent();
     }
 
     boolean hasBlob(String digest) {
@@ -199,7 +199,7 @@ final class RegistryRepository {
         for (int hop = 0; hop <= MOST_REDIRECTS; hop++) {
             URI asked = place;
             boolean isOwn = isOwn(asked);
-            Reply<T> reply = client.send(call.at(asked), tokens.authorization(), response -> {
+            Reply<T> reply = client.send(call.at(asked), isOwn ? tokens.authorization() : null, response -> {
                 if (isOwn && response.getCode() == 401) {
                     return new Reply<>(null, challenges(response), null);
                 }

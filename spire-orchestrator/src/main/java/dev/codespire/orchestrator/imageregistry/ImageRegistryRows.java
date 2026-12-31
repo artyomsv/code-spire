@@ -106,7 +106,7 @@ class ImageRegistryRows {
      */
     boolean update(RegistryRow row, String actor) {
         String sql = "UPDATE image_registry SET host = ?, path_prefix = ?, username = ?, secret = ?, updated_by = ?,"
-                + " revision = revision + 1, updated_at = now() WHERE id = ? AND revision >= ?";
+                + " revision = revision + 1, updated_at = now() WHERE id = ? AND revision = ?";
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
             bindSaved(ps, row, actor);
             ps.setLong(7, row.revision());
@@ -147,7 +147,7 @@ class ImageRegistryRows {
     /** @return false when the row has another revision, and then nothing was deleted */
     boolean delete(UUID id, long revision) {
         try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("DELETE FROM image_registry WHERE id = ? AND revision <= ?")) {
+             PreparedStatement ps = c.prepareStatement("DELETE FROM image_registry WHERE id = ? AND revision = ?")) {
             ps.setObject(1, id);
             ps.setLong(2, revision);
             return ps.executeUpdate() == 1;

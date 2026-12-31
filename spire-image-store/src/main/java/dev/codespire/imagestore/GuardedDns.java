@@ -27,7 +27,7 @@ record GuardedDns(HostLookup lookup, Duration limit) implements DnsResolver {
         if (found == null || found.length == 0) {
             throw new UnknownHostException("the name has no address");
         }
-        for (InetAddress address : new InetAddress[] {found[0]}) {
+        for (InetAddress address : found) {
             if (NetworkAddresses.isForbidden(address)) {
                 throw new ForbiddenAddressException();
             }

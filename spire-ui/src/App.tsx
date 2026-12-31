@@ -244,7 +244,7 @@ export default function App() {
           <Route path="/settings/operators" element={<RedirectKeepingQuery to="/settings/accounts" />} />
           <Route path="/settings/webhooks" element={configure(<SettingsWebhookRepos />)} />
           <Route path="/settings/ai-providers" element={configure(<AiProviders />)} />
-          <Route path="/settings/image-registries" element={<ImageRegistries />} />
+          <Route path="/settings/image-registries" element={configure(<ImageRegistries />)} />
           <Route path="/settings/llm" element={<RedirectKeepingQuery to="/settings/ai-providers" />} />
           <Route path="/settings/harness-credentials" element={<RedirectKeepingQuery to="/settings/ai-providers?tab=harnesses" />} />
           <Route path="/settings/work-sources" element={<RedirectKeepingQuery to="/settings/repositories" />} />

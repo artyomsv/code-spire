@@ -70,6 +70,7 @@ export function useRegistryActions({ isBusy, onTask, onDeleted, onSaved }: Regis
   }
 
   async function saved() {
+    await readAgain();
     setOutcome({ text: 'The registry is saved.' });
     onSaved();
   }

@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit;
 final class CleanUp implements AutoCloseable {
 
     /** For all deletions of one test, and for the wait in {@link #close()}. */
-    static final Duration BUDGET = Duration.ofSeconds(60);
+    static final Duration BUDGET = Duration.ofSeconds(3);
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor(
             Thread.ofPlatform().daemon().name("registry-clean-up").factory());

@@ -42,7 +42,7 @@ public final class ImageStore implements AutoCloseable {
 
     ImageStore(Supplier<RegistryClient> clients) {
         this.sources = clients.get();
-        this.targets = sources;
+        this.targets = clients.get();
         this.published = new PublishedImages(sources);
         this.composer = new ImageComposer(published);
     }
@@ -92,7 +92,7 @@ public final class ImageStore implements AutoCloseable {
         for (Layer layer : layersOf(image)) {
             requireMore(mayContinue);
             if (!target.hasBlob(layer.digest())) {
-                return true;
+                return false;
             }
         }
         return true;
