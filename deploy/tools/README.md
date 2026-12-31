@@ -20,7 +20,7 @@ Each is for amd64 and arm64. `<build>` is the field `build` in `tools.json`. The
 | `archive/Dockerfile` | The recipe for a tool that is only an archive to unpack |
 | `yarn/`, `pnpm/` | The same recipe with the files that the vendor's archive does not hold |
 | `check-block.sh` | The rules for a layer, with a self-test, and the run of a tool on the base |
-| `layer-headers.mjs` | The part of the rules that reads the headers of the layer, for what `tar -t` does not show |
+| `layer-headers.mjs` | The one form that the headers of a layer may have, which is the form that BuildKit writes. `check-block.sh` runs it first |
 | `tools.sh` | Build, check, publish. The workflow calls it |
 | `wrapper-test/` | A project with a generated Maven wrapper. It proves that `./mvnw` needs only a JDK block |
 
@@ -32,6 +32,13 @@ bash deploy/tools/check-block.sh --self-test
 ```
 
 The images it makes are named `spire-tools-test-<id>:local`.
+
+### When a layer is refused with `form`
+
+GNU tar lists the layer for `check-block.sh`, and the application's runtime reads it with Go. The two do not read every tar
+file in the same way, so `layer-headers.mjs` names what a header may be and refuses the rest. All images of this folder pass.
+If a later BuildKit writes something else, find out first how both readers understand it. Then allow that one form, with the
+reason beside it. Never skip the check.
 
 ## A row of tools.json
 
