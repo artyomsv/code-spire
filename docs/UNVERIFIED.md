@@ -494,6 +494,8 @@ past the time limit; a cancel; a stop by hand with the broker away, alone and wi
   the same channels. Permits, cancels, results and slot reports are then not heard until a restart. The drain does not cause it. The likely place is between the Kafka client 4.2.1 and the broker: the first read got
   `FENCED_LEADER_EPOCH`, and the later ones came back empty. Not proven, and not tried on master alone or with another broker.
   The [pinned baseline and version matrix](factory/KAFKA-RESTART-BASELINE.md) stopped before Gradle resolution. All twelve scheduled outages remain unmeasured. The alternate patches and probe compatibility are unverified.
+  The same-position retry also has [six unrun outage slots](factory/kafka-recovery-2026-12-31.jsonl). The Java fault, connector, replay and drain tests await JDK 25 and Docker.
+  Whether the retry restores fetches, keeps all four services delivering in the same processes and allows publication within 30 seconds remains unknown. Keep restarting the orchestrator and run worker after a broker restart.
 - **On Kubernetes, CI checks only the rendered chart** (`deploy/helm/spire/tests/render.sh`, `RunAckBudgetShippedTest`, `DrainTimeTest`). `helm --wait` returned after 54 seconds in the live run: it does not wait for the old pod.
 - **The token's life.** The API server of kind gave the 34200 seconds that the chart asked for then (36540 now). No call was made near their end. That it is not renewed comes from reading Kubernetes: the kubelet renews a token when a fifth of its life is left, and not in a pod that is ending. An API server
   that gives tokens a shorter life than the chart asks for was not tried.

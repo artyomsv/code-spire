@@ -155,3 +155,114 @@ There is no basis here for a version change or retiring the workaround.
   A null value means unavailable. Check `started.fetchLogging` before
   interpreting an empty sequence. Keep setup failures, partial trials
   and unrun slots visible alongside the count of completed stops.
+
+## Candidate recovery and comparison on 2026-12-31
+
+The version trials gave no basis for a dependency change. All four builds
+declare the enforced Quarkus 3.38.3 platform and `quarkus-messaging-kafka`.
+The root advisory overrides include compression libraries and leave the
+Kafka client and connector under platform management. The configuration
+review counted these channels in the main application YAML files, before
+optional lanes are disabled or deployment settings applied.
+
+| Service | Inputs | Outputs | Settings preserved |
+| --- | ---: | ---: | --- |
+| Orchestrator | 16 | 13 | Per-channel groups, earliest/latest resets, DLQ and ignore strategies, throttled DLQ commits, all-replica acknowledgements on run commands and control |
+| Review worker | 2 | 2 | Commands start at latest, agent reviews at earliest, bounded polling and existing result and usage producers |
+| Run worker | 6 | 6 | Per-process control group, latest on control and build stores, earliest on work lanes, existing queue and acknowledgement budgets |
+| Gateway | 0 | 3 | All three producers use `acks: all`. No consumer intervention applies here. |
+
+No producer retries, outbox, resend rules, acknowledgement strategies or
+offset reset policies changed. To inspect the effective connector and
+client versions in each service, run from the repository root on JDK 25.
+
+```sh
+for service in orchestrator gateway review-worker run-worker; do
+  ./gradlew ":spire-$service:dependencyInsight" --configuration runtimeClasspath --dependency kafka
+done
+```
+
+The three services with inputs compile the same sources from
+`kafka/src/main/java`. Every five seconds, `FetchMonitor` schedules at
+most one pending check per SmallRye reader on its polling thread.
+`FetchRecovery` asks for the end offsets of assigned, unpaused partitions
+with a 250 ms timeout and reads positions without waiting. A missing
+sample cannot cause a seek. With an end above the same position for ten
+seconds it calls Kafka's `seek(partition, position)` once, using the
+numeric next fetch position so the client can establish a fresh fetch
+without supplying a stale leader epoch. No error code is required.
+A change of member or generation, loss of the partition, pause, progress
+or catching up discards the observation. A run-worker leave excludes
+the channel both when scheduling and on the polling thread.
+
+The position already includes records in SmallRye's hands. Reading from
+the last commit could duplicate those records. No second consumer, join,
+commit, queue flush or acknowledgement is issued. A pending ack alone
+creates no position gap. An offset gap can include skipped offsets or
+backpressure, so this retry alone cannot diagnose a deliverable stall.
+It does not change health. It may also fail to clear stale broker or
+client metadata. Only a new receipt establishes recovery.
+
+### Repeat the comparison
+
+Use the same prerequisites, isolated port and clean pin as above. Keep
+each JSONL file separately.
+
+```sh
+node tools/kafka-restart/run.mjs
+node tools/kafka-restart/run.mjs --repair
+node tools/kafka-restart/run.mjs --backlog
+```
+
+The second command adds the production recovery class to the baseline
+probe on the pinned runtime. The repair event records its Git blob ID.
+The third also pauses the partition before publishing a queued marker,
+keeps polling through the stop and releases after readiness. Kafka can
+drop a pause on reassignment. Check receipt timestamps against restart
+and release. Both modes require one receipt per published marker in
+order at consecutive offsets plus the final committed boundary. Check
+`refresh` events to distinguish an intervention from spontaneous delivery.
+The probe does not start Quarkus or run a service handler.
+
+A check normally takes action 10–15 seconds after data becomes visible,
+plus scheduling, polling and lookup delays. Compare `firstDeliveryMs`
+and `withinPermit` for the fresh marker with the default 30,000 ms.
+A receipt at the deadline is too late. A successful transport trial may
+still miss this budget. A broker outage, group rejoin, delayed samples,
+handler queueing and the push can exhaust the permit. Its clock still
+starts at approval. The timing flag measures only send to receipt.
+
+### Evidence and remaining checks
+
+[Both repair reports](kafka-recovery-2026-12-31.jsonl) stopped at JDK
+setup, the same as baseline. Each has 0 stops and 0 successes. All six
+outage slots are unrun. No versions resolved, no delivery or timing was
+measured and no cause was established. Docker and its socket were absent.
+The dependency reports and Gradle suites also stopped before compilation.
+On a JDK 25 and Docker host run the four suites.
+
+```sh
+./gradlew :spire-orchestrator:test :spire-gateway:test :spire-review-worker:test :spire-run-worker:test
+```
+
+- `FetchRecoveryTest` injects empty polls until the exact position is
+  reissued. This verifies the decision under a simulated fault. It cannot
+  establish which fault occurred on Redpanda. `FetchMonitorTest` checks
+  isolation of blocked readers and exclusion of retired channels.
+- `LeaveGroupTest` holds the actual connector between polls, queues data,
+  advances the sample clock and checks fresh receipt and redelivery from
+  the first missing ack after leave. Also require `LeaveGroupPartitionsTest`
+  and `LivenessAfterALeaveTest`.
+- `RunDispatcherTest` counts launches and result emissions on duplicate
+  commands. `AgentReviewWorkerClaimTest` counts paid calls on replay.
+  `FactoryRunProjectionTest` checks terminal status, branch and completion
+  time after duplicate finish and stale start.
+- `RepositorySnapshotPublisherTest` injects an acknowledgement failure
+  and checks the retried registration through the real gateway producer
+  and a downstream consumer. `GitHubWebhookTest` and `GitHubWorkWebhookTest`
+  cover repository and work deliveries. These connector tests do not
+  simulate a multi-minute live service outage.
+
+No protected change or broker upgrade is required by this candidate.
+Keep the [operational workaround](RUN-TOPOLOGY.md) until live service
+delivery, process continuity and publication within budget are confirmed.

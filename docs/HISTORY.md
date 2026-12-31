@@ -6323,3 +6323,12 @@ earliest pending start. Operators can distinguish a validation retry from a tran
 failure and see when to re-admit or stop. V213 sends change notices for dispatch and
 attempt state so an open page follows the same snapshot without polling. Older results
 keep their recorded outcome even when the cause was never stored.
+
+## 2026-12-31 — Retry a stationary Kafka fetch (artyomsv/code-spire#749)
+
+The orchestrator and both workers now ask the existing reader once to fetch again at its
+next position after ten seconds of observed unread offsets. SmallRye keeps its queue,
+acknowledgements and group. The gateway remains producer-only. The version matrix
+was inconclusive, so dependencies and broker requirements stay unchanged.
+The [comparison](factory/KAFKA-RESTART-BASELINE.md) adds idle and queued restart trials
+and records the missing Java and Docker evidence. Keep the restart workaround.
