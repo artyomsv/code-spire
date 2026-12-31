@@ -22,6 +22,38 @@ class LeaveGroupTest extends LeaveGroupCase {
 
     private static final Duration MAX_AGE = Duration.ofSeconds(3);
 
+    @jakarta.inject.Inject
+    io.smallrye.reactive.messaging.kafka.KafkaClientService clients;
+
+    @Test
+    void refreshingTheNextFetchPreservesTheUnacknowledgedPrefix() throws Exception {
+        Lane lane = new Lane(5, LONG);
+        send(lane, "acked", "pending");
+        BuildSlotsCase.await(() -> lane.taken.size() == 2);
+        lane.ack(0);
+        var reader = clients.getConsumer(lane.name);
+        // Hold the connector between polls while the queue grows. Use a virtual clock for the delay.
+        reader.runOnPollingThread(client -> {
+            var recovery = new dev.codespire.kafka.FetchRecovery();
+            var group = client.groupMetadata();
+            send(lane, "queued");
+            assertEquals(0, recovery.sample(client, 0, () -> channels.hasLeft(lane.name)));
+            assertEquals(1, recovery.sample(client, Duration.ofSeconds(10).toNanos(),
+                    () -> channels.hasLeft(lane.name)));
+            assertEquals(group.groupId(), client.groupMetadata().groupId());
+            assertEquals(group.generationId(), client.groupMetadata().generationId());
+        }).await().atMost(WITHIN_SECONDS);
+        send(lane, "fresh");
+        BuildSlotsCase.await(() -> lane.taken.size() == 4);
+        assertEquals(List.of("acked", "pending", "queued", "fresh"), lane.payloads());
+        lane.ack(2);
+        lane.ack(3);
+        channels.leave(lane.name);
+        try (var next = nextWorkerOf(lane)) {
+            assertEquals(List.of("pending", "queued", "fresh"), read(next, 3));
+        }
+    }
+
     @Test
     void anotherMemberGetsTheNextRecordAfterThisOneLeft() throws Exception {
         Lane lane = new Lane(1, LONG);
