@@ -508,7 +508,7 @@ writes, reads and deletes one small object, asks for one that does not exist, an
 text of the store is never in an answer. A run worker puts an encrypted copy of each finished build in the
 selected place, reads it from there and frees the disk of the build. A build that could not be stored stays on its disk.
 
-**Image registries** (admin only, reads included; design
+**Image registries** (admin only, reads included; the page is `/settings/image-registries`; design
 docs/superpowers/specs/2026-12-30-verify-tool-blocks-design.md). Where the app is to save the images that it makes for
 checks. Nothing reads them yet. `GET /api/settings/image-registries` gives a list, by address and path. Each row has `id`,
 `address` (the host, with its port), `path` (may be empty), `username`, `secretSet` (false when the saved secret cannot be read

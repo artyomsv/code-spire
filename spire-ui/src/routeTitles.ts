@@ -31,6 +31,7 @@ const TITLES: ReadonlyArray<readonly [string, string]> = [
   // The two screens that became AI providers; their first render says where they go.
   ['/settings/llm', 'AI providers'],
   ['/settings/harness-credentials', 'AI providers'],
+  ['/settings/image-registries', 'Image registries'],
   ['/settings/context', 'Context'],
   ['/settings/repositories', 'Repositories'],
   ['/settings/webhooks', 'Webhooks'],

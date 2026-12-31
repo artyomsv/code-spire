@@ -49,7 +49,7 @@ export default {
   sections: [
     { h: 'What it is responsible for', items: [
       'It shows the dashboard, reviews, work items, approvals and agent runs, live.',
-      'It gives an admin the settings screens: accounts, repositories, AI providers (API keys and budgets, models from the catalog, subscription seats), webhooks, prompts, dead letters.',
+      'It gives an admin the settings screens: accounts, repositories, AI providers (API keys and budgets, models from the catalog, subscription seats), image registries (their logins, a test, and which one is selected for images), webhooks, prompts, dead letters.',
       'The Usage page (`/usage`) shows spend caps, spending, and the usage and rest time of each seat. Seat costs show their API price in blue, never in a total.',
       'The work-item list and detail show the API price of subscription calls in blue. Hover to see what the subscription covered. This price never uses budget or counts toward a cap. When both payers contributed, real API spend appears above the blue price.',
       'API spend stays plain through $5, turns yellow above $5, orange above $20 and red above $50. An asterisk marks a partial subtotal for that payer. A finished run with no charge counts as a missing price for its recorded payer unless it was a review or failed before the agent could spend. Hover to see how many calls lack prices. A dash explains missing charges or unknown prices on hover. A known zero shows $0.000. The unknown usage warning remains visible alongside any known price.',

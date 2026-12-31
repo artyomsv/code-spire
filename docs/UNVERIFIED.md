@@ -4782,3 +4782,7 @@ machine itself. Not tried either:
 - A slow registry that works but needs more than 30 seconds for the test. It is reported as `timed_out`, and a few bytes of the test image can
   stay there.
 - A run worker that opens the sealed registry. No command carries one yet.
+- The page Settings → Image registries, in a browser. Its tests use a stand-in for the API, and they cannot see the row that becomes
+  a block on a screen of 720 px or less, or hear what a screen reader says.
+- The two texts "The app saves the images that it makes for checks here" and "Saves images here". They say what the selected
+  registry is for. No image is saved there until the making of check images ships.

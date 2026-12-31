@@ -1,7 +1,7 @@
 import WorkPolicies from './components/work-items/WorkPolicies';
 import { useEffect, useState, type ReactElement } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { Bot, Brain, FileText, GitPullRequest, LayoutDashboard, KeyRound, ListTodo, SlidersHorizontal, UsersRound } from 'lucide-react';
+import { Bot, Brain, Container, FileText, GitPullRequest, LayoutDashboard, KeyRound, ListTodo, SlidersHorizontal, UsersRound } from 'lucide-react';
 import Tooltip from './components/Tooltip';
 import AttentionBell from './components/AttentionBell';
 import SessionMenu from './components/SessionMenu';
@@ -12,6 +12,7 @@ import ReviewModeToggle from './components/ReviewModeToggle';
 import SettingsGeneral from './components/SettingsGeneral';
 import SettingsProviders from './components/SettingsProviders';
 import AiProviders from './components/ai-providers/AiProviders';
+import ImageRegistries from './components/image-registries/ImageRegistries';
 import SettingsContextProviders from './components/SettingsContextProviders';
 import SettingsWebhookRepos from './components/SettingsWebhookRepos';
 import RepositoryRegistryPage from './components/repositories/RepositoryRegistryPage';
@@ -42,6 +43,7 @@ export default function App() {
   const onGeneral = location.pathname.startsWith('/settings/general');
   const onAccounts = location.pathname.startsWith('/settings/accounts');
   const onAiProviders = location.pathname.startsWith('/settings/ai-providers');
+  const onImageRegistries = location.pathname.startsWith('/settings/image-registries');
   const onContext = location.pathname.startsWith('/settings/context');
   const onRepositories = location.pathname.startsWith('/settings/repositories');
   const onDlq = location.pathname.startsWith('/settings/dlq');
@@ -230,6 +232,10 @@ export default function App() {
             <KeyRound className="ic" size={16} />
             AI providers
           </a>
+          <a className={onImageRegistries ? 'active' : ''} href="#/settings/image-registries">
+            <Container className="ic" size={16} />
+            Image registries
+          </a>
           <a className={onPrompts ? 'active' : ''} href="#/settings/prompts">
             <FileText className="ic" />
             Prompts
@@ -319,6 +325,7 @@ export default function App() {
           <Route path="/settings/operators" element={<RedirectKeepingQuery to="/settings/accounts" />} />
           <Route path="/settings/webhooks" element={configure(<SettingsWebhookRepos />)} />
           <Route path="/settings/ai-providers" element={configure(<AiProviders />)} />
+          <Route path="/settings/image-registries" element={configure(<ImageRegistries />)} />
           <Route path="/settings/llm" element={<RedirectKeepingQuery to="/settings/ai-providers" />} />
           <Route path="/settings/harness-credentials" element={<RedirectKeepingQuery to="/settings/ai-providers?tab=harnesses" />} />
           <Route path="/settings/work-sources" element={<RedirectKeepingQuery to="/settings/repositories" />} />

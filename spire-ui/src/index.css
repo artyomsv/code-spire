@@ -2628,6 +2628,26 @@
 .whats-new-more { list-style: none; margin-left: -18px; color: var(--text-3); }
 .whats-new .changelog-group { padding: 0; }
 
+/* ---- Image registries (src/components/image-registries) ---- */
+.registry-form { display: grid; gap: 14px; padding: 16px 18px 18px; }
+.registry-form .form-lock { padding: 0; }
+.registry-form .prov-actions { justify-content: flex-start; flex-wrap: wrap; }
+.registry-notes { display: grid; gap: 8px; }
+.registry-table { position: relative; }
+.registry-table tbody td { overflow-wrap: anywhere; }
+.registry-table .factory-note { max-width: 44ch; margin-top: 5px; }
+.registry-table .prov-actions { flex-wrap: wrap; }
+/* A phone shows a row as a block: four columns would hide the actions behind a sideways scroll. */
+@media (max-width: 720px) {
+  .registry-table, .registry-table tbody, .registry-table tbody td { display: block; }
+  .registry-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .registry-table tbody tr { display: grid; gap: 9px; padding: 13px 18px; border-bottom: 1px solid var(--border); }
+  .registry-table tbody tr:last-child { border-bottom: none; }
+  .registry-table tbody td { padding: 0; border-bottom: none; }
+  .registry-user::before { content: 'Signs in as '; color: var(--text-3); }
+  .registry-table .prov-actions { justify-content: flex-start; }
+}
+
 /* ---- AI providers (src/components/ai-providers) ---- */
 .ai-tabs { margin-bottom: 16px; }
 .ai-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 16px; }

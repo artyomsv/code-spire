@@ -1,1 +1,1 @@
-- Add the table, the encryption and the settings API for the logins of image registries. No page shows them and nothing uses them yet.
+- Add the table, the encryption and the settings API for the logins of image registries. Nothing uses them yet.
