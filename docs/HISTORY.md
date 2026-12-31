@@ -6324,31 +6324,6 @@ failure and see when to re-admit or stop. V213 sends change notices for dispatch
 attempt state so an open page follows the same snapshot without polling. Older results
 keep their recorded outcome even when the cause was never stored.
 
-<<<<<<< HEAD
-### Review prompt safety refusals (2026-12-30)
-
-The run contract and V214 give a refusal by the vendor's safety filter its own cause,
-`PROMPT_SAFETY_REFUSED`. A run can now explain the refusal while retaining the retry and
-spend rules of `AGENT_FAILED`.
-
-On 2026-12-31 the Codex harness learned to identify the refusal from the vendor's last error,
-even after the agent had answered. The worker reports it for review and reconciliation runs,
-including fork reviews. Builds, `/fix`, thread replies and generated drafts keep their earlier
-failure causes and retry decisions.
-
-The review page now explains how to retry a rejected prompt with `/review` or **Re-run**.
-The review stores the explanation with its error so it survives an unavailable run link.
-Only the current round's restart record can announce a pending restart.
-
-V215 records one automatic restart per review and commit for a safety refusal. Review and
-reconciliation share the allowance. The usual restart settings apply and manual attempts
-remain available after the allowance is spent. Historical failures stay unchanged.
-
-The existing sweep starts the new round at the first eligible pass after the interval.
-It checks the stored lease under the round lock so a delayed claimant cannot resend a
-start another sweep recovered. The new round has its own charge identity. A replay of
-the failed call keeps its original identity.
-=======
 A run worker now drops the publication credentials from its log filter when it releases
 a retired build (artyomsv/code-spire#677). Retirement, publication and the retention
 sweep share the same cleanup for the build credentials, store link and data key, and
@@ -6389,4 +6364,27 @@ The repaired commit goes through checks and review on the same pull request. A c
 arrive before checks finish, so a worker checks the live head and counted results again before
 opening a fresh land gate. A late failure returns to repair or hand-off. The old gate cannot approve that commit. Live verification is pending
 under “The order of database migrations” in `UNVERIFIED.md`.
->>>>>>> spire-base-ecabda6c86cc1d3b733e2e72ab2931683d65d629
+
+### Review prompt safety refusals (2026-12-30)
+
+The run contract and V214 give a refusal by the vendor's safety filter its own cause,
+`PROMPT_SAFETY_REFUSED`. A run can now explain the refusal while retaining the retry and
+spend rules of `AGENT_FAILED`.
+
+On 2026-12-31 the Codex harness learned to identify the refusal from the vendor's last error,
+even after the agent had answered. The worker reports it for review and reconciliation runs,
+including fork reviews. Builds, `/fix`, thread replies and generated drafts keep their earlier
+failure causes and retry decisions.
+
+The review page now explains how to retry a rejected prompt with `/review` or **Re-run**.
+The review stores the explanation with its error so it survives an unavailable run link.
+Only the current round's restart record can announce a pending restart.
+
+V215 records one automatic restart per review and commit for a safety refusal. Review and
+reconciliation share the allowance. The usual restart settings apply and manual attempts
+remain available after the allowance is spent. Historical failures stay unchanged.
+
+The existing sweep starts the new round at the first eligible pass after the interval.
+It checks the stored lease under the round lock so a delayed claimant cannot resend a
+start another sweep recovered. The new round has its own charge identity. A replay of
+the failed call keeps its original identity.
