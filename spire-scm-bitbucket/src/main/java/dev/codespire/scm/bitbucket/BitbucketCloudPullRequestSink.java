@@ -113,21 +113,25 @@ public class BitbucketCloudPullRequestSink implements PullRequestSink, PullReque
     }
 
     @Override
-    public Map<Long, String> closedProposals(RepoRef repo, List<Long> numbers) {
+    public Map<Long, Proposal> readEndedProposals(RepoRef repo, List<Long> numbers) {
         if (numbers.isEmpty() || numbers.size() > MAX_PROPOSALS_PER_READ) return Map.of();
         String query = numbers.stream().map(n -> "id=" + n).collect(java.util.stream.Collectors.joining(" OR "));
-        String path = pullRequestsPath(repo) + "?state=DECLINED&state=SUPERSEDED&pagelen=50&q="
+        String path = pullRequestsPath(repo) + "?state=DECLINED&state=SUPERSEDED&state=MERGED&pagelen=50&q="
                 + URLEncoder.encode(query, StandardCharsets.UTF_8);
         JsonNode rows = client.getJson(path).path("values");
         if (!rows.isArray() || rows.size() != numbers.size()) return Map.of();
-        Map<Long, String> closed = new HashMap<>();
+        Map<Long, Proposal> results = new HashMap<>();
         for (JsonNode row : rows) {
-            if (!row.path("id").isIntegralNumber()) return Map.of();
+            JsonNode id = row.path("id");
+            if (!id.isIntegralNumber() || !id.canConvertToLong() || !numbers.contains(id.longValue())) return Map.of();
             PullRequestRef ref = read(row, "GET", path);
-            if (proposal(ref, row).map(Proposal::state).orElse(null) != ProposalState.CLOSED
-                    || closed.put(ref.number(), ref.url()) != null) return Map.of();
+            Proposal result = proposal(ref, row).orElse(null);
+            if (result == null || result.state() == ProposalState.OPEN) return Map.of();
+            if (result.state() == ProposalState.CLOSED && row.hasNonNull("merge_commit"))
+                return Map.of();
+            if (results.put(ref.number(), result) != null) return Map.of();
         }
-        return closed;
+        return results;
     }
 
     @Override

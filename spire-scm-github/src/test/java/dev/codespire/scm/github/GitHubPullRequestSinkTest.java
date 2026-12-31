@@ -12,7 +12,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
@@ -44,14 +43,34 @@ class GitHubPullRequestSinkTest {
     private GitHubPullRequestSink sink;
 
     @Test
-    void bulkConfirmationRequiresAnUnmergedClosure() {
+    void batchRequiresExactlyTheRequestedEndedProposals() {
         String answer = """
-                {"data":{"repository":{"p7":{"number":7,"url":"https://test/7","state":"CLOSED","merged":false}}}}
+                {"data":{"repository":{
+                  "p7":{"number":7,"url":"https://test/7","state":"CLOSED","merged":false},
+                  "p8":{"number":8,"url":"https://test/8","state":"MERGED","merged":true}}}}
                 """;
-        wireMock.stubFor(post(urlEqualTo("/graphql")).willReturn(json(answer)));
-        assertEquals(Map.of(7L, "https://test/7"), sink.closedProposals(REPO, List.of(7L)));
-        wireMock.stubFor(post(urlEqualTo("/graphql")).willReturn(json(answer.replace("CLOSED", "MERGED"))));
-        assertTrue(sink.closedProposals(REPO, List.of(7L)).isEmpty());
+        var url = urlEqualTo("/graphql");
+        var numbers = List.of(7L, 8L);
+        wireMock.stubFor(post(url).willReturn(json(answer)));
+        var results = sink.readEndedProposals(REPO, numbers);
+        wireMock.verify(1, postRequestedFor(url));
+        assertEquals(PullRequestSink.ProposalState.CLOSED, results.get(7L).state());
+        assertEquals("https://test/7", results.get(7L).ref().url());
+        assertEquals(PullRequestSink.ProposalState.MERGED, results.get(8L).state());
+        assertEquals("https://test/8", results.get(8L).ref().url());
+
+        for (String invalid : List.of(
+                "{\"data\":{\"repository\":{}}}",
+                answer.replace("CLOSED", "OPEN"),
+                answer.replace("true", "false"),
+                answer.replace("false", "true"),
+                answer.replace("true", "null"),
+                answer.replace("number\":8", "number\":7"),
+                answer.replace("p7", "p9"),
+                answer.replace("url", "missing"))) {
+            wireMock.stubFor(post(url).willReturn(json(invalid)));
+            assertTrue(sink.readEndedProposals(REPO, numbers).isEmpty(), invalid);
+        }
     }
 
     @BeforeEach

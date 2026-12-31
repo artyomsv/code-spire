@@ -34,8 +34,7 @@ class WorkDeliveryVerifier {
             PullRequestSink sink = clients.pullRequestSink(account);
             Runnable beforeRequest = () -> waits.proposal(source, account);
             if (mode == Mode.SCAN && pulls.size() > WorkProposalBatch.limit(source)) {
-                if (!WorkProposalBatch.confirmed(source, pulls, sink, beforeRequest)) return null;
-                return pulls.entrySet().stream().map(p -> new ClosureDelivery(p.getKey(), p.getValue(), false)).toList();
+                return WorkProposalBatch.verify(source, pulls, sink, beforeRequest);
             }
             return new Reads(source, sink, beforeRequest).individual(pulls, mode);
         } catch (WorkScanWaits.Paused paused) {
@@ -50,18 +49,23 @@ class WorkDeliveryVerifier {
         }
     }
 
+    static ClosureDelivery confirmed(long number, String url, Proposal result) {
+        if (result == null || result.ref() == null || result.ref().number() != number
+                || !url.equals(result.ref().url())) return null;
+        boolean merged = result.state() == ProposalState.MERGED;
+        if (!merged && (result.state() != ProposalState.CLOSED || result.commit() != null)) return null;
+        return new ClosureDelivery(number, url, merged);
+    }
+
     private record Reads(Source source, PullRequestSink sink, Runnable beforeRequest) {
         List<ClosureDelivery> individual(Map<Long, String> pulls, Mode mode) {
             List<ClosureDelivery> evidence = new ArrayList<>();
             for (Map.Entry<Long, String> pull : pulls.entrySet()) {
                 if (mode == Mode.SCAN) beforeRequest.run();
                 Proposal result = sink.readProposal(source.repository(), pull.getKey()).orElseThrow();
-                if (result.ref().number() != pull.getKey() || !pull.getValue().equals(result.ref().url())) return null;
-                boolean merged = result.state() == ProposalState.MERGED;
-                boolean closedUnmerged = result.state() == ProposalState.CLOSED && result.commit() == null;
-                if (!merged && !closedUnmerged) return null;
-                if (merged && mode == Mode.READMISSION) return null;
-                evidence.add(new ClosureDelivery(pull.getKey(), pull.getValue(), merged));
+                ClosureDelivery delivery = confirmed(pull.getKey(), pull.getValue(), result);
+                if (delivery == null || (mode == Mode.READMISSION && delivery.merged())) return null;
+                evidence.add(delivery);
             }
             return List.copyOf(evidence);
         }

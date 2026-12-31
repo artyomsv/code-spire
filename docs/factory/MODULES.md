@@ -311,11 +311,17 @@ ticket identity, item revision and generation before the tracker request. On a m
 locks. Only `awaiting_input`, `waiting_approval`, `suspended`, `stopped`, `failed` and
 `capability_unavailable` qualify. The closure check reads each distinct delivered pull request from
 history outside the transaction. Conflicting URLs for one number block closure.
-For direct reconciliation and ordinary scans, `WorkDeliveryVerifier` requires a matching
-number and URL from `PullRequestSink.readProposal` and either explicit `MERGED` (even
-without a commit) or `CLOSED` with no commit. Re-admission only accepts the latter.
-Large scan histories still defer to a fresh attempt with the unmerged-only batch check.
-Each retry starts without evidence from previous attempts.
+For individual and batched reads, `WorkDeliveryVerifier` requires a matching number and
+URL and either explicit `MERGED` (even without a commit) or `CLOSED` with no commit.
+Re-admission uses individual reads and only accepts the latter.
+
+Discovery defers large histories so other tickets can advance. On recheck,
+`WorkProposalBatch` charges one request per group of up to 50 deliveries through
+`PullRequestSink.readEndedProposals` on GitHub, GitLab and Bitbucket Cloud. Each
+group must match the requested numbers exactly. A pause or invalid result discards
+the whole attempt. The next attempt reads the ticket and all groups afresh.
+Histories too large for a fresh scan window remain unconfirmed.
+
 Under the item lock, the recorded identities must still match the full history and
 `WorkClosureSafety` checks the current generation's attempts, runs and effects, restart
 closures, review activity and merge observations. Stop can leave an attempt marked

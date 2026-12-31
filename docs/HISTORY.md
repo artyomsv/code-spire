@@ -6538,8 +6538,10 @@ upload and approval still needs an isolated Docker host and test store.
 
 ## External ticket closure after a manual merge (2026-12-31)
 
-For artyomsv/code-spire#810, direct reconciliation and ordinary scans now accept a
+For artyomsv/code-spire#810, direct reconciliation and scans now accept a
 confirmed merge alongside pull requests closed without merging. Each check reads
 distinct deliveries from the full history, including those hidden by later builds.
+On GitHub, GitLab and Bitbucket Cloud, large histories use one request per group
+of up to 50 deliveries. A paused scan rechecks earlier groups on retry.
 The closure event saves their numbers, URLs and outcomes without crediting the factory
 with a landing. Re-admission still requires every delivery to have closed without a merge.

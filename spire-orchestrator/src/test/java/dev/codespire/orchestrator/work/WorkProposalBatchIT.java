@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.scm.PullRequestRef;
+import dev.codespire.contract.work.WorkItemEvent.ClosureDelivery;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
@@ -13,6 +14,14 @@ import static org.junit.jupiter.api.Assertions.*;
 @TestSecurity(user="TEST-land-admin", roles="spire-admin")
 class WorkProposalBatchIT extends WorkLandFixture {
     @Test void retryRechecksEarlierPullsAfterASecondBatchRateLimit() throws Exception {
+        retryAfterRateLimit(false);
+    }
+
+    @Test void mixedRetrySavesMergedIdentitiesFromBothBatches() throws Exception {
+        retryAfterRateLimit(true);
+    }
+
+    private void retryAfterRateLimit(boolean mixed) throws Exception {
         String id = delivered(61);
         assertEquals(200, landTransitions.closedByHuman(id, "TEST-close", 901).status());
         var stopped = store.load(id);
@@ -43,7 +52,8 @@ class WorkProposalBatchIT extends WorkLandFixture {
         assertEquals("completed", store.load(later).workflowStatus());
         assertEquals(0, proposals());
 
-        batch(901, 951, "CLOSED");
+        // Keep 901 reopenable even when another proposal in the first batch was merged.
+        batch(901, 951, "CLOSED", mixed);
         forge.stubFor(post(urlPathEqualTo("/graphql")).withRequestBody(containing("p951:"))
                 .willReturn(aResponse().withStatus(429).withHeader("Retry-After", "120")));
         nextWindow();
@@ -54,19 +64,27 @@ class WorkProposalBatchIT extends WorkLandFixture {
         assertEquals(1, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND failures=0", source));
 
         // No item event accompanies the reopen. A saved prefix would now authorize completion.
-        batch(901, 951, "OPEN");
-        batch(951, 901 + size, "CLOSED");
+        batch(901, 951, "OPEN", mixed);
+        batch(951, 901 + size, "CLOSED", mixed);
         nextWindow();
         assertTrue(scanner.scan(source));
         assertEquals(3, proposals());
         assertEquals("stopped", store.load(id).workflowStatus());
         assertEquals(1, count("SELECT count(*) FROM work_closure_recheck WHERE work_item_id=?", id));
 
-        batch(901, 951, "CLOSED");
+        batch(901, 951, "CLOSED", mixed);
         nextWindow();
         assertTrue(scanner.scan(source));
         assertEquals(5, proposals());
-        assertEquals("completed", store.load(id).workflowStatus());
+        var done = store.load(id);
+        assertEquals("completed", done.workflowStatus());
+        assertEquals(size, done.closureDeliveries().size());
+        for (int i = 0; i < size; i++) {
+            int number = 901 + i;
+            boolean merged = mixed && (number == 902 || number == 952);
+            assertEquals(new ClosureDelivery(number, "https://forge.example.test/TEST-pull/" + number, merged),
+                    done.closureDeliveries().get(i));
+        }
         assertEquals(0, count("SELECT count(*) FROM work_closure_recheck WHERE work_item_id=?", id));
     }
 
@@ -74,15 +92,17 @@ class WorkProposalBatchIT extends WorkLandFixture {
         execute("UPDATE work_source SET scan_spent_since=now()-interval '6 minutes',scan_resume_at=NULL WHERE id=?", source);
     }
 
-    private void batch(int start, int end, String firstState) {
+    private void batch(int start, int end, String firstState, boolean mixed) {
         var response = mapper.createObjectNode();
         var repository = response.putObject("data").putObject("repository");
         var request = post(urlPathEqualTo("/graphql"));
         for (int number = start; number < end; number++) {
             request.withRequestBody(containing("p" + number + ":pullRequest(number:" + number + ")"));
+            boolean merged = mixed && number == start + 1;
+            String state = number == start ? firstState : "CLOSED";
             repository.putObject("p" + number).put("number", number)
                     .put("url", "https://forge.example.test/TEST-pull/" + number)
-                    .put("state", number == start ? firstState : "CLOSED").put("merged", false);
+                    .put("state", merged ? "MERGED" : state).put("merged", merged);
         }
         forge.stubFor(request.willReturn(okJson(response.toString())));
     }

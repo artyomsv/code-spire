@@ -12,7 +12,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
@@ -44,15 +43,35 @@ class BitbucketCloudPullRequestSinkTest {
     private BitbucketCloudPullRequestSink sink;
 
     @Test
-    void bulkConfirmationRequiresAnUnmergedClosure() {
+    void batchRequiresExactlyTheRequestedEndedProposals() {
         String answer = """
-                {"values":[{"id":7,"links":{"html":{"href":"https://test/7"}},"state":"DECLINED"}]}
+                {"values":[{"id":7,"links":{"html":{"href":"https://test/7"}},"state":"DECLINED"},
+                           {"id":8,"links":{"html":{"href":"https://test/8"}},"state":"MERGED"}]}
                 """;
-        var url = urlEqualTo(PRS + "?state=DECLINED&state=SUPERSEDED&pagelen=50&q=id%3D7");
+        var url = urlEqualTo(PRS + "?state=DECLINED&state=SUPERSEDED&state=MERGED&pagelen=50&q=id%3D7+OR+id%3D8");
+        var numbers = List.of(7L, 8L);
         wireMock.stubFor(get(url).willReturn(json(answer)));
-        assertEquals(Map.of(7L, "https://test/7"), sink.closedProposals(REPO, List.of(7L)));
-        wireMock.stubFor(get(url).willReturn(json(answer.replace("DECLINED", "MERGED"))));
-        assertTrue(sink.closedProposals(REPO, List.of(7L)).isEmpty());
+        var results = sink.readEndedProposals(REPO, numbers);
+        wireMock.verify(1, getRequestedFor(url));
+        assertEquals(PullRequestSink.ProposalState.CLOSED, results.get(7L).state());
+        assertEquals("https://test/7", results.get(7L).ref().url());
+        assertEquals(PullRequestSink.ProposalState.MERGED, results.get(8L).state());
+        assertEquals("https://test/8", results.get(8L).ref().url());
+
+        wireMock.stubFor(get(url).willReturn(json(answer.replace("DECLINED", "SUPERSEDED"))));
+        assertEquals(PullRequestSink.ProposalState.CLOSED, sink.readEndedProposals(REPO, numbers).get(7L).state());
+
+        for (String invalid : List.of(
+                "{\"values\":[]}",
+                answer.replace("DECLINED", "OPEN"),
+                answer.replace("MERGED", "unknown"),
+                answer.replace("id\":8", "id\":7"),
+                answer.replace("id\":8", "id\":9"),
+                answer.replace("id\":8", "id\":null"),
+                answer.replace("DECLINED\"", "DECLINED\",\"merge_commit\":{\"hash\":\"abc\"}"))) {
+            wireMock.stubFor(get(url).willReturn(json(invalid)));
+            assertTrue(sink.readEndedProposals(REPO, numbers).isEmpty(), invalid);
+        }
     }
 
     @BeforeEach

@@ -12,7 +12,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
@@ -44,15 +43,32 @@ class GitLabPullRequestSinkTest {
     private GitLabPullRequestSink sink;
 
     @Test
-    void bulkConfirmationRequiresAnUnmergedClosure() {
+    void batchRequiresExactlyTheRequestedEndedProposals() {
         String answer = """
-                [{"iid":7,"web_url":"https://test/7","state":"closed"}]
+                [{"iid":8,"id":7,"web_url":"https://test/8","state":"merged"},
+                 {"iid":7,"id":8,"web_url":"https://test/7","state":"closed"}]
                 """;
-        String path = MRS + "?scope=all&state=all&per_page=50&iids%5B%5D=7";
-        wireMock.stubFor(get(urlEqualTo(path)).willReturn(json(answer)));
-        assertEquals(Map.of(7L, "https://test/7"), sink.closedProposals(REPO, List.of(7L)));
-        wireMock.stubFor(get(urlEqualTo(path)).willReturn(json(answer.replace("closed", "merged"))));
-        assertTrue(sink.closedProposals(REPO, List.of(7L)).isEmpty());
+        var url = urlEqualTo(MRS + "?scope=all&state=all&per_page=50&iids%5B%5D=7&iids%5B%5D=8");
+        var numbers = List.of(7L, 8L);
+        wireMock.stubFor(get(url).willReturn(json(answer)));
+        var results = sink.readEndedProposals(REPO, numbers);
+        wireMock.verify(1, getRequestedFor(url));
+        assertEquals(PullRequestSink.ProposalState.CLOSED, results.get(7L).state());
+        assertEquals("https://test/7", results.get(7L).ref().url());
+        assertEquals(PullRequestSink.ProposalState.MERGED, results.get(8L).state());
+        assertEquals("https://test/8", results.get(8L).ref().url());
+
+        for (String invalid : List.of(
+                "[]",
+                answer.replace("closed", "opened"),
+                answer.replace("merged", "unknown"),
+                answer.replace("iid\":8", "iid\":7"),
+                answer.replace("iid\":8", "iid\":9"),
+                answer.replace("iid\":8", "iid\":8.5"),
+                answer.replace("closed\"", "closed\",\"merge_commit_sha\":\"abc\""))) {
+            wireMock.stubFor(get(url).willReturn(json(invalid)));
+            assertTrue(sink.readEndedProposals(REPO, numbers).isEmpty(), invalid);
+        }
     }
 
     @BeforeEach

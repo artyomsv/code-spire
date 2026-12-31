@@ -42,6 +42,11 @@ as **Completed** with no **Resume**. After reload, check that the detail page ex
 the external ticket closure and identifies artyomsv/code-spire#652 as merged outside
 the factory. The live result and dashboard presentation remain unverified.
 
+On each supported forge, also check a test item with merged and unmerged deliveries
+in two batches. Verify one request per batch. Rate-limit the second request and
+reopen an unmerged pull from the first batch. Confirm the retry checks that pull
+again and leaves the item unchanged until every delivery has ended.
+
 ## Review prompt safety refusals (2026-12-30)
 
 **Automated coverage.** Worker tests replay the refusal message through the Codex adapter on a fake runtime.
