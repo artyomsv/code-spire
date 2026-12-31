@@ -38,7 +38,7 @@ record FailedPublisherPull(WorkRunWorker worker) {
     /** Fence a concurrent start, recovery or replacement permit in the terminal update itself. */
     private void finish(WorkRunStore.Held held, PublisherImages.Fetch failure) {
         PublishWorkRun request = held.permit();
-        String detail = "Docker could not pull the publisher image (" + failure.name()
+        String detail = "The publication host could not pull the publisher image (" + failure.name()
                 + "). Check image availability and registry access on the publication host.";
         RunResult result = new PublicationResults(worker.failures).failed(held, detail, false);
         if (worker.cancelled(request.runId()) || worker.store.revoked(held.execution())) {

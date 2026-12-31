@@ -47,7 +47,7 @@ class FailedPublisherPullTest extends StoredPublisherImageCase {
         assertEquals(claimed, rowOf(build).permit());
         RunResult.RunFailed failed = failureOf(build);
         assertEquals("PUBLISHER_FAILED", failed.cause());
-        assertEquals("Docker could not pull the publisher image (" + reason
+        assertEquals("The publication host could not pull the publisher image (" + reason
                 + "). Check image availability and registry access on the publication host.", failed.detail());
         assertEquals(Boolean.FALSE, failed.facts().pushed());
         assertEquals(payer, failed.payer());

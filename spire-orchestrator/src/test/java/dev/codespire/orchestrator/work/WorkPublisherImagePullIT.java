@@ -155,7 +155,7 @@ class WorkPublisherImagePullIT extends WorkBuildStoreCase {
         assertTrue(paid > 0);
         saga.on(pull);
         aMinuteLater();
-        String detail = "Docker could not pull the publisher image (PULL_FAILED). "
+        String detail = "The publication host could not pull the publisher image (PULL_FAILED). "
                 + "Check image availability and registry access on the publication host.";
         RunResult.RunFailed failure = new RunResult.RunFailed(build.runId(), "PUBLISHER_FAILED", detail, true,
                 Map.of("INPUT", 7L), List.of()).withFacts(RunFailureFacts.NONE.withPushed(false));
