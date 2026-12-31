@@ -201,6 +201,8 @@ class WorkReviewCheckRaceIT extends WorkReviewRaceFixture {
         failedChecks(id);
         observer.advance(id);
         var repair = dispatchedFix();
+        var targets = reviewFixes.list(id, store.load(id).generation()).getFirst().targets();
+        assertTrue(targets.stream().anyMatch(WorkReviewFixPrompt::isStatus));
         var ready = new RunResult.RunWorkReady(repair.runId(), repair.work(), FIXED, List.of("TEST-file"), Map.of("INPUT", 7L), 9)
                 .withStepSummary(new StepSummary(List.of(), List.of(), List.of("LEFT T1")));
         saga.on(ready);

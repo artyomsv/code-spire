@@ -20,7 +20,7 @@ class WorkReviewRecheckReportIT extends WorkReviewRecheckProofFixture {
         RESULT_TYPE, RESULT_RUN, WORKER_FAILURE, AGENT_FAILURE, OTHER_PUBLISHER_FAILURE, UNKNOWN_USAGE, PUBLICATION_ATTEMPT,
         PUSH_UNKNOWN, PUSHED, BEFORE_START, FACTS_DISAGREE,
         NO_SUMMARY, INCOMPLETE, DUPLICATE, OUT_OF_RANGE, NO_LEFT, OTHER_LEFT,
-        EMPTY_LEFT, CHANGED_REASON, WRONG_KEY, WRONG_NUMBER, NONBLOCKING, WRONG_SEVERITY, FINDING_THREAD
+        EMPTY_LEFT, CHANGED_REASON, WRONG_KEY, WRONG_STATUS_KEY, WRONG_NUMBER, NONBLOCKING, WRONG_SEVERITY, FINDING_THREAD
     }
 
     @ParameterizedTest @EnumSource(Fault.class)
@@ -35,7 +35,7 @@ class WorkReviewRecheckReportIT extends WorkReviewRecheckProofFixture {
 
     private void change(String id, RunFailed failure, Fault fault) throws Exception {
         switch (fault) {
-            case EMPTY_LEFT, CHANGED_REASON, WRONG_KEY, WRONG_NUMBER, NONBLOCKING, WRONG_SEVERITY, FINDING_THREAD ->
+            case EMPTY_LEFT, CHANGED_REASON, WRONG_KEY, WRONG_STATUS_KEY, WRONG_NUMBER, NONBLOCKING, WRONG_SEVERITY, FINDING_THREAD ->
                     changeBatch(id, fault);
             case PUSH_UNKNOWN -> facts(failure, RunFailureFacts.NONE);
             case PUSHED -> facts(failure, failure.facts().withPushed(true));
@@ -100,6 +100,10 @@ class WorkReviewRecheckReportIT extends WorkReviewRecheckProofFixture {
         ObjectNode target = (ObjectNode) targets.get(1);
         switch (fault) {
             case WRONG_KEY -> target.put("key", "TEST-finding");
+            case WRONG_STATUS_KEY -> {
+                ObjectNode status = mapper.valueToTree(WorkReviewFixPrompt.status(2, null));
+                targets.set(1, status.put("key", "status:1"));
+            }
             case WRONG_NUMBER -> target.put("number", 1);
             case NONBLOCKING -> target.put("blocking", false);
             case WRONG_SEVERITY -> target.put("severity", "TEST-other");

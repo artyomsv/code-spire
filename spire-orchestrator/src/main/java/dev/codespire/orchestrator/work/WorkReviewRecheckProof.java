@@ -165,6 +165,8 @@ class WorkReviewRecheckProof {
         if (targets.size() != count || count == 0) return false;
         for (int i = 0; i < count; i++) {
             WorkReviewFixPrompt.Target target = targets.get(i);
+            // A failed gate can include commit statuses alongside check runs.
+            if (target.equals(WorkReviewFixPrompt.status(i + 1, target.message()))) continue;
             if (target.number() != i + 1 || !("check:" + target.number()).equals(target.key())
                     || !target.blocking() || !"BLOCKER".equals(target.severity()) || target.threadRef() != null) return false;
         }
