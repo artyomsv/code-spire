@@ -151,8 +151,8 @@ class RunResultTest {
 
     @Test
     void aSafetyRefusalKeepsItsCanonicalCauseAndRetryFlagOnTheWire() throws Exception {
-        var cause = RunFailureCause.PROMPT_SAFETY_REFUSED;
-        var failed = new RunResult.RunFailed("TEST-run", cause.name(), "exit 1", cause.isRetryable(), null, List.of())
+        RunFailureCause cause = RunFailureCause.PROMPT_SAFETY_REFUSED;
+        RunResult.RunFailed failed = new RunResult.RunFailed("TEST-run", cause.name(), "exit 1", cause.isRetryable(), null, List.of())
                 .withFacts(new RunFailureFacts(null, "TEST refusal", null, null, false));
 
         ObjectMapper mapper = new ObjectMapper();
