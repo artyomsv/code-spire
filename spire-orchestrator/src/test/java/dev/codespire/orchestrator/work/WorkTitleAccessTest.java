@@ -136,7 +136,7 @@ class WorkTitleAccessTest extends WorkItemTitleFixture {
         assertEquals(TITLE, title());
     }
 
-    /** A deleted ticket: its own 410, and a list that answers. */
+    /** A ticket returns 410 and the same account can still list the source. */
     @Test
     void aPendingTicketThatIsRefusedAloneHidesNoOtherTitle() throws Exception {
         discoverIdle();
@@ -145,7 +145,8 @@ class WorkTitleAccessTest extends WorkItemTitleFixture {
         answer(path, aResponse().withStatus(410));
         forge.resetRequests();
 
-        assertFalse(scanner.scan(source));
+        assertTrue(scanner.scan(source));
+        assertEquals(0, pendingTickets());
 
         assertEquals(Map.of(other, "TEST-other-title"), shown(other));
         assertEquals(1, reads(listing()));

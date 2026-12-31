@@ -364,6 +364,14 @@ the remaining items stopped by a failed tracker read. A full pass adds every oth
 except ignored and left-out items. Incremental passes skip that extra work. The last checkpoint
 clears the IDs and ends the pass. Starting a new pass also clears any old IDs.
 
+**A direct ticket 404 or 410 can leave the queue immediately.** The same client must successfully
+list the source after that refusal. An empty list suffices. The original page and a check for
+another ticket prove nothing. A 401, a 403 or a failure on another endpoint cannot authorize
+this skip. Under the current source, policy and candidate checks, the scanner marks the pass
+incomplete, records the seen ID and removes the candidate together. Only an empty batch advances
+the cursor. The scanner logs the source ID and status after commit and continues within the usual
+limits. Neither the watermark nor the full pass time advances. Title checks still run after the pass.
+
 **A refused source keeps its pending page.** On its first ticket refusal, each client checks the
 source list once. This costs one extra request. The check ignores the returned rows
 so they cannot restore the refused title. If the list also refuses access, or reopening the source
@@ -398,13 +406,14 @@ only for closure costs one request even when open and cannot authorize admission
 exclude the page list and project checks, recovery artifacts and a possible extra list request
 after access loss. The same ticket reads check title access. A title round can move queued closure
 checks forward when a long page spans budget windows. A rate limit preserves the candidate and
-its tries. Three failed listed or closure-only reads leave the pass incomplete.
+its tries. Three ordinary failures on a listed or closure-only ticket leave the pass incomplete.
 
 For an open ticket, `WorkScanRecovery` reuses the scan's evidence after
 the label receipt and candidate removal commit together. Only the candidate's own policy
 events may intervene between the original revision and recovery. A newer stop waits for
-a fresh read. An unlisted recovery ticket gets one try per pass and holds
-neither the time nor the health: it may be gone for good. A pass that ended normally then checks the titles of 3 tickets that it did not
+a fresh read. An ordinary failure on an unlisted recovery ticket ends its turn for that pass
+without holding the watermark. A confirmed 404 or 410 keeps the watermark unchanged even
+for recovery. A pass that ended normally then checks the titles of 3 tickets that it did not
 return (`WorkTitleRecheck`), inside the same request budget. A round
 that had no room, or whose pass is still open or failed, goes before a scan when a new window begins or the last round is five minutes ago. Outside the scan, a label audit that did not answer is a tracker that did
 not answer: nothing is decided from it. An audit longer than one read takes is `label_audit_too_long` and is not read again.

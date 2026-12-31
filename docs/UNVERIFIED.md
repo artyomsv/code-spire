@@ -798,14 +798,17 @@ and a window that begins in the middle of a scan does not cost the round; hidden
   - a round stops at the first answer that is neither the ticket nor a refusal of it. A rate limit also makes the next pass wait for its reset. So one ticket that always fails, for example one that was transferred to another repository, ends its round early each time its turn comes, and
     its last title stays;
   - **A refusal while a ticket is pending** costs one extra list request on the first refusal per client. The same account checks the source
-    after the refusal, even if the scan already listed the page. Rows on this check cannot restore the refused title. If the list also refuses
-    access, or opening the source again is refused, all source titles are hidden and the scan reports `scan_unavailable`. The three-try limit
-    for ordinary read failures does not apply to a source refusal. A fresh client retries the same pending ticket, including recovery work,
+    after the refusal, even if the scan already listed the page. Rows on this check cannot restore the refused title.
+    For a direct ticket 404 or 410, a successful check, even an empty list, lets the scan skip that ticket immediately
+    and continue in order. The pass leaves both coverage times unchanged. Ordinary failures such as a 503 still get
+    up to three tries for listed and closure-only tickets. If the list also refuses access, or opening the source again
+    is refused, all source titles are hidden and the scan reports `scan_unavailable`. A fresh client retries the same pending ticket, including recovery work,
     with the previous failure count. `WorkScanAccessTest` and `WorkTitleAccessTest` cover repeated refusals and restoration with a stand-in.
     A failed, missing or suppressed list check also preserves the queue and requires a fresh client. A check that starts
     costs one request even if the scan times out before the answer arrives. A suppressed check costs none. A rate limit on
     either request pauses the scan until the usual bounded retry time. `WorkScanCostTest` covers the budget boundary and
-    blocked retries. Losing and restoring access, probe timeouts and rate limits during a staged scan still need a live check.
+    blocked retries. `WorkScanSkipTest` covers both statuses and page advancement with a stand-in. Skipping a ticket,
+    losing and restoring access, probe timeouts and rate limits during a staged scan still need a live check.
 - **A refused ticket stays hidden until a read of it, or a list that names it, succeeds.** That holds for every ticket of a refused source. A list of changes names only what changed, so after a refusal of the
   source an open ticket that did not change comes back at the next full pass, at most about six hours later, or earlier in its turn in `WorkTitleRecheck`. A closed GitHub ticket is in no
   list, so it waits for its turn, with the delay above, or until its page is opened. One short refusal of a repository with 1000 closed tickets hides their titles for up to 28 hours, 31 when it is

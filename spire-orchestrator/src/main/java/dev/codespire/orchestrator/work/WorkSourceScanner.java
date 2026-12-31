@@ -164,7 +164,7 @@ public class WorkSourceScanner {
         return true;
     }
 
-    private record Check(WorkSourceRegistry.Source source, long policyRevision, WorkScanBatch.Candidate candidate) {}
+    record Check(WorkSourceRegistry.Source source, long policyRevision, WorkScanBatch.Candidate candidate) {}
 
     private boolean check(Check check) {
         WorkSourceRegistry.Source source = check.source();
@@ -193,7 +193,7 @@ public class WorkSourceScanner {
         });
     }
 
-    private boolean handleEvidence(Check check, WorkTicketClosure.Binding binding, WorkEvidence observation) {
+    boolean handleEvidence(Check check, WorkTicketClosure.Binding binding, WorkEvidence observation) {
         WorkSourceRegistry.Source source = check.source();
         WorkScanBatch.Candidate candidate = check.candidate();
         if (observation.retryAt() != null) return rateLimited(source, observation.retryAt());
@@ -209,6 +209,19 @@ public class WorkSourceScanner {
         if (access.ticket() != WorkSource.Fetch.Refusal.NONE && access.check() != WorkTitleAccess.Check.LISTED) {
             clients.drop(source.id());
             return unavailable(source.id(), "The tracker did not confirm access to the source");
+        }
+        if (access.check() == WorkTitleAccess.Check.LISTED) {
+            String reason = switch (access.ticket()) {
+                case NOT_FOUND -> "ticket returned HTTP 404";
+                case GONE -> "ticket returned HTTP 410";
+                case ACCESS_DENIED, NONE -> null;
+            };
+            if (reason != null) {
+                // A checkpoint failure must leave the queue intact, outside guarded's setAside fallback.
+                if (!checkpoint(check, null, null, true)) return false;
+                LOG.infof("Work source %s skipped a scan candidate: %s", source.id(), reason);
+                return true;
+            }
         }
         if (observation.failure() != null) {
             batch.setAside(source, candidate);
@@ -264,6 +277,10 @@ public class WorkSourceScanner {
     }
 
     private boolean commit(Check check, WorkEvidence evidence, WorkTicket ticket) {
+        return checkpoint(check, evidence, ticket, evidence != null && evidence.reading().auditFailed());
+    }
+
+    private boolean checkpoint(Check check, WorkEvidence evidence, WorkTicket ticket, boolean incomplete) {
         WorkSourceRegistry.Source source = check.source();
         long policyRevision = check.policyRevision();
         WorkScanBatch.Candidate candidate = check.candidate();
@@ -277,8 +294,8 @@ public class WorkSourceScanner {
                 }
                 String delivery = candidate.deliveryId();
                 if (evidence != null && store.reconcile(source, policyRevision, evidence, delivery) == null) throw new IllegalStateException("Scan authority changed");
-                // Its labels have no applier until the audit answers, so the next pass must ask again.
-                if (evidence != null && evidence.reading().auditFailed()) WorkScanPass.incomplete(c, source.id());
+                // The next pass must cover unread tickets and unanswered audits, even on the last row.
+                if (incomplete) WorkScanPass.incomplete(c, source.id());
                 batch.done(c, source, candidate);
                 return true;
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }

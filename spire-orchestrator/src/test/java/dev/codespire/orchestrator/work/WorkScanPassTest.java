@@ -51,7 +51,7 @@ class WorkScanPassTest extends WorkTicketClosureFixture {
         forge.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(404)));
         forge.resetRequests();
 
-        assertFalse(scanner.scan(source));
+        assertTrue(scanner.scan(source));
 
         assertEquals(1, reads(path));
         assertEquals(2, reads(list(1)));

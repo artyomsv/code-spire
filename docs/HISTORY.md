@@ -4717,6 +4717,10 @@ on reconnect without polling the tracker.
     sentence, so nothing could tell the two apart: they now say whether access was refused.
   - **A pending batch does not read the list.** With GitHub Issues switched off, the pending ticket answered 410 at each scan and only that title was hidden
     (found in review). A refused ticket now makes the same client ask the list once. A 410 counts for a ticket and for the list only.
+  - **A single unreadable ticket used to cost up to three tries.** A direct 404 or 410 followed by a successful
+    list check on the same client now lets the scan continue immediately. The checkpoint records the seen ID and
+    marks the pass incomplete before advancing the page, even for recovery. This keeps both coverage times unchanged
+    so a later pass can reconsider the ticket. Only a committed skip logs the source ID and HTTP status.
   - **A source refusal used to count against the pending ticket.** Repeated refusals could move tickets to the
     back of the page and eventually discard them, including recovery work on the first failure. The scan now
     stops when that list check or a fresh client opening the source is refused. It reports `scan_unavailable`,
