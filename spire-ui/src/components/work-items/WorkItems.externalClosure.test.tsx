@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import * as api from '../../api';
 import * as auth from '../../auth';
@@ -112,4 +112,55 @@ it('keeps earlier land evidence after closure interrupts a repair at build', asy
   fireEvent.click(button(/^Step 8: Land, previously attempted/));
   expect(screen.getByText(/land decision: approved by/)).toBeInTheDocument();
   expect(screen.queryByText('The ticket closed before this step started.')).toBeNull();
+});
+
+it('keeps earlier external merges distinct from the newest closed delivery after reload', async () => {
+  const earlier = { number: 901, url: 'https://TEST.example/pull/901', merged: true };
+  const latest = { number: 902, url: 'https://TEST.example/pull/902', merged: false };
+  const prior: api.WorkItemDetail = { ...item, phase: 'plan', gate: null, workflowStatus: 'suspended',
+    reason: 'human_takeover', pullRequest: { number: latest.number, url: latest.url, draft: false },
+    pullRequestState: { number: latest.number, state: 'open', merged: false, draft: false, readAt: item.updatedAt,
+      headSha: 'TEST-head', headBranch: 'TEST-branch', baseBranch: 'main', conflict: null, checks: null, size: null } };
+  const list = session(prior, needs);
+  await screen.findByRole('link', { name: /^Resume, ticket/ });
+  list.closeTicket([earlier, latest]);
+  await screen.findByText('No work items match this filter.');
+  fireEvent.click(button(/^Finished/));
+  await screen.findByText('Completed');
+  expect(screen.queryByRole('link', { name: /resume/i })).toBeNull();
+  fireEvent.click(screen.getByRole('link', { name: prior.issueKey }));
+  const merged = 'Pull request #901 was merged outside the factory.';
+  const closed = 'Pull request #902 was closed without merging.';
+  await screen.findByText(merged);
+  list.unmount();
+
+  const cold = session(list.snapshot(), '/work-items/' + prior.id);
+  expect(cold.client).not.toBe(list.client);
+  await screen.findByText(explanation);
+  expect(screen.getByText(merged)).toBeInTheDocument();
+  expect(screen.getByText(closed)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /resume/i })).toBeNull();
+  fireEvent.click(button(/^Step 6: Deliver/));
+  const deliver = screen.getByRole('region', { name: 'Step 6: Deliver' });
+  expect(deliver).toHaveTextContent(merged);
+  expect(deliver).toHaveTextContent(closed);
+  expect(within(deliver).getByText('Closed')).toBeInTheDocument();
+  expect(deliver).not.toHaveTextContent(/#902 (is|was) merged|is open/i);
+  fireEvent.click(button(/^Step 8: Land/));
+  const land = screen.getByRole('region', { name: 'Step 8: Land' });
+  expect(land).toHaveTextContent(merged);
+  expect(land).not.toHaveTextContent('#902');
+  expect(land).not.toHaveTextContent(/merged .* by|branch deleted|needs you/i);
+});
+
+it('uses a single confirmed merge over a previous close in Deliver', async () => {
+  const pull = { number: 901, url: 'https://TEST.example/pull/901', draft: false };
+  session({ ...item, gate: null, workflowStatus: 'completed', reason: 'ticket_closed_externally',
+    pullRequest: pull, closureDeliveries: [{ ...pull, merged: true }],
+    events: [{ sequence: 1, generation: item.generation, occurredAt: item.updatedAt, phase: 'review',
+      type: 'PULL_REQUEST_CLOSED', reason: 'pr_closed_by_human' }] }, '/work-items/' + item.id + '?step=deliver');
+  const deliver = await screen.findByRole('region', { name: 'Step 6: Deliver' });
+  expect(deliver).toHaveTextContent('Pull request #901 was merged outside the factory.');
+  expect(within(deliver).getByText('Merged')).toBeInTheDocument();
+  expect(deliver).not.toHaveTextContent(/is closed|closed without merging/i);
 });

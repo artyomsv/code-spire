@@ -6,6 +6,7 @@ import { CostAmounts } from './WorkItemCost';
 import { planApprovalOf } from './approvalOf';
 import { documentSections, listParts, saysNothing, sectionNamed } from './documentSections';
 import { personName } from './personName';
+import { closureDeliveries, deliveryOutcome } from './externalClosure';
 import { shortChecks, standingOf } from './pullRequestWords';
 import { plural } from './roundWords';
 import { costsOf } from './runGroups';
@@ -68,6 +69,8 @@ function VerifySummary({ item }: { item: StepItem }) {
 const STANDS = { Open: 'is open', Draft: 'is open as a draft', Merged: 'is merged', Closed: 'is closed' };
 
 function DeliverSummary({ item }: { item: StepItem }) {
+  const outcomes = closureDeliveries(item);
+  if (outcomes.length) return outcomes.map(deliveryOutcome).join(' ');
   const pullRequest = deliveredPullRequest(item);
   const standing = standingOf(item);
   if (!pullRequest || !standing) return null;
