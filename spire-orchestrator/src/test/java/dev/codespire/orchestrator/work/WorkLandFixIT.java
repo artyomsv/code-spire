@@ -152,7 +152,8 @@ class WorkLandFixIT extends WorkLandFixFixture {
         addUnusedMapping();
         var result = transitions.answer(gate.id(), gate.version(), "TEST-stale", true, null, "TEST-admin");
         assertEquals(409, result.status());
-        assertEquals("land_fix_stopped", result.reason());
+        assertEquals("policy_changed_requires_new_decision", result.reason());
+        assertEquals("land_fix_stopped", result.item().reason());
         var history = store.history(id);
         var stopped = (WorkItemEvent) history.get(history.size() - 2).payload();
         assertEquals("GATE_SUPERSEDED", stopped.milestone());

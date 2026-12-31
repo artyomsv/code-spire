@@ -120,6 +120,9 @@ class WorkLandGateReplacementIT extends WorkLandThreadsFixture {
     @ParameterizedTest @EnumSource(Change.class)
     void scannedRetryComparesWithItsOwnOpening(Change change) throws Exception {
         if (change == Change.ACTOR) allowAnotherActor();
+        // Resolving a thread would delay the hand-off until the next branch-rule check.
+        reviewFindings = List.of();
+        threadsAre();
         String id = approved();
         openAt(HEAD, "blocked", null);
         land.drain();
