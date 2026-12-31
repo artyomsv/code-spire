@@ -35,13 +35,13 @@ class WorkReviewCheckLogLimitIT extends WorkReviewChecksFixture {
 
         limit.set(16);
         WorkReviewChecks.Evidence small = checks.read(item, red, CheckScope.ALL);
-        assertEquals(WorkReviewChecks.Outcome.UNLOCATED, small.outcome());
         assertEquals(new CheckLogNotice(HEAD, 16, 1, 1, (long) log.length()), small.logs());
+        assertEquals(WorkReviewChecks.Outcome.UNLOCATED, small.outcome());
 
         limit.set(32);
         WorkReviewChecks.Evidence large = checks.read(item, red, CheckScope.ALL);
-        assertEquals("src/Main.ts:7 error TS9999", large.targets().getFirst().message());
         assertEquals(new CheckLogNotice(HEAD, 32, 1, 0, null), large.logs());
+        assertEquals("src/Main.ts:7 error TS9999", large.targets().getFirst().message());
     }
 
     private static final int KIB = 1024;
@@ -54,8 +54,8 @@ class WorkReviewCheckLogLimitIT extends WorkReviewChecksFixture {
 
         limit.set(256);
         WorkReviewChecks.Evidence small = checks.read(item, JAVA_JOB, CheckScope.ALL);
-        assertEquals(WorkReviewChecks.Outcome.UNLOCATED, small.outcome());
         assertEquals(new CheckLogNotice(HEAD, 256, 1, 1, 792L * KIB), small.logs());
+        assertEquals(WorkReviewChecks.Outcome.UNLOCATED, small.outcome());
 
         limit.set(null);
         assertDefaultRead(item, "WorkGateChannelsIT FAILED");
@@ -69,9 +69,9 @@ class WorkReviewCheckLogLimitIT extends WorkReviewChecksFixture {
 
     private void assertDefaultRead(WorkItemEvent item, String facts) {
         WorkReviewChecks.Evidence evidence = checks.read(item, JAVA_JOB, CheckScope.ALL);
+        assertEquals(new CheckLogNotice(HEAD, 4096, 1, 0, null), evidence.logs());
         assertEquals(WorkReviewChecks.Outcome.READY, evidence.outcome());
         assertEquals(facts, evidence.targets().getFirst().message());
-        assertEquals(new CheckLogNotice(HEAD, 4096, 1, 0, null), evidence.logs());
     }
 
     private void stubLog(int totalKib, int distanceKib, String failures) {
