@@ -6536,7 +6536,6 @@ The tests check sanitized reporting, usage and payer, broker retry, retention an
 request. `DockerStoredPublicationGuardsIT` covers local creation with a missing image. A live prune between
 upload and approval still needs an isolated Docker host and test store.
 
-<<<<<<< HEAD
 ## Recheck after a checks-only repair made no checkpoint (2026-12-31)
 
 A repair could report unresolved checks and complete its build attempt even though the worker
@@ -6558,7 +6557,7 @@ and the repair that finished without one. Live verification remains in `docs/UNV
 The dashboard now explains ordinary **Recheck and resume** refusals with the shared work-item
 wording. If the response has no recognized reason code, the alert gives the HTTP status and
 keeps the response body private. Readmission and suspended resume keep their existing handling.
-=======
+
 ## Unchanged repository policies keep open decisions (2026-12-30)
 
 Saving identical ceiling and label pins used to advance the revision and make an
@@ -6606,4 +6605,3 @@ records which plan decisions bind written text or a preparation and why review
 permission alone cannot establish the pull request's current head. Stale plan
 and review approvals retain their stop and repair hand-off rules. Extending
 replacement to either phase remains a separate scope decision.
->>>>>>> spire-base-0a89192b459d65772d08c686a41aeb05c8ce1e3c
