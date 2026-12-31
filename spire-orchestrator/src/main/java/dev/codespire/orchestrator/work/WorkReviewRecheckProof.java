@@ -58,6 +58,7 @@ class WorkReviewRecheckProof {
         WorkProgress progress = item.progress();
         WorkControl dispatch = claim.control();
         return dispatch != null && dispatch.branch() != null && dispatch.build() != null && dispatch.equals(item.control())
+                && "build".equals(claim.progress().attemptPhase()) && "started".equals(claim.progress().attemptState())
                 && progress.execution().equals(claim.progress().execution()) && item.preparation().equals(claim.preparation())
                 && progress.attemptId().equals(claim.progress().attemptId())
                 && progress.attemptId().equals(dispatch.build().buildAttemptId())
@@ -164,7 +165,8 @@ class WorkReviewRecheckProof {
         if (targets.size() != count || count == 0) return false;
         for (int i = 0; i < count; i++) {
             WorkReviewFixPrompt.Target target = targets.get(i);
-            if (target.number() != i + 1 || !("check:" + target.number()).equals(target.key())) return false;
+            if (target.number() != i + 1 || !("check:" + target.number()).equals(target.key())
+                    || !target.blocking() || !"BLOCKER".equals(target.severity()) || target.threadRef() != null) return false;
         }
         return true;
     }
@@ -177,8 +179,8 @@ class WorkReviewRecheckProof {
                 || failed.unpublishedAttemptId() != null) return null;
         RunFailureFacts facts = RunFailureFacts.orNone(failed.facts());
         String projected = rs.getString("failure_facts");
-        if (Boolean.TRUE.equals(facts.pushed()) || facts.saysBeforeStart()
-                || !facts.equals(projected == null ? RunFailureFacts.NONE : mapper.readValue(projected, RunFailureFacts.class))) return null;
+        if (!Boolean.FALSE.equals(facts.pushed()) || facts.saysBeforeStart()
+                || projected == null || !facts.equals(mapper.readValue(projected, RunFailureFacts.class))) return null;
         return WorkReviewFixReport.of(stored, stored.reviewedHead(),
                 new WorkReviewFixReport.Told(failed.stepSummary(), false, false, null));
     }

@@ -159,7 +159,8 @@ when its post was already on its way: then the pull request shows both, and the 
 
 `WorkReviewRecheckFailureIT` supplies a worker result to the saga. A live worker and forge still need
 verification. On an automatic review, let a checks-only repair report an unresolved check without
-committing. Confirm the run ended without a checkpoint, hold, delivery or push. Use **Recheck and
+committing. Confirm the run ended without a checkpoint, hold or delivery. Verify that the worker
+result and the stored run both explicitly report no push. Use **Recheck and
 resume** on the unchanged skipped head and confirm one new review attempt in the same generation,
 with the original execution, repair history and charges intact.
 

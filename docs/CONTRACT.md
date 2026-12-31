@@ -1463,12 +1463,14 @@ usage or an exhausted limit leaves the hand-off intact. Used-up repairs refuse i
 
 Admission and replacement both check the original review request, dispatch, preparation, completed
 build attempt and latest checks-only round. The encrypted report must agree with the stored targets
-and unresolved checks. Two outcomes qualify.
+and unresolved checks. The dispatch must claim the active build attempt. Each target must identify
+a blocking check without a finding thread. Two outcomes qualify.
 
 - A held checkpoint has a matching ready report. The worker may still be waiting for delivery or
   have acknowledged cancellation. The hold remains in force.
 - A repair that made no checkpoint has a processed `PUBLISHER_FAILED` result saying “The held build
   produced no observed checkpoint”. The run must have ended as `failed` with `WORKER_FAILED`.
+  Both the result and the run must explicitly report that nothing was pushed.
   Its complete step summary must match the recorded LEFT entries, including their reasons.
   This run must have no ready report, checkpoint or hold.
 

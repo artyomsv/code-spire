@@ -5,10 +5,12 @@ import dev.codespire.contract.event.RunFailureFacts;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.StepSummary;
 import dev.codespire.orchestrator.settings.CheckLogLimit;
+import io.restassured.response.ValidatableResponse;
 import jakarta.inject.Inject;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
+import static io.restassured.RestAssured.given;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** An item whose first check repair left a check, because its log said nothing in the part that was read. */
@@ -64,5 +66,11 @@ abstract class WorkReviewRecheckFixture extends WorkReviewChecksFixture {
     static void assertNamesTheTest(RunCommand.ExecuteWorkRun fix) {
         String prompt = fix.execution().prompt();
         assertTrue(prompt.contains("WorkGateChannelsIT FAILED"), prompt);
+    }
+
+    ValidatableResponse resumeReview(String id) {
+        return given().contentType("application/json")
+                .body(Map.of("expectedRevision", store.history(id).size(), "readmit", false))
+                .post("/api/work-items/" + id + "/resume").then();
     }
 }
