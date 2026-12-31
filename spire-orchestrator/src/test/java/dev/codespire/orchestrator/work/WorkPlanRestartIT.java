@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkLimitRaise;
 import dev.codespire.contract.work.WorkSteps;
 import dev.codespire.encryption.EncryptionService;
@@ -29,6 +30,31 @@ class WorkPlanRestartIT extends WorkStepsFixture {
     private void base(String head) {
         forge.stubFor(get(urlEqualTo("/repos/" + scope + "/branches/main")).willReturn(okJson(
                 "{\"name\":\"main\",\"commit\":{\"sha\":\"" + head + "\"}}")));
+    }
+
+    @Test void landRefreshRefusesPlanBeforeReadingItsBase() throws Exception {
+        String id = building("autonomous", 291, 2);
+        control.suspend(id, "tracker", "TEST-takeover", "900123", null);
+        assertEquals(200, control.resume(id, "TEST-admin", request(id)).status());
+        WorkItemEvent waiting = store.load(id);
+        int revision = store.history(id).size();
+        base("c".repeat(40));
+        io.restassured.RestAssured.given().contentType("application/json")
+                .body(new WorkGateResource.Revision(waiting.gate().version(), "TEST-refresh", null))
+                .post("/api/approvals/" + waiting.gate().id() + "/refresh-land").then().statusCode(409)
+                .body("reason", org.hamcrest.Matchers.is("gate_changed"));
+        assertEquals(revision, store.history(id).size());
+        assertEquals(waiting, store.load(id));
+    }
+
+    @Test void staleRestartCannotApproveTheReusedPlan() throws Exception {
+        String id = building("autonomous", 291, 2);
+        control.suspend(id, "tracker", "TEST-takeover", "900123", null);
+        assertEquals(200, control.resume(id, "TEST-admin", request(id)).status());
+        WorkItemEvent waiting = store.load(id);
+        assertFalse(waiting.draft().planApproved());
+        assertEquals(waiting.preparation().binding(), waiting.gate().artifact());
+        assertStaleApprovalStops(id, "plan");
     }
 
     @Test void rebuildWaitsForOneNewPlanGateEvenUnderAutomaticPolicy() throws Exception {

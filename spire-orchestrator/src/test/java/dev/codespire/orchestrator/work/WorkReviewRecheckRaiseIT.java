@@ -22,7 +22,7 @@ class WorkReviewRecheckRaiseIT extends WorkReviewRecheckFixture {
     @Test void checksLeftSurviveAPolicySave() throws Exception {
         String id = delivered(61);
         String first = mixed(id).runId();
-        saveCeiling("autonomous");
+        addUnusedMapping();
         observedAgain(id);
         assertEquals("POLICY_OBSERVED", store.load(id).milestone());
         assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());

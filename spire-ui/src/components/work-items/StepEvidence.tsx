@@ -153,11 +153,19 @@ function Land({ item }: { item: StepItem }) {
 
 const LAND_COMMANDS = new Map([['LAND_STOPPED', 'Land stopped'], ['LAND_RETRY_REQUESTED', 'Land retry requested']]);
 
-/** Stop land and Retry land of this attempt, latest first, each with its operator, time and note (issue #66). */
+function landCommand(event: WorkItemDetail['events'][number]) {
+  if (event.operator && event.phase === 'land') {
+    if (event.type === 'GATE_OPENED') return 'Land decision recovered';
+    if (event.type === 'LAND_HANDED') return 'Land recovery handed over';
+  }
+  return LAND_COMMANDS.get(event.type);
+}
+
+/** Land commands of this attempt, latest first, each with its operator, time and note (issue #66). */
 function LandCommands({ item }: { item: StepItem }) {
-  const commands = item.events.filter(event => LAND_COMMANDS.has(event.type) && current(item, event.generation)).sort(latestFirst);
+  const commands = item.events.filter(event => landCommand(event) && current(item, event.generation)).sort(latestFirst);
   return <>{commands.map(event => <p key={event.sequence} className="factory-note">
-    {LAND_COMMANDS.get(event.type)} by {personName(item, event.operator)} · <When at={event.occurredAt} />
+    {landCommand(event)} by {personName(item, event.operator)} · <When at={event.occurredAt} />
     {event.note && <>: <q>{event.note}</q></>}
   </p>)}</>;
 }

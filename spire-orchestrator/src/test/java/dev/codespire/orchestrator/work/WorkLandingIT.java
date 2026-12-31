@@ -189,13 +189,8 @@ class WorkLandingIT extends WorkLandFixture {
         String id=waitingForChecksThen(Instant.now(),()->ticketLabels(61));
         assertEquals(0,merges());handed(id,"land_policy_changed");
     }
-    @Test void aPolicySavedAfterApprovalIsNotMerged() throws Exception {
-        String id=waitingForChecksThen(Instant.now(),()->{
-            WorkPolicyRegistry.Policy policy=policies.get(repository);Map<String,WorkPolicyRegistry.Pin> mappings=new HashMap<>();
-            policy.mappings().forEach((key,pin)->mappings.put(key,new WorkPolicyRegistry.Pin(pin.id(),pin.version())));
-            WorkPolicy.Profile ceiling=profiles.get("autonomous");
-            policies.save(repository,new WorkPolicyRegistry.Input(policy.revision(),new WorkPolicyRegistry.Pin(ceiling.id(),ceiling.version()),mappings));
-        });
+    @Test void aPolicyChangedAfterApprovalIsNotMerged() throws Exception {
+        String id = waitingForChecksThen(Instant.now(), this::addUnusedMapping);
         assertEquals(0,merges());handed(id,"land_policy_changed");
     }
     @Test void aSourceDisabledAfterApprovalIsNotMerged() throws Exception {

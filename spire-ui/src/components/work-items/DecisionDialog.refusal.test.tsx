@@ -26,12 +26,15 @@ function show() { return render(<MemoryRouter><DecisionDialog itemId="TEST-item"
 it('shows the final refused step, accepted work and exhausted budget and sends only Stop', async () => {
   const gate: api.Gate = { ...row.gate, phase: 'build', expiresAt: null,
     refusal: { attemptId: 'TEST-attempt', runId: 'TEST-run', step: 5, blocked: [{ path: '.github/workflows/ci.yml', kind: 'MODIFIED' }] } };
-  vi.mocked(api.approvals).mockResolvedValue([{ ...row, gate }]);
+  vi.mocked(api.approvals).mockResolvedValue([{ ...row, gate,
+    freshness: { gateId: gate.id, version: gate.version, changes: ['refusal_binding_changed'], incomplete: false } }]);
   vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, gate, phase: 'build', reason: 'push_gate_refused',
     refusalDecision: { totalSteps: 5, acceptedSteps: [1, 2, 3, 4], remainingBuildRuns: 0, actions: ['stop'] } });
   const send = vi.spyOn(refusals, 'resolveRefusal').mockResolvedValue();
   show();
   const details = await screen.findByLabelText('Protected changes');
+  expect(screen.getByText(/selected profile changed after this refusal/)).toBeInTheDocument();
+  expect(screen.getByText(/Retry or Deliver reopens/)).toHaveTextContent('Stop is final and releases the accepted work');
   expect(details).toHaveTextContent('Step 5 of 5');
   expect(details).toHaveTextContent('.github/workflows/ci.yml · MODIFIED');
   expect(details).toHaveTextContent('Accepted steps — 1, 2, 3, 4');

@@ -101,9 +101,8 @@ public class WorkCommandReplies {
             case "command_incomplete" -> "The command is not complete, or one of its values is wrong.";
             case "command_not_for_ticket" -> "This command works in a comment on the pull request, not on the ticket.";
             case "command_on_pull_request" -> "A comment on the pull request does not answer a decision. Answer it on the ticket or on the dashboard."
-                    + " An approving review of the pull request can answer the decision to merge.";
-            case WorkTicketCommands.LAND_MUST_NAME -> "This decision merges a pull request that a person worked on. The short form does"
-                    + " not say which commit it approves, so the approval must be the complete command.";
+                    + " Check the dashboard to see whether a pull request review can answer this decision.";
+            case WorkTicketCommands.LAND_MUST_NAME -> "Use the complete command to identify the current land decision and commit.";
             case "land_checks_required" -> "The checks do not allow this merge yet. Every check must have ended without a failure. For a"
                     + " commit that the factory did not verify, at least one must have succeeded; skipped and neutral checks do not count."
                     + " If the repository has no checks, merge the pull request by hand. The decision stays open: comment again after the"

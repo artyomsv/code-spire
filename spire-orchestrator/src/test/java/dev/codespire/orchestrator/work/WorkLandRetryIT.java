@@ -6,7 +6,6 @@ import dev.codespire.contract.work.*;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
-import io.restassured.response.ValidatableResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -25,23 +24,9 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @QuarkusTest
 @TestSecurity(user="TEST-land-admin",roles="spire-admin")
-class WorkLandRetryIT extends WorkContinuedLandFixture {
+class WorkLandRetryIT extends WorkLandRetryFixture {
     static final String FIXED="f".repeat(40);
 
-    /** An approved land GitHub refuses for something only a person can give. */
-    String handedBlocked() throws Exception {
-        String id=approved();openAt(HEAD,"blocked",null);land.drain();
-        handed(id,"land_blocked");return id;
-    }
-    ValidatableResponse command(String id,String action,long revision,String note) {
-        return given().contentType("application/json").body(Map.of("expectedRevision",revision,"note",note))
-                .post("/api/work-items/"+id+"/"+action).then();
-    }
-    ValidatableResponse retry(String id,String note) {return command(id,"retry-land",store.history(id).size(),note);}
-    ValidatableResponse stop(String id,String note) {return command(id,"stop-land",store.history(id).size(),note);}
-    long effects(String id,String state) throws Exception {
-        return count("SELECT count(*) FROM work_land_effect WHERE work_item_id=? AND state=?",id,state);
-    }
     WorkGate lastApproved(String id) {
         return store.history(id).stream().map(event->((WorkItemEvent)event.payload()).gate())
                 .filter(gate->gate!=null && "land".equals(gate.phase()) && "APPROVED".equals(gate.state())).reduce((first,second)->second).orElseThrow();
@@ -162,11 +147,8 @@ class WorkLandRetryIT extends WorkContinuedLandFixture {
     }
     @Test void theRetryGateBindsTheCurrentPolicyRevision() throws Exception {
         String id=handedBlocked();
-        var policy=policies.get(repository);Map<String,WorkPolicyRegistry.Pin> mappings=new HashMap<>();
-        policy.mappings().forEach((key,pin)->mappings.put(key,new WorkPolicyRegistry.Pin(pin.id(),pin.version())));
-        policies.save(repository,new WorkPolicyRegistry.Input(policy.revision(),new WorkPolicyRegistry.Pin(policy.ceiling().id(),policy.ceiling().version()),mappings));
-        long revised=policies.get(repository).revision();
-        assertNotEquals(policy.revision(),revised);
+        addUnusedMapping();
+        long revised = policies.get(repository).revision();
         retry(id,"TEST-retry note").statusCode(200);
         assertEquals(revised,store.load(id).gate().policyRevision());
         openAt(HEAD,"clean",null);merge(merged());branchAt(HEAD,204);

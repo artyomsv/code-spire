@@ -21,7 +21,7 @@ interface Options {
  */
 export function useDecision(itemId: string, { isEnabled = true, onDecided }: Options) {
   const isAdmin = canAdminister(useMe().me);
-  const { loaded, apart, reading, itemGate, readFailure, storedTitle } = useDecisionReads(itemId, { isEnabled });
+  const { loaded, apart, reading, itemGate, freshness, incomplete, recheck, readFailure, storedTitle } = useDecisionReads(itemId, { isEnabled });
   const gate = loaded?.approval?.gate ?? null;
   const gateKey = gate ? `${gate.id}:${gate.version}` : null;
   const answers = useDecisionAnswers(itemId, { gateKey, isOpen: isEnabled, onDecided });
@@ -32,8 +32,10 @@ export function useDecision(itemId: string, { isEnabled = true, onDecided }: Opt
   const isRefusal = !!gate?.refusal;
   const words = isResult || isRefusal ? RESULT_WORDS : PERMISSION_WORDS;
 
+  const changes = freshness?.changes ?? [];
   return {
-    ...answers,
+    ...answers, changes, incomplete, recheck,
+    needsLandRefresh: gate?.phase === 'land' && changes.length > 0,
     replacement: answers.replaced ? gate : null,
     isAdmin, item, gate, approval: loaded?.approval ?? null, isLoaded: !!loaded, apart, reading, storedTitle,
     readError: readFailure ? String(readFailure) : '',

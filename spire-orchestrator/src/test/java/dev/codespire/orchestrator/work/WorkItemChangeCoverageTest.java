@@ -56,7 +56,7 @@ class WorkItemChangeCoverageTest {
             "review_status", "review_checks_wait", "review_post_pending",
             "work_check_log_notice", "work_check_handoff", "work_restart_close", "factory_run", "llm_charge", "work_delivery_effect", "work_pull_request_state");
     private static final Set<String> SHARED = Set.of("repository_land_settings", "repository_agent_internet", "repository", "work_source", "work_source_actor",
-            "scm_provider", "repository_account");
+            "scm_provider", "repository_account", "work_repository_policy");
     private static final String ACTION_ONLY = "reached only by an action or a background job; no work-item GET reads it";
     private static final String QUEUE = "covered: FactoryQueue sends '*' when the view of the queue changes (FactoryQueueNotices)";
     private static final String REVIEW = "covered: WorkItemReviewResource reads it, and the page re-reads that on the reviews feed"
@@ -220,8 +220,10 @@ class WorkItemChangeCoverageTest {
                 "app_setting", "dlq_entry")) {
             exempt.put(table, ACTION_ONLY);
         }
-        for (String table : List.of("autonomy_profile", "autonomy_profile_version", "work_label_mapping",
-                "work_repository_policy", "repository_build_defaults", "harness_catalogue", "llm_model", "llm_model_rate", "llm_provider")) {
+        exempt.put("work_label_mapping", "Every mapping save also updates work_repository_policy and sends its notice.");
+        exempt.put("autonomy_profile_version", "Pinned versions are immutable. Changing a pin sends a policy notice.");
+        for (String table : List.of("autonomy_profile",
+                "repository_build_defaults", "harness_catalogue", "llm_model", "llm_model_rate", "llm_provider")) {
             exempt.put(table, "Resume preview is an uncached snapshot. Recheck policy and setup on every decision.");
         }
         return Map.copyOf(exempt);

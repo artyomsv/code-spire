@@ -41,13 +41,38 @@ class GateResourceTest extends WorkPolicyFixture {
         WorkGate gate=open();
         given().queryParam("history",false).queryParam("item",itemId).get("/api/approvals").then().statusCode(200)
                 .body("size()",is(1)).body("[0].gate.id",is(gate.id().toString()))
-                .body("[0].prReviewAvailable",is(false));
+                .body("[0].prReviewAvailable",is(false))
+                .body("[0].freshness.gateId", is(gate.id().toString()))
+                .body("[0].freshness.version", is((int) gate.version()))
+                .body("[0].freshness.changes.size()", is(0)).body("[0].freshness.incomplete", is(false));
         given().queryParam("history",false).queryParam("item","TEST-other-item").get("/api/approvals").then().statusCode(200)
                 .body("size()",is(0));
     }
+    @Test void missingTicketDoesNotHidePolicyChangeOrInventLabelDrift() throws Exception {
+        WorkGate gate = open();
+        addUnusedMapping();
+        forge.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(503)));
+        given().queryParam("item", itemId).get("/api/approvals").then().statusCode(200)
+                .body("[0].freshness.changes", is(List.of("policy_changed_requires_new_decision")))
+                .body("[0].freshness.incomplete", is(true));
+        assertEquals(gate, store.load(itemId).gate());
+    }
+
+    @Test void unscopedAndHistoricalReadsNeverAskTheTracker() throws Exception {
+        WorkGate gate = open();
+        forge.resetRequests();
+        given().get("/api/approvals").then().statusCode(200);
+        forge.verify(0, getRequestedFor(urlEqualTo(path)));
+        assertEquals(200, answer(gate, "TEST-reject", false));
+        forge.resetRequests();
+        given().queryParam("item", itemId).queryParam("history", true).get("/api/approvals").then()
+                .statusCode(200).body("[0].freshness", nullValue());
+        forge.verify(0, getRequestedFor(urlEqualTo(path)));
+    }
+
     @Test void rejectRequiresAnExplicitBooleanAndCurrentBindingAfterPolicySave() throws Exception {
         WorkGate gate = open();
-        lower(ceiling);
+        addUnusedMapping();
         for (String field : List.of("", ",\"approve\":null", ",\"approve\":0", ",\"approve\":\"false\"")) {
             given().contentType("application/json")
                     .body("{\"expectedVersion\":" + gate.version() + ",\"idempotencyKey\":\"TEST-invalid\"" + field + "}")
@@ -98,7 +123,7 @@ class GateResourceTest extends WorkPolicyFixture {
     }
     @Test @TestSecurity(user="TEST-viewer",roles="spire-viewer")
     void viewerCannotResolveAGate() throws Exception {
-        WorkGate gate=open();lower(ceiling);assertEquals(403,answer(gate,"TEST-forbidden",false));assertEquals(403,answer(gate,"TEST-forbidden",true));assertEquals("OPEN",store.load(itemId).gate().state());
+        WorkGate gate=open();addUnusedMapping();assertEquals(403,answer(gate,"TEST-forbidden",false));assertEquals(403,answer(gate,"TEST-forbidden",true));assertEquals("OPEN",store.load(itemId).gate().state());
     }
     @Test void resolvedGateDisappearsFromOpenViewsAndKeepsAnEncryptedNote() throws Exception {
         WorkGate gate=open();
@@ -114,7 +139,7 @@ class GateResourceTest extends WorkPolicyFixture {
     }
     @Test void unavailableTrackerDoesNotRecordAnAnswer() throws Exception {
         WorkGate gate=open();forge.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(503)));
-        lower(ceiling);assertEquals(503,answer(gate,"TEST-unavailable",false));assertEquals(503,answer(gate,"TEST-unavailable",true));assertEquals("OPEN",store.load(itemId).gate().state());
+        addUnusedMapping();assertEquals(503,answer(gate,"TEST-unavailable",false));assertEquals(503,answer(gate,"TEST-unavailable",true));assertEquals("OPEN",store.load(itemId).gate().state());
     }
     @Test void concurrentAnswersProduceOneResolution() throws Exception {
         WorkGate gate=open();

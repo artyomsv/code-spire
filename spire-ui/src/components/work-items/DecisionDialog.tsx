@@ -3,16 +3,20 @@ import { X } from 'lucide-react';
 import { Link } from 'react-router';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import DecisionAnswers, { DecisionNote } from './DecisionAnswers';
+import DecisionFreshness from './DecisionFreshness';
 import DecisionFindings, { DecisionProblems } from './DecisionFindings';
 import DecisionReplaced, { isDecisionOver } from './DecisionReplaced';
 import DecisionTerms, { DecisionTracker } from './DecisionTerms';
 import DecisionTexts from './DecisionTexts';
+import { landRestriction } from './landReasons';
 import { useDecision, type Decision, type DecisionProps } from './useDecision';
 import { decisionPage } from './workNavigation';
 
-function headingOf({ closed, replacement, isRefusal, isResult, gate }: Decision): string {
+function headingOf(decision: Decision): string {
+  const { closed, replacement, isRefusal, isResult, gate } = decision;
   if (closed) return 'Decision closed';
   if (replacement) return 'Decision replaced';
+  if (gate?.phase === 'land' && decision.needsLandRefresh) return 'Land decision changed';
   if (isRefusal) return 'Push refused';
   if (isResult) return 'Verification did not pass';
   return gate ? `Approve the ${gate.phase}` : 'Decision';
@@ -52,13 +56,19 @@ function Frame({ decision, title, onClose, footer, children }: FrameProps) {
 /** Nothing to answer yet, or nothing any more. */
 function Waiting({ decision, itemId }: DecisionProps & { itemId: string }) {
   const { apart, reading, error, isLoaded, answering } = decision;
+  const item = decision.item;
+  const restriction = item?.land?.handedOver && item.reason === 'land_policy_changed'
+    ? landRestriction(item.policyReason, item.effectiveModes.LAND) : null;
   return <>
     {!isLoaded && !error && !apart && <p className="prov-note" role="status" aria-busy="true">Loading the decision…</p>}
     {apart && <p className="prov-note" role="status" aria-busy={reading}>The decision and the item were read at different moments and name
       different gates, so no answer is offered. {reading ? 'Reading both again…' : 'Close the dialog and open it again.'}</p>}
     {/* Leaving now would hide what the server says about the answer. */}
     {answering !== null && <p className="prov-note" role="status">Recording your decision. The dialog unlocks when the server answers.</p>}
-    {isLoaded && answering === null && <p className="prov-note">This item has no open decision. <Link to={`/work-items/${encodeURIComponent(itemId)}`}>View the item and its available actions</Link>.</p>}
+    {isLoaded && answering === null && restriction && <p className="prov-note">{restriction}</p>}
+    {isLoaded && answering === null && <p className="prov-note">{decision.item?.land?.handedOver
+      ? 'Land is waiting for you. Open the item to check the restriction, Retry land or Stop land.'
+      : 'This item has no open decision.'} <Link to={`/work-items/${encodeURIComponent(itemId)}`}>View the item and its available actions</Link>.</p>}
   </>;
 }
 
@@ -85,6 +95,7 @@ export default function DecisionDialog({ itemId, onClose, onDecided }: Props) {
     </>}
   </Frame>;
   return <Frame {...frame} footer={<>
+    <DecisionFreshness decision={decision} />
     <DecisionTerms decision={decision} />
     <DecisionProblems decision={decision} />
     {error && <p className="prov-error" role="alert">{error}</p>}

@@ -39,7 +39,7 @@ class WorkRejectionEvidenceIT extends WorkGateEvidenceFixture {
     @Test
     void planOpenedBeforeProfileSaveCanStillBeRejected() throws Exception {
         WorkGate gate = open().gate();
-        lower(ceiling);
+        addUnusedMapping();
         assertEquals(gate.policyRevision() + 1, policies.get(repository).revision());
         rejectOnce(gate);
         int revision = store.history(itemId).size();
@@ -69,7 +69,7 @@ class WorkRejectionEvidenceIT extends WorkGateEvidenceFixture {
     @Test
     void policySaveCannotHideAChangedPhaseFromReject() throws Exception {
         WorkItemEvent item = open();
-        lower(ceiling);
+        addUnusedMapping();
         append(item.decision(item.policyRevision(), item.authority(), item.policy(), "build",
                 item.workflowStatus(), item.reason(), "TEST-phase", item.gate(), item.progress()));
         WorkGate gate = item.gate();
@@ -82,7 +82,7 @@ class WorkRejectionEvidenceIT extends WorkGateEvidenceFixture {
     @Test
     void policySaveCannotHideObservationOfAnotherIssue() throws Exception {
         WorkItemEvent item = open();
-        lower(ceiling);
+        addUnusedMapping();
         var observed = transitions.observe(item);
         var ref = issue.ref();
         var other = new WorkIssueLocation(new WorkIssueRef(ref.type(), ref.origin(), ref.projectId(), "50002"),

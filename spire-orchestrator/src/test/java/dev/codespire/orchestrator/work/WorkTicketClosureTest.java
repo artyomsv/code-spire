@@ -253,8 +253,7 @@ class WorkTicketClosureTest extends WorkTicketClosureFixture {
         append(prior.withMilestone("POLICY_OBSERVED"));
         assertFalse(close(old));
         var policy = before();
-        var pin = new WorkPolicyRegistry.Pin(profile, 1);
-        policies.save(repository, new WorkPolicyRegistry.Input(1, pin, Map.of(LABEL, pin)));
+        addUnusedMapping();
         assertFalse(close(policy));
         var authority = before();
         allowAnotherActor();

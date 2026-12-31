@@ -3,6 +3,8 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.work.*;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.Test;
 import java.util.*;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
@@ -14,6 +16,20 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorkArtifactRegistrationTest extends WorkPreparedFixture {
     @jakarta.inject.Inject WorkPreparationResource resource;
     String waiting() throws Exception {String id=admit("assisted",57);register(id);assertEquals("OPEN",store.load(id).gate().state());return id;}
+    @ParameterizedTest
+    @ValueSource(strings = {"assisted", "autonomous"})
+    void staleSuppliedPlanCannotStartBuild(String profile) throws Exception {
+        String id = admit(profile, 57);
+        if ("autonomous".equals(profile))
+            stubArtifact(72, 57002, plan.replace("TEST-implement this one existing task", "Edit Jenkinsfile."));
+        register(id);
+        WorkItemEvent waiting = store.load(id);
+        assertEquals(waiting.preparation().binding(), waiting.gate().artifact());
+        assertStaleApprovalStops(id, "plan");
+        dispatcher.drain();
+        assertEquals(0, runCount(id));
+    }
+
     @Test void protectedSuppliedInstructionRequiresExplicitApprovalEvenOnAuto() throws Exception {
         String id=admit("autonomous",57);
         stubArtifact(72,57002,plan.replace("TEST-implement this one existing task","Edit Jenkinsfile."));
@@ -197,8 +213,7 @@ class WorkArtifactRegistrationTest extends WorkPreparedFixture {
     @Test void intakeRedeliveryPreservesAPreparedCursorWithoutAnAttemptOrGate() throws Exception {
         String id=admit("suggest",57);register(id);var before=store.load(id);
         assertNull(before.gate());assertNull(before.progress().attemptId());assertEquals(1,before.generation());assertEquals("build",before.phase());
-        var policy=policies.get(repository);Map<String,WorkPolicyRegistry.Pin> mappings=new HashMap<>();policy.mappings().forEach((key,p)->mappings.put(key,new WorkPolicyRegistry.Pin(p.id(),p.version())));
-        policies.save(repository,new WorkPolicyRegistry.Input(policy.revision(),new WorkPolicyRegistry.Pin(policy.ceiling().id(),policy.ceiling().version()),mappings));
+        addUnusedMapping();
         var observed=transitions.observe(before);store.reconcile(observed.source(),observed.policy().revision(),observed.evidence(),"TEST-prepared-redelivery");
         assertEquals("build",store.load(id).phase());assertEquals(before.preparation(),store.load(id).preparation());assertEquals("not_eligible",store.load(id).workflowStatus());
     }
