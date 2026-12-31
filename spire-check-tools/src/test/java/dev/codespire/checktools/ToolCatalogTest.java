@@ -57,6 +57,39 @@ class ToolCatalogTest {
         }
     }
 
+    private static String withPath(String path) {
+        return BASE + ENTRY.replace("path: [/opt/spire/tools/jdk/21/bin]", "path: [" + path + "]");
+    }
+
+    @Test
+    void aPathOutsideAToolFolderIsRefused() {
+        for (String path : List.of("/usr/bin", "/opt/spire/tools/../../usr/bin", "/opt/spire/tools/jdk/..",
+                "/opt/spire/tools/jdk/21/./bin", "'/opt/spire/tools/jdk/21:/usr/bin'", "/opt/spire/tools/jdk",
+                "/opt/spire/tools/jdk/21/", "/opt/spire/tools/jdk//bin", "/opt/spire/tools/JDK/21",
+                "'/opt/spire/tools/jdk/21/my bin'")) {
+            refused(withPath(path), "tool 'jdk21'", "outside /opt/spire/tools/<tool>/<version>");
+        }
+    }
+
+    @Test
+    void pathsInTwoToolFoldersAreRefused() {
+        refused(withPath("/opt/spire/tools/jdk/21/bin, /opt/spire/tools/jdk/25/bin"), "tool 'jdk21'",
+                "two tool folders");
+    }
+
+    @Test
+    void aDeeperFolderOfTheToolIsAPath() {
+        ToolCatalog catalog = parse(withPath("/opt/spire/tools/jdk/21.0.4_7+1, /opt/spire/tools/jdk/21.0.4_7+1/lib/x"));
+
+        assertEquals(List.of("/opt/spire/tools/jdk/21.0.4_7+1", "/opt/spire/tools/jdk/21.0.4_7+1/lib/x"),
+                catalog.tools().getFirst().block().path());
+    }
+
+    @Test
+    void textAfterASecondDocumentMarkIsRefused() {
+        refused(BASE + ENTRY + "---\ntools: []\n", "cannot be read");
+    }
+
     @Test
     void anEntryIsReadWithAllItsFields() {
         ToolCatalog catalog = parse(BASE + ENTRY + """

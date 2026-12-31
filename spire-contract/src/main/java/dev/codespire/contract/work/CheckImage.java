@@ -18,6 +18,9 @@ public record CheckImage(String base, List<ToolBlock> blocks) {
 
     public CheckImage {
         blocks = blocks == null ? List.of() : blocks.stream().sorted(Comparator.comparing(ToolBlock::id)).toList();
+        // Sorted by id, so two blocks with one id would keep the given order, and the key would follow it.
+        if (blocks.stream().map(ToolBlock::id).distinct().count() != blocks.size())
+            throw new IllegalArgumentException("A tool block is in an image once");
         if (base == null && !blocks.isEmpty()) throw new IllegalArgumentException("Tool blocks need a base image");
         if (base != null && !ToolBlock.isPinned(base))
             throw new IllegalArgumentException("A base image is named by digest");

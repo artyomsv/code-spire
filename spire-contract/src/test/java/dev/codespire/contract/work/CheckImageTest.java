@@ -58,6 +58,14 @@ class CheckImageTest {
     }
 
     @Test
+    void oneBlockIdTwiceIsRefused() {
+        ToolBlock other = new ToolBlock("jdk21", image("jdk21", '9'), JDK.path(), JDK.environment());
+
+        assertThrows(IllegalArgumentException.class, () -> new CheckImage(BASE, List.of(JDK, other)));
+        assertThrows(IllegalArgumentException.class, () -> new CheckImage(BASE, List.of(JDK, JDK)));
+    }
+
+    @Test
     void theAgentImageHasNoKey() {
         assertTrue(CheckImage.AGENT.isAgent());
         assertFalse(new CheckImage(BASE, List.of(JDK)).isAgent());

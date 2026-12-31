@@ -2,6 +2,7 @@ package dev.codespire.checktools;
 
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
@@ -19,6 +20,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * The tools this release knows, read from {@code check-tools.yaml}. The file ships with the release, so a release says
@@ -33,8 +36,14 @@ public final class ToolCatalog {
     private static final Set<String> TOOL_FIELDS =
             Set.of("id", "label", "group", "kind", "needs", "image", "path", "environment", "fault");
 
-    private static final ObjectMapper MAPPER =
-            new ObjectMapper(new YAMLFactory()).enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+    /** A tool's own folder, `/opt/spire/tools/<tool>/<version>`, or one below it. Group 1 is the tool's folder. */
+    private static final Pattern TOOL_PATH = Pattern.compile(
+            "(/opt/spire/tools/[a-z0-9-]+/[A-Za-z0-9._+-]+)(?:/[A-Za-z0-9._+-]+)*");
+
+    // Trailing tokens: without it everything after a second "---" is dropped without a word.
+    private static final ObjectMapper MAPPER = new ObjectMapper(new YAMLFactory())
+            .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     private final String base;
     private final List<Tool> tools;
@@ -111,9 +120,26 @@ public final class ToolCatalog {
         String image = text(entry, "image", name);
         if (!ToolBlock.isPinned(image)) throw invalid(name, "has an image without a digest");
         if (absent(entry, "path")) throw invalid(name, "has no 'path'");
-        ToolBlock block = new ToolBlock(toolId, image, texts(entry, "path", name), environment(entry, name));
+        ToolBlock block = new ToolBlock(toolId, image, path(entry, name), environment(entry, name));
         return new Tool(toolId, text(entry, "label", name), text(entry, "group", name),
                 kind(text(entry, "kind", name), name), needs(entry, name), block, optionalText(entry, "fault", name));
+    }
+
+    /** A block writes only below its own folder, so every `PATH` entry it adds is there. */
+    private static List<String> path(JsonNode entry, String name) {
+        List<String> paths = texts(entry, "path", name);
+        String folder = null;
+        for (String path : paths) {
+            Matcher matcher = TOOL_PATH.matcher(path);
+            // The pattern takes dots, so "." and ".." are refused here.
+            boolean climbs = List.of(path.split("/")).stream().anyMatch(part -> part.equals(".") || part.equals(".."));
+            if (!matcher.matches() || climbs)
+                throw invalid(name, "has a path outside /opt/spire/tools/<tool>/<version>: '" + path + "'");
+            if (folder != null && !folder.equals(matcher.group(1)))
+                throw invalid(name, "has paths in two tool folders");
+            folder = matcher.group(1);
+        }
+        return paths;
     }
 
     private static void refuseUnknownFields(JsonNode node, Set<String> known, String name) {
