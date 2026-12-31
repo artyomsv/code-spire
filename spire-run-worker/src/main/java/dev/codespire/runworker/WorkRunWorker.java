@@ -41,6 +41,7 @@ public class WorkRunWorker {
     @Inject RunFailures failures;
     @Inject RunResultReporter results;
     @Inject RunTranscript transcript;
+    @Inject PublisherPulls pulls;
     @Inject StoredBuilds stored;
     @Inject KeptWorkUploads uploads;
     @Inject StoredReads reads;
@@ -166,7 +167,7 @@ public class WorkRunWorker {
         boolean isClaimed;
         try {
             stored.learn(request.runId(),request.store());
-            isClaimed=!elsewhere.isLeftToItsHost(request) && !new StoredWork(this).isUnanswered(request) && claimed(tries,held,unit);
+            isClaimed=!elsewhere.isLeftToItsHost(request) && !held.stored.isUnanswered(request) && claimed(tries,held,unit);
         } finally {active.leave(request.runId());}
         if(!isClaimed && registry.isStopping())return false; // The hand-back sends it.
         if (isClaimed && request.permit().reviewFix()) new ParkedPublication(this).flush();
@@ -180,10 +181,12 @@ public class WorkRunWorker {
     private boolean claimed(PermitTries tries,HeldPublication held,RunHandle unit) {
         RunCommand.PublishWorkRun request=tries.request();
         if(!held.clearsTheLastPermit(request,unit) || registry.isStopping())return false; // That may have taken half a minute.
+        if(!held.stored.mayClaim(request,unit) || registry.isStopping())return false;
         try {
             if(!publications.claim(request,tries)) {publications.logRefusal(request);return false;}
             WorkRunStore.Held run=store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row"));
             if(handBacks.endsAfterTheClaim(tries))return false; // Last: the claim and the read may have taken long, and a link to the build can take the time of the stop.
+            if (!held.stored.matches(request,run))return false;
             if (request.permit().reviewFix()) {
                 if (!"publishing".equals(run.state()) || !request.withStore(null).equals(run.permit())) return false;
                 acknowledgeClaim(request);

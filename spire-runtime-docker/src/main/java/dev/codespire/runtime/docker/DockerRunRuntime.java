@@ -3,7 +3,6 @@ package dev.codespire.runtime.docker;
 import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.async.ResultCallback;
 import com.github.dockerjava.api.command.PullImageCmd;
-import com.github.dockerjava.api.command.PullImageResultCallback;
 import com.github.dockerjava.api.exception.NotFoundException;
 import com.github.dockerjava.api.model.AccessMode;
 import com.github.dockerjava.api.model.AuthConfig;
@@ -15,7 +14,6 @@ import com.github.dockerjava.api.model.HostConfig;
 import com.github.dockerjava.api.model.Volume;
 import com.github.dockerjava.core.DefaultDockerClientConfig;
 import com.github.dockerjava.core.DockerClientImpl;
-import com.github.dockerjava.core.NameParser;
 import com.github.dockerjava.core.command.WaitContainerResultCallback;
 import com.github.dockerjava.httpclient5.ApacheDockerHttpClient;
 import com.github.dockerjava.transport.DockerHttpClient;
@@ -30,6 +28,7 @@ import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
+import dev.codespire.runtime.PublisherImages;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.RuntimeCapabilities;
 import dev.codespire.runtime.RuntimeType;
@@ -49,7 +48,6 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -77,7 +75,7 @@ import java.util.function.Consumer;
  * under Docker's default seccomp profile, and does not fail fast when it cannot. The container is
  * the boundary, so the default seccomp profile is KEPT and never relaxed here.
  */
-public final class DockerRunRuntime implements PublicationRuntime {
+public final class DockerRunRuntime implements PublicationRuntime, PublisherImages {
 
     static final String RUN_ID_LABEL = "dev.codespire.runId";
 
@@ -124,31 +122,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
     /** No setuid bits and no device nodes on a mount the agent controls; the size is appended. */
     static final String TMPFS_OPTIONS = "rw,nosuid,nodev,size=";
 
-    /**
-     * The one spelling every Docker Hub reference is normalised to before matching.
-     *
-     * <p>An internal key, not a claim about what the registry protocol expects -- docker-java
-     * itself declares {@code AuthConfig.DEFAULT_SERVER_ADDRESS} as
-     * {@code https://index.docker.io/v1/}, so an earlier version of this comment was simply wrong.
-     * What matters here is that both sides of the comparison go through
-     * {@link #registryHostOf}, so the value is arbitrary as long as it is used consistently.
-     */
-    static final String DOCKER_HUB = "registry-1.docker.io";
-
-    /**
-     * Every spelling of Docker Hub a reference or an operator can carry.
-     *
-     * <p>Without this, {@code acme/private} and {@code docker.io/acme/private} -- the same image --
-     * matched different registries, so an operator writing the fully qualified form (which is what
-     * registry-agnostic tooling emits, and what a digest pin looks like) got a silent ANONYMOUS
-     * pull and a not-found. Configuring {@code docker.io}, which is what {@code docker login}
-     * accepts, broke the bare form instead. Both are the failure this matching exists to prevent.
-     */
-    private static final java.util.Set<String> DOCKER_HUB_ALIASES =
-            java.util.Set.of("docker.io", "index.docker.io", "registry-1.docker.io");
-
-    /** A registry pull of an agent image with a toolchain in it; a stalled one must not hang a run. */
-    private static final Duration PULL_TIMEOUT = Duration.ofMinutes(10);
+    private final DockerImages images;
 
     /** A clone of a large repository from a forge; a stalled one must not hold the dispatch slot for ever. */
     private static final Duration INIT_TIMEOUT = Duration.ofMinutes(15);
@@ -196,6 +170,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
                 .sslConfig(config.getSSLConfig())
                 .build();
         this.client = DockerClientImpl.getInstance(config, http);
+        this.images = new DockerImages(client, registry);
         this.kill = new ContainerKill(client);
         this.networks = new DockerRunNetworks(client, java.util.Objects.requireNonNull(egressImage, "egressImage"));
     }
@@ -428,48 +403,22 @@ public final class DockerRunRuntime implements PublicationRuntime {
         return host + "/" + path;
     }
 
-    /**
-     * Pulls the image when the daemon does not hold it. An operator's agent image lives in a
-     * registry and a digest-pinned reference (FR-F13) is the normal case, not a local tag — the
-     * first CI run proved it, failing every unit with NotFound on a runner that had never seen
-     * alpine. A digest reference is passed whole; a name:tag pair is split, because docker-java's
-     * tag-less pull fetches every tag of the repository.
-     */
-    void ensureImage(String image) {
-        try {
-            client.inspectImageCmd(image).exec();
-            return;
-        } catch (NotFoundException absent) {
-            // not held locally: pull it
-        }
-        PullImageCmd pull = pullCommandFor(image);
-        try {
-            if (!pull.exec(new PullImageResultCallback()).awaitCompletion(PULL_TIMEOUT.toSeconds(), TimeUnit.SECONDS)) {
-                throw new IllegalStateException("Pulling image " + image + " did not complete within " + PULL_TIMEOUT);
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("Interrupted pulling image " + image, e);
-        }
+    @Override
+    public Presence inspectPublisherImage(String image) {
+        return images.inspectPublisherImage(image);
     }
 
-    /**
-     * The pull command for this image, authenticated when a credential was issued for its registry.
-     *
-     * <p>Extracted so the ATTACHMENT is assertable without a daemon -- building a command opens no
-     * socket. Deleting the {@code withAuthConfig} line used to break no test at all: {@code authFor}
-     * could keep answering correctly for ever while nothing carried its answer to the pull, and the
-     * only thing that would notice was a live private-registry pull nobody performs. The auth line
-     * also sits after BOTH branches here, so "authenticated in one branch only" is inexpressible.
-     */
+    @Override
+    public Fetch fetchPublisherImage(String image) {
+        return images.fetchPublisherImage(image);
+    }
+
+    void ensureImage(String image) {
+        images.ensureImage(image);
+    }
+
     PullImageCmd pullCommandFor(String image) {
-        PullImageCmd pull = client.pullImageCmd(image);
-        if (!image.contains("@")) {
-            NameParser.ReposTag parsed = NameParser.parseRepositoryTag(image);
-            pull = client.pullImageCmd(parsed.repos).withTag(parsed.tag.isEmpty() ? "latest" : parsed.tag);
-        }
-        authFor(image).ifPresent(pull::withAuthConfig);
-        return pull;
+        return images.pullCommandFor(image);
     }
 
     /** The image this runtime starts egress proxies from. Exposed so the worker wiring is assertable. */
@@ -482,50 +431,14 @@ public final class DockerRunRuntime implements PublicationRuntime {
         return Optional.ofNullable(registry);
     }
 
-    /**
-     * The credential for this image, or empty.
-     *
-     * <p>Matched on the registry HOST parsed from the reference, so a corporate password is
-     * never presented to a registry it was not issued for. An unqualified reference
-     * ({@code alpine:3.20}) is Docker Hub, so it matches only a credential configured for Hub.
-     * Offering the credential to every pull would be simpler and would send it to whichever
-     * public registry an operator happened to reference.
-     */
     Optional<AuthConfig> authFor(String image) {
-        if (registry == null) {
-            return Optional.empty();
-        }
-        // Both sides through the same function, so a credential configured as "docker.io" and an
-        // image written "index.docker.io/..." are the one registry they actually are. A raw
-        // string compare here is how the two spellings drifted apart in the first place.
-        String configured = registryHostOf(registry.registry() + "/x");
-        if (!configured.equalsIgnoreCase(registryHostOf(image))) {
-            return Optional.empty();
-        }
-        return Optional.of(new AuthConfig()
-                .withRegistryAddress(registry.registry())
-                .withUsername(registry.username())
-                .withPassword(registry.secret()));
+        return images.authFor(image);
     }
 
-    /**
-     * The registry host of an image reference, by the rule the daemon itself uses: the first
-     * path segment is a registry only when it carries a dot or a colon, or is "localhost".
-     * Without that rule {@code acme/app} would parse as the registry {@code acme}, and a
-     * credential for a real host would never match anything.
-     */
+    static final String DOCKER_HUB = DockerImages.DOCKER_HUB;
+
     static String registryHostOf(String image) {
-        int slash = image.indexOf("/");
-        if (slash < 0) {
-            return DOCKER_HUB;
-        }
-        String first = image.substring(0, slash);
-        boolean looksLikeHost = first.indexOf(".") >= 0 || first.indexOf(":") >= 0
-                || first.equals("localhost");
-        if (!looksLikeHost || DOCKER_HUB_ALIASES.contains(first.toLowerCase(Locale.ROOT))) {
-            return DOCKER_HUB;
-        }
-        return first;
+        return DockerImages.registryHostOf(image);
     }
 
     /**
@@ -614,22 +527,30 @@ public final class DockerRunRuntime implements PublicationRuntime {
 
     String createContainer(RunUnitSpec spec, ContainerSpec container, String role,
                            PublicationKey binding, UUID permit) {
-        HostConfig host = hostConfigFor(spec, container);
+        ensureImage(container.image());
+        return createLocal(spec, container, new Labels(role, binding, permit));
+    }
 
+    record Labels(String role, PublicationKey binding, UUID permit) {}
+
+    String createLocal(RunUnitSpec spec, ContainerSpec container, Labels delivery) {
         List<String> env = new ArrayList<>();
         // Through the spec, never container.environment(): the deployment CA and proxy live at
         // unit level so that no arm can apply them to two containers out of three.
         spec.environmentFor(container).forEach((name, value) -> env.add(name + "=" + value));
 
-        ensureImage(container.image());
-        Map<String, String> labels = new LinkedHashMap<>(labelsFor(spec, role));
-        if (binding != null) labels.put(PUBLICATION_HOLD_LABEL, binding.value());
+        Map<String, String> labels = new LinkedHashMap<>();
+        labels.put(RUN_ID_LABEL, spec.runId());
+        labels.put(ROLE_LABEL, delivery.role());
+        labels.put(WALL_CLOCK_LABEL, Long.toString(spec.wallClock().toSeconds()));
+        if (delivery.binding() != null) labels.put(PUBLICATION_HOLD_LABEL, delivery.binding().value());
+        UUID permit = delivery.permit();
         if (permit != null) labels.put(PUBLICATION_PERMIT_LABEL, permit.toString());
         var create = client.createContainerCmd(container.image())
                 .withCmd(container.argv())
                 .withEnv(env)             // credentials live HERE, never in a label
                 .withLabels(labels)
-                .withHostConfig(host);
+                .withHostConfig(hostConfigFor(spec, container));
         if (permit != null) create.withName(volumeName(spec.runId(), "publish-" + permit));
         if (container.entrypoint() != null) create.withEntrypoint(container.entrypoint());
         return create.exec().getId();
@@ -1084,7 +1005,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
 
     @Override
     public Duration storedPublishWindow() {
-        return PULL_TIMEOUT.plus(DockerStoredPublication.WINDOW);
+        return DockerImages.PULL_TIMEOUT.plus(DockerStoredPublication.WINDOW);
     }
 
     @Override
@@ -1156,7 +1077,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
     /** From the description of a unit to the end of its clone: the pull of the image, the clone, and time between them. */
     @Override
     public Duration fetchWindow() {
-        return PULL_TIMEOUT.plus(INIT_TIMEOUT).plusMinutes(5);
+        return DockerImages.PULL_TIMEOUT.plus(INIT_TIMEOUT).plusMinutes(5);
     }
 
     /**
@@ -1231,15 +1152,6 @@ public final class DockerRunRuntime implements PublicationRuntime {
                 .withShowAll(true)
                 .withLabelFilter(Map.of(RUN_ID_LABEL, runId))
                 .exec();
-    }
-
-    /** Labels a container carries so a restarted worker can act on it without any memory. */
-    private static Map<String, String> labelsFor(RunUnitSpec spec, String role) {
-        Map<String, String> labels = new LinkedHashMap<>();
-        labels.put(RUN_ID_LABEL, spec.runId());
-        labels.put(ROLE_LABEL, role);
-        labels.put(WALL_CLOCK_LABEL, Long.toString(spec.wallClock().toSeconds()));
-        return labels;
     }
 
     /** Stops a container that outlived its wait; nothing to do if it exited in between. */
