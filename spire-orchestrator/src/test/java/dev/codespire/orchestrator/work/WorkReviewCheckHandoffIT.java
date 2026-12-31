@@ -98,7 +98,7 @@ class WorkReviewCheckHandoffIT extends WorkReviewFixFixture {
         String id = delivered(61);
         var before = store.load(id).progress();
         int commands = heldCommands.size();
-        var evidence = new WorkReviewChecksTest.SharedLog(null).read();
+        WorkReviewChecks.Evidence evidence = new WorkReviewChecksTest.SharedLog(null).read();
         assertEquals(WorkReviewChecks.Outcome.INSUFFICIENT, evidence.outcome());
         decide(id, evidence);
         handedAtReview(id, "review_fix_checks_insufficient", HEAD);

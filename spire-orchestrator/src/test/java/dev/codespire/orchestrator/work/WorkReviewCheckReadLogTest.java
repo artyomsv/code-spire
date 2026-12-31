@@ -51,38 +51,46 @@ class WorkReviewCheckReadLogTest {
         long size = LOG_KIB * 1024L + 1;
         SharedLog source = new SharedLog(new LogTail(
                 "src/Cut.ts:9 error TS1000\nsrc/Main.ts:44 error TS2322: TEST", true, size));
-        assertEquals(List.of(), warningsOf(() -> {
-            var evidence = source.read();
-            assertEquals(new CheckLogNotice(WorkReviewChecksTest.HEAD, LOG_KIB, 1, 1, size), evidence.logs());
-            assertEquals(WorkReviewChecks.Outcome.READY, evidence.outcome());
-            assertEquals(List.of("src/Main.ts:44 error TS2322", "src/Main.ts:44 error TS2322"),
-                    evidence.targets().stream().map(WorkReviewFixPrompt.Target::message).toList());
-        }));
+        assertEquals(List.of(), warningsOf(() -> assertRecovered(source, size)));
         assertEquals(List.of(LOG_KIB * 1024), source.limits);
     }
 
     @Test void anExhaustedSharedLogWarnsOnceAndLeavesNoSizeOrLocation() {
         SharedLog source = new SharedLog(null);
-        assertEquals(List.of(ended("log 1", IllegalStateException.class)), warningsOf(() -> {
-            var evidence = source.read();
-            assertNull(evidence.logs());
-            assertEquals(WorkReviewChecks.Outcome.INSUFFICIENT, evidence.outcome());
-            assertTrue(evidence.targets().isEmpty());
-        }));
+        assertEquals(List.of(ended("log 1", IllegalStateException.class)),
+                warningsOf(() -> assertExhausted(source)));
         assertEquals(List.of(LOG_KIB * 1024), source.limits);
     }
 
     @Test void anAnnotationStillLocatesAFailureAfterTheSharedLogTimesOut() {
         SharedLog source = new SharedLog(null);
         source.annotations = List.of(new CheckAnnotation("src/a.ts", 7));
-        assertEquals(List.of(ended("log 1", IllegalStateException.class)), warningsOf(() -> {
-            var evidence = source.read();
-            assertNull(evidence.logs());
-            assertEquals(WorkReviewChecks.Outcome.READY, evidence.outcome());
-            assertEquals(List.of(CheckDiagnostics.UNAVAILABLE, "src/a.ts:7 error"),
-                    evidence.targets().stream().map(WorkReviewFixPrompt.Target::message).toList());
-        }));
+        assertEquals(List.of(ended("log 1", IllegalStateException.class)),
+                warningsOf(() -> assertLocatedByAnnotation(source)));
         assertEquals(List.of(LOG_KIB * 1024), source.limits);
+    }
+
+    private static void assertRecovered(SharedLog source, long size) {
+        WorkReviewChecks.Evidence evidence = source.read();
+        assertEquals(new CheckLogNotice(WorkReviewChecksTest.HEAD, LOG_KIB, 1, 1, size), evidence.logs());
+        assertEquals(WorkReviewChecks.Outcome.READY, evidence.outcome());
+        assertEquals(List.of("src/Main.ts:44 error TS2322", "src/Main.ts:44 error TS2322"),
+                evidence.targets().stream().map(WorkReviewFixPrompt.Target::message).toList());
+    }
+
+    private static void assertExhausted(SharedLog source) {
+        WorkReviewChecks.Evidence evidence = source.read();
+        assertNull(evidence.logs());
+        assertEquals(WorkReviewChecks.Outcome.INSUFFICIENT, evidence.outcome());
+        assertTrue(evidence.targets().isEmpty());
+    }
+
+    private static void assertLocatedByAnnotation(SharedLog source) {
+        WorkReviewChecks.Evidence evidence = source.read();
+        assertNull(evidence.logs());
+        assertEquals(WorkReviewChecks.Outcome.READY, evidence.outcome());
+        assertEquals(List.of(CheckDiagnostics.UNAVAILABLE, "src/a.ts:7 error"),
+                evidence.targets().stream().map(WorkReviewFixPrompt.Target::message).toList());
     }
 
     @Test void aStalledLogIsNamedAndNotTheSearchThatWaitedForIt() {
