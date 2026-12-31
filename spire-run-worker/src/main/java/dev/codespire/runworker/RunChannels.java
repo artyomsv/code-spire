@@ -22,7 +22,7 @@ import org.jboss.logging.Logger;
  * fails. The close commits what was acked, so nothing must be waited for first. A closed channel does not come back.
  */
 @ApplicationScoped
-public class RunChannels {
+public class RunChannels implements dev.codespire.kafka.FetchMonitor.Drain {
 
     static final List<String> OF_NEW_WORK =
             List.of(RunAckBudget.WORK_CHANNEL, RunAckBudget.REVIEW_CHANNEL, RunAckBudget.SIGN_IN_CHANNEL);
@@ -72,7 +72,8 @@ public class RunChannels {
     }
 
     /** Whether this worker closed the channel itself, or closes it now. Nothing that it reports after that is a failure. */
-    boolean hasLeft(String channel) {
+    @Override
+    public boolean hasLeft(String channel) {
         return left.contains(channel);
     }
 

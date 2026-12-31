@@ -12,6 +12,9 @@ java {
     }
 }
 
+// Compile the same polling-thread recovery in each service with Kafka inputs.
+sourceSets.main { java.srcDir(rootProject.file("kafka/src/main/java")) }
+
 repositories {
     mavenCentral()
 }
