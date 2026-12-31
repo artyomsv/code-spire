@@ -57,20 +57,25 @@ public class ReviewRestartStore {
     /** Only the transaction that writes the pending row may spend this head's allowance. */
     public boolean scheduleSafety(ReviewRestart restart) {
         try (Connection connection = dataSource.getConnection()) {
-            connection.setAutoCommit(false);
-            try {
-                if (!claimSafety(connection, restart) || update(connection, UPSERT, parameters(restart, null)) != 1) {
-                    connection.rollback();
-                    return false;
-                }
-                connection.commit();
-                return true;
-            } catch (SQLException | RuntimeException failure) {
-                connection.rollback();
-                throw failure;
-            }
+            return scheduleSafety(connection, restart);
         } catch (SQLException failure) {
-            throw new IllegalStateException("Review safety restart write failed", failure);
+            throw new IllegalStateException("Could not schedule the safety restart for review " + restart.reviewId()
+                    + " round " + restart.round() + ". Check the stored restart before retrying.", failure);
+        }
+    }
+
+    private static boolean scheduleSafety(Connection connection, ReviewRestart restart) throws SQLException {
+        connection.setAutoCommit(false);
+        try {
+            if (!claimSafety(connection, restart) || update(connection, UPSERT, parameters(restart, null)) != 1) {
+                connection.rollback();
+                return false;
+            }
+            connection.commit();
+            return true;
+        } catch (SQLException | RuntimeException failure) {
+            connection.rollback();
+            throw failure;
         }
     }
 
@@ -78,11 +83,7 @@ public class ReviewRestartStore {
         return update(connection, """
                 INSERT INTO review_safety_restart (review_id, head_commit, round) VALUES (?, ?, ?)
                 ON CONFLICT (review_id, head_commit) DO NOTHING
-                """, statement -> {
-            statement.setString(1, restart.reviewId());
-            statement.setString(2, restart.head());
-            statement.setInt(3, restart.round());
-        }) == 1;
+                """, statement -> bindFailure(statement, restart)) == 1;
     }
 
     private static final String UPSERT = """
@@ -95,16 +96,23 @@ public class ReviewRestartStore {
                 """;
 
     private static Binder parameters(ReviewRestart restart, EndReason ended) {
-        return statement -> {
-            statement.setString(1, restart.reviewId());
-            statement.setString(2, restart.head());
-            statement.setInt(3, restart.round());
-            statement.setInt(4, restart.number());
-            statement.setTimestamp(5, Timestamp.from(restart.since()));
-            statement.setTimestamp(6, Timestamp.from(restart.dueAt()));
-            statement.setString(7, stored(ended == null ? State.SCHEDULED : State.ENDED));
-            statement.setString(8, ended == null ? null : stored(ended));
-        };
+        return statement -> bindRestart(statement, restart, ended);
+    }
+
+    private static void bindFailure(PreparedStatement statement, ReviewRestart restart) throws SQLException {
+        statement.setString(1, restart.reviewId());
+        statement.setString(2, restart.head());
+        statement.setInt(3, restart.round());
+    }
+
+    private static void bindRestart(PreparedStatement statement, ReviewRestart restart, EndReason ended)
+            throws SQLException {
+        bindFailure(statement, restart);
+        statement.setInt(4, restart.number());
+        statement.setTimestamp(5, Timestamp.from(restart.since()));
+        statement.setTimestamp(6, Timestamp.from(restart.dueAt()));
+        statement.setString(7, stored(ended == null ? State.SCHEDULED : State.ENDED));
+        statement.setString(8, ended == null ? null : stored(ended));
     }
 
     /**

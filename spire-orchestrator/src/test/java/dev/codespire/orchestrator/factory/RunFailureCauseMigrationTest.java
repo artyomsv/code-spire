@@ -4,9 +4,13 @@ import dev.codespire.contract.event.RunFailureCause;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.configuration.FluentConfiguration;
 import org.junit.jupiter.api.Test;
 
 import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.UUID;
@@ -26,40 +30,59 @@ class RunFailureCauseMigrationTest {
     @Test
     void upgradingKeepsExistingFailuresAndOpenRunsAndStillRejectsUnknownCauses() throws SQLException {
         String schema = "test_run_cause_" + UUID.randomUUID().toString().replace("-", "");
-        var migrations = Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema);
-        migrations.target("214").load().migrate();
-        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+        try {
+            FluentConfiguration migrations = migrations(schema);
+            migrations.target("214").load().migrate();
+            upgrade(schema);
+        } finally {
+            try (Connection cleanup = dataSource.getConnection(); Statement drop = cleanup.createStatement()) {
+                drop.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+            }
+        }
+    }
+
+    private FluentConfiguration migrations(String schema) {
+        return Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema);
+    }
+
+    private void upgrade(String schema) throws SQLException {
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
             String previous = connection.getSchema();
             try {
                 connection.setSchema(schema);
                 seed(statement);
-                Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema).load().migrate();
-
-                try (var rows = statement.executeQuery("SELECT run_id, failure_cause FROM factory_run ORDER BY run_id")) {
-                    assertTrue(rows.next());
-                    assertEquals("TEST-failed", rows.getString(1));
-                    assertEquals("AGENT_FAILED", rows.getString(2));
-                    assertTrue(rows.next());
-                    assertEquals("TEST-queued", rows.getString(1));
-                    assertNull(rows.getString(2));
-                    assertFalse(rows.next());
-                }
-
-                try (var update = connection.prepareStatement(
-                        "UPDATE factory_run SET failure_cause = ? WHERE run_id = 'TEST-failed'")) {
-                    for (RunFailureCause cause : RunFailureCause.values()) {
-                        update.setString(1, cause.name());
-                        assertEquals(1, update.executeUpdate(), cause.name());
-                    }
-                    update.setString(1, "TEST_UNKNOWN");
-                    SQLException rejected = assertThrows(SQLException.class, update::executeUpdate);
-                    assertEquals("23514", rejected.getSQLState());
-                    assertTrue(rejected.getMessage().contains("factory_run_failure_cause_closed"));
-                }
+                migrations(schema).load().migrate();
+                checkRows(statement);
+                checkConstraint(connection);
             } finally {
                 connection.setSchema(previous);
-                statement.execute("DROP SCHEMA " + schema + " CASCADE");
             }
+        }
+    }
+
+    private static void checkRows(Statement statement) throws SQLException {
+        try (ResultSet rows = statement.executeQuery("SELECT run_id, failure_cause FROM factory_run ORDER BY run_id")) {
+            assertTrue(rows.next());
+            assertEquals("TEST-failed", rows.getString(1));
+            assertEquals("AGENT_FAILED", rows.getString(2));
+            assertTrue(rows.next());
+            assertEquals("TEST-queued", rows.getString(1));
+            assertNull(rows.getString(2));
+            assertFalse(rows.next());
+        }
+    }
+
+    private static void checkConstraint(Connection connection) throws SQLException {
+        try (PreparedStatement update = connection.prepareStatement(
+                "UPDATE factory_run SET failure_cause = ? WHERE run_id = 'TEST-failed'")) {
+            for (RunFailureCause cause : RunFailureCause.values()) {
+                update.setString(1, cause.name());
+                assertEquals(1, update.executeUpdate(), cause.name());
+            }
+            update.setString(1, "TEST_UNKNOWN");
+            SQLException rejected = assertThrows(SQLException.class, update::executeUpdate);
+            assertEquals("23514", rejected.getSQLState());
+            assertTrue(rejected.getMessage().contains("factory_run_failure_cause_closed"));
         }
     }
 

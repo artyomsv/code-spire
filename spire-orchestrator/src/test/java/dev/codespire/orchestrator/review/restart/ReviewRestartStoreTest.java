@@ -16,13 +16,16 @@ import org.junit.jupiter.api.Test;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -69,15 +72,9 @@ class ReviewRestartStoreTest {
     @Test
     void competingRefusalsWriteOneScheduleAndRememberItsRound() throws Exception {
         CyclicBarrier ready = new CyclicBarrier(2);
-        try (var pool = Executors.newFixedThreadPool(2)) {
-            var first = pool.submit(() -> {
-                ready.await(10, TimeUnit.SECONDS);
-                return store.scheduleSafety(restart(2, 1));
-            });
-            var second = pool.submit(() -> {
-                ready.await(10, TimeUnit.SECONDS);
-                return store.scheduleSafety(restart(3, 1));
-            });
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            Future<Boolean> first = pool.submit(() -> awaitAndSchedule(ready, 2));
+            Future<Boolean> second = pool.submit(() -> awaitAndSchedule(ready, 3));
             boolean won = first.get(15, TimeUnit.SECONDS);
             assertEquals(!won, second.get(15, TimeUnit.SECONDS));
             assertEquals(won ? 2 : 3, row().round());
@@ -88,12 +85,17 @@ class ReviewRestartStoreTest {
                      "SELECT round FROM review_safety_restart WHERE review_id = ? AND head_commit = ?")) {
             statement.setString(1, reviewId);
             statement.setString(2, HEAD);
-            try (var rows = statement.executeQuery()) {
+            try (ResultSet rows = statement.executeQuery()) {
                 assertTrue(rows.next());
                 assertEquals(origin, rows.getInt(1));
                 assertFalse(rows.next());
             }
         }
+    }
+
+    private boolean awaitAndSchedule(CyclicBarrier ready, int round) throws Exception {
+        ready.await(10, TimeUnit.SECONDS);
+        return store.scheduleSafety(restart(round, 1));
     }
 
     @Test
@@ -103,7 +105,10 @@ class ReviewRestartStoreTest {
         assertFalse(store.scheduleSafety(restart(2, 1)));
         assertEquals(State.ENDED, row().state());
         // V139 rejects number zero after the allowance insert.
-        assertThrows(IllegalStateException.class, () -> store.scheduleSafety(restart(3, 0)));
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> store.scheduleSafety(restart(3, 0)));
+        assertTrue(failure.getMessage().contains(reviewId + " round 3"));
+        assertTrue(failure.getMessage().contains("Check the stored restart before retrying"));
         assertEquals(2, row().round());
         assertTrue(store.scheduleSafety(restart(3, 1)));
     }
