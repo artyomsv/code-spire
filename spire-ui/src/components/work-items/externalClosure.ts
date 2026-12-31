@@ -1,7 +1,18 @@
+import type { WorkItemDetail } from './workItemDetailTypes';
 import type { Cell, JourneyItem, JourneyPhase } from './workJourney';
 
 export function externallyClosed(item: { workflowStatus: string; reason?: string }): boolean {
   return item.workflowStatus === 'completed' && item.reason === 'ticket_closed_externally';
+}
+
+type Completion = Pick<WorkItemDetail, 'workflowStatus' | 'reason' | 'closureDeliveries'>;
+
+export function closureDeliveries(item: Completion) {
+  return externallyClosed(item) ? item.closureDeliveries ?? [] : [];
+}
+
+export function deliveryOutcome(delivery: { number: number; merged: boolean }) {
+  return `Pull request #${delivery.number} ${delivery.merged ? 'was merged outside the factory' : 'was closed without merging'}.`;
 }
 
 /** A repair can rewind the item after later steps already ran. Only this generation counts. */

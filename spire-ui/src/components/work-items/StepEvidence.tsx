@@ -2,6 +2,7 @@ import { Link } from 'react-router';
 import type { WorkItemDetail } from '../../api';
 import { formatEventTime, formatShortTime } from '../../format';
 import { actorLabel } from '../actorsApi';
+import { closureDeliveries, deliveryOutcome } from './externalClosure';
 import { landNote, landProgress, type JourneyPhase } from './workJourney';
 import { personName } from './personName';
 import { workReason } from './workReasons';
@@ -20,7 +21,7 @@ import { useItemReview } from './useItemReview';
 import { STEPS_BINDING } from './workPreparationApi';
 
 export type StepItem = Pick<WorkItemDetail, 'id' | 'generation' | 'phase' | 'workflowStatus' | 'reason' | 'effectiveModes' | 'profile' | 'appliedLabels' | 'ignoredLabels'
-  | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue' | 'preparing' | 'pullRequest' | 'pullRequestState' | 'pushes' | 'limitStop' | 'pushObservedAfterStop' | 'costs'
+  | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue' | 'preparing' | 'pullRequest' | 'pullRequestState' | 'closureDeliveries' | 'pushes' | 'limitStop' | 'pushObservedAfterStop' | 'costs'
   | 'issueKey' | 'trackerUrl' | 'repositoryId' | 'maxRepairs'>;
 
 /** Proof only from this attempt. An entry that does not say its attempt is history, never current proof. */
@@ -132,10 +133,14 @@ function AcceptedUnverified({ item }: { item: StepItem }) {
 
 /** Where the merge stands (spec §7.10), and the land row's note, which may ask the operator to act after completion. */
 function Land({ item }: { item: StepItem }) {
-  const text = landProgress(item);
+  const outcomes = closureDeliveries(item);
+  const merges = outcomes.filter(d => d.merged);
+  const text = outcomes.length
+    ? merges.map(deliveryOutcome).join(' ') || 'All pull requests closed without merging.'
+    : landProgress(item);
   const note = landNote(item.land?.note);
   const resolved = item.land?.threadsResolved ?? 0;
-  const blocks = item.phase === 'land' && item.land?.handedOver ? item.land.blocks : null;
+  const blocks = !outcomes.length && item.phase === 'land' && item.land?.handedOver ? item.land.blocks : null;
   return <>
     {text && <p className="factory-note">{text}</p>}
     {blocks && <LandBlocks blocks={blocks} />}

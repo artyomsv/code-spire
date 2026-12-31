@@ -9,7 +9,6 @@ import dev.codespire.contract.scm.RepoRef;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -91,25 +90,8 @@ public class GitHubPullRequestSink implements PullRequestSink, PullRequestCloser
     }
 
     @Override
-    public Map<Long, String> closedProposals(RepoRef repo, List<Long> numbers) {
-        if (numbers.isEmpty() || numbers.size() > MAX_PROPOSALS_PER_READ) return Map.of();
-        var query = new StringBuilder("query($owner:String!,$name:String!){repository(owner:$owner,name:$name){");
-        for (long number : numbers) {
-            query.append("p").append(number).append(":pullRequest(number:").append(number)
-                    .append("){number url state merged} ");
-        }
-        JsonNode rows = client.postGraphQl(query.append("}}").toString(),
-                Map.of("owner", repo.workspace(), "name", repo.slug())).path("repository");
-        Map<Long, String> closed = new HashMap<>();
-        for (long number : numbers) {
-            JsonNode row = rows.path("p" + number);
-            if (!row.path("number").isIntegralNumber() || row.path("number").longValue() != number
-                    || !"CLOSED".equals(row.path("state").textValue())
-                    || !row.path("merged").isBoolean() || row.path("merged").booleanValue()
-                    || !row.path("url").isTextual()) return Map.of();
-            closed.put(number, row.path("url").textValue());
-        }
-        return closed;
+    public Map<Long, Proposal> readEndedProposals(RepoRef repo, List<Long> numbers) {
+        return GitHubProposalBatch.read(client, repo, numbers);
     }
 
     @Override
@@ -119,9 +101,12 @@ public class GitHubPullRequestSink implements PullRequestSink, PullRequestCloser
         PullRequestRef ref = read(row, "GET", path);
         if (ref.number() != number) return Optional.empty();
         if (!row.path("merged").isBoolean()) return Optional.empty();
-        if (row.path("merged").booleanValue())
+        if (row.path("merged").booleanValue()) {
+            if (!"closed".equals(row.path("state").textValue())) return Optional.empty();
             return Optional.of(new Proposal(ref, ProposalState.MERGED, row.path("merge_commit_sha").asText(null),
                     row.path("merged_by").path("id").asText(null)));
+        }
+        if (row.hasNonNull("merged_at")) return Optional.empty();
         return switch (row.path("state").asText()) {
             case "open" -> Optional.of(Proposal.open(ref));
             case "closed" -> Optional.of(new Proposal(ref, ProposalState.CLOSED, null, null));

@@ -32,12 +32,12 @@ beforeEach(() => {
 export function session(initial: api.WorkItemDetail, address: string, firstApproval?: Promise<approvalsApi.Approval[]>) {
   let current = initial;
   let superseded: approvalsApi.Gate | null = null;
-  function closeTicket() {
+  function closeTicket(closureDeliveries?: api.WorkItemDetail['closureDeliveries']) {
     if (initial.gate?.state === 'OPEN') {
       superseded = { ...initial.gate, state: 'SUPERSEDED', version: initial.gate.version + 1 };
     }
     const reason = 'ticket_closed_externally';
-    current = { ...initial, workflowStatus: 'completed', reason, gate: null, limitStop: null, revision: initial.revision + 1,
+    current = { ...initial, closureDeliveries, workflowStatus: 'completed', reason, gate: null, limitStop: null, revision: initial.revision + 1,
       events: [...initial.events, { sequence: initial.revision + 1, phase: initial.phase, generation: initial.generation,
         occurredAt: initial.updatedAt, reason, type: 'TICKET_CLOSED_EXTERNALLY' }] };
     FakeSocket.push({ changed: [initial.id] });
@@ -63,13 +63,13 @@ export function session(initial: api.WorkItemDetail, address: string, firstAppro
   vi.spyOn(api, 'stopLand').mockImplementation(async () => { commit(); return { reason: current.reason }; });
   vi.spyOn(approvalsApi, 'answer').mockImplementation(async () => commit());
   const client = createQueryClient();
-  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[address]}>
+  const { unmount } = render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[address]}>
     <Routes>
       <Route path="/work-items" element={<WorkItems />} />
       <Route path="/work-items/:id" element={<WorkItemDetail />} />
     </Routes>
   </MemoryRouter></QueryClientProvider>);
-  return { client, commit, read, closeTicket };
+  return { client, commit, read, closeTicket, unmount, snapshot: () => current };
 }
 
 export const needs = '/work-items?filter=needs-you';

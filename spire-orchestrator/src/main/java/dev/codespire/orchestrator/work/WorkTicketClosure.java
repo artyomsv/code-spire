@@ -1,18 +1,16 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.WorkItemIds;
-import dev.codespire.contract.port.PullRequestSink;
 import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.contract.work.WorkItemEvent.ClosureDelivery;
 import dev.codespire.contract.work.WorkExternalClosure;
-import dev.codespire.orchestrator.factory.MachineAccounts;
-import dev.codespire.orchestrator.provider.ProviderClients;
+import dev.codespire.orchestrator.work.WorkDeliveryVerifier.Mode;
 import dev.codespire.worksource.WorkIssueRef;
 import dev.codespire.worksource.WorkSource;
 import dev.codespire.worksource.WorkTicket;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import jakarta.transaction.Transactional;
 import java.io.IOException;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -29,9 +27,7 @@ class WorkTicketClosure {
     @Inject WorkItemStore store;
     @Inject WorkItemTitles titles;
     @Inject WorkSourceRegistry sources;
-    @Inject MachineAccounts accounts;
-    @Inject WorkScanWaits waits;
-    @Inject ProviderClients clients;
+    @Inject WorkDeliveryVerifier verifier;
     @Inject WorkItemTransitions transitions;
 
     enum Origin { DIRECT, SCAN }
@@ -176,15 +172,17 @@ class WorkTicketClosure {
         // Advance discovery first. A retry reads the ticket again and verifies every delivery together.
         if (origin == Origin.SCAN && seen.recheck() == null && pulls.size() > WorkProposalBatch.limit(seen.source()))
             return defer(seen);
-        if (!pulls.isEmpty() && !closedUnmerged(seen.source(), pulls, origin)) return defer(seen);
-        if (QuarkusTransaction.joiningExisting().call(() -> commit(seen, pulls, ticket))) return true;
+        List<ClosureDelivery> evidence = verifier.verify(seen.source(), pulls, origin == Origin.SCAN ? Mode.SCAN : Mode.DIRECT);
+        if (evidence == null) return defer(seen);
+        if (QuarkusTransaction.joiningExisting().call(() -> commit(seen, evidence, ticket))) return true;
         return defer(seen);
     }
 
     /** Null when any delivery is open, merged or unconfirmed. Read before taking database locks. */
     Map<Long, String> confirmedDeliveries(WorkSourceRegistry.Source source, List<WorkItemEvent> facts) {
         var pulls = deliveries(facts);
-        return pulls != null && (pulls.isEmpty() || closedUnmerged(source, pulls, Origin.DIRECT)) ? pulls : null;
+        if (pulls == null || verifier.verify(source, pulls, Mode.READMISSION) == null) return null;
+        return Map.copyOf(pulls);
     }
 
     // A new build can clear the execution. A stopped proposal can acquire its number after Stop.
@@ -200,34 +198,7 @@ class WorkTicketClosure {
         return pulls;
     }
 
-    @Transactional(Transactional.TxType.NOT_SUPPORTED)
-    boolean closedUnmerged(WorkSourceRegistry.Source source, Map<Long, String> pulls, Origin origin) {
-        try {
-            var account = accounts.resolve(source.repositoryId()).orElseThrow();
-            var sink = clients.pullRequestSink(account);
-            if (origin == Origin.SCAN && pulls.size() > WorkProposalBatch.limit(source)) {
-                return WorkProposalBatch.confirmed(source, pulls, sink, () -> waits.proposal(source, account));
-            }
-            for (var pull : pulls.entrySet()) {
-                if (origin == Origin.SCAN) waits.proposal(source, account);
-                var result = sink.readProposal(source.repository(), pull.getKey()).orElseThrow();
-                if (result.state() != PullRequestSink.ProposalState.CLOSED || result.commit() != null
-                        || result.ref().number() != pull.getKey() || !pull.getValue().equals(result.ref().url())) return false;
-            }
-            return true;
-        } catch (WorkScanWaits.Paused paused) {
-            throw paused;
-        } catch (RuntimeException unavailable) {
-            var retry = WorkRateWait.retryAtOf(unavailable);
-            if (origin == Origin.SCAN && retry != null) {
-                waits.rateLimited(source, retry);
-                throw new WorkScanWaits.Paused();
-            }
-            return false;
-        }
-    }
-
-    private boolean commit(Binding seen, Map<Long, String> confirmed, WorkTicket ticket) {
+    private boolean commit(Binding seen, List<ClosureDelivery> evidence, WorkTicket ticket) {
         try (Connection c = dataSource.getConnection()) {
             if (!transitions.current(c, seen.source(), seen.policyRevision())) return false;
             WorkItemTransitions.lockItem(c, seen.id());
@@ -240,10 +211,12 @@ class WorkTicketClosure {
                     || !item.repositoryId().equals(seen.source().repositoryId()) || !item.issue().ref().equals(seen.issue()))
                 return false;
             var decision = WorkExternalClosure.decide(facts);
+            Map<Long, String> confirmed = new TreeMap<>();
+            for (ClosureDelivery delivery : evidence) confirmed.put(delivery.number(), delivery.url());
             if (decision.isEmpty() || !confirmed.equals(deliveries(facts)) || WorkReadmission.landed(history, item)
                     || !WorkClosureSafety.idle(c, new WorkClosureSafety.Check(seen.source(), facts, confirmed))) return false;
-            store.appendDecision(c, history, decision.orElseThrow(
-                    () -> new IllegalStateException("Missing external closure decision for " + seen.id())), "ticket-closed:" + seen.revision());
+            store.appendDecision(c, history, decision.orElseThrow().withClosureDeliveries(evidence),
+                    "ticket-closed:" + seen.revision());
             // Preserve the display copy under the same account lock without applying a label policy.
             titles.refresh(c, seen.id(), ticket.observedTitle().labelled(ticket.currentLabels()));
             sources.health(seen.source().id(), "healthy");

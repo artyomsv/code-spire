@@ -1,6 +1,7 @@
 package dev.codespire.contract.work;
 
 import dev.codespire.worksource.WorkIssueLocation;
+import java.util.List;
 import java.util.UUID;
 import java.util.Map;
 
@@ -9,7 +10,20 @@ public record WorkItemEvent(String workItemId, UUID sourceId, UUID repositoryId,
                             long generation, long policyRevision, WorkPolicy.Profile admittedProfile, Map<WorkPolicy.Phase,String> admittedModes,
                             Authority authority, WorkPolicy.Selection policy, String phase, String workflowStatus, String reason,
                             WorkPolicyLimits admittedLimits, String milestone, WorkGate gate, WorkProgress progress,
-                            WorkPreparation preparation, WorkControl control, WorkDraft draft, WorkSteps steps, WorkLimitRaise raise) {
+                            WorkPreparation preparation, WorkControl control, WorkDraft draft, WorkSteps steps, WorkLimitRaise raise,
+                            List<ClosureDelivery> closureDeliveries) {
+    /** Only the identity and outcome observed when the ticket closed outside the factory. */
+    public record ClosureDelivery(long number, String url, boolean merged) {}
+
+    public WorkItemEvent(String workItemId, UUID sourceId, UUID repositoryId, WorkIssueLocation issue,
+                         long generation, long policyRevision, WorkPolicy.Profile admittedProfile, Map<WorkPolicy.Phase,String> admittedModes,
+                         Authority authority, WorkPolicy.Selection policy, String phase, String workflowStatus, String reason,
+                         WorkPolicyLimits admittedLimits, String milestone, WorkGate gate, WorkProgress progress,
+                         WorkPreparation preparation, WorkControl control, WorkDraft draft, WorkSteps steps, WorkLimitRaise raise) {
+        this(workItemId,sourceId,repositoryId,issue,generation,policyRevision,admittedProfile,admittedModes,authority,policy,
+                phase,workflowStatus,reason,admittedLimits,milestone,gate,progress,preparation,control,draft,steps,raise,List.of());
+    }
+
     /** Every event written before a raise of the limits existed (artyomsv/code-spire#755) carried none. */
     public WorkItemEvent(String workItemId, UUID sourceId, UUID repositoryId, WorkIssueLocation issue,
                          long generation, long policyRevision, WorkPolicy.Profile admittedProfile, Map<WorkPolicy.Phase,String> admittedModes,
@@ -60,6 +74,10 @@ public record WorkItemEvent(String workItemId, UUID sourceId, UUID repositoryId,
                 authority, policy, phase, workflowStatus, reason, policy.limits(), "POLICY_OBSERVED");
     }
     public WorkItemEvent {
+        // Older events have no evidence. A later decision must never inherit the closure's observations.
+        closureDeliveries = closureDeliveries != null && WorkExternalClosure.TICKET_CLOSED.equals(milestone)
+                && WorkExternalClosure.EXTERNAL_CLOSURE.equals(reason) && "completed".equals(workflowStatus)
+                ? List.copyOf(closureDeliveries) : List.of();
         admittedModes = Map.copyOf(admittedModes);
         admittedLimits = admittedLimits == null ? WorkPolicyLimits.inactive() : admittedLimits;
         milestone = milestone == null ? "POLICY_OBSERVED" : milestone;
@@ -80,15 +98,21 @@ public record WorkItemEvent(String workItemId, UUID sourceId, UUID repositoryId,
         }
     }
 
+    public WorkItemEvent withClosureDeliveries(List<ClosureDelivery> deliveries) {
+        return new WorkItemEvent(workItemId, sourceId, repositoryId, issue, generation, policyRevision, admittedProfile,
+                admittedModes, authority, policy, phase, workflowStatus, reason, admittedLimits, milestone, gate,
+                progress, preparation, control, draft, steps, raise, deliveries);
+    }
+
     public WorkItemEvent withMilestone(String value) {
         return new WorkItemEvent(workItemId, sourceId, repositoryId, issue, generation, policyRevision, admittedProfile,
-                admittedModes, authority, policy, phase, workflowStatus, reason, admittedLimits, value, gate, progress,preparation,control,draft,steps,raise);
+                admittedModes, authority, policy, phase, workflowStatus, reason, admittedLimits, value, gate, progress,preparation,control,draft,steps,raise,closureDeliveries);
     }
 
     public WorkItemEvent decision(long revision, Authority observed, WorkPolicy.Selection selection, String nextPhase,
                                   String status, String why, String event, WorkGate nextGate, WorkProgress nextProgress) {
         return new WorkItemEvent(workItemId,sourceId,repositoryId,issue,generation,revision,admittedProfile,admittedModes,
-                observed,selection,nextPhase,status,why,admittedLimits,event,nextGate,nextProgress,preparation,control,draft,steps,raise);
+                observed,selection,nextPhase,status,why,admittedLimits,event,nextGate,nextProgress,preparation,control,draft,steps,raise,closureDeliveries);
     }
     /**
      * Keeps a composed item's preparation. A generated item keeps its draft, preparation and plan only when that
@@ -103,7 +127,7 @@ public record WorkItemEvent(String workItemId, UUID sourceId, UUID repositoryId,
         boolean reused = draft == null || registeredFromDraft() && stepsFit(granted);
         return new WorkItemEvent(workItemId,sourceId,repositoryId,issue,generation+1,policyRevision,policy.selected(),policy.effective(),
                 authority,granted,"intake","awaiting_input","readmitted",policy.baseLimits(),"READMITTED",null,progress.reserve(false).withSteps(0),
-                reused?preparation:null,control,reused?draft:WorkDraft.admitted(),reused && steps!=null?steps.restarted():null,raise);
+                reused?preparation:null,control,reused?draft:WorkDraft.admitted(),reused && steps!=null?steps.restarted():null,raise,List.of());
     }
     private boolean registeredFromDraft() {
         return preparation != null && draft.specificationApproved() && draft.planApproved()
@@ -118,26 +142,26 @@ public record WorkItemEvent(String workItemId, UUID sourceId, UUID repositoryId,
     }
     public WorkItemEvent controlled(WorkControl value) {
         return new WorkItemEvent(workItemId,sourceId,repositoryId,issue,generation,policyRevision,admittedProfile,admittedModes,
-                authority,policy,phase,workflowStatus,reason,admittedLimits,milestone,gate,progress,preparation,value,draft,steps,raise);
+                authority,policy,phase,workflowStatus,reason,admittedLimits,milestone,gate,progress,preparation,value,draft,steps,raise,closureDeliveries);
     }
     public WorkItemEvent prepared(WorkPreparation value) {
         return new WorkItemEvent(workItemId,sourceId,repositoryId,issue,generation,policyRevision,admittedProfile,admittedModes,
-                authority,policy,phase,workflowStatus,reason,admittedLimits,"ARTIFACTS_REGISTERED",gate,progress,value,control,draft,steps,raise);
+                authority,policy,phase,workflowStatus,reason,admittedLimits,"ARTIFACTS_REGISTERED",gate,progress,value,control,draft,steps,raise,closureDeliveries);
     }
     /** The generated item's draft (M4 slice 3, A4); the milestone is the decision's that records it. */
     public WorkItemEvent drafted(WorkDraft value) {
         return new WorkItemEvent(workItemId,sourceId,repositoryId,issue,generation,policyRevision,admittedProfile,admittedModes,
-                authority,policy,phase,workflowStatus,reason,admittedLimits,milestone,gate,progress,preparation,control,value,steps,raise);
+                authority,policy,phase,workflowStatus,reason,admittedLimits,milestone,gate,progress,preparation,control,value,steps,raise,closureDeliveries);
     }
     /** The plan cursor of a binding-6 build (M4 slice 3, A17); the milestone is the decision's that moves it. */
     public WorkItemEvent stepped(WorkSteps value) {
         return new WorkItemEvent(workItemId,sourceId,repositoryId,issue,generation,policyRevision,admittedProfile,admittedModes,
-                authority,policy,phase,workflowStatus,reason,admittedLimits,milestone,gate,progress,preparation,control,draft,value,raise);
+                authority,policy,phase,workflowStatus,reason,admittedLimits,milestone,gate,progress,preparation,control,draft,value,raise,closureDeliveries);
     }
     /** An admin raised the limits; the caller selects the policy again under the new pin and grant. */
     public WorkItemEvent raised(WorkLimitRaise value, WorkPolicyLimits pinned) {
         return new WorkItemEvent(workItemId,sourceId,repositoryId,issue,generation,policyRevision,admittedProfile,admittedModes,
-                authority,policy,phase,workflowStatus,reason,pinned,"LIMITS_RAISED",gate,progress,preparation,control,draft,steps,value);
+                authority,policy,phase,workflowStatus,reason,pinned,"LIMITS_RAISED",gate,progress,preparation,control,draft,steps,value,closureDeliveries);
     }
     /** What the admission binds in every later selection. An item that no profile admitted has only its grant. */
     public WorkPolicy.Admission admission() {

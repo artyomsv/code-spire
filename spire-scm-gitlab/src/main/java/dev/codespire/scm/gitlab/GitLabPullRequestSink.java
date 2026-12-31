@@ -111,20 +111,27 @@ public class GitLabPullRequestSink implements PullRequestSink, PullRequestCloser
     }
 
     @Override
-    public Map<Long, String> closedProposals(RepoRef repo, List<Long> numbers) {
+    public Map<Long, Proposal> readEndedProposals(RepoRef repo, List<Long> numbers) {
         if (numbers.isEmpty() || numbers.size() > MAX_PROPOSALS_PER_READ) return Map.of();
         String path = mergeRequestsPath(repo) + "?scope=all&state=all&per_page=50"
                 + numbers.stream().map(n -> "&iids%5B%5D=" + n).collect(java.util.stream.Collectors.joining());
         JsonNode rows = client.getJson(path);
         if (!rows.isArray() || rows.size() != numbers.size()) return Map.of();
-        Map<Long, String> closed = new HashMap<>();
+        Map<Long, Proposal> results = new HashMap<>();
         for (JsonNode row : rows) {
-            if (!row.path("iid").isIntegralNumber()) return Map.of();
-            PullRequestRef ref = read(row, "GET", path);
-            if (proposal(ref, row).map(Proposal::state).orElse(null) != ProposalState.CLOSED
-                    || closed.put(ref.number(), ref.url()) != null) return Map.of();
+            JsonNode id = row.path("iid");
+            if (!id.isIntegralNumber() || !id.canConvertToLong() || !numbers.contains(id.longValue())) return Map.of();
+            PullRequestRef ref;
+            try {
+                ref = read(row, "GET", path);
+            } catch (GitLabApiException | IllegalArgumentException malformedIdentity) {
+                return Map.of();
+            }
+            Proposal result = proposal(ref, row).orElse(null);
+            if (result == null || result.state() == ProposalState.OPEN) return Map.of();
+            if (results.put(ref.number(), result) != null) return Map.of();
         }
-        return closed;
+        return results;
     }
 
     @Override
@@ -139,7 +146,10 @@ public class GitLabPullRequestSink implements PullRequestSink, PullRequestCloser
     private static Optional<Proposal> proposal(PullRequestRef ref, JsonNode row) {
         String state = row.path("state").asText();
         if ("opened".equals(state)) return Optional.of(Proposal.open(ref));
-        if ("closed".equals(state)) return Optional.of(new Proposal(ref, ProposalState.CLOSED, null, null));
+        if ("closed".equals(state)) {
+            if (row.hasNonNull("merge_commit_sha") || row.hasNonNull("merged_at")) return Optional.empty();
+            return Optional.of(new Proposal(ref, ProposalState.CLOSED, null, null));
+        }
         if (!"merged".equals(state)) return Optional.empty();
         return Optional.of(new Proposal(ref, ProposalState.MERGED, row.path("merge_commit_sha").asText(null),
                 row.path("merge_user").path("id").asText(null)));

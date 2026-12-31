@@ -130,9 +130,10 @@ public interface PullRequestSink {
 
     int MAX_PROPOSALS_PER_READ = 50;
 
-    /** One forge request for up to {@link #MAX_PROPOSALS_PER_READ} proposals. Only confirmed closed, unmerged numbers and URLs count.
-     * The caller must match the entire result against the expected deliveries. */
-    default Map<Long, String> closedProposals(RepoRef repo, List<Long> numbers) {
+    /** One request for at most {@link #MAX_PROPOSALS_PER_READ} distinct deliveries.
+     * Return every requested terminal proposal keyed by repository number, or an empty map
+     * if unsupported or unconfirmed. Never fall back to individual requests here. */
+    default Map<Long, Proposal> readEndedProposals(RepoRef repo, List<Long> numbers) {
         return Map.of();
     }
 
