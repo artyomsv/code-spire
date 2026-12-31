@@ -1,5 +1,6 @@
 ---
-headline: Builds and deliveries get a fresh two hours after a long gap in tracker reads
+headline: A new outage of the tracker gets its own two hours
+refs: artyomsv/code-spire#827
 ---
-- A failed read at least three hours after the previous failed read starts a new wait.
-  Continuous failures still stop the attempt after two hours.
+- Work that waits for a tracker without an answer stops after two hours. When three hours or more lie between two failed reads, the two
+  hours start again.

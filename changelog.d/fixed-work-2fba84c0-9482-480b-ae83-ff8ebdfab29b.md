@@ -1,11 +1,6 @@
 ---
-headline: Run workers drop log filter credentials after any worker releases a build
+headline: Each run worker stops using the secrets of a finished build in its log filter
 refs: artyomsv/code-spire#677
 ---
-- The releasing worker immediately drops the build credentials, store link, data key
-  and publication credentials from its log filter. Other workers do so on the first
-  heartbeat that sees the completed release, even while idle. Other held builds
-  keep their log protection. Removing these references does not guarantee immediate
-  erasure from memory.
-- If the release check fails, log protection stays in place until a successful retry.
-  Workers retry on the next heartbeat without changing how they report liveness.
+- A run worker keeps the secrets of a build in memory to hide them in its log. With several run workers, the others now drop them too,
+  when they next see in the database that the build was released. Before, they kept them until a restart.
