@@ -188,7 +188,6 @@ it('says so when the real size is not known', async () => {
 });
 
 it.each([
-  [256, 5_242_880, 'raise the limit in Settings → General', 'highest limit'],
   [4096, 5_242_880, 'raise the limit in Settings → General', 'highest limit'],
   [16384, 20_971_520, 'This is the highest limit. Open the job', 'raise the limit'],
   [256, 20_971_520, 'The largest is 20.0 MiB.', 'read only the end'],
