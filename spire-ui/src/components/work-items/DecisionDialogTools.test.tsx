@@ -11,6 +11,14 @@ import { AllSteps, BARE_ITEM, step } from '../../test/workItemSteps';
 import { queryWrapper } from '../../test/queryWrapper';
 
 // A person approves the tools of each check with the plan, so the decision names them beside each command.
+const PREPARED_NOTE = 'Your approval covers the exact tools. A later app update does not change them for this ticket.';
+const SETUP_NOTE = 'These are the checks of the build setup now.';
+const WRITTEN_NOTE = 'Approval locks in the tools supplied by the app version running when your approval is registered. An app update while this page is open can change which versions you get.';
+function expectNoToolsNote() {
+  expect(screen.queryByText(/Your approval covers the exact tools/)).toBeNull();
+  expect(screen.queryByText(/Approval locks in the tools/)).toBeNull();
+}
+
 const digest = 'd'.repeat(64);
 const artifact = { sha256: digest, location: { ref: { type: 'GITHUB', origin: 'https://TEST.example', projectId: 'TEST-project', issueId: 'TEST-71' }, issueKey: '71', link: 'https://TEST.example/issues/71' } };
 const gate: api.Approval['gate'] = { id: 'TEST-gate', version: 7, state: 'OPEN', phase: 'plan', generation: 2, itemRevision: 11, policyRevision: 3,
@@ -42,13 +50,15 @@ const cells = (table: HTMLElement) => within(table).getAllByRole('row').slice(1)
 it('names the bound tools of a prepared task beside each command', async () => {
   show(bound);
   expect(cells(await screen.findByRole('table', { name: 'Checks' }))).toEqual([['TEST-a', 'TEST JDK 21'], ['TEST-b', 'agent image']]);
-  expect(screen.getByText(/Your approval covers the exact tools/)).toBeInTheDocument();
+  expect(screen.getByText(PREPARED_NOTE)).toBeInTheDocument();
+  expect(screen.queryByText(/Approval locks in the tools/)).toBeNull();
 });
 
 it('names the tools of the build setup for a written plan, and says that the approval fixes them', async () => {
   show(null, view({ toolchain: 'test-java' }));
   expect(cells(await screen.findByRole('table', { name: 'Checks' }))).toEqual([['TEST-now', 'TEST Node']]);
-  expect(screen.getByText(/These are the checks of the build setup now\. Your approval covers the exact tools\./)).toBeInTheDocument();
+  expect(screen.getByText(`${SETUP_NOTE} ${WRITTEN_NOTE}`)).toBeInTheDocument();
+  expect(screen.queryByText(/Your approval covers the exact tools/)).toBeNull();
   expect(screen.getAllByRole('table', { name: 'Checks' })).toHaveLength(1);
   expect(screen.getByText(/run in the agent image/)).toHaveTextContent('Its builds, and the checks without tools, run in the agent image test-java.');
 });
@@ -57,7 +67,8 @@ it('says before the approval that a tool is gone, so no build would start', asyn
   show(null, view({ toolNames: {}, toolsRefusal: 'verify_tools:1:tool_unknown:test-node' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Check 1 of the build setup uses the tool test-node, which this version does not have.');
   expect(screen.getByRole('alert')).toHaveTextContent('Remove it from the check. Approving this plan starts no build.');
-  expect(screen.queryByText(/Your approval covers the exact tools/)).toBeNull();
+  expect(screen.getByText(SETUP_NOTE)).toBeInTheDocument();
+  expectNoToolsNote();
   expect(screen.getByRole('region', { name: 'If you approve' })).toHaveTextContent('Approving starts no build, because the tools of a check are refused.');
   expect(cells(screen.getByRole('table', { name: 'Checks' }))).toEqual([['TEST-now', 'test-node']]);
 });
@@ -69,18 +80,28 @@ it('names only the saved build setup when a tool of it is gone too', async () =>
   expect(alerts).toHaveLength(1);
   expect(alerts[0]).toHaveTextContent('The build setup of this repository was saved after the factory began to write this plan.');
   expect(screen.queryByText(/uses the tool test-node/)).toBeNull();
+  expect(screen.queryByRole('table', { name: 'Checks' })).toBeNull();
+  expectNoToolsNote();
 });
 
 it('promises nothing about tools when no check has any', async () => {
   show(null, view({ checks: [{ command: 'TEST-now', tools: [] }] }));
   expect(cells(await screen.findByRole('table', { name: 'Checks' }))).toEqual([['TEST-now', 'agent image']]);
-  expect(screen.getByText('These are the checks of the build setup now.')).toBeInTheDocument();
+  expect(screen.getByText(SETUP_NOTE)).toBeInTheDocument();
+  expectNoToolsNote();
+});
+
+it('makes no promise for a prepared ticket without tools', async () => {
+  show({ ...bound, checkImages: [] });
+  expect(await screen.findByRole('table', { name: 'Checks' })).toBeInTheDocument();
+  expectNoToolsNote();
 });
 
 it('shows no checks of a build setup that was saved since the plan was begun', async () => {
   show(null, view({ setupChanged: true }));
   expect(await screen.findByRole('list', { name: 'Plan steps' })).toBeInTheDocument();
   expect(screen.queryByRole('table', { name: 'Checks' })).toBeNull();
+  expectNoToolsNote();
 });
 
 it('names the tools once when the decision is about a result', async () => {

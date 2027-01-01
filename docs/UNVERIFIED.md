@@ -4879,3 +4879,10 @@ through this API against a local `registry:3`, and the run worker opened the log
   there, with or without its tag.
 - The page Settings → Image registries against the real API. Its tests use a stand-in for it, and so did the look at it in Chrome on
   2026-12-31, at 390 to 1280 px wide. Nobody listened to it with a screen reader.
+
+## Check tools and image preparation (artyomsv/code-spire#854, 2027-01-01)
+
+The decision box and dialog tests use fake tickets. On a live installation, open a factory-written plan and
+a prepared ticket with tools. Check the wording in both views, then update the app to a release that supplies
+different versions of those tools before approving. Confirm that registration uses the new digests for the
+factory-written plan and preserves the original digests for the prepared ticket.

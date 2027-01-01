@@ -565,9 +565,15 @@ release does not know is not in it, and a screen then shows the id.
 | `NO_WORKER` | no run worker that takes builds now can make one: none is up, or each is of an older version. A save is still possible |
 
 A preparation binds the images by digest (`WorkPreparation.checkImages`, one for each command, empty when no check has tools). They are part
-of its binding only when set, so an approval without tools keeps its hash. For a
-`generated` plan they are bound when the approval is registered, not when its gate opens: after an update between the two, the approved plan gets the
-digests of the new release. A setup with a tool that this release does not know prepares
+of its binding only when set, so an approval without tools keeps its hash. For a prepared ticket, the plan decision box and dialog explain that approval
+covers those exact tools and a later app update leaves them unchanged.
+
+For a factory-written (`generated`) plan without a preparation, both views show the current build setup. When a check has
+accepted tools, both explain that registration locks in the tool versions supplied by the app running at that time.
+An app update while the page is open can therefore change which versions the ticket gets.
+Neither view makes a promise about versions when tools are refused or no check uses tools.
+
+A setup with a tool that this release does not know prepares
 nothing: the reason is `verify_tools:<number>:tool_unknown:<id>`, in the sweep, a hand registration (400), the registration of an approved
 plan (`plan / awaiting_input`) and **Back to plan**. The check never runs in the agent image instead.
 
