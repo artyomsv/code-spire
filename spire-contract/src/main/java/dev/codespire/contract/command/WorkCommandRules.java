@@ -3,6 +3,7 @@ package dev.codespire.contract.command;
 import dev.codespire.contract.command.RunCommand.ExecuteRun;
 import dev.codespire.contract.review.ReviewRunBinding;
 import dev.codespire.contract.store.SealedBuildStore;
+import dev.codespire.contract.work.CheckImage;
 import dev.codespire.contract.work.VerifyCommands;
 import dev.codespire.contract.work.WorkDraftBinding;
 import dev.codespire.contract.work.WorkPublicationPermit;
@@ -140,6 +141,17 @@ final class WorkCommandRules {
         List<String> copied = List.copyOf(Objects.requireNonNull(commands, "commands"));
         VerifyCommands.requireValid(copied);
         return copied;
+    }
+
+    /** One image for each command, copied; empty when they all are the agent image, or when an older sender named none. */
+    static List<CheckImage> checkImages(List<CheckImage> images, int commands) {
+        if (images == null || images.stream().allMatch(CheckImage::isAgent)) {
+            return List.of();
+        }
+        if (images.size() != commands) {
+            throw new IllegalArgumentException("A verify names one image for each command");
+        }
+        return List.copyOf(images);
     }
 
     static void requireTime(long timeoutSeconds) {

@@ -120,6 +120,13 @@ the step as a failed run does: the verify gate opens on the chain's head, `UNVER
 **When a check is over.** `VerifyWork.expiresAt` is the moment after which the orchestrator reports the check as `verify_could_not_run`: its time limit plus 15 minutes from the claim, stored as
 `work_verify_effect.expires_at`. A run worker does not begin a check past it. Null, from an older orchestrator, means that the time of the message counts (`VerifyWait`).
 
+**The images of its checks.** `VerifyWork.images` has one `CheckImage` for each command, as the preparation bound them, and is empty when no check has tools. Null, from an older
+orchestrator, means the same. `VerifyWork.registry` is a `SealedImageRegistry(id, revision, connection)`: the selected registry, encrypted with the AAD `run-registry:<runId>`. It is there only when a
+check has tools, and null when none is selected or its saved login cannot be read. Every wither keeps both. The run worker saves the command with `withRegistry(null)`.
+An older run worker ignores both fields and would run the check in the agent image. So the orchestrator looks at `run_worker.tool_images` of the worker that gets the check. When it is null, or when no
+worker is chosen and one of those at work has none, nothing is sent, and the result is stored as `UNVERIFIED` with the reason `check_image_unavailable`. That reason also means
+that an image could not be made or pulled. An administrator may accept it. An orchestrator from before it cannot read it.
+
 **Where a finished build is kept** (artyomsv/code-spire#674, ADR-053). Null in each field means the disk of the run worker's arm, so an
 older command, an older stored spec and an older result keep their meaning. `ExecuteWorkRun.store` is the store that the
 finished build is to go to; `startStore` is the store of the build it starts from, which can be another one.
@@ -509,8 +516,8 @@ text of the store is never in an answer. A run worker puts an encrypted copy of 
 selected place, reads it from there and frees the disk of the build. A build that could not be stored stays on its disk.
 
 **Image registries** (admin only, reads included; the page is `/settings/image-registries`; design
-docs/superpowers/specs/2026-12-30-verify-tool-blocks-design.md). Where the app is to save the images that it makes for
-checks. Nothing saves there yet. A save of the build setup and its options ask whether a selected registry has a usable login ("Tools of a check", below). `GET /api/settings/image-registries` gives a list, by address and path. Each row has `id`,
+docs/superpowers/specs/2026-12-30-verify-tool-blocks-design.md). Where the app saves the images that it makes for
+checks. A save of the build setup and its options ask whether a selected registry has a usable login ("Tools of a check", below). `GET /api/settings/image-registries` gives a list, by address and path. Each row has `id`,
 `address` (the host, with its port), `path` (may be empty), `username`, `secretSet` (false when the saved secret cannot be read
 or the saved address is not usable: type the values again), `selected` and `revision`. No answer holds a secret. These calls answer the whole list:
 

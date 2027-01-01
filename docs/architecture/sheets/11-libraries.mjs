@@ -19,7 +19,7 @@ export default {
       row('spire-gateway', [0, 4, 8, 11]),
       row('spire-orchestrator', [0, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 17, 19, 20]),
       row('spire-review-worker', [0, 2, 3, 4, 7, 8, 9, 10]),
-      row('spire-run-worker', [0, 4, 5, 13, 14, 15, 16, 18, 19]),
+      row('spire-run-worker', [0, 4, 5, 13, 14, 15, 16, 18, 19, 20]),
       row('spire-publisher', [4, 5, 6]),
       row('spire-model-proxy', []),
       { band: 'Libraries that need other libraries' },
@@ -68,7 +68,7 @@ export default {
       ['`spire-workspace`', 'JGit code for the publisher: clone, bundles, the push gate, `ProtectedPaths`.'],
       ['`spire-llm-catalog`', 'Reads and checks the public model catalog file (`ai-catalog/v1/catalog.yaml`): models, limits, prices. It has no project dependency.'],
       ['`spire-check-tools`', 'The catalog of check tools (`check-tools.yaml`): which tool versions exist, the image that holds each, and the rules for a list of tools. The orchestrator uses it for the build setup.'],
-      ['`spire-image-store`', 'Puts published tool layers on a base image without a build, saves the result in one image registry by its digest, or writes it as an archive for a Docker daemon. It speaks HTTPS only and refuses the same addresses as `spire-object-store`. The orchestrator uses it to test the login of a registry.'],
+      ['`spire-image-store`', 'Puts published tool layers on a base image without a build, saves the result in one image registry by its digest, or writes it as an archive for a Docker daemon. It speaks HTTPS only and refuses the same addresses as `spire-object-store`. The orchestrator uses it to test the login of a registry, and the run worker to make the images of checks with tools.'],
     ] },
     { h: 'Modules that stand alone', head: ['Module', 'What it is'], rows: [
       ['`spire-arch`', 'Architecture tests. About 20 rules that scan the repository, for example: the core never names a provider, the run worker runs no git, every image is built in CI.'],

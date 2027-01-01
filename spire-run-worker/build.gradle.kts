@@ -42,6 +42,7 @@ dependencies {
     // (ADR-039). spire-arch's RunWorkerRunsNoGitTest enforces that it takes NOTHING from
     // spire-workspace; spire-secrets carries the JDK and nothing else.
     implementation(project(":spire-secrets"))
+    implementation(project(":spire-image-store")) // make the image of a check that has tools
     implementation(project(":spire-object-store")) // is a finished build in its build store, and delete it later
 
     implementation("io.quarkus:quarkus-jackson")
@@ -62,6 +63,7 @@ dependencies {
     // PostgresByHand: a kind test runs no application, so no Dev Service gives it a database.
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testImplementation("org.flywaydb:flyway-database-postgresql")
+    testImplementation("org.apache.httpcomponents.client5:httpclient5:5.6.4") // RegistryTransportLogTest: what that client logs
     testImplementation("io.quarkus:quarkus-test-security")
     testImplementation("io.quarkus:quarkus-test-kafka-companion")
 }

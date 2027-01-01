@@ -2,8 +2,10 @@ package dev.codespire.contract.command;
 
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import dev.codespire.contract.image.SealedImageRegistry;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.store.SealedBuildStore;
+import dev.codespire.contract.work.CheckImage;
 import dev.codespire.contract.work.HarnessPayer;
 
 import java.util.List;
@@ -455,28 +457,48 @@ public sealed interface RunCommand {
      * Check a held build's checkpoint with the operator's commands (M4 verify). Rides the WORK topic: it
      * takes one of the worker's build slots like a build. It carries no credential: the worker reuses the
      * held build's own read credential, and the check containers receive none.
+     *
+     * @param images   the image of each command, in the same order; empty when every check runs in the agent image
+     * @param registry where the worker saves those images and pulls them from; null when there is none. Never stored
      */
     record VerifyWork(String runId, dev.codespire.contract.work.WorkRunBinding work, java.util.UUID attemptId, String head,
-                      List<String> commands, long timeoutSeconds, SealedBuildStore store, java.time.Instant expiresAt) implements RunCommand {
+                      List<String> commands, long timeoutSeconds, SealedBuildStore store, java.time.Instant expiresAt,
+                      List<CheckImage> images, SealedImageRegistry registry) implements RunCommand {
         /** A check of a build on the worker's disk, with no end of its own. */
         public VerifyWork(String runId, dev.codespire.contract.work.WorkRunBinding work, java.util.UUID attemptId, String head,
                           List<String> commands, long timeoutSeconds) {
-            this(runId, work, attemptId, head, commands, timeoutSeconds, null, null);
+            this(runId, work, attemptId, head, commands, timeoutSeconds, null, null, List.of(), null);
         }
         public VerifyWork {
             WorkCommandRules.requireVerify(runId, work, attemptId, head);
             commands = WorkCommandRules.commands(commands);
             WorkCommandRules.requireTime(timeoutSeconds);
+            images = WorkCommandRules.checkImages(images, commands.size());
+        }
+
+        /** Whether a check has an image of its own. */
+        public boolean hasTools() {
+            return !images.isEmpty();
         }
 
         /** The build store that holds the build, null for the worker's disk. */
         public VerifyWork withStore(SealedBuildStore holder) {
-            return new VerifyWork(runId, work, attemptId, head, commands, timeoutSeconds, holder, expiresAt);
+            return new VerifyWork(runId, work, attemptId, head, commands, timeoutSeconds, holder, expiresAt, images, registry);
         }
 
         /** When the orchestrator stops waiting for the check. Null from an older one: then the message's own time counts. */
         public VerifyWork endingAt(java.time.Instant end) {
-            return new VerifyWork(runId, work, attemptId, head, commands, timeoutSeconds, store, end);
+            return new VerifyWork(runId, work, attemptId, head, commands, timeoutSeconds, store, end, images, registry);
+        }
+
+        /** The image of each check, as the approval of the build named it. */
+        public VerifyWork withImages(List<CheckImage> bound) {
+            return new VerifyWork(runId, work, attemptId, head, commands, timeoutSeconds, store, expiresAt, bound, registry);
+        }
+
+        /** The registry for the images of the checks, or null. */
+        public VerifyWork withRegistry(SealedImageRegistry selected) {
+            return new VerifyWork(runId, work, attemptId, head, commands, timeoutSeconds, store, expiresAt, images, selected);
         }
     }
 

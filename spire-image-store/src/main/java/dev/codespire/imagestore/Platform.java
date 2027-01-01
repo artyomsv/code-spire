@@ -11,6 +11,10 @@ public record Platform(String os, String arch, byte[] manifest, byte[] config, L
         layers = List.copyOf(layers);
     }
 
+    boolean isFor(String otherOs, String otherArch) {
+        return os.equals(otherOs) && arch.equals(otherArch);
+    }
+
     @Override
     public byte[] manifest() {
         return manifest.clone();

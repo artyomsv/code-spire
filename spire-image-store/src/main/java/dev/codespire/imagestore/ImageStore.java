@@ -5,6 +5,7 @@ import dev.codespire.contract.work.CheckImage;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -73,9 +74,31 @@ public final class ImageStore implements AutoCloseable {
         // given the tag to another image.
         if (!target.isTagOf(image.tag(), image.digest())) {
             requireMore(goesOn);
-            target.putManifest(image.tag(), MediaTypes.INDEX, image.index());
+            putTag(image, target);
         }
         return name;
+    }
+
+    /**
+     * A registry can have tags that nobody may write twice. It refuses the tag when another worker wrote it a moment ago, and
+     * also each time when it does not say which image a tag names. So a refused tag that holds these very bytes is no fault.
+     */
+    private static void putTag(ComposedImage image, RegistryRepository target) {
+        try {
+            target.putManifest(image.tag(), MediaTypes.INDEX, image.index());
+        } catch (ImageStoreException refused) {
+            if (refused.fault() != ImageStoreFault.REFUSED_WRITE || !isUnderItsTag(image, target)) {
+                throw refused;
+            }
+        }
+    }
+
+    private static boolean isUnderItsTag(ComposedImage image, RegistryRepository target) {
+        try {
+            return Arrays.equals(image.index(), target.manifest(image.tag()));
+        } catch (ImageStoreException unread) {
+            return false;
+        }
     }
 
     /** Every part is asked for: a clean-up can take any of them and leave the index, and then no runtime gets the image. */
@@ -134,14 +157,14 @@ public final class ImageStore implements AutoCloseable {
     }
 
     /**
-     * Writes the image for {@code docker load}, named {@code spire-check:<tag>}. A layer that fails its check leaves a tar
+     * Writes the image for {@code docker load}, named {@link ComposedImage#localName()}. A layer that fails its check leaves a tar
      * that is cut off, which no daemon loads.
      *
      * @throws UncheckedIOException when {@code out} fails
      */
     public void writeArchive(ComposedImage image, String os, String arch, OutputStream out) {
         Platform platform = image.platforms().stream()
-                .filter(each -> each.os().equals(os) && each.arch().equals(arch))
+                .filter(each -> each.isFor(os, arch))
                 .findFirst()
                 .orElseThrow(() -> new ImageStoreException(ImageStoreFault.BLOCK_MISSING));
         try {

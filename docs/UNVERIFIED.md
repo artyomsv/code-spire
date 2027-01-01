@@ -4765,8 +4765,7 @@ decision, each of which should open a separate decision under the new rules.
 ## Check tool images (2026-12-31)
 
 The pull request part of the workflow `tools` built the base and all 12 tools of `deploy/tools`, checked their layers and
-ran them, on amd64 (CI run 52950437057, 2026-12-31). The publish part never ran. Nothing is published and nothing uses the
-images. `tools.sh --self-test` proves the order and the refusals of a publish against stub `docker`,
+ran them, on amd64 (CI run 52950437057, 2026-12-31). The publish part never ran, and nothing is published. `tools.sh --self-test` proves the order and the refusals of a publish against stub `docker`,
 `curl` and `cosign`.
 
 On 2026-12-31 the same recipes, built on a PC (amd64), ran on a local kind cluster (Kubernetes 1.37) in a namespace that enforces
@@ -4790,8 +4789,8 @@ At the first run by hand from master, check these:
 ## Check images made from published layers (2026-12-31)
 
 `spire-image-store` puts the layers of tools on a base image and saves the result in a registry. Its tests use stand-in
-registries over HTTPS, one real `registry:2.8.3` with a password file, and the Docker daemon of the test machine. The
-orchestrator uses only its test of a login, and no container ran on an image that it made.
+registries over HTTPS, one real `registry:2.8.3` with a password file, and the Docker daemon of the test machine. No
+container ran on an image that it made.
 
 At the first use with the published tools, check these:
 
@@ -4802,24 +4801,34 @@ At the first use with the published tools, check these:
   with a tag of its own, and has 3 seconds to delete it. Where deletion is refused or slow, each test leaves that image of a few bytes
   there, and its tag can keep it from the registry's own clean-up. Its config says `created` 1970-01-01 and it has one layer with one file,
   `test`, so a person can find and delete it. A registry that deletes no tag by its name must remove it with its index.
-- A tag in a registry that reports no `Docker-Content-Digest`. It is written again by each save, and a registry with fixed tags may
-  refuse that as `REFUSED_WRITE`.
+- A tag in a registry that reports no `Docker-Content-Digest`. It is written again by each save. A registry with fixed tags may
+  refuse that, and then the save reads the tag and accepts it when it holds this very image. Only a stand-in did so.
 - A registry with a certificate of a private authority. Only the authorities of the Java runtime are trusted, and there is
   no setting.
 - A site that reaches registries only through an HTTP proxy. The client uses none.
 - A layer of some hundred megabytes: the limit for one copy is 30 minutes, and a token may end meanwhile.
 - An arm64 image that runs on an arm64 node, and an archive that a daemon with the containerd image store loads.
 
-**The tools of a check in the build setup** (V222, V223). They are saved and bound, and nothing runs with them. Every test uses a catalog with false
+**The tools of a check in the build setup** (V222, V223). Every test uses a catalog with false
 digests, because the shipped one has no tools.
 
-- A run worker already says `LOCAL` or `REGISTRY_REQUIRED`, and it does not read the images of a preparation yet. It would run such a check in the
-  agent image. Only the empty catalog prevents that now: do not publish a catalog with tools before the run worker uses the images (Task 9 of
-  docs/superpowers/plans/2026-12-30-verify-tool-blocks.md).
-- The dashboard does not show the tools, and it shows the new refusals as raw names, until Task 10.
+- The dashboard does not show the tools, it shows the new refusals and `check_image_unavailable` as raw names, and it does not offer
+  **Accept unverified** for that result, until Task 10 of docs/superpowers/plans/2026-12-30-verify-tool-blocks.md. The API accepts it.
 - No old orchestrator ran beside a new one on a setup with tools.
 
-**The login for the images of a check** (`VerifyUnitSpec.pull`, `VerifyRun.imageUnavailable`, `LocalImages`). Nothing uses them yet. The Docker daemon of the test
+**The images of checks in the run worker** (`CheckImages`, `WatchedWork`, `VerifyWork.images`). Its tests use a store, a daemon and a registry that are
+stand-ins, and false digests. No run worker made an image, and no check ran in one. At the first live test, check these:
+
+- A whole verify on Docker without a registry, on Docker with one, and on Kubernetes with one. The second verify must make nothing.
+- That a loaded image is known again by its id. A test in CI loads one into the daemon of the test machine. With the containerd image store the id
+  can have a form that the worker does not know. Then each check with tools is `check_image_unavailable`, and the log says `AnotherImageException`.
+- A stop of the worker and a cancel of the item while a large layer is copied. The worker leaves at once, and the copy is told to end.
+- Two workers that save the same new image at the same moment in a real registry. Both write the same bytes.
+- A fleet with one old and one new worker. The check can be meant for the old one and is then `check_image_unavailable`, although the new one
+  has a free slot: the choice of the slot does not know of tools.
+- A partition that goes to an old worker after the check was sent to it. That worker runs the check in the agent image.
+
+**The login for the images of a check** (`VerifyUnitSpec.pull`, `VerifyRun.imageUnavailable`, `LocalImages`). The Docker daemon of the test
 machine pulled from one real `registry` with a password, over HTTP on a loopback port. Not tried:
 
 - A pull with a login on a real cluster. The kind tests have no registry with a password, so only the content and the name of the pull
@@ -4840,7 +4849,7 @@ machine itself. Not tried either:
 
 - A slow registry that works but needs more than 30 seconds for the test. It is reported as `timed_out`, and the test image can stay
   there, with or without its tag.
-- A run worker that opens the sealed registry. No command carries one yet.
+- A run worker that opens the registry of a real command. The tests of each side make or read the message by themselves.
 - The page Settings → Image registries against the real API. Its tests use a stand-in for it, and so did the look at it in Chrome on
   2026-12-31, at 390 to 1280 px wide. Nobody listened to it with a screen reader.
 - The page says what the selected registry is for ("Saves images here"), and that no check uses the images yet. The second sentence, its

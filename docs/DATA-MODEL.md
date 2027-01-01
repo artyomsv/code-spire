@@ -541,7 +541,7 @@ starts from the base or from the branch of its pull request. The claim makes the
 Null: the end of the build said it, an older run worker, or a worker of another arm after the disk was dropped.
 
 V223 adds `tool_images` to `run_worker`: how the worker makes the image of a check with tools, `LOCAL` or `REGISTRY_REQUIRED`. Null is an older worker, which
-cannot make one.
+cannot make one and gets no check with tools.
 
 V185 adds these two columns to `work_run_effect` and to `work_verify_effect`. `waits_for_host_since` says since when the waiting row's host takes no work while
 another one does; null when it does not wait for a host. `given_back_at` says when a run worker gave the work back last: while no worker reports its status, the
@@ -616,7 +616,7 @@ encrypted with the AAD `worker-build-store:<id>`. When the orchestrator says tha
 `deleted_at` is set. The row stays, so a command that was sent before the delete does not bring the keys back.
 `work_publication_declined` has one row for each permit that was not taken because the store gave no answer, or that was taken and given back because its publisher could not read the store: `attempt_id` and
 `issued_at` name the permit, and `reported_at` is null until the broker has the report. Rows go a day after the permit expired.
-No row of this schema holds a command with a store: `work_run.execution`, `work_run.permit` and `work_verify.command` are saved without it.
+No row of this schema holds a command with a store: `work_run.execution`, `work_run.permit` and `work_verify.command` are saved without it. `work_verify.command` is saved without its image registry too.
 `work_run` gets:
 
 - `store_id`, `object_key`, `data_key`: written with the claim, before anything exists, so an uploaded object always has a row

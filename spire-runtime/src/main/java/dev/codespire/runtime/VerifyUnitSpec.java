@@ -75,6 +75,12 @@ public record VerifyUnitSpec(String runId, UUID attemptId, ContainerSpec prepare
                 timeout, internet, login);
     }
 
+    /** The same attempt with less time: a part of its limit was needed before the unit. */
+    public VerifyUnitSpec withTimeout(Duration left) {
+        return new VerifyUnitSpec(runId, attemptId, prepare, checks, enterprise, memoryBytes, nanoCpus, diskBytes,
+                left, internet, pull);
+    }
+
     /** Who it is and how large, never the login, nor an image: its name has the address of the registry. */
     @Override
     public String toString() {

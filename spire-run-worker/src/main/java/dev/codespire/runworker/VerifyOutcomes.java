@@ -52,12 +52,13 @@ final class VerifyOutcomes {
         // Before every reason a person may accept: a head that is known to be another build's is never accepted as this one.
         if (run.preparedHead() != null && !command.head().equals(run.preparedHead())) return "checkpoint_missing";
         if (run.prepare() == VerifyRun.Prepare.NO_ROOM) return WorkVerification.QUOTA_FULL;
+        if (run.prepare() == VerifyRun.Prepare.NO_IMAGE) return WorkVerification.IMAGE_UNAVAILABLE;
         if (run.prepare() == VerifyRun.Prepare.FAILED) return run.timedOut() ? "timed_out" : COULD_NOT_RUN;
         // The prepared tree is the one a pass would vouch for; any other head is not this build.
         if (!command.head().equals(run.preparedHead())) return "checkpoint_missing";
         if (run.timedOut()) return "timed_out";
         for (VerifyRun.Check check : run.checks()) {
-            if (check.exitCode() == null) return COULD_NOT_RUN;
+            if (check.exitCode() == null) return run.imageUnavailable() ? WorkVerification.IMAGE_UNAVAILABLE : COULD_NOT_RUN;
             // Inferred, not proven: the shell's codes for "cannot run" and "not found", which a suite could also use.
             if (check.exitCode() == NOT_EXECUTABLE || check.exitCode() == NOT_FOUND) return "tool_missing";
             if (check.exitCode() != 0) return "check_failed";

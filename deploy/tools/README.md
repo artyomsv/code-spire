@@ -2,7 +2,7 @@
 
 A person picks the tools of each check command. The application then makes the image for that command from the images in
 this folder: the **base**, and one **block** for each picked tool. It copies the layers and runs no build
-(`docs/superpowers/specs/2026-12-30-verify-tool-blocks-design.md`). Nothing uses these images yet.
+(`docs/superpowers/specs/2026-12-30-verify-tool-blocks-design.md`). No image is published yet, so nobody can pick a tool.
 
 | Image | Tag | Content |
 |---|---|---|

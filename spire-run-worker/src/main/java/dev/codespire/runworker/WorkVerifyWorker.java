@@ -3,7 +3,6 @@ package dev.codespire.runworker;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunVerification;
 import dev.codespire.contract.work.VerifyWait;
-import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunRuntime;
@@ -40,7 +39,7 @@ public class WorkVerifyWorker {
     private static final List<Integer> KILL_CODES = Arrays.asList(137, 143);
     /** Keys the secrets of one check apart from those of its build, under the same run id. */
     static final String CHECK_SECRETS = ":check:";
-    private static final VerifyRun COULD_NOT_RUN = new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), false);
+    static final VerifyRun COULD_NOT_RUN = new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), false);
     private static final VerifyRun NO_ROOM = new VerifyRun(null, VerifyRun.Prepare.NO_ROOM, List.of(), false);
     private static final VerifyRun NOT_RUN = new VerifyRun(null, VerifyRun.Prepare.PREPARED, List.of(), false);
     private static final VerifyRun CHECKPOINT_MISSING = new VerifyRun(null, VerifyRun.Prepare.CHECKPOINT_MISSING, List.of(), false);
@@ -49,6 +48,7 @@ public class WorkVerifyWorker {
     @Inject WorkVerifyStore store;
     @Inject WorkRunStore runs;
     @Inject HeldUnitSuccessors successors;
+    @Inject CheckImages images;
     @Inject HeldBuildUsers users;
     @Inject RunClaimStore claims;
     @Inject RunRuntime runtime;
@@ -142,9 +142,6 @@ public class WorkVerifyWorker {
         }
     }
 
-    /** A held build that waits on this worker's daemon. */
-    private record Kept(RunHandle unit, RunCommand.ExecuteWorkRun build) {}
-
     private void finish(RunCommand.VerifyWork command, Observed observed) {
         boolean isRecorded = store.finish(new RunVerification.RunWorkVerified(command.runId(), command.work(),
                 VerifyOutcomes.classify(command, observed.run())));
@@ -172,7 +169,7 @@ public class WorkVerifyWorker {
         // Asked again: the wait can be minutes, and an arm prepares, with a credential, before it asks for itself.
         if (!mayGoOn(build, command)) return Observed.untouched(COULD_NOT_RUN);
         WorkerStopped.check(isAbandoned);
-        return check(publication, new Kept(unit.orElseThrow(), build), command);
+        return check(new HeldChecks.Kept(publication, unit.orElseThrow(), build), command);
     }
 
     /** A hold or a cancel: the build can no longer be published, so its check may not touch a credential. */
@@ -185,34 +182,34 @@ public class WorkVerifyWorker {
         return !isStopped(build) && store.isMine(command.attemptId());
     }
 
-    private Observed check(PublicationRuntime publication, Kept kept, RunCommand.VerifyWork command) {
+    private Observed check(HeldChecks.Kept kept, RunCommand.VerifyWork command) {
         // The held build is executing again while it is checked, so this worker's watchdog passes it by, and a stop of the
         // worker reaches the check. A watchdog of another worker reads the check's row (HeldStops).
         registry.register(command.runId(), kept.build().execution().harness(), kept.unit(), RunNotes.IGNORING);
         // Another worker may have built it, and then nothing here holds its credentials for the log filter.
-        String secrets = command.runId() + CHECK_SECRETS + command.attemptId();
+        String secrets = LiveSecrets.ofCheck(command);
         LiveSecrets.register(secrets, () -> failures.scrubFor(kept.build().execution()));
         VerifyRun run;
         boolean clean = false;
         try {
-            run = verified(publication, kept, command);
+            run = verified(kept, command);
         } finally {
             // Before the row leaves 'running': the next user of this build waits for that, then registers the same id.
             // Not when the worker stops: the check may still run, and the next worker removes it.
             if (!registry.isAbandoned(command.runId())) {
                 registry.forget(command.runId());
-                clean = removeQuietly(publication, kept.unit(), command.attemptId());
+                clean = removeQuietly(kept.runtime(), kept.unit(), command.attemptId());
             }
             LiveSecrets.forget(secrets);
         }
         return new Observed(run, clean);
     }
 
-    private VerifyRun verified(PublicationRuntime publication, Kept kept, RunCommand.VerifyWork command) {
+    private VerifyRun verified(HeldChecks.Kept kept, RunCommand.VerifyWork command) {
+        BooleanSupplier isAbandoned = () -> registry.isAbandoned(command.runId());
         try {
-            VerifyRun run = WorkerStopped.after(() -> registry.isAbandoned(command.runId()),
-                    () -> publication.verifyHeld(kept.unit(), new PublicationKey(command.work().publicationKey()),
-                            successors.verifyUnit(kept.build(), command), () -> mayGoOn(kept.build(), command)));
+            VerifyRun run = WorkerStopped.after(isAbandoned, () -> new HeldChecks(successors, images, isAbandoned)
+                    .run(kept, command, () -> mayGoOn(kept.build(), command)));
             return isKilled(run, kept, command) ? COULD_NOT_RUN : run;
         } catch (UnitRefusedException refused) {
             // The gate shows only "could not run". A refusal's detail is a short name the code chose, never a value.
@@ -230,7 +227,7 @@ public class WorkVerifyWorker {
      * says so: a check that failed by itself keeps its failure. A check that ran out of memory then has the same code,
      * and nothing tells the two apart. A stopped build is never published, so any failure of its check is the stop's.
      */
-    private boolean isKilled(VerifyRun run, Kept kept, RunCommand.VerifyWork command) {
+    private boolean isKilled(VerifyRun run, HeldChecks.Kept kept, RunCommand.VerifyWork command) {
         boolean isAllPassed = run.checks().stream().allMatch(check -> Integer.valueOf(0).equals(check.exitCode()));
         if (isAllPassed) return false;
         boolean isKillCode = run.checks().stream().anyMatch(check -> KILL_CODES.contains(check.exitCode()));

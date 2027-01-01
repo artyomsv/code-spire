@@ -2,9 +2,12 @@ package dev.codespire.imagestore;
 
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.stream.Stream;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.put;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -92,5 +95,30 @@ class KeptImageTest extends SmallImage {
         store.save(composed, login(), GO_ON);
 
         assertEquals(List.of("PUT " + REPOSITORY + "manifests/" + composed.tag()), writes());
+    }
+
+    /** The registry has the image and its tag, says no digest, and lets nobody write a tag twice. */
+    @Test
+    void aFixedTagThatHoldsThisImageIsNoFault() {
+        hasAFixedTagWith(composed.index());
+
+        String name = store.save(composed, login(), GO_ON);
+
+        assertEquals(TestNetwork.REGISTRY + ":" + registry.httpsPort() + "/team/spire-check@" + composed.digest(), name);
+    }
+
+    @Test
+    void aFixedTagThatHoldsAnotherImageIsARefusedWrite() {
+        hasAFixedTagWith("{\"TEST\":\"another image\"}".getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(ImageStoreFault.REFUSED_WRITE, saveFails());
+    }
+
+    private void hasAFixedTagWith(byte[] manifest) {
+        hasAll();
+        has(composed.tag());
+        registry.stubFor(put(urlEqualTo(REPOSITORY + "manifests/" + composed.tag())).willReturn(refusal(409)));
+        registry.stubFor(get(urlEqualTo(REPOSITORY + "manifests/" + composed.tag()))
+                .willReturn(aResponse().withStatus(200).withBody(manifest)));
     }
 }

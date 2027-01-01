@@ -6629,17 +6629,23 @@ and select the one that gets the images (V221). A secret is encrypted and never 
 delete need the revision that was shown, so nobody overwrites or deletes a login that was saved meanwhile.
 No log level in the settings makes Apache HttpClient print a login, a token or a signed link in the orchestrator. In
 `quarkusDev` the dev console can lower a level after the start, and then it does. The packaged app has no such console.
-No check uses these images yet, and no saved login was tried against a real registry through the page.
+No saved login was tried against a real registry through the page.
 
 ## Tools of each check in the build setup (2027-01-01)
 
 A build setup keeps the tools of each check command (V222), and a preparation binds the images by digest (docs/CONTRACT.md,
 "Tools of a check", says when). A run worker says how it makes such an image (V223). An approval from before keeps its hash. The catalog of this release has no
-tools, the form does not show them, and the run worker does not use the images yet.
+tools, and the form does not show them.
 
-**Upgrading.** Stop every old orchestrator before somebody saves tools. An old one does not know the column: when it changes the order of
-the commands, a tool can move to another command, and when it changes their number, the save fails. Roll the run workers too: an older
-one does not say that it can make the images.
+The run worker makes the image of a check with tools, before anything of the verify exists (docs/factory/RUN-TOPOLOGY.md, "The image of a check").
+It saves the image in the selected registry, or loads it into its Docker daemon when no registry is selected. On Kubernetes a registry is necessary.
+When an image cannot be made or pulled, the check does not run: the result is `UNVERIFIED` with the new reason `check_image_unavailable`, and an
+administrator may accept it. A check with tools never goes to a run worker of an older version.
+
+**Upgrading.** Without tools, the order of the services does not matter. Stop every old orchestrator before somebody saves tools. An old one does not know the column: when it changes the order of
+the commands, a tool can move to another command, and when it changes their number, the save fails. Update every run worker too, before
+somebody saves tools. An older one does not say that it can make the images, so it gets no check with tools, and the result is
+`check_image_unavailable`. Leave none at work: a partition can go to an old worker after the check was sent, and that worker runs the check in the agent image.
 
 **Before a rollback**, do this in the new version, in this order:
 
@@ -6652,6 +6658,9 @@ one does not say that it can make the images.
     WHERE phase <> 'spec' AND workflow_status NOT IN ('completed', 'retired')
     ORDER BY id;
    ```
+
+   An item whose history has the result `check_image_unavailable` cannot be loaded by an older orchestrator at all, also after it is finished.
+   For such an item there is no way back without a backup.
 
 3. Let each item with images finish, or stop it. An old orchestrator drops the images when it reads the item, and sends its checks to the
    agent image.

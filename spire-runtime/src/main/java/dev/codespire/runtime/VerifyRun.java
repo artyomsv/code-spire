@@ -15,8 +15,12 @@ import java.util.Objects;
  */
 public record VerifyRun(String preparedHead, Prepare prepare, List<Check> checks, boolean timedOut,
                         boolean imageUnavailable) {
-    /** {@code NO_ROOM}: the runtime's quota was full, before the checkpoint was prepared or before its checks could start. */
-    public enum Prepare { PREPARED, CHECKPOINT_MISSING, FAILED, NO_ROOM }
+    /**
+     * {@code NO_ROOM}: the runtime's quota was full, before the checkpoint was prepared or before its checks could start.
+     * {@code NO_IMAGE}: the image of a check could not be made, so nothing was prepared. No runtime says it: the run worker
+     * makes the images before it asks one.
+     */
+    public enum Prepare { PREPARED, CHECKPOINT_MISSING, FAILED, NO_ROOM, NO_IMAGE }
 
     /**
      * @param exitCode null when the container never started or was killed at the time limit

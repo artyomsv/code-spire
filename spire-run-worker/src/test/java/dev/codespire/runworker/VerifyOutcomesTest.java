@@ -46,6 +46,14 @@ class VerifyOutcomesTest {
     @Test void aCheckThatNeverStartedCouldNotRun() {
         assertEquals("verify_could_not_run", classify(prepared(false, exit(null)), "TEST-a").reason());
     }
+    @Test void anImageThatWasNotMadeOrPulledIsNamed() {
+        assertEquals("check_image_unavailable", classify(new VerifyRun(null, VerifyRun.Prepare.NO_IMAGE, List.of(), false), "TEST-a").reason());
+        assertEquals("check_image_unavailable", classify(notPulled(exit(0), exit(null)), "TEST-a", "TEST-b").reason());
+        assertEquals("check_failed", classify(notPulled(exit(2), exit(null)), "TEST-a", "TEST-b").reason(), "what is known of the code comes first");
+    }
+    private VerifyRun notPulled(VerifyRun.Check... checks) {
+        return new VerifyRun(head, VerifyRun.Prepare.PREPARED, List.of(checks), false, true);
+    }
     @Test void noCommandsIsUnverifiedEvenWhenNothingFailed() {
         assertEquals("no_checks_declared", classify(prepared(false)).reason());
     }

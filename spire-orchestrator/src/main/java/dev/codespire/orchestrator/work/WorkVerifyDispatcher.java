@@ -10,9 +10,11 @@ import dev.codespire.orchestrator.factory.BuildDefaults;
 import dev.codespire.orchestrator.buildstore.SealedBuildStores;
 import dev.codespire.orchestrator.factory.RunLaunch;
 import dev.codespire.orchestrator.factory.RunTarget;
+import dev.codespire.orchestrator.imageregistry.SealedImageRegistries;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import org.jboss.logging.Logger;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -32,6 +34,8 @@ import java.util.UUID;
  */
 @ApplicationScoped
 public class WorkVerifyDispatcher {
+    private static final Logger LOG = Logger.getLogger(WorkVerifyDispatcher.class);
+
     @Inject WorkDispatch sends;
     @Inject DataSource dataSource;
     @Inject WorkItemStore store;
@@ -39,9 +43,17 @@ public class WorkVerifyDispatcher {
     @Inject WorkVerifyResults results;
     @Inject FactorySlots slots;
     @Inject SealedBuildStores stores;
+    @Inject SealedImageRegistries registries;
 
-    /** @param target the worker it goes to, as the claim wrote it down; null when it has no command to run */
-    private record Claimed(RunCommand.VerifyWork command, RunTarget target, UUID token) {}
+    /**
+     * @param target the worker it goes to, as the claim wrote it down; null when it goes to none
+     * @param answer why it goes to none: the reason of its result, which is known here. Null when it is sent
+     */
+    private record Claimed(RunCommand.VerifyWork command, RunTarget target, UUID token, String answer) {
+        static Claimed answered(RunCommand.VerifyWork command, String reason) {
+            return new Claimed(command, null, null, reason);
+        }
+    }
 
     /** @return whether the check holds a slot now: it was sent, or nobody can say that it was not
      *  @throws NoFreeSlot when the check may go and no slot is free for it
@@ -51,8 +63,8 @@ public class WorkVerifyDispatcher {
         KnownPartitions known = turn.topic().get();
         Claimed claimed = QuarkusTransaction.requiringNew().call(() -> claim(turn, known));
         if (claimed == null) return false;
-        if (claimed.command().commands().isEmpty()) {
-            answerWithoutCommands(claimed.command());
+        if (claimed.answer() != null) {
+            answer(claimed.command(), claimed.answer());
             return false;
         }
         var binding = claimed.command().work();
@@ -81,28 +93,39 @@ public class WorkVerifyDispatcher {
     /** Ends a check that needs no run worker: a stale one is refused, one with no commands is answered. Never sends. */
     void settle(UUID attempt) {
         RunCommand.VerifyWork command = QuarkusTransaction.requiringNew().call(() -> stillWaiting(attempt));
-        if (command != null && command.commands().isEmpty()) answerWithoutCommands(command);
+        if (command != null && command.commands().isEmpty()) answer(command, WorkVerification.NO_CHECKS);
     }
 
     /**
-     * Nothing to run: the answer is known here, so no run worker is asked. The row is still pending until the result is
-     * stored, so a crash in between only repeats this.
+     * The answer is known here, so no run worker is asked. The row is still pending until the result is stored, so a crash
+     * in between only repeats this.
      */
-    private void answerWithoutCommands(RunCommand.VerifyWork command) {
+    private void answer(RunCommand.VerifyWork command, String reason) {
         results.apply(new RunVerification.RunWorkVerified(command.runId(), command.work(), new WorkVerification(command.attemptId(),
-                command.head(), WorkVerification.Outcome.UNVERIFIED, WorkVerification.NO_CHECKS, List.of())));
+                command.head(), WorkVerification.Outcome.UNVERIFIED, reason, List.of())));
     }
 
-    /** @return the check, claimed when it has commands to run; null when there is nothing to do */
+    /** @return the check, claimed when a run worker gets it; null when there is nothing to do */
     private Claimed claim(FactoryTurn turn, KnownPartitions known) {
         RunCommand.VerifyWork command = stillWaiting(turn.attemptId());
         if (command == null) return null;
-        if (command.commands().isEmpty()) return new Claimed(command, null, null);
+        if (command.commands().isEmpty()) return Claimed.answered(command, WorkVerification.NO_CHECKS);
         try (Connection c = dataSource.getConnection()) {
             RunTarget target = slots.requireFree(c, turn.at(WorkStarts.hostsOf(c, command.runId())), known);
-            return new Claimed(command.endingAt(markClaimed(c, command, target))
-                    .withStore(stores.holding(c, command.runId(), command.runId()).orElse(null)), target, WorkDispatch.stage(c, WorkDispatch.Kind.VERIFY, command.attemptId()));
+            if (command.hasTools() && !RunWorkers.canMakeImages(c, target.workerId())) {
+                LOG.warnf("verify %s for %s has checks with tools, and it could go to a run worker of an older version, or none is known",
+                        command.attemptId(), command.runId());
+                return Claimed.answered(command, WorkVerification.IMAGE_UNAVAILABLE);
+            }
+            RunCommand.VerifyWork sent = withLogins(c, command.endingAt(markClaimed(c, command, target)));
+            return new Claimed(sent, target, WorkDispatch.stage(c, WorkDispatch.Kind.VERIFY, command.attemptId()), null);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+    }
+
+    /** Both are encrypted for this run. A check without tools needs no image registry, so it does not get the login. */
+    private RunCommand.VerifyWork withLogins(Connection c, RunCommand.VerifyWork command) throws SQLException {
+        RunCommand.VerifyWork stored = command.withStore(stores.holding(c, command.runId(), command.runId()).orElse(null));
+        return command.hasTools() ? stored.withRegistry(registries.selected(c, command.runId()).orElse(null)) : stored;
     }
 
     /** @return when nobody waits for the check any more, as it is stored: {@link WorkVerifyDeadline} and the run worker both use it */
@@ -163,7 +186,7 @@ public class WorkVerifyDispatcher {
         // A version 4 preparation carries no checks and no limit: it answers no_checks_declared.
         long timeout = declared > 0 ? declared : BuildDefaults.DEFAULT_VERIFY_SECONDS;
         return new RunCommand.VerifyWork(execution.runId(), execution.build(), attempt, execution.head(),
-                item.preparation().verifyCommands(), Math.min(timeout, remainingSeconds(item)));
+                item.preparation().verifyCommands(), Math.min(timeout, remainingSeconds(item))).withImages(item.preparation().checkImages());
     }
 
     /**

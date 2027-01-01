@@ -233,8 +233,8 @@ A second Docker host (deploy/README.md, "A second Docker host") moves the bounda
   used only for the address, the path and the user name it was saved for, in a save and in a test; for another one it must be typed again.
   A registry is called over HTTPS only, and its address is checked at each connect: loopback, link-local and unspecified addresses
   are refused, and private ones are allowed. The login goes to the registry and to the token server that this registry names, and
-  nowhere else. A run worker is to get it encrypted in one command, with the AAD `run-registry:<runId>`, and no stored command may
-  keep it; no command carries it yet. The worker gives it to the runtime in `VerifyUnitSpec.pull`, for the pull of the images of that
+  nowhere else. A run worker gets it encrypted in the command of a verify whose checks have tools, with the AAD `run-registry:<runId>`, and it
+  stores the command without it. It opens the login in memory, and its log filter knows the secret until the verify ends. The worker gives it to the runtime in `VerifyUnitSpec.pull`, for the pull of the images of that
   one verify and nothing else. A check never gets it in its environment, its files or its mounts. On Docker it goes into the
   pull command only. On Kubernetes it is one Secret for each attempt, `unit-<d>-verify-pull-<a>`, so it is in etcd while the attempt is there.
   The checks pod names that Secret for the kubelet, no container mounts it, and each removal of the attempt deletes it. It is made after the
@@ -242,7 +242,7 @@ A second Docker host (deploy/README.md, "A second Docker host") moves the bounda
   database is logged without its text too, because that text can quote the row.
   The HTTP client of the registry can print each header and each byte that it sends, and so the login, which Base64 does not hide.
   It can also print the address of a call with its query, which is a credential in a signed link that a registry redirects to. All of
-  that is below INFO, so the orchestrator keeps every log category of the library (`org.apache.hc` and all below it) at INFO or above
+  that is below INFO, so the orchestrator and the run worker keep every log category of the library (`org.apache.hc` and all below it) at INFO or above
   from its start (`HttpClientLogFloor`). A lower level in the settings, for a category above, for one of these or for all, does not change that.
   Only the dev console of Quarkus (`quarkusDev`) can lower a level after the start. The packaged app has none.
   A build-time `min-level` of Quarkus is not used, because a setting at run time could go around it. To look into a registry problem, use

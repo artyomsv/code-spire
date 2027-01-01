@@ -129,6 +129,7 @@ class ImageStoreRegistryIT {
                 .awaitMessage();
         try {
             InspectImageResponse loaded = docker.inspectImageCmd(name).exec();
+            assertTrue(composed.isLoadedAs(loaded.getId(), "linux", arch), "the daemon's id is one that this image can have");
             assertEquals("1001", loaded.getConfig().getUser());
             assertEquals("/workspace", loaded.getConfig().getWorkingDir());
             assertEquals("PATH=/opt/spire/tools/jdk/21/bin:/opt/spire/tools/maven/3.9/bin:/usr/bin:/bin",

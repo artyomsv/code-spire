@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 /**
  * The units that follow a held build ({@link RunUnitBuilder} builds the build itself): the verify unit for one attempt
@@ -59,20 +60,32 @@ public class HeldUnitSuccessors {
      * image with the build's own read credential, and one container per check in the build's agent image with
      * no credential and only the new verify volume mounted. What the checks may reach is the repository's internet
      * setting, as the build's plan gate approved it.
+     *
+     * @throws IllegalArgumentException when a check has tools: then it has an image of its own
      */
     public VerifyUnitSpec verifyUnit(RunCommand.ExecuteWorkRun held, RunCommand.VerifyWork command) {
-        if (!held.runId().equals(command.runId()) || !held.work().equals(command.work())) {
-            throw new IllegalArgumentException("A verify must name the held build it checks");
-        }
+        return verifyUnit(held, command, CheckImages.Resolved.agentOnly(command, held.execution().agentImage()));
+    }
+
+    /** Checked before the images of the checks are made too: that takes its time from the same limit. */
+    void requireTimeLimit(RunCommand.VerifyWork command) {
         if (command.timeoutSeconds() > maxWallClockSeconds) {
             throw new IllegalArgumentException("the verify time limit of " + command.timeoutSeconds()
                     + "s is over this worker's spire.run.max-wall-clock-seconds (" + maxWallClockSeconds + ")");
         }
+    }
+
+    /** The same unit, whose checks run in these images. */
+    VerifyUnitSpec verifyUnit(RunCommand.ExecuteWorkRun held, RunCommand.VerifyWork command, CheckImages.Resolved images) {
+        if (!held.runId().equals(command.runId()) || !held.work().equals(command.work())) {
+            throw new IllegalArgumentException("A verify must name the held build it checks");
+        }
+        requireTimeLimit(command);
         RunCommand.ExecuteRun execution = held.execution();
         String volume = VerifyUnitSpec.VOLUME_PREFIX + command.attemptId();
         ContainerSpec prepare = prepare(execution, command, Mount.writable(volume, VerifyUnitSpec.WORKSPACE_PATH));
-        List<ContainerSpec> checks = command.commands().stream()
-                .map(line -> new ContainerSpec(execution.agentImage(), List.of(line), Map.of(),
+        List<ContainerSpec> checks = IntStream.range(0, command.commands().size())
+                .mapToObj(index -> new ContainerSpec(images.images().get(index), List.of(command.commands().get(index)), Map.of(),
                         List.of(Mount.writable(volume, VerifyUnitSpec.WORKSPACE_PATH)), List.of("/bin/sh", "-c")))
                 .toList();
         // From the build's own approved setting, never from its unit: a unit carries no web proxy for "off", and none
@@ -81,7 +94,7 @@ public class HeldUnitSuccessors {
                 .forChecks(command.runId(), egressMode);
         return new VerifyUnitSpec(command.runId(), command.attemptId(), prepare, checks, enterprise.environment(),
                 limits.memoryBytes(), limits.nanoCpus(), RunUnitBuilder.DISK_BYTES,
-                Duration.ofSeconds(command.timeoutSeconds())).withInternet(internet);
+                Duration.ofSeconds(command.timeoutSeconds())).withInternet(internet).withPull(images.pull());
     }
 
     /** It rebuilds the checkpoint from the build's disk, or from a build store, and then it mounts no disk of the build. */

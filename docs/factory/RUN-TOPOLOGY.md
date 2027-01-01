@@ -1192,7 +1192,20 @@ removal owed.
 The wait gives up after 3 minutes, a permit's at its expiry if that is sooner, and nothing starts after that. A removal
 that has already begun is not interrupted: on Kubernetes one can take a minute, so the answer can come that much later.
 
-**The image of a check.** Each check can have an image of its own, and `VerifyUnitSpec.pull` is the login for it. No command sets one yet.
+**The image of a check.** Each check can have an image of its own, and `VerifyUnitSpec.pull` is the login for it.
+The run worker makes the images of checks with tools before anything of the verify exists (`CheckImages`), one image for equal tools:
+
+| The command has | Docker | Kubernetes |
+|---|---|---|
+| a registry | saved there, and pulled by digest with its login | the same |
+| no registry, or a login that cannot be opened | loaded into the daemon, and named by its image id | `check_image_unavailable` |
+
+An image that cannot be made is `check_image_unavailable`, also on Docker when a registry is selected and refuses: the operator chose it, so its fault
+is shown. An image that is already in the daemon is used only when its id is the one that this image must have. A check never runs in the agent image in place of its own. The
+time for the images is a part of the verify's time limit: the unit gets what is left, and with nothing left the verify timed out. So no
+other time grows, not the drain, the age of a record or the quota. Each second the worker asks whether the build is still wanted and the check is still its own. No
+lock of the database is held meanwhile, and two workers that make the same image write the same bytes.
+
 Docker pulls an image with that login when it is on the login's registry, and with `SPIRE_RUN_REGISTRY_*` otherwise. An image that
 was loaded into the daemon (`LocalImages`, Docker only) has no digest in a registry: its id names it, and it is never pulled. On Kubernetes
 every image comes from a registry. A pod that names a pull Secret does not get the `imagePullSecrets` of the run namespace's default service

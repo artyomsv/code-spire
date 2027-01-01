@@ -113,6 +113,7 @@ export default {
       'A held build that can no longer be published keeps its work for `SPIRE_RUN_HELD_RETENTION` (7 days), on both arms. Then a sweep removes it. Only a run worker of the host that made the build (`held_on`) removes its disk and says that it is gone. On Docker, any host closes a build whose disk was already dropped: nothing of it is left on its host. Any other build without a host, from an older run worker, is left alone until a run worker names it (`HeldHosts`).',
       'V15 adds the nonterminal `parked` state to `work_run`. The worker retains the encrypted execution, checkpoint and spent permit. A separate outbox on that row tracks the encrypted notice, storage checks, checkpoint loss and acknowledgement. Only the owning runtime arm advertises availability.',
       'V16 adds `publisher_image_pull` for stored Docker builds. Each run, delivery attempt and image fingerprint keeps its pull ID, deadline and failure across permits and worker restarts. The `retire_image_pulls` trigger removes other attempts on claim and all remaining rows when the run finishes or parks.',
+      'It makes the image of each check that has tools, before the verify has a container. It saves the image in the selected image registry, or loads it into its Docker daemon when there is none. Without its image a check does not run.',
       'Secrets never reach the log. `SecretLogFilter` and `SecretScrub` remove every live secret from log lines.',
     ] },
     { h: 'Coupling to watch', items: [
