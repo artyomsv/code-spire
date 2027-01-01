@@ -49,9 +49,9 @@ final class WorkReviewCheckRead {
             List<FailedCheck> failed = ask.failed().stream().sorted(Comparator.comparing(FailedCheck::name)).toList();
             if (!WorkReviewChecks.readable(failed)) return new Evidence(Outcome.INSUFFICIENT);
             Evidence result = read.targets(failed);
-            boolean retry = read.tasks.hasTransientFailure() || read.annotations.values().stream().anyMatch(CheckRead::timedOut);
-            if (read.logReads.timedOut()) retry |= result.outcome() != Outcome.READY;
-            else retry |= read.deadline - System.nanoTime() <= 0;
+            boolean retry = read.tasks.hasTransientFailure() || read.annotations.values().stream().anyMatch(CheckRead::timedOut)
+                    || read.expansions.values().stream().anyMatch(CheckRead::timedOut) || (read.checkout != null && read.checkout.timedOut());
+            retry |= read.logReads.timedOut() ? result.outcome() != Outcome.READY : read.deadline - System.nanoTime() <= 0;
             return retry ? result.retryLater() : result;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();

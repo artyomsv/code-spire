@@ -40,7 +40,7 @@ class WorkReviewCheckTimeoutTest {
         }
     }
 
-    private static class Expiring extends Required {
+    static class Expiring extends Required {
         String prefix = PREFIX;
 
         Expiring() {
