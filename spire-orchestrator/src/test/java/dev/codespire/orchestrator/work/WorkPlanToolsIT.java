@@ -13,11 +13,14 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The images of the checks of a plan that the factory wrote: its registration and its restart bind them. */
 @QuarkusTest
 @TestSecurity(user = "TEST-spec-admin", roles = "spire-admin")
 class WorkPlanToolsIT extends WorkPlanRunFixture {
+
+    private static final String GONE = "verify_tools:1:tool_unknown:jdk21";
 
     @Inject
     WorkItemControl control;
@@ -58,6 +61,39 @@ class WorkPlanToolsIT extends WorkPlanRunFixture {
         assertEquals(again.binding(), store.load(id).gate().artifact());
     }
 
+    /** The restart would bind the setup again, and the setup has no image any more. */
+    @Test
+    void aToolThatIsGoneRefusesBackToPlan() throws Exception {
+        String id = planToApprove(156);
+        assertEquals(200, answer(id, true, null).status());
+        dispatcher.drain();
+        control.suspend(id, "tracker", "TEST-takeover", "900123", null);
+        TestCheckTools.installWithoutTools();
+
+        WorkResumePreview.Preview preview = previews.preview(id);
+        ResumeOptions.Option back = preview.choices().stream()
+                .filter(option -> option.choice() == ResumeOptions.Choice.BACK_TO_PLAN).findFirst().orElseThrow();
+        WorkItemTransitions.Outcome resumed = control.resume(id, "TEST-admin", new WorkItemControl.ResumeRequest(
+                ResumeOptions.Choice.BACK_TO_PLAN, preview.revision(), preview.binding(), "TEST-rebuild"));
+
+        assertEquals(List.of(GONE), back.refusals());
+        assertEquals(409, resumed.status());
+        assertEquals(GONE, resumed.reason());
+        assertEquals("suspended", store.load(id).workflowStatus());
+    }
+
+    /** A specification whose build is refused would be paid for nothing. */
+    @Test
+    void noSpecificationIsBoughtWithAToolThatIsGone() throws Exception {
+        String id = admit("plan-approve", 157);
+        TestCheckTools.installWithoutTools();
+
+        assertEquals(GONE, draftSweep.start(id));
+
+        assertState(store.load(id), "spec", "awaiting_input", "specification_to_write");
+        assertTrue(draftRuns.isEmpty());
+    }
+
     /** The release changed between the plan and its approval. */
     @Test
     void aToolThatIsGoneAtTheApprovalStartsNoBuild() throws Exception {
@@ -66,7 +102,7 @@ class WorkPlanToolsIT extends WorkPlanRunFixture {
 
         answer(id, true, null);
 
-        assertState(store.load(id), "plan", "awaiting_input", "verify_tools:1:tool_unknown:jdk21");
+        assertState(store.load(id), "plan", "awaiting_input", GONE);
         assertNull(store.load(id).preparation());
     }
 }

@@ -773,7 +773,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
 
 - **Tools of each check** (V222, V223, `CheckTools`; built, not live-proven; the shipped catalog is empty). A build setup keeps tool ids, one list for each command; only a preparation has
   digests (`WorkPreparation.checkImages`, hashed last and only when set). Whatever makes a preparation must call `CheckTools.refusal` and then `CheckTools.images`: an unknown id is refused by name, never run in
-  the agent image. Never remove an id from the catalog. Do not change `CheckImage.appendParts`: open approvals hash it. A run worker with no `toolImages` cannot make an image, and a registry counts only
+  the agent image. Never remove an id from the catalog; `ToolCatalog.isId` is the one rule for an id. Do not change `CheckImage.appendParts`: open approvals hash it. A run worker with no `toolImages` cannot make an image, and a registry counts only
   with a readable login (`ImageRegistries.hasUsable`, never `hasSelected`). Publish no catalog with tools before the run worker uses the images (docs/CONTRACT.md, "Tools of a check"; docs/UNVERIFIED.md).
 
 - **Agent images with a toolchain** (artyomsv/code-spire#634, V171, ADR-032 amended 2026-12-24; live-proven the same day on Docker with this repository, in docs/factory/JAVA-BUILDS-ACCEPTANCE.md). An operator lists

@@ -550,7 +550,9 @@ save without the field (or with null) keeps the stored tools while the commands 
 | `NO_WORKER` | no run worker that takes builds now can make one: none is up, or each is of an older version. A save is still possible |
 
 A preparation binds the images by digest (`WorkPreparation.checkImages`, one for each command, empty when no check has tools). They are part
-of its binding only when set, so an approval without tools keeps its hash. A setup with a tool that this release does not know prepares
+of its binding only when set, so an approval without tools keeps its hash. For a
+`generated` plan they are bound when the approval is registered, not when its gate opens: after an update between the two, the approved plan gets the
+digests of the new release. A setup with a tool that this release does not know prepares
 nothing: the reason is `verify_tools:<number>:tool_unknown:<id>`, in the sweep, a hand registration (400), the registration of an approved
 plan (`plan / awaiting_input`) and **Back to plan**. The check never runs in the agent image instead.
 

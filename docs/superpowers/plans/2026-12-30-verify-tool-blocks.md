@@ -27,7 +27,7 @@
 - No screen, field or branch for custom images. Nothing after the image is resolved may ask which source it had.
 - lucide icons only. No new user-visible use of "Code Spire". No sign of AI authorship in commits. Name issues and pull requests as `owner/repo#N`, with no closing keyword.
 - Each task ends in this order: commit, push, read CI, repair.
-- The numbers V211 to V213 in this plan are taken since 2026-12-31. Read them as "the next free number": look at `origin/master` before each push, because other work lands daily.
+- The migrations are V221 (Task 5), V222 and V223 (Task 7). For a new one take the next free number: look at `origin/master` before each push, because other work lands daily.
 - Each pull request has a changelog fragment and its docs in the same commit as the change.
 
 ## Review Focus
@@ -131,7 +131,7 @@ final class ToolChoice {
 - [ ] **Step 3: First set.** JDK 17, 21, 25 (Temurin), GraalVM Community 21 as a JDK, Maven 3.9, Gradle 8 and 9, the Kotlin compiler, Node 22 and 24 (npm is inside), Yarn 4, pnpm. Read the newest patch version and its checksum from the vendor's page on the day of the work, never from memory. Read each licence; leave out a tool that forbids redistribution and say so in the README.
 - [ ] **Step 4: Write `tools.yml`.** On a pull request that touches `deploy/tools/`: build for amd64, run `check-block.sh` and one stacked smoke test with `./mvnw -version` on JDK only. By hand from master: build both architectures on native runners, scan with the pinned Trivy action, push, sign with cosign as `release.yml` does, and print the digests as a ready `check-tools.yaml`. It refuses a tag that exists.
 - [ ] **Step 5: Publish.** This needs the operator: merge pull request A, run `tools.yml` by hand, and make the new packages public on GHCR.
-- [ ] **Step 6: Put the printed digests into `check-tools.yaml`** in pull request B. Replace `theShippedCatalogHasNoToolYet` and `theShippedCatalogHasNoBaseYet` with tests that name the published tools and the base.
+- [ ] **Step 6: Put the printed digests into `check-tools.yaml`**, on the branch of Tasks 7 to 10 and after Task 9. Before that the run worker does not use the images, and a check with tools would run in the agent image. Replace `theShippedCatalogHasNoToolYet` and `theShippedCatalogHasNoBaseYet` with tests that name the published tools and the base.
 - [ ] **Step 7: Commit** `Publish tool blocks for checks`, and the changelog fragment `internal-check-tool-blocks.md`.
 
 ### Task 4: Compose an image and save it in a registry
@@ -189,7 +189,7 @@ enum ImageStoreFault { UNREACHABLE, REFUSED_LOGIN, REFUSED_WRITE, FORBIDDEN_ADDR
 ### Task 5: Saved image registries
 
 **Files:**
-- Create: `spire-orchestrator/src/main/resources/db/migration/V211__image_registry.sql`; package `dev.codespire.orchestrator.imageregistry`: `ImageRegistryRows`, `ImageRegistryCipher`, `ImageRegistries`, `ImageRegistryResource`, `SealedImageRegistries`
+- Create: `spire-orchestrator/src/main/resources/db/migration/V221__image_registry.sql`; package `dev.codespire.orchestrator.imageregistry`: `ImageRegistryRows`, `ImageRegistryCipher`, `ImageRegistries`, `ImageRegistryResource`, `SealedImageRegistries`
 - Create: `spire-contract/src/main/java/dev/codespire/contract/image/{ImageRegistryConnection,SealedImageRegistry}.java`
 - Test: `ImageRegistryResourceTest`, `ImageRegistryCipherTest`, `SealedImageRegistriesTest`
 
@@ -231,8 +231,9 @@ enum ImageStoreFault { UNREACHABLE, REFUSED_LOGIN, REFUSED_WRITE, FORBIDDEN_ADDR
 ### Task 7: Keep the tools in the build setup and bind them
 
 **Files:**
-- Create: `V212__check_tools.sql` (`repository_build_defaults.verify_tools jsonb NOT NULL DEFAULT '[]'`), `spire-orchestrator/.../factory/CheckTools.java`
-- Modify: `BuildDefaults` (`Defaults`, `Input`, `save`, `read`), `RepositoryBuildResource.Options`, `WorkPreparation`, `WorkPreparationSweep:172`, `WorkPreparationResource:155`, `WorkDraftRegistration:96`, `WorkPreparationComments:48`
+- Create: `V222__check_tools.sql` (`repository_build_defaults.verify_tools jsonb NOT NULL DEFAULT '[]'`), `spire-orchestrator/.../factory/CheckTools.java`
+- Create, for `checkImages` of the options: `ToolImages` and `V223__run_worker_tool_images.sql` (a nullable text column on `run_worker`). Modify: `RunWorkerStatus` (`toolImages`), `RunWorkerStatusReporter`, `RunWorkers`, the contract snapshot
+- Modify: `BuildDefaults` (`Defaults`, `Input`, `save`, `read`), `RepositoryBuildResource.Options`, `WorkPreparation`, `WorkPreparationSweep:172`, `WorkPreparationResource:155`, `WorkDraftRegistration:96`, `WorkPlanRestart:125`, `WorkPreparationComments:48`
 - Test: `BuildDefaultsToolsTest`, `CheckToolsTest`, `WorkPreparationToolsTest`
 
 **Interfaces — Produces:**
@@ -242,6 +243,7 @@ enum ImageStoreFault { UNREACHABLE, REFUSED_LOGIN, REFUSED_WRITE, FORBIDDEN_ADDR
 CheckTools.images(BuildDefaults.Defaults setup) -> List<CheckImage>    // empty when no check has tools
 WorkPreparation.withCheckImages(List<CheckImage> images); List<CheckImage> checkImages()
 // Options gets: List<ToolOffer> tools  (id, label, group, kind, needs, fault)  and  String checkImages  = READY | REGISTRY_REQUIRED | NO_WORKER
+enum ToolImages { LOCAL, REGISTRY_REQUIRED }             // null on the status = a worker of an older version, which cannot do it
 ```
 
 - [ ] **Step 1: Write the setup tests.**
@@ -266,7 +268,7 @@ WorkPreparation.withCheckImages(List<CheckImage> images); List<CheckImage> check
 @Test void everyWitherKeepsTheImages();                      // withAgentInternet, withToolchain and the copies at :106 and :115
 ```
 
-- [ ] **Step 3: Implement.** A list with only `CheckImage.AGENT` becomes the empty list. Append the word `tools` and length-delimited parts to `binding()`, last and only when set. `STEPS_BINDING` stays 6. All three places that make a preparation call `CheckTools.images`.
+- [ ] **Step 3: Implement.** A list with only `CheckImage.AGENT` becomes the empty list. Append the word `tools` and length-delimited parts to `binding()`, last and only when set. `STEPS_BINDING` stays 6. All four places that make a preparation call `CheckTools.images`.
 - [ ] **Step 4: Push; CI is green.** Commit `Bind the tools of each check to the approval`.
 
 ### Task 8: Pull a private image, on both runtimes
@@ -308,14 +310,12 @@ VerifyRun.imageUnavailable()                             // false through every 
 
 **Files:**
 - Create: `spire-run-worker/.../CheckImages.java`
-- Modify: `RunCommand.VerifyWork` (`images`, `registry`), `HeldUnitSuccessors.verifyUnit`, `WorkVerifyWorker.verified`, `WorkVerifyStore.claim`, `VerifyOutcomes`, `WorkVerification` (the reason, in both sets), `RunWorkerStatus` (`toolImages`), `RunWorkerStatusReporter`, `RunWorkers`, `WorkVerifyDispatcher`
-- Create: `V213__run_worker_tool_images.sql` (a nullable text column on `run_worker`)
+- Modify: `RunCommand.VerifyWork` (`images`, `registry`), `HeldUnitSuccessors.verifyUnit`, `WorkVerifyWorker.verified`, `WorkVerifyStore.claim`, `VerifyOutcomes`, `WorkVerification` (the reason, in both sets), `WorkVerifyDispatcher`. `ToolImages`, its field in the status and its column are there since Task 7
 - Test: `CheckImagesTest`, `VerifyOutcomesTest`, `WorkVerifyWorkerTest`, `WorkVerifyDispatcherToolsTest`, the contract snapshot
 
 **Interfaces — Produces:**
 
 ```java
-enum ToolImages { LOCAL, REGISTRY_REQUIRED }             // null on the status = a worker of an older version, which cannot do it
 record CheckImages.Resolved(List<String> images, RegistryCredential pull) {}   // one image for each check
 CheckImages.Resolved resolve(RunCommand.VerifyWork command, String agentImage, BooleanSupplier mayContinue)
 ```

@@ -106,6 +106,21 @@ class WorkPreparationToolsIT extends WorkPreparedFixture {
         assertTrue(BuildSetupChecks.settledLocally(swept.reason()), "nobody was asked, so a save repairs it at once");
     }
 
+    /** docs/HISTORY.md, before a rollback. The events are encrypted, so the query lists every item that may have images. */
+    @Test
+    void theQueryBeforeARollbackListsAPreparedItem() throws Exception {
+        String id = admit("assisted", 98);
+        sweep.sweep();
+        assertEquals(IMAGES, store.load(id).preparation().checkImages());
+        String query = GuideText.of("docs/HISTORY.md").part("## Tools of each check in the build setup", "**After the rollback**")
+                .blocks("").getFirst().replace(";", "");
+
+        assertEquals(1, count("SELECT count(*) FROM (" + query + ") listed WHERE id=?", id));
+
+        executeWith("UPDATE work_item SET workflow_status='completed' WHERE id=?", id);
+        assertEquals(0, count("SELECT count(*) FROM (" + query + ") listed WHERE id=?", id));
+    }
+
     private WorkPreparationResource.Input typed(String id) {
         WorkPreparation prepared = preparation("TEST-prepared-admin");
         return new WorkPreparationResource.Input(store.history(id).size(), prepared.specification(), prepared.plan(),

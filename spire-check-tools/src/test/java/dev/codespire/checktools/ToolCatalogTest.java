@@ -169,6 +169,15 @@ class ToolCatalogTest {
         refused(BASE + ENTRY + "    colour: red\n", "tool 'jdk21'", "unknown property 'colour'");
     }
 
+    /** A save refuses such an id, so a tool that has one could be offered and never picked. */
+    @Test
+    void anIdThatNoListMayHoldIsRefused() {
+        for (String bad : List.of("JDK21", "jdk--21", "-jdk", "jdk.21", "jdk 21", "x".repeat(41))) {
+            refused(BASE + ENTRY.replace("id: jdk21", "id: '" + bad + "'"), "tool '" + bad + "'", "needs an id");
+        }
+        assertEquals("x-" + "1".repeat(38), parse(BASE + ENTRY.replace("id: jdk21", "id: x-" + "1".repeat(38))).tools().getFirst().id());
+    }
+
     @Test
     void anIdListedTwiceIsRefused() {
         refused(BASE + ENTRY + ENTRY.substring("tools:\n".length()), "tool 'jdk21'", "twice");

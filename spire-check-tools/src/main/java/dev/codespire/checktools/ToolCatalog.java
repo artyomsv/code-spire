@@ -36,6 +36,11 @@ public final class ToolCatalog {
     private static final Set<String> TOOL_FIELDS =
             Set.of("id", "label", "group", "kind", "needs", "image", "path", "environment", "fault");
 
+    /** The id is the name of an image and a folder too, so this is the rule of `deploy/tools/tools.sh`, with a longest length. */
+    private static final Pattern ID = Pattern.compile("[a-z0-9]+(?:-[a-z0-9]+)*");
+
+    private static final int LONGEST_ID = 40;
+
     /** A tool's own folder, `/opt/spire/tools/<tool>/<version>`, or one below it. Group 1 is the tool's folder. */
     private static final Pattern TOOL_PATH = Pattern.compile(
             "(/opt/spire/tools/[a-z0-9-]+/[A-Za-z0-9._+-]+)(?:/[A-Za-z0-9._+-]+)*");
@@ -86,6 +91,11 @@ public final class ToolCatalog {
         return new ToolCatalog(base, tools);
     }
 
+    /** Whether a text can be the id of a tool. Every tool of a catalog has such an id, and a caller's list may hold no other text. */
+    public static boolean isId(String text) {
+        return text != null && text.length() <= LONGEST_ID && ID.matcher(text).matches();
+    }
+
     /** The image every tool block fits on, by digest; null when the file names no base. */
     public String base() {
         return base;
@@ -119,6 +129,7 @@ public final class ToolCatalog {
         refuseUnknownFields(entry, TOOL_FIELDS, name);
 
         String toolId = text(entry, "id", name);
+        if (!isId(toolId)) throw invalid(name, "needs an id of a-z, 0-9 and single hyphens, at most " + LONGEST_ID + " long");
         String image = text(entry, "image", name);
         if (!ToolBlock.isPinned(image)) throw invalid(name, "needs an image as host/path@sha256:<digest>");
         if (absent(entry, "path")) throw invalid(name, "has no 'path'");

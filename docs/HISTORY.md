@@ -6633,10 +6633,28 @@ No check uses these images yet, and no saved login was tried against a real regi
 
 ## Tools of each check in the build setup (2027-01-01)
 
-A build setup keeps the tools of each check command (V222), and a preparation binds the images by digest, so the approval of a plan
-covers them. A run worker says how it makes such an image (V223). An approval from before keeps its hash. The catalog of this release has no
+A build setup keeps the tools of each check command (V222), and a preparation binds the images by digest (docs/CONTRACT.md,
+"Tools of a check", says when). A run worker says how it makes such an image (V223). An approval from before keeps its hash. The catalog of this release has no
 tools, the form does not show them, and the run worker does not use the images yet.
 
 **Upgrading.** Stop every old orchestrator before somebody saves tools. An old one does not know the column: when it changes the order of
 the commands, a tool can move to another command, and when it changes their number, the save fails. Roll the run workers too: an older
-one does not say that it can make the images. Before a rollback, clear the tools of every build setup.
+one does not say that it can make the images.
+
+**Before a rollback**, do this in the new version, in this order:
+
+1. Clear the tools of every build setup, so that no new item gets them.
+2. Find the items that were prepared with tools. They keep the images in their encrypted events, and SQL cannot read those. This query lists
+   every item that may have some. `GET /api/work-items/{id}` shows them in `preparation.checkImages`; an empty list needs nothing.
+
+   ```sql
+   SELECT id, phase, workflow_status FROM work_item
+    WHERE phase <> 'spec' AND workflow_status NOT IN ('completed', 'retired')
+    ORDER BY id;
+   ```
+
+3. Let each item with images finish, or stop it. An old orchestrator drops the images when it reads the item, and sends its checks to the
+   agent image.
+
+**After the rollback** do not go on with a stopped or suspended one of these items: no Resume, Retry or Raise limits. The events that the old version writes
+have no images, so this also holds after the next upgrade. Prepare such a ticket again.

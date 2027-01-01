@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import javax.sql.DataSource;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -64,6 +65,24 @@ class RunWorkerToolImagesTest {
         statuses.keep(status(1, false, ToolImages.LOCAL));
         statuses.keep(status(1, false, null));
 
+        assertEquals(Set.of(), workers.toolImagesAtWork());
+    }
+
+    private void arrives(long number, String field) {
+        String json = "{\"workerId\":\"TEST-one\",\"arm\":\"TEST\",\"buildSlots\":1,\"sequence\":" + number
+                + ",\"at\":\"1970-01-01T00:00:00Z\"" + field + "}";
+        try (RunWorkerStatusDeserializer deserializer = new RunWorkerStatusDeserializer()) {
+            statuses.keep(deserializer.deserialize("cs.run-worker-status", json.getBytes(StandardCharsets.UTF_8)));
+        }
+    }
+
+    /** As the messages come from the broker. The status of an older worker is kept, or it would count as one that is away. */
+    @Test
+    void aMessageWithoutTheFieldIsFromAnOlderWorker() {
+        arrives(1, ",\"toolImages\":\"REGISTRY_REQUIRED\"");
+        assertEquals(Set.of(ToolImages.REGISTRY_REQUIRED), workers.toolImagesAtWork());
+
+        arrives(2, "");
         assertEquals(Set.of(), workers.toolImagesAtWork());
     }
 

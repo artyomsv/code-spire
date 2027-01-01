@@ -91,6 +91,15 @@ class BuildDefaultsToolsTest {
         assertEquals(saved, defaults.get(repository));
     }
 
+    /** JSON can hold null in both lists. */
+    @Test
+    void aNullCommandIsABlankOneAndANullListIsNoTools() {
+        BuildDefaults.Defaults saved = save(Arrays.asList("a", null, "b"), Arrays.asList(null, List.of("jdk25"), List.of("jdk21")));
+
+        assertEquals(List.of("a", "b"), saved.verifyCommands());
+        assertEquals(List.of(List.of(), List.of("jdk21")), saved.verifyTools());
+    }
+
     @Test
     void aListOfAnotherLengthIsRefused() {
         assertEquals("verify_tools_mismatch", refusal(List.of("a", "b"), List.of(List.of("jdk21"))));

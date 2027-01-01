@@ -19,7 +19,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Pattern;
 
 /**
  * The tools that a build setup picks for each check command: what a person can pick, what a save accepts, and the images
@@ -34,9 +33,6 @@ public class CheckTools {
 
     /** In front of every refusal of a list: {@code verify_tools:<number of the check>:<reason of ToolChoice>}. */
     private static final String REFUSED = "verify_tools:";
-
-    /** What an id looks like. Any other text is refused without being repeated. */
-    private static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9._-]{0,39}");
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -106,7 +102,8 @@ public class CheckTools {
         if (!VerifyCommands.valid(checks.commands())) {
             throw new BuildDefaults.Refused("verify_command_invalid");
         }
-        if (!checks.tools().stream().flatMap(List::stream).allMatch(id -> id != null && ID.matcher(id).matches())) {
+        // Any other text is refused without being repeated.
+        if (!checks.tools().stream().flatMap(List::stream).allMatch(ToolCatalog::isId)) {
             throw new BuildDefaults.Refused("verify_tools_invalid");
         }
         refusal(checks.tools()).ifPresent(reason -> {
