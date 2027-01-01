@@ -4905,12 +4905,16 @@ factory-written plan and preserves the original digests for the prepared ticket.
 The worker tests use a simulated clock and fake images. On a live worker, check a verify that times out
 during image preparation and one that finishes preparation with less than a second left. Confirm each
 reports `timed_out` with no checks and logs one warning naming the run and elapsed preparation seconds.
+If the final ownership check reduces the remaining time from at least a second to less than one,
+confirm the warning names that check and reports only the time spent preparing images.
 Check that the warning contains no image, registry, credential or exception details.
 
 The Docker timing tests use fake operations and a controlled clock. On a live Docker worker, run a short
 check with a slow image pull followed by a check that times out. Compare each reported duration with
 the interval from the start request to exit or timeout. Confirm the pull reduces the time left for the
 second check and that cleanup and log collection add nothing to either duration.
+Confirm a slow container start reduces the wait budget and a successful exit observed after the
+deadline still reports a timeout.
 
 Queue tests count slot reads with fake workers and simulate changes in availability before refusal and claim.
 On a live queue, keep the only worker that can make check images busy while several checks wait.
@@ -4922,5 +4926,7 @@ answer and that two orchestrators cannot claim the same last slot.
 Dashboard tests simulate HTTP 409 responses, and the edit test uses fake saved rows. On an installation
 that already has both `docker.io/x` and `docker.io:443/x`, try saving each without changing its address or
 path. Check that Address is marked, the message explains how to retry, and both rows remain unchanged.
-Try adding the same registry and check that the page suggests editing the saved entry or changing the path.
+Try moving a test login to an occupied address and path. Confirm the page asks for a correction
+without suggesting deletion. Try adding the same registry and check that the page suggests editing
+the saved entry or changing the path.
 No deletion is needed for these checks.
