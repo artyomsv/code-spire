@@ -61,6 +61,18 @@ class WorkReviewCheckTimeoutTest {
         }
     }
 
+    @Test void aTimedOutDependencyCannotCoverTheSummary() {
+        Expiring source = new Expiring();
+        related(source);
+        source.scope = CheckScope.ALL;
+        source.held = List.of(source.held.getFirst(), annotated("test-1", "1", "11"));
+        var evidence = source.read();
+        assertEquals(READY, evidence.outcome());
+        assertEquals(2, evidence.targets().size());
+        assertTrue(evidence.targets().getFirst().blocking());
+        assertEquals("EarlyTest FAILED\n" + TIME, evidence.targets().getLast().message());
+    }
+
     @Test void timeoutCountsOnlyConfirmedNamesAndKeepsBothNotices() {
         Expiring source = new Expiring();
         source.prefix = NINETEEN + "PendingTest FAILED\n";
@@ -192,6 +204,18 @@ class WorkReviewCheckTimeoutTest {
         String prompt = WorkReviewFixPrompt.checks(evidence.targets());
         assertTrue(prompt.contains("Failed dependency: test-1\n" + CheckDiagnostics.UNAVAILABLE + "\n" + TIME));
         assertFalse(prompt.contains("WorkGateChannelsIT"));
+    }
+
+    @Test void aLogTimeoutDoesNotCancelAnAnnotationRetry() {
+        Expiring source = new Expiring() {
+            @Override public List<CheckAnnotation> fetchCheckAnnotations(RepoRef repo, String ref) {
+                throw new java.io.UncheckedIOException(new java.io.IOException());
+            }
+        };
+        source.held = List.of(annotated("build", "1", "11"));
+        Evidence evidence = source.read();
+        assertEquals(READY, evidence.outcome());
+        assertTrue(evidence.retryable());
     }
 
     @Test void aTimeoutCannotProveAnExternalCauseOrRemoveAnAggregate() {

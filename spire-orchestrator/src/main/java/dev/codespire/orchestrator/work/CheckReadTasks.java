@@ -13,7 +13,7 @@ final class CheckReadTasks {
 
     CheckReadTasks(long deadline) { this.deadline = deadline; }
 
-    boolean retryable() { return retryable || deadline - System.nanoTime() <= 0; }
+    boolean hasTransientFailure() { return retryable; }
 
     // close() would wait past the deadline for an adapter ignoring interruption.
     void cancel() { reads.shutdownNow(); }

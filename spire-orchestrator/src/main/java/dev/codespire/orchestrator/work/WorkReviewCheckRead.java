@@ -49,8 +49,9 @@ final class WorkReviewCheckRead {
             List<FailedCheck> failed = ask.failed().stream().sorted(Comparator.comparing(FailedCheck::name)).toList();
             if (!WorkReviewChecks.readable(failed)) return new Evidence(Outcome.INSUFFICIENT);
             Evidence result = read.targets(failed);
-            if (read.logReads.timedOut()) return result.outcome() == Outcome.READY ? result : result.retryLater();
-            return read.tasks.retryable() ? result.retryLater() : result;
+            boolean retry = read.tasks.hasTransientFailure() || (read.logReads.timedOut()
+                    ? result.outcome() != Outcome.READY : read.deadline - System.nanoTime() <= 0);
+            return retry ? result.retryLater() : result;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             return new Evidence(Outcome.INSUFFICIENT).retryLater();
@@ -240,7 +241,8 @@ final class WorkReviewCheckRead {
             if (id.log() == null || id.annotation() == null
                     || ask.failed().stream().noneMatch(check -> !check.commitStatus()
                             && "failure".equals(check.conclusion()) && identity(check).equals(id))
-                    || diagnose(id, "failure").cause() == CheckCause.UNKNOWN) return false;
+                    || diagnose(id, "failure").cause() == CheckCause.UNKNOWN
+                    || logReads.truncated(id.log())) return false;
         }
         return true;
     }

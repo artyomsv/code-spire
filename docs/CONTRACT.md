@@ -1407,7 +1407,8 @@ An unavailable or truncated tree leaves verification incomplete. Safe facts stay
 the counted check's fence, even if its name is withheld. Discovery stops after one level. The all-checks
 scope, including fallback when the branch has no requirements, uses only the counted jobs' direct evidence.
 A complete, untruncated read with no fact can prompt a metadata lookup. The repair omits a proven summary
-only when every failed dependency matches a counted failure by both handles and has direct code evidence or a confirmed external cause.
+only when every failed dependency matches a counted failure by both handles, has a complete log and
+has direct code evidence or a confirmed external cause.
 The gate still counts the summary. The remaining repair targets get contiguous numbers before storage and
 rendering. Leaving any of them blocks publication, as does an out-of-range report.
 

@@ -13,6 +13,19 @@ import static dev.codespire.orchestrator.work.WorkReviewChecksTest.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class WorkReviewCheckSizeTest {
+    @Test void aTruncatedDependencyCannotCoverTheSummary() {
+        Required source = new Required();
+        source.logBody = Body.cut("EarlyTest FAILED" + FAILED_STEP);
+        source.related = new RelatedFailures(List.of(new RelatedJob("test-1", "1", "11", true)), true);
+        source.scope = CheckScope.ALL;
+        source.held = List.of(source.held.getFirst(), annotated("test-1", "1", "11"));
+        var evidence = source.read();
+        assertEquals(READY, evidence.outcome());
+        assertEquals(2, evidence.targets().size());
+        assertTrue(evidence.targets().getFirst().blocking());
+        assertEquals("EarlyTest FAILED\n" + WARNING, evidence.targets().getLast().message());
+    }
+
     @Test void aCutKeepsOnlyConfirmedStepsAndNeverFinishesAPartialLine() {
         Fake source = new Fake();
         source.logBody = Body.cut("EarlyTest FAILED" + FAILED_STEP + "PartialTest FAILED");

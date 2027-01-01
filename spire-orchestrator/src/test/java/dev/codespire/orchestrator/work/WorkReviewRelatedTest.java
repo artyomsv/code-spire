@@ -140,6 +140,7 @@ class WorkReviewRelatedTest {
             }
         };
         source.scope = CheckScope.ALL;
+        source.logBody = new Body("WorkGateChannelsIT FAILED");
         FailedCheck independent = annotated("legacy", "summary2", "summary-independent");
         source.held = List.of(annotated("test-1", "3", "33"), SUMMARY, independent, annotated("other", "2", "22"));
         source.related = new RelatedFailures(List.of(new RelatedJob("other", "2", "22", true),
