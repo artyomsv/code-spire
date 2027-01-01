@@ -4886,3 +4886,8 @@ The decision box and dialog tests use fake tickets. On a live installation, open
 a prepared ticket with tools. Check the wording in both views, then update the app to a release that supplies
 different versions of those tools before approving. Confirm that registration uses the new digests for the
 factory-written plan and preserves the original digests for the prepared ticket.
+
+The worker tests use a simulated clock and fake images. On a live worker, check a verify that times out
+during image preparation and one that finishes preparation with less than a second left. Confirm each
+reports `timed_out` with no checks and logs one warning naming the run and elapsed preparation seconds.
+Check that the warning contains no image, registry, credential or exception details.

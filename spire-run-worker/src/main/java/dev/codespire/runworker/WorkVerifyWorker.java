@@ -25,6 +25,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 
 /**
  * Checks a held build with the operator's commands (M4, spec §3). Runs on the build lane, so a verify takes one of
@@ -57,6 +58,7 @@ public class WorkVerifyWorker {
     @Inject StoredBuilds stored;
     @Inject RunFailures failures;
     @Inject WorkInHand hand;
+    LongSupplier nanoTime = System::nanoTime;
     private final ActiveWork<UUID> active = new ActiveWork<>();
     private final UnsentChecks answers = new UnsentChecks(this);
 
@@ -209,7 +211,7 @@ public class WorkVerifyWorker {
     private VerifyRun verified(HeldChecks.Kept kept, RunCommand.VerifyWork command) {
         BooleanSupplier isAbandoned = () -> registry.isAbandoned(command.runId());
         try {
-            VerifyRun run = WorkerStopped.after(isAbandoned, () -> new HeldChecks(successors, images, isAbandoned)
+            VerifyRun run = WorkerStopped.after(isAbandoned, () -> new HeldChecks(successors, images, isAbandoned, nanoTime)
                     .run(kept, command, () -> mayGoOn(kept.build(), command)));
             return isKilled(run, kept, command) ? COULD_NOT_RUN : run;
         } catch (UnitRefusedException refused) {

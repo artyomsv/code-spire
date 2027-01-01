@@ -9,17 +9,25 @@ import dev.codespire.runtime.RegistryCredential;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.VerifyRun;
 import dev.codespire.runtime.VerifyUnitSpec;
+import org.jboss.logmanager.ExtLogRecord;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** A verify whose checks have tools: their images come first, and without them nothing of the verify is made. */
@@ -39,12 +47,43 @@ class VerifyWithToolsTest extends VerifyWorkerCase {
 
     private VerifyUnitSpec unit;
 
+    private long now = Duration.ofSeconds(100).toNanos();
+
+    private Duration preparation = Duration.ofMillis(2_375);
+
+    private final Logger log = Logger.getLogger(HeldChecks.class.getName());
+
+    private final List<LogRecord> warnings = new ArrayList<>();
+
+    private final Handler listener = new Handler() {
+        @Override
+        public void publish(LogRecord entry) {
+            if (entry.getLevel().intValue() == Level.WARNING.intValue()) warnings.add(entry);
+        }
+
+        @Override
+        public void flush() {
+        }
+
+        @Override
+        public void close() {
+        }
+    };
+
+    @AfterEach
+    void detach() {
+        log.removeHandler(listener);
+    }
+
     @BeforeEach
     void makeImages() {
+        log.addHandler(listener);
+        worker.nanoTime = () -> now;
         worker.images = new CheckImages() {
             @Override
             Resolved resolve(RunCommand.VerifyWork asked, String agentImage, BooleanSupplier mayContinue) {
                 isWanted = mayContinue;
+                now += preparation.toNanos();
                 return answer.get();
             }
         };
@@ -77,7 +116,8 @@ class VerifyWithToolsTest extends VerifyWorkerCase {
 
         assertTrue(only().passed());
         assertEquals(MADE, usedImages);
-        assertTrue(unit.timeout().compareTo(Duration.ofSeconds(60)) < 0, "the time for the images is taken from the limit");
+        assertEquals(Duration.ofSeconds(60).minus(preparation), unit.timeout());
+        assertTrue(warnings.isEmpty());
     }
 
     @Test
@@ -89,43 +129,63 @@ class VerifyWithToolsTest extends VerifyWorkerCase {
         assertEquals(WorkVerification.Outcome.UNVERIFIED, only().outcome());
         assertEquals("check_image_unavailable", only().reason());
         assertEquals(0, verifies, "no container was made");
+        assertTrue(warnings.isEmpty());
     }
 
     @Test
     void theTimeToMakeTheImageIsTakenFromTheTimeLimit() {
+        preparation = Duration.ofMillis(60_125);
         ends(NoCheckImages.Why.OUT_OF_TIME);
 
         execute(withTools);
 
-        assertEquals("timed_out", only().reason());
-        assertEquals(0, verifies);
+        assertImageTimeout("60.125");
     }
 
-    /** The images were ready at the last moment: the checks could only time out. */
     @Test
-    void withNoTimeLeftNothingIsMade() {
+    void lessThanASecondRemainsWhenTheImagesAreReady() {
+        preparation = Duration.ofMillis(59_250);
+
+        execute(withTools);
+
+        assertImageTimeout("59.250");
+    }
+
+    @Test
+    void theFinalWantedCheckUsesTheBudgetButIsOutsideTheReportedPreparationTime() {
+        preparation = Duration.ofMillis(58_750);
         answer = () -> {
-            pause(Duration.ofMillis(300));
+            worker.claims = new RunClaimStore() {
+                @Override
+                public boolean taken(String runId, String slot) {
+                    now += Duration.ofMillis(500).toNanos();
+                    return false;
+                }
+            };
             return MADE;
         };
 
-        execute(new RunCommand.VerifyWork(held.runId(), held.work(), attempt, HeldRunLauncherTest.HEAD, List.of("TEST-check"), 1)
-                .withImages(List.of(CheckImagesCase.JDK)).forImageMakers());
+        execute(withTools);
 
-        assertEquals("timed_out", only().reason());
-        assertEquals(0, verifies);
+        assertImageTimeout("58.750");
     }
 
-    private static void pause(Duration time) {
-        try {
-            Thread.sleep(time);
-        } catch (InterruptedException stopped) {
-            Thread.currentThread().interrupt();
-        }
+    private void assertImageTimeout(String seconds) {
+        assertEquals(WorkVerification.Outcome.UNVERIFIED, only().outcome());
+        assertEquals("timed_out", only().reason());
+        assertTrue(only().checks().isEmpty());
+        assertEquals(0, verifies);
+        assertEquals(1, warnings.size());
+        LogRecord warning = warnings.getFirst();
+        assertNull(warning.getThrown());
+        // Allow only the run id and elapsed seconds, even when the images carry a registry login.
+        assertEquals("verify for run " + held.runId() + " timed out due to image preparation (" + seconds + " seconds)",
+                ExtLogRecord.wrap(warning).getFormattedMessage());
     }
 
     @Test
     void aBuildThatIsCancelledWhileItsImagesAreMadeIsNotChecked() {
+        preparation = Duration.ofMillis(59_750);
         answer = () -> {
             assertTrue(isWanted.getAsBoolean());
             cancelled = true;
@@ -137,6 +197,7 @@ class VerifyWithToolsTest extends VerifyWorkerCase {
 
         assertEquals("verify_could_not_run", only().reason());
         assertEquals(0, verifies, "an arm prepares with a credential before it asks for itself");
+        assertTrue(warnings.isEmpty());
     }
 
     @Test
@@ -146,6 +207,8 @@ class VerifyWithToolsTest extends VerifyWorkerCase {
         execute(withTools);
 
         assertEquals("verify_could_not_run", only().reason());
+        assertEquals(0, verifies);
+        assertTrue(warnings.isEmpty());
     }
 
     /** A limit that this worker never accepts is refused before it has worked for so long. */

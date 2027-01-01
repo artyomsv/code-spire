@@ -6698,3 +6698,7 @@ have no images, so this also holds after the next upgrade. Prepare such a ticket
 The plan decision box and dialog used to promise exact tools even while a factory-written plan still showed
 the current build setup. Both now explain that registration fixes the tool versions for that plan. Prepared
 tickets keep the exact-tools promise. The rules for binding images and detecting a changed setup are unchanged.
+
+When image preparation times out or leaves too little time to start checks, the run worker now logs one
+warning with the run ID and the seconds spent preparing images. The verify still shares one deadline and
+returns `timed_out` with no checks.
