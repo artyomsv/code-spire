@@ -64,7 +64,7 @@ const CAUSES: ReadonlyMap<string, string> = new Map([
   ['stopped', 'The test was stopped before it ended. Try again.'],
 ]);
 
-export const DUPLICATE_ON_EDIT = 'Another row has the same address and path. '
+const DUPLICATE_ON_EDIT = 'Another row has the same address and path. '
   + 'If you want to keep this row, you can delete the other row and try again.';
 
 export function refusalText(reason: string): string {
@@ -104,15 +104,22 @@ export function changedBeforeDelete(current: ImageRegistry): string {
 const DOCKER_HUB_WITH_PORT = /^((?:index\.|registry-1\.)?docker\.io):443$/;
 
 /** The form in which the server compares two logins: it takes off what a browser puts around an address. */
-function cleaned({ address, path, username }: RegistryPlace): string {
+function locationOf({ address, path }: RegistryPlace): string {
   const host = strip(address).toLowerCase().replace(/^https:\/\//, '').replace(/\/$/, '')
     .replace(DOCKER_HUB_WITH_PORT, '$1');
-  return JSON.stringify([host, strip(path).replace(/\/$/, '').replace(/^\//, ''), strip(username)]);
+  return JSON.stringify([host, strip(path).replace(/\/$/, '').replace(/^\//, '')]);
+}
+
+export function duplicateEditText(typed: RegistryPlace, saved: ImageRegistry): string {
+  return locationOf(typed) === locationOf(saved)
+    ? DUPLICATE_ON_EDIT
+    : 'Another login already uses this address and path. Correct the address or path and try again.';
 }
 
 /** Whether the saved secret may not be used for what is typed, or cannot be used at all. */
 export function needsSecret(typed: RegistryPlace, saved: ImageRegistry | null): boolean {
-  return saved === null || saved.secretSet !== true || cleaned(typed) !== cleaned(saved);
+  return saved === null || saved.secretSet !== true || locationOf(typed) !== locationOf(saved)
+    || strip(typed.username) !== strip(saved.username);
 }
 
 /** What the page can refuse without the server, by the name that the server would give. */

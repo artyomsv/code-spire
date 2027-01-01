@@ -35,6 +35,22 @@ it.each([HUB, WITH_PORT])('explains how to retry an edit of $address/x without d
   ]);
 });
 
+it.each([
+  { fieldName: 'Address', from: { ...SECOND, path: 'x' } },
+  { fieldName: 'Path', from: { ...WITH_PORT, path: 'old' } },
+])('asks for a correction when changing $fieldName would conflict with another login', async ({ fieldName, from }) => {
+  await openWithConflict([HUB, from]);
+  press(`Edit ${from.address}/${from.path}`);
+  typeIn(fieldName, fieldName === 'Address' ? HUB.address : HUB.path);
+  typeIn('Secret', 'TEST-secret');
+  press('Save registry');
+
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Correct the address or path and try again.');
+  expect(alert).not.toHaveTextContent(/delete/i);
+  expect(field('Address')).toHaveAttribute('aria-invalid', 'true');
+});
+
 it('offers to edit the saved registry or change the path when adding a duplicate', async () => {
   const fetch = await openWithConflict([HUB]);
   typeIn('Address', WITH_PORT.address);

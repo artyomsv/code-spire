@@ -14,7 +14,7 @@ import {
 } from './imageRegistriesApi';
 import { isBlank } from './javaText';
 import { useFocusAfterWork } from './useFocusAfterWork';
-import { DUPLICATE_ON_EDIT, missingIn, refusalText, refusedField, type RegistryField, type RegistryPlace } from './registryWords';
+import { duplicateEditText, missingIn, refusalText, refusedField, type RegistryField, type RegistryPlace } from './registryWords';
 
 export type FormTask = 'save' | 'test';
 
@@ -66,13 +66,13 @@ async function readAgain(client: QueryClient, id: string): Promise<Partial<Regis
   }
 }
 
-async function afterFailure(client: QueryClient, saved: ImageRegistry | null, failure: unknown): Promise<Partial<RegistryFormState>> {
+async function afterFailure(client: QueryClient, { saved, typed }: RegistryFormState, failure: unknown): Promise<Partial<RegistryFormState>> {
   if (!(failure instanceof RegistryRefusedError)) return { error: messageOf(failure) };
   if (failure.reason === 'registry_changed' && saved) return readAgain(client, saved.id);
   // Both say that the list on this page is old.
   if (failure.reason === 'registry_unknown' || failure.reason === 'registry_exists') void invalidateLive(client, imageRegistriesKey);
   if (saved && failure.reason === 'registry_exists') {
-    return { error: DUPLICATE_ON_EDIT, wrong: refusedField(failure.reason) };
+    return { error: duplicateEditText(typed, saved), wrong: refusedField(failure.reason) };
   }
   return refused(failure.reason);
 }
@@ -115,7 +115,7 @@ export function useRegistryForm({ initial, isBusy, onTask, onSaved }: RegistryFo
     }
     onTask(task);
     setState(current => ({ ...current, ...NOTHING_SAID }));
-    const found = await work().catch((failure: unknown) => afterFailure(client, saved, failure));
+    const found = await work().catch((failure: unknown) => afterFailure(client, state, failure));
     focusLater(pressed, found.wrong ? inputs[found.wrong].current : pressed);
     setState(current => ({ ...current, ...found }));
     onTask(null);
