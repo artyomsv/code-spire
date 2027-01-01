@@ -23,6 +23,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Base64;
 
 /** A real registry with a password, on a loopback port: the one place a daemon reaches without TLS by default. */
 final class PasswordRegistry implements AutoCloseable {
@@ -34,6 +35,8 @@ final class PasswordRegistry implements AutoCloseable {
     private static final String PASSWORD_FILE = USER + ":$2y$05$NZMS5Nr3J56.kGl8gW05YusZS55Jid65VF9crfE8F3RTvvOxUHnaa\n";
     private static final ExposedPort PORT = ExposedPort.tcp(5000);
     private static final String TAG = "TEST";
+    private static final String MANIFESTS = "application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, "
+            + "application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json";
 
     private final DockerClient client;
     private final String container;
@@ -116,15 +119,56 @@ final class PasswordRegistry implements AutoCloseable {
     String save(String image) throws InterruptedException {
         String repository = host + "/test/check";
         client.tagImageCmd(image, repository, TAG).exec();
-        client.pushImageCmd(repository).withTag(TAG)
+        PushAnswer answer = client.pushImageCmd(repository).withTag(TAG)
                 .withAuthConfig(new AuthConfig().withRegistryAddress(host).withUsername(USER).withPassword(PASSWORD))
-                .exec(new ResultCallback.Adapter<PushResponseItem>()).awaitCompletion();
-        String byDigest = client.inspectImageCmd(repository + ":" + TAG).exec().getRepoDigests().stream()
-                .filter(name -> name.startsWith(repository + "@")).findFirst()
-                .orElseThrow(() -> new AssertionError("the registry did not take the image"));
+                .exec(new PushAnswer());
+        answer.awaitCompletion();
+        if (answer.error != null) throw new AssertionError("the push failed: " + answer.error);
+        String byDigest = repository + "@" + savedDigest();
         remove(repository + ":" + TAG);
         remove(byDigest);
+        requireAbsent(byDigest);
         return byDigest;
+    }
+
+    /**
+     * Asked of the registry, and not of the daemon. With the containerd image store the daemon names the digest of the
+     * index for each tag, pushed or not. It has one platform of that index only, so it pushes the manifest of that one,
+     * which has another digest.
+     */
+    private String savedDigest() throws InterruptedException {
+        String login = Base64.getEncoder().encodeToString((USER + ":" + PASSWORD).getBytes(StandardCharsets.UTF_8));
+        HttpRequest question = HttpRequest.newBuilder(URI.create("http://" + host + "/v2/test/check/manifests/" + TAG)).HEAD()
+                .timeout(Duration.ofSeconds(5)).header("Authorization", "Basic " + login).header("Accept", MANIFESTS).build();
+        try (HttpClient http = HttpClient.newHttpClient()) {
+            HttpResponse<Void> answer = http.send(question, HttpResponse.BodyHandlers.discarding());
+            if (answer.statusCode() != HttpURLConnection.HTTP_OK) {
+                throw new AssertionError("the registry does not have the pushed image: " + answer.statusCode());
+            }
+            return answer.headers().firstValue("Docker-Content-Digest").orElseThrow();
+        } catch (IOException noAnswer) {
+            throw new AssertionError("the registry did not say which image it has", noAnswer);
+        }
+    }
+
+    /** An image that stays here needs no pull, and then no test would prove the login. */
+    private void requireAbsent(String name) {
+        try {
+            client.inspectImageCmd(name).exec();
+        } catch (NotFoundException absent) {
+            return;
+        }
+        throw new AssertionError("the daemon still has " + name);
+    }
+
+    /** A push that fails ends as one that works, with the error in one of its items. */
+    private static final class PushAnswer extends ResultCallback.Adapter<PushResponseItem> {
+        private volatile String error;
+
+        @Override
+        public void onNext(PushResponseItem item) {
+            if (item.isErrorIndicated()) error = item.toString();
+        }
     }
 
     /** From the daemon, not from the registry. */

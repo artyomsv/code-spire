@@ -39,9 +39,14 @@ class VerifyPullSecretIT {
             new RegistryCredential("registry.example.invalid", "TEST-user", SECRET);
     /** No registry answers for this name. */
     private static final String ABSENT_IMAGE = "registry.example.invalid/test-check:TEST";
-    /** The value is written in two parts, so that only the control file and a real leak have it whole. */
+    /**
+     * The value is written in two parts, so that only the control file and a real leak have it whole. Each search prints
+     * what it found. The kubelet keeps a Secret volume in memory, and a check has one such mount of its own, its /tmp.
+     * The name of the Secret is not in the list of mounts, but the names of the namespace and of a claim can be there.
+     */
     private static final String SEARCH = "S=TEST-kind-; S=${S}pull-value; echo $S > /tmp/control; "
-            + "env | grep -c $S; grep -c verify-pull /proc/self/mountinfo; "
+            + "env | grep $S; "
+            + "grep ' - tmpfs ' /proc/self/mountinfo | cut -d ' ' -f 5 | grep -v -E '^/(dev|proc|sys)(/|$)|^/tmp$'; "
             + "find / \\( -path /proc -o -path /sys -o -path /dev \\) -prune -o -type f -print0 2>/dev/null"
             + " | xargs -0 grep -ls $S; find / -name '*dockerconfigjson*' 2>/dev/null; true";
 
@@ -102,8 +107,8 @@ class VerifyPullSecretIT {
         VerifyRun run = runtime.verifyHeld(handle, BINDING, spec(check(KindCluster.UNIT_IMAGE, SEARCH)), () -> true);
 
         assertEquals(0, run.checks().getFirst().exitCode(), run.checks().toString());
-        assertEquals(List.of("0", "0", "/tmp/control"), run.checks().getFirst().tail(),
-                "the variables, the mounts, and the files that have the login");
+        assertEquals(List.of("/tmp/control"), run.checks().getFirst().tail(),
+                "what has the login: a variable, a mount in memory, or a file");
         assertTrue(isPullSecretThere(), "the case this test is for");
         runtime.removeVerify(handle, attempt);
         assertFalse(isPullSecretThere());
