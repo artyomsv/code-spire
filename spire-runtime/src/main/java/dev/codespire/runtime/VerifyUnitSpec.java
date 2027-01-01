@@ -8,7 +8,8 @@ import java.util.regex.Pattern;
 
 /**
  * One verify attempt against a held build (M4, spec §3.1): a {@code prepare} container in the trusted publisher
- * image that rebuilds the checkpoint into a new volume, then one agent-image container per check command.
+ * image that rebuilds the checkpoint into a new volume, then one container per check command, in the agent image
+ * or in an image of its own.
  *
  * <p>The checks run code the agent wrote, so what they can reach is fixed here, where the unit is built:
  * only the new verify volume, no handoff, no credential. The prepare container holds the read credential and

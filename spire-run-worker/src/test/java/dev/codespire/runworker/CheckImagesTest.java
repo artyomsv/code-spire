@@ -7,7 +7,9 @@ import dev.codespire.imagestore.ImageStoreException;
 import dev.codespire.imagestore.ImageStoreFault;
 import dev.codespire.runtime.RegistryCredential;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -163,6 +165,23 @@ class CheckImagesTest extends CheckImagesCase {
     @Test
     void aCheckWithToolsIsNeverGivenTheAgentImage() {
         assertThrows(IllegalArgumentException.class, () -> CheckImages.Resolved.agentOnly(checks(JDK), AGENT));
+    }
+
+    /** A registry that never answers would hold a slot of the worker for ever. */
+    @Test
+    @Timeout(20)
+    void theTimeLimitOfTheVerifyEndsTheWork() {
+        CountDownLatch never = new CountDownLatch(1);
+        store.duringCompose = () -> HeldBuildFixture.await(never);
+
+        assertEquals(NoCheckImages.Why.OUT_OF_TIME, refusalOf(checksWithin(1, JDK)));
+    }
+
+    @Test
+    void aLoadHasTheTimeLimitOfTheVerify() {
+        resolve(checks(JDK));
+
+        assertEquals(Duration.ofSeconds(60), daemon.limit);
     }
 
     /** The question reaches the work while an image is made, not only before it. */

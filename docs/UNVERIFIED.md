@@ -4820,13 +4820,18 @@ digests, because the shipped one has no tools.
 stand-ins, and false digests. No run worker made an image, and no check ran in one. At the first live test, check these:
 
 - A whole verify on Docker without a registry, on Docker with one, and on Kubernetes with one. The second verify must make nothing.
-- That a loaded image is known again by its id. A test in CI loads one into the daemon of the test machine. With the containerd image store the id
-  can have a form that the worker does not know. Then each check with tools is `check_image_unavailable`, and the log says `AnotherImageException`.
+- That a loaded image is known again by its id, on both image stores of Docker. Read in the source of Docker 29.4.2: the containerd image store, the
+  default of a new installation, gives the digest of the manifest that our archive lists, and the older store gives the digest of the configuration.
+  `ImageStoreRegistryIT` loads an image and finds it again, but only on the one store that the CI machine has. With another form each check with
+  tools is `check_image_unavailable`, and the log says `AnotherImageException`.
 - A stop of the worker and a cancel of the item while a large layer is copied. The worker leaves at once, and the copy is told to end.
 - Two workers that save the same new image at the same moment in a real registry. Both write the same bytes.
 - A fleet with one old and one new worker. The check can be meant for the old one and is then `check_image_unavailable`, although the new one
   has a free slot: the choice of the slot does not know of tools.
-- A partition that goes to an old worker after the check was sent to it. That worker runs the check in the agent image.
+- An old worker that gets a check with tools after all. Its code refuses the time limit before it makes a container; that was read at each release
+  with a verify (v0.1.0 to v0.9.4) and never tried with an old image. A test sends the number to the same rule in this version.
+- A database that is away for longer than about 5 questions in a row while images are made, or at the one question after that. The verify is then
+  `verify_could_not_run`. The images that are finished stay, so the next try is short.
 
 **The login for the images of a check** (`VerifyUnitSpec.pull`, `VerifyRun.imageUnavailable`, `LocalImages`). The Docker daemon of the test
 machine pulled from one real `registry` with a password, over HTTP on a loopback port. Not tried:

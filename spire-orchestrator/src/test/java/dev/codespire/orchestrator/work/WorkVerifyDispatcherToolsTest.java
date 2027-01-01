@@ -98,6 +98,21 @@ class WorkVerifyDispatcherToolsTest extends WorkPreparedFixture {
         assertNull(verifies.getLast().registry(), "none is selected, and the worker decides what that means");
     }
 
+    /** A partition can move to an older worker after the send. That one refuses a limit over its maximum. */
+    @Test
+    void anOlderWorkerThatGetsItAfterAllRefusesItAndTheRowHasTheRealLimit() throws Exception {
+        workerThatSays("LOCAL");
+        built(207);
+
+        verifier.drain();
+
+        RunCommand.VerifyWork sent = verifies.getLast();
+        assertEquals(Long.MAX_VALUE, sent.timeoutSeconds());
+        assertFalse(sent.hasNoLimit());
+        assertEquals(1, count("SELECT count(*) FROM work_verify_effect WHERE attempt_id=? AND sent_limit_seconds=?"
+                + " AND expires_at=sent_at+make_interval(secs => sent_limit_seconds+900)", sent.attemptId(), sent.limitSeconds()));
+    }
+
     @Test
     void anOldWorkerNeverGetsACheckWithTools() throws Exception {
         workerThatSays(null);
@@ -136,6 +151,8 @@ class WorkVerifyDispatcherToolsTest extends WorkPreparedFixture {
         verifier.drain();
 
         assertFalse(verifies.getLast().hasTools());
+        assertNull(verifies.getLast().toolsTimeoutSeconds());
+        assertTrue(verifies.getLast().timeoutSeconds() < Long.MAX_VALUE, "it goes out as it always did");
         assertNull(verifies.getLast().registry(), "a check that needs no image does not get the login");
     }
 
@@ -169,6 +186,19 @@ class WorkVerifyDispatcherToolsTest extends WorkPreparedFixture {
         assertFalse(canMakeImages("TEST-older"));
         executeWith("UPDATE run_worker SET is_stopped=true WHERE worker_id='TEST-older'");
         assertTrue(canAnyMakeImages(), "a stopped one gets nothing");
+    }
+
+    /** A worker that gets no work says nothing about the check, for it and against it. */
+    @Test
+    void aSilentWorkerAndOneWithoutSlotsDoNotCount() throws Exception {
+        workerThatSays("LOCAL");
+        executeWith("INSERT INTO run_worker(worker_id,arm,build_slots,sequence,seen_at) VALUES"
+                + " ('TEST-silent','DOCKER',1,1,now()-interval '1 day'),('TEST-no-slots','DOCKER',0,1,now())");
+        assertTrue(canAnyMakeImages());
+
+        executeWith("UPDATE run_worker SET tool_images='LOCAL'");
+        assertFalse(canMakeImages("TEST-silent"));
+        assertFalse(canMakeImages("TEST-no-slots"));
     }
 
     private boolean canAnyMakeImages() throws SQLException {

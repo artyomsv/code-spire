@@ -48,7 +48,7 @@ final class HeldChecks {
 
     private VerifyRun withTools(Kept kept, RunCommand.VerifyWork command, BooleanSupplier mayGoOn) {
         successors.requireTimeLimit(command);
-        long deadline = System.nanoTime() + Duration.ofSeconds(command.timeoutSeconds()).toNanos();
+        long deadline = System.nanoTime() + Duration.ofSeconds(command.limitSeconds()).toNanos();
         BooleanSupplier isWanted = () -> !isAbandoned.getAsBoolean() && mayGoOn.getAsBoolean();
         CheckImages.Resolved resolved;
         try {

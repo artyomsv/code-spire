@@ -1,5 +1,6 @@
 package dev.codespire.contract.command;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -12,6 +13,7 @@ import dev.codespire.contract.work.WorkRunBinding;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -50,6 +52,47 @@ class CheckToolsMessageTest {
         assertEquals(check, JSON.readValue(JSON.writeValueAsString((RunCommand) check), RunCommand.class));
         assertNull(check.withRegistry(null).registry());
         assertTrue(check.withRegistry(null).hasTools(), "the registry does not take the images with it");
+
+        RunCommand.VerifyWork sent = check.forImageMakers();
+        assertEquals(sent, sent.withImages(sent.images()).withRegistry(REGISTRY).withStore(store).endingAt(Instant.EPOCH));
+        assertEquals(sent, JSON.readValue(JSON.writeValueAsString((RunCommand) sent), RunCommand.class));
+        assertEquals(60, sent.forImageMakers().limitSeconds(), "the real limit is not lost when it is done twice");
+    }
+
+    /** An older worker reads only the one number, and refuses what is over its maximum. */
+    @Test
+    void aCheckWithToolsIsSentWithALimitThatNoOlderWorkerAllows() throws Exception {
+        RunCommand.VerifyWork sent = plain().withImages(List.of(JDK, CheckImage.AGENT)).forImageMakers();
+
+        ObjectNode wire = JSON.valueToTree((RunCommand) sent);
+        assertEquals(Long.MAX_VALUE, wire.path("timeoutSeconds").asLong());
+        assertEquals(60, wire.path("toolsTimeoutSeconds").asLong());
+        assertEquals(60, sent.limitSeconds());
+        assertFalse(sent.hasNoLimit());
+
+        wire.remove(List.of("images", "registry", "toolsTimeoutSeconds"));
+        RunCommand.VerifyWork asAnOlderOneStoresIt = (RunCommand.VerifyWork) JSON.treeToValue(wire, RunCommand.class);
+        assertTrue(asAnOlderOneStoresIt.hasNoLimit(), "it looks like a check without tools, and must not run as one");
+    }
+
+    @Test
+    void aCheckWithoutToolsIsWrittenAsBefore() {
+        RunCommand.VerifyWork plain = plain().withImages(List.of(CheckImage.AGENT, CheckImage.AGENT)).forImageMakers();
+
+        List<String> names = new ArrayList<>();
+        ObjectNode wire = JSON.valueToTree((RunCommand) plain);
+        wire.fieldNames().forEachRemaining(names::add);
+        assertEquals(List.of("type", "runId", "work", "attemptId", "head", "commands", "timeoutSeconds", "store", "expiresAt"), names);
+        assertEquals(60, wire.path("timeoutSeconds").asLong());
+        assertEquals(60, plain.limitSeconds());
+    }
+
+    @Test
+    void aLimitOfNothingIsRefused() {
+        ObjectNode wire = JSON.valueToTree((RunCommand) plain().withImages(List.of(JDK, JDK)).forImageMakers());
+        wire.put("toolsTimeoutSeconds", 0);
+
+        assertThrows(JsonProcessingException.class, () -> JSON.treeToValue(wire, RunCommand.class));
     }
 
     /** What an orchestrator from before this change sent, and a row that a worker stored then. */

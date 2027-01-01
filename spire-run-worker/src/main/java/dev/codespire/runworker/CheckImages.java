@@ -87,7 +87,7 @@ public class CheckImages {
                     command.attemptId(), command.runId());
             throw new NoCheckImages(NoCheckImages.Why.UNAVAILABLE);
         }
-        Duration limit = Duration.ofSeconds(command.timeoutSeconds());
+        Duration limit = Duration.ofSeconds(command.limitSeconds());
         // The clock of the whole verify runs out first, so a slow load has no end of its own.
         Maker maker = login.<Maker>map(own -> image -> store.save(image, own))
                 .orElseGet(() -> image -> loaded(image, local.orElseThrow(), limit));
@@ -106,7 +106,7 @@ public class CheckImages {
 
     private Map<String, String> watched(RunCommand.VerifyWork command, Maker maker, BooleanSupplier mayContinue) {
         try {
-            return WatchedWork.run(() -> made(command.images(), maker), Duration.ofSeconds(command.timeoutSeconds()),
+            return WatchedWork.run(() -> made(command.images(), maker), Duration.ofSeconds(command.limitSeconds()),
                     mayContinue);
         } catch (ExecutionException failed) {
             LOG.warnf("verify %s for %s: the image of a check could not be made (%s)", command.attemptId(), command.runId(),

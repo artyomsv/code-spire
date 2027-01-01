@@ -32,8 +32,9 @@ public record ComposedImage(String key, String digest, byte[] index, List<Platfo
     }
 
     /**
-     * Whether an image of a daemon is this very image. A daemon names an image by its configuration, or by its manifest when
-     * it keeps images as containerd does.
+     * Whether an image of a daemon is this very image. A daemon names an image by its configuration. With the containerd image
+     * store, the default of a new Docker 29, it names it by what the archive's index lists, and ours lists the manifest of the
+     * one platform.
      *
      * @param id   as the daemon says it
      * @param os   the platform of the daemon, with {@code arch}

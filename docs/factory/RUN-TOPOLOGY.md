@@ -448,7 +448,7 @@ starts:
    remote, imports the agent's handoff bundles newest first, through the same no-follow copy as the
    publisher, until the gated head resolves, and resets a new volume to exactly that commit. It runs
    nothing the agent wrote.
-2. **one check per command**, in the build's agent image:
+2. **one check per command**, in the build's agent image, or in an image of its own when the check has tools ("The image of a check", below):
    - `/bin/sh -c <command>` with the entrypoint overridden;
    - only the new volume mounted at `/workspace`;
    - no handoff, no credential, the agent's CPU, memory and `/tmp` limits.
@@ -1201,9 +1201,11 @@ The run worker makes the images of checks with tools before anything of the veri
 | no registry, or a login that cannot be opened | loaded into the daemon, and named by its image id | `check_image_unavailable` |
 
 An image that cannot be made is `check_image_unavailable`, also on Docker when a registry is selected and refuses: the operator chose it, so its fault
-is shown. An image that is already in the daemon is used only when its id is the one that this image must have. A check never runs in the agent image in place of its own. The
+is shown. An image that is already in the daemon is used only when its id is the one that this image must have: the digest of its
+configuration, or of its manifest when the daemon has the containerd image store. A check never runs in the agent image in place of its own. The
 time for the images is a part of the verify's time limit: the unit gets what is left, and with nothing left the verify timed out. So no
-other time grows, not the drain, the age of a record or the quota. Each second the worker asks whether the build is still wanted and the check is still its own. No
+other time grows, not the drain, the age of a record or the quota. Each second the worker asks whether the build is still wanted and the check is still its own. Five
+of these questions in a row may fail, for example while the database starts again. What was saved or loaded stays, so the next try does not make it again. No
 lock of the database is held meanwhile, and two workers that make the same image write the same bytes.
 
 Docker pulls an image with that login when it is on the login's registry, and with `SPIRE_RUN_REGISTRY_*` otherwise. An image that

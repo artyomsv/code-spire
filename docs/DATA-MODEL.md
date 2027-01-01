@@ -562,7 +562,7 @@ V160 also adds to `work_verify_effect`:
 
 - `sent_at` (nullable): when the check was claimed for its send. Its deadline counts from it, or from `created_at` for a row from
   before V160.
-- `sent_limit_seconds` (nullable): the time limit that was sent, which is shorter than the preparation's when the item had less
+- `sent_limit_seconds` (nullable): the time limit that was sent (`VerifyWork.limitSeconds()`), which is shorter than the preparation's when the item had less
   time left. The deadline uses it; a row from before V160 counts with the preparation's limit.
 - `needs_slot`: false for a check with no commands, which is answered without a run worker. True for every row from before V160;
   the claim of such a row still answers it without a slot.

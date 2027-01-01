@@ -142,6 +142,32 @@ class RunUnitBuilderVerifyTest {
         assertThrows(IllegalArgumentException.class, () -> successors.verifyUnit(held(), verify(1801, "make")));
     }
 
+    /** As an older worker sees it: it has dropped the images and the real limit. The rule above is all that it has. */
+    @Test void aCheckWithToolsIsRefusedByAWorkerThatDoesNotKnowTools() {
+        long sent = verify(60, "make").withImages(List.of(CheckImagesCase.JDK)).forImageMakers().timeoutSeconds();
+
+        successors.maxWallClockSeconds = Long.MAX_VALUE - 1;
+        assertThrows(IllegalArgumentException.class, () -> successors.verifyUnit(held(), verify(sent, "make")));
+        successors.maxWallClockSeconds = Long.MAX_VALUE;
+        assertThrows(IllegalArgumentException.class, () -> successors.verifyUnit(held(), verify(sent, "make")), "this version has no maximum for it");
+    }
+
+    @Test void aCheckWithToolsHasItsRealLimit() throws Exception {
+        List<Duration> asked = new java.util.ArrayList<>();
+        successors.reads = new FakeStoredReads() {
+            @Override java.util.Optional<java.util.Map<String, String>> forCheck(String heldRunId, Duration limit) {
+                asked.add(limit);
+                return super.forCheck(heldRunId, limit);
+            }
+        };
+        var tools = verify(600, "make").withImages(List.of(CheckImagesCase.JDK)).forImageMakers();
+
+        var unit = successors.verifyUnit(held(), tools, new CheckImages.Resolved(List.of("TEST-jdk-image"), null));
+
+        assertEquals(Duration.ofSeconds(600), unit.timeout());
+        assertEquals(List.of(Duration.ofSeconds(600)), asked, "a link of a build store lives for it");
+    }
+
     @Test void aVerifyOfAnotherBuildIsRefused() {
         var other = new RunCommand.VerifyWork("TEST-run", new WorkRunBinding("TEST-other", 1, UUID.randomUUID(), "a".repeat(64)), attempt, head, List.of("make"), 60);
         assertThrows(IllegalArgumentException.class, () -> successors.verifyUnit(held(), other));

@@ -6640,12 +6640,13 @@ tools, and the form does not show them.
 The run worker makes the image of a check with tools, before anything of the verify exists (docs/factory/RUN-TOPOLOGY.md, "The image of a check").
 It saves the image in the selected registry, or loads it into its Docker daemon when no registry is selected. On Kubernetes a registry is necessary.
 When an image cannot be made or pulled, the check does not run: the result is `UNVERIFIED` with the new reason `check_image_unavailable`, and an
-administrator may accept it. A check with tools never goes to a run worker of an older version.
+administrator may accept it. A run worker of an older version never runs a check with tools: it gets none, and it refuses one that reaches it after all.
 
 **Upgrading.** Without tools, the order of the services does not matter. Stop every old orchestrator before somebody saves tools. An old one does not know the column: when it changes the order of
 the commands, a tool can move to another command, and when it changes their number, the save fails. Update every run worker too, before
 somebody saves tools. An older one does not say that it can make the images, so it gets no check with tools, and the result is
-`check_image_unavailable`. Leave none at work: a partition can go to an old worker after the check was sent, and that worker runs the check in the agent image.
+`check_image_unavailable`. A partition can still go to an old worker after the check was sent, in a rolling update or after a rollback. That worker refuses the
+check before it makes a container, and the result is `verify_could_not_run`. Retry build is the way on for both.
 
 **Before a rollback**, do this in the new version, in this order:
 

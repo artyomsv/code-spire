@@ -29,6 +29,9 @@ dependencies {
     testImplementation("org.wiremock:wiremock:3.13.3")
     // The real registry of ImageStoreRegistryIT, and the daemon that loads an archive there.
     testImplementation("org.testcontainers:testcontainers:2.0.5")
+    // The daemon is asked as the run worker asks it, so the id that it gives an image is the one that is compared there.
+    testImplementation(project(":spire-runtime"))
+    testImplementation(project(":spire-runtime-docker"))
 }
 
 tasks.test {

@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -57,6 +58,46 @@ class WatchedWorkTest {
     void workThatNobodyWantsIsEnded() throws InterruptedException {
         assertEquals(NoCheckImages.Why.NOT_WANTED, endOf(LONG, () -> false));
         assertTrue(interrupted.await(10, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void aShortFaultOfTheQuestionDoesNotThrowTheWorkAway() throws ExecutionException {
+        CountDownLatch asked = new CountDownLatch(1);
+
+        String answer = WatchedWork.run(() -> {
+            asked.await();
+            return "TEST-answer";
+        }, LONG, () -> {
+            asked.countDown();
+            throw new IllegalStateException("TEST-no-database");
+        });
+
+        assertEquals("TEST-answer", answer);
+    }
+
+    @Test
+    void onlyFailuresInARowEndTheQuestions() {
+        AtomicBoolean fails = new AtomicBoolean(true);
+        WatchedWork.PatientQuestion question = new WatchedWork.PatientQuestion(() -> {
+            if (fails.get()) {
+                throw new IllegalStateException("TEST-no-database");
+            }
+            return true;
+        });
+
+        for (int round = 0; round < 2; round++) {
+            fails.set(true);
+            for (int failed = 0; failed < WatchedWork.FAILED_QUESTIONS; failed++) {
+                assertTrue(question.getAsBoolean());
+            }
+            fails.set(false);
+            assertTrue(question.getAsBoolean(), "an answer begins the count again");
+        }
+        fails.set(true);
+        for (int failed = 0; failed < WatchedWork.FAILED_QUESTIONS; failed++) {
+            question.getAsBoolean();
+        }
+        assertThrows(IllegalStateException.class, question::getAsBoolean);
     }
 
     /** The stop of the worker interrupts the caller, and the handlers above it ask for that. */

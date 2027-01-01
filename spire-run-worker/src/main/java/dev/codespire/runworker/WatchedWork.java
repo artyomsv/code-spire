@@ -17,17 +17,21 @@ final class WatchedWork {
     /** The question can be a read of the database, so it is not asked more often. */
     static final Duration ASK_EVERY = Duration.ofSeconds(1);
 
+    /** So many questions in a row may fail: a short fault of the database does not throw away minutes of work. */
+    static final int FAILED_QUESTIONS = 5;
+
     private WatchedWork() {
     }
 
     /**
-     * @param isWanted asked each second; false ends the work
+     * @param isWanted asked each second; false ends the work, and so does one that fails too often in a row
      * @throws ExecutionException with what the work threw
      * @throws NoCheckImages when the time is over, when nobody wants the work, or when the caller is interrupted. The work
      *                       may still need a moment to end, and what it leaves then is whole or unused
      */
     static <T> T run(Callable<T> work, Duration limit, BooleanSupplier isWanted) throws ExecutionException {
         long deadline = System.nanoTime() + limit.toNanos();
+        BooleanSupplier question = new PatientQuestion(isWanted);
         FutureTask<T> task = new FutureTask<>(work);
         Thread.ofVirtual().name("check-images").start(task);
         try {
@@ -39,7 +43,7 @@ final class WatchedWork {
                 if (isDone(task, Math.min(left, ASK_EVERY.toNanos()))) {
                     return task.get();
                 }
-                if (!isWanted.getAsBoolean()) {
+                if (!question.getAsBoolean()) {
                     throw new NoCheckImages(NoCheckImages.Why.NOT_WANTED);
                 }
             }
@@ -48,6 +52,33 @@ final class WatchedWork {
             throw new NoCheckImages(NoCheckImages.Why.NOT_WANTED);
         } finally {
             task.cancel(true);
+        }
+    }
+
+    /** A question that failed is no answer, so the work goes on and the next question decides. */
+    static final class PatientQuestion implements BooleanSupplier {
+
+        private final BooleanSupplier question;
+
+        private int failed;
+
+        PatientQuestion(BooleanSupplier question) {
+            this.question = question;
+        }
+
+        @Override
+        public boolean getAsBoolean() {
+            try {
+                boolean answer = question.getAsBoolean();
+                failed = 0;
+                return answer;
+            } catch (RuntimeException unanswered) {
+                failed++;
+                if (failed > FAILED_QUESTIONS) {
+                    throw unanswered;
+                }
+                return true;
+            }
         }
     }
 

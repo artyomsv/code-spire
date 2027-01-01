@@ -91,9 +91,14 @@ abstract class CheckImagesCase {
 
     /** One command for each image. */
     RunCommand.VerifyWork checks(CheckImage... each) {
+        return checksWithin(60, each);
+    }
+
+    /** As the orchestrator sends them. */
+    RunCommand.VerifyWork checksWithin(long seconds, CheckImage... each) {
         List<String> commands = List.of(each).stream().map(image -> "TEST-check").toList();
-        command = new RunCommand.VerifyWork(command.runId(), command.work(), command.attemptId(), command.head(), commands, 60)
-                .withImages(List.of(each));
+        command = new RunCommand.VerifyWork(command.runId(), command.work(), command.attemptId(), command.head(), commands,
+                seconds).withImages(List.of(each)).forImageMakers();
         return command;
     }
 
@@ -182,6 +187,9 @@ abstract class CheckImagesCase {
 
         final List<String> loads = new CopyOnWriteArrayList<>();
 
+        /** The time that the last load was given. */
+        volatile Duration limit;
+
         /** What somebody else gives the name to, right after a load. */
         String renamedTo;
 
@@ -194,6 +202,7 @@ abstract class CheckImagesCase {
         public String load(String key, Consumer<OutputStream> archive, Duration limit) {
             ByteArrayOutputStream taken = new ByteArrayOutputStream();
             archive.accept(taken);
+            this.limit = limit;
             loads.add(key);
             names.put(key, renamedTo == null ? digest(taken.toString(StandardCharsets.UTF_8)) : renamedTo);
             return names.get(key);

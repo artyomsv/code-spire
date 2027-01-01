@@ -118,7 +118,8 @@ public class WorkVerifyDispatcher {
                 return Claimed.answered(command, WorkVerification.IMAGE_UNAVAILABLE);
             }
             RunCommand.VerifyWork sent = withLogins(c, command.endingAt(markClaimed(c, command, target)));
-            return new Claimed(sent, target, WorkDispatch.stage(c, WorkDispatch.Kind.VERIFY, command.attemptId()), null);
+            // Last: the row and the run worker count with the real limit, and only an older worker reads the other one.
+            return new Claimed(sent.forImageMakers(), target, WorkDispatch.stage(c, WorkDispatch.Kind.VERIFY, command.attemptId()), null);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 
@@ -132,8 +133,8 @@ public class WorkVerifyDispatcher {
     private static Instant markClaimed(Connection c, RunCommand.VerifyWork command, RunTarget target) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state='uncertain',reason='dispatch_claimed',sent_at=now(),"
                 + "sent_limit_seconds=?,expires_at=now()+make_interval(secs => ?),dispatched_to=?,dispatched_partition=? WHERE attempt_id=? RETURNING expires_at")) {
-            ps.setLong(1, command.timeoutSeconds());
-            ps.setDouble(2, VerifyWait.of(command.timeoutSeconds()).toSeconds());
+            ps.setLong(1, command.limitSeconds());
+            ps.setDouble(2, VerifyWait.of(command.limitSeconds()).toSeconds());
             ps.setString(3, target.workerId());
             ps.setObject(4, target.partition(), java.sql.Types.INTEGER);
             ps.setObject(5, command.attemptId());

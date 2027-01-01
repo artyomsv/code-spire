@@ -67,10 +67,13 @@ public class HeldUnitSuccessors {
         return verifyUnit(held, command, CheckImages.Resolved.agentOnly(command, held.execution().agentImage()));
     }
 
-    /** Checked before the images of the checks are made too: that takes its time from the same limit. */
+    /**
+     * Checked before the images of the checks are made too: that takes its time from the same limit. This is what makes an
+     * older version refuse a check with tools ({@link RunCommand.VerifyWork#forImageMakers()}), so it stays before any container.
+     */
     void requireTimeLimit(RunCommand.VerifyWork command) {
-        if (command.timeoutSeconds() > maxWallClockSeconds) {
-            throw new IllegalArgumentException("the verify time limit of " + command.timeoutSeconds()
+        if (command.hasNoLimit() || command.limitSeconds() > maxWallClockSeconds) {
+            throw new IllegalArgumentException("the verify time limit of " + command.limitSeconds()
                     + "s is over this worker's spire.run.max-wall-clock-seconds (" + maxWallClockSeconds + ")");
         }
     }
@@ -94,7 +97,7 @@ public class HeldUnitSuccessors {
                 .forChecks(command.runId(), egressMode);
         return new VerifyUnitSpec(command.runId(), command.attemptId(), prepare, checks, enterprise.environment(),
                 limits.memoryBytes(), limits.nanoCpus(), RunUnitBuilder.DISK_BYTES,
-                Duration.ofSeconds(command.timeoutSeconds())).withInternet(internet).withPull(images.pull());
+                Duration.ofSeconds(command.limitSeconds())).withInternet(internet).withPull(images.pull());
     }
 
     /** It rebuilds the checkpoint from the build's disk, or from a build store, and then it mounts no disk of the build. */
@@ -102,7 +105,7 @@ public class HeldUnitSuccessors {
         Map<String, String> environment = prepareEnvironment(execution, command);
         List<String> argv = List.of("spire-verify-prepare");
         Optional<Map<String, String>> stored =
-                reads.forCheck(command.runId(), Duration.ofSeconds(command.timeoutSeconds()));
+                reads.forCheck(command.runId(), Duration.ofSeconds(command.limitSeconds()));
         if (stored.isEmpty()) {
             return new ContainerSpec(publisherImage, argv, environment,
                     List.of(Mount.readOnly(RunUnitBuilder.HANDOFF, "/handoff"), workspace));

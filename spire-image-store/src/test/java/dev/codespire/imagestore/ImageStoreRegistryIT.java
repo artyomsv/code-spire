@@ -2,8 +2,9 @@ package dev.codespire.imagestore;
 
 import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.command.InspectImageResponse;
-import com.github.dockerjava.api.command.LoadImageCallback;
 import dev.codespire.contract.work.CheckImage;
+import dev.codespire.runtime.LocalImages;
+import dev.codespire.runtime.docker.DockerRunRuntime;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -13,10 +14,10 @@ import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.images.builder.Transferable;
 import org.testcontainers.utility.DockerImageName;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -116,20 +117,21 @@ class ImageStoreRegistryIT {
     }
 
     @Test
-    void aDaemonLoadsTheArchive() {
+    void aDaemonLoadsTheArchiveAndKnowsTheImageAgain() {
         // The one client of the test library. It is shared, so it stays open.
         DockerClient docker = DockerClientFactory.lazyClient();
         ComposedImage composed = store.compose(image);
-        String arch = docker.versionCmd().exec().getArch();
-        ByteArrayOutputStream archive = new ByteArrayOutputStream();
-        store.writeArchive(composed, "linux", arch, archive);
-        String name = "spire-check:" + image.key().substring(0, 40);
+        LocalImages images = new DockerRunRuntime().localImages().orElseThrow();
+        String arch = images.arch();
+        String name = composed.localName();
 
-        docker.loadImageAsyncCmd(new ByteArrayInputStream(archive.toByteArray())).exec(new LoadImageCallback())
-                .awaitMessage();
+        // The way of the run worker: load it, ask whether it is this very image, and ask again by the name.
+        String id = images.load(name, out -> store.writeArchive(composed, images.os(), arch, out), Duration.ofMinutes(2));
         try {
+            assertEquals(idFor(docker, composed, arch), id);
+            assertTrue(composed.isLoadedAs(id, images.os(), arch));
+            assertEquals(Optional.of(id), images.find(name));
             InspectImageResponse loaded = docker.inspectImageCmd(name).exec();
-            assertTrue(composed.isLoadedAs(loaded.getId(), "linux", arch), "the daemon's id is one that this image can have");
             assertEquals("1001", loaded.getConfig().getUser());
             assertEquals("/workspace", loaded.getConfig().getWorkingDir());
             assertEquals("PATH=/opt/spire/tools/jdk/21/bin:/opt/spire/tools/maven/3.9/bin:/usr/bin:/bin",
@@ -141,11 +143,21 @@ class ImageStoreRegistryIT {
         }
     }
 
+    /** The containerd image store names an image by what the archive's index lists, the older store by its configuration. */
+    private static String idFor(DockerClient docker, ComposedImage composed, String arch) {
+        List<List<String>> status = docker.infoCmd().exec().getDriverStatuses();
+        boolean isContainerd = status != null && status.contains(List.of("driver-type", "io.containerd.snapshotter.v1"));
+        Platform platform = platformOf(composed, arch);
+        return Digests.of(isContainerd ? platform.manifest() : platform.config());
+    }
+
+    private static Platform platformOf(ComposedImage composed, String arch) {
+        return composed.platforms().stream().filter(each -> each.arch().equals(arch)).findFirst().orElseThrow();
+    }
+
     private static List<String> diffIds(ComposedImage composed, String arch) {
-        Platform platform = composed.platforms().stream().filter(each -> each.arch().equals(arch)).findFirst()
-                .orElseThrow();
         List<String> diffIds = new ArrayList<>();
-        Published.json(platform.config()).path("rootfs").path("diff_ids").forEach(id -> diffIds.add(id.asText()));
+        Published.json(platformOf(composed, arch).config()).path("rootfs").path("diff_ids").forEach(id -> diffIds.add(id.asText()));
         return diffIds;
     }
 

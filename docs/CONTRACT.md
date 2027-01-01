@@ -123,7 +123,10 @@ the step as a failed run does: the verify gate opens on the chain's head, `UNVER
 **The images of its checks.** `VerifyWork.images` has one `CheckImage` for each command, as the preparation bound them, and is empty when no check has tools. Null, from an older
 orchestrator, means the same. `VerifyWork.registry` is a `SealedImageRegistry(id, revision, connection)`: the selected registry, encrypted with the AAD `run-registry:<runId>`. It is there only when a
 check has tools, and null when none is selected or its saved login cannot be read. Every wither keeps both. The run worker saves the command with `withRegistry(null)`.
-An older run worker ignores both fields and would run the check in the agent image. So the orchestrator looks at `run_worker.tool_images` of the worker that gets the check. When it is null, or when no
+An older run worker ignores these fields and would run the check in the agent image. Two things prevent that. First, a check with tools is sent with `timeoutSeconds` = 9223372036854775807
+(the largest `long`), and its real limit is in `toolsTimeoutSeconds` (`forImageMakers()`, the last change before the send). Every version of the run worker refuses a limit over its
+`spire.run.max-wall-clock-seconds` before it makes a container, so an older one that gets the check answers `verify_could_not_run`. Everything reads the limit with `limitSeconds()`, never `timeoutSeconds`.
+A newer worker refuses the large number too when the other field is not there. A check without tools has none of the three fields in its JSON, as before. Second, for a better reason, the orchestrator looks at `run_worker.tool_images` of the worker that gets the check. When it is null, or when no
 worker is chosen and one of those at work has none, nothing is sent, and the result is stored as `UNVERIFIED` with the reason `check_image_unavailable`. That reason also means
 that an image could not be made or pulled. An administrator may accept it. An orchestrator from before it cannot read it.
 

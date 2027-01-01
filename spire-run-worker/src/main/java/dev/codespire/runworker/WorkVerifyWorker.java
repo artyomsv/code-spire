@@ -102,7 +102,8 @@ public class WorkVerifyWorker {
     /** The orchestrator reports such a check at the same end, so nothing is said here. An older one sends no end: then the record's time counts. */
     private static boolean isGivenUp(Message<RunCommand> message, RunCommand.VerifyWork command) {
         return Optional.ofNullable(command.expiresAt()).or(() -> message.getMetadata(IncomingKafkaRecordMetadata.class)
-                .map(record -> record.getTimestamp().plus(VerifyWait.of(command.timeoutSeconds()))))
+                .filter(record -> !command.hasNoLimit()) // It is refused later, with an answer.
+                .map(record -> record.getTimestamp().plus(VerifyWait.of(command.limitSeconds()))))
                 .map(end -> VerifyWait.isOver(end, Instant.now())).orElse(false);
     }
 

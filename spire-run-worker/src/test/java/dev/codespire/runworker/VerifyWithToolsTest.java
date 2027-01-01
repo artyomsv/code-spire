@@ -26,7 +26,8 @@ class VerifyWithToolsTest extends VerifyWorkerCase {
     private static final CheckImages.Resolved MADE = new CheckImages.Resolved(List.of("TEST-made-image"),
             new RegistryCredential(CheckImagesCase.HOST, "TEST-robot", CheckImagesCase.SECRET));
 
-    private final RunCommand.VerifyWork withTools = command.withImages(List.of(CheckImagesCase.JDK));
+    /** As the orchestrator sends it: only the field for new workers has the real limit. */
+    private final RunCommand.VerifyWork withTools = command.withImages(List.of(CheckImagesCase.JDK)).forImageMakers();
 
     private Supplier<CheckImages.Resolved> answer = () -> MADE;
 
@@ -107,7 +108,7 @@ class VerifyWithToolsTest extends VerifyWorkerCase {
         };
 
         execute(new RunCommand.VerifyWork(held.runId(), held.work(), attempt, HeldRunLauncherTest.HEAD, List.of("TEST-check"), 1)
-                .withImages(List.of(CheckImagesCase.JDK)));
+                .withImages(List.of(CheckImagesCase.JDK)).forImageMakers());
 
         assertEquals("timed_out", only().reason());
         assertEquals(0, verifies);
