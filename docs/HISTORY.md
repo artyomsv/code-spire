@@ -6692,3 +6692,29 @@ check before it makes a container, and the result is `verify_could_not_run`. Ret
 **After the rollback** do not go on with a stopped or suspended one of these items: no Resume, Retry, Raise limits or Re-admit. The same is true for a completed item with
 images whose ticket is opened again. The first query does not list it, because it was finished. The events that the old version writes
 have no images, so this also holds after the next upgrade. Prepare such a ticket again.
+
+## Concurrent timeline updates during review posting (2027-01-01)
+
+A competing writer could take the next timeline position while the orchestrator recorded a posted
+review. PostgreSQL then aborted the completion transaction. Borrowing another connection rejoined
+that same transaction. The shared timeline insert now handles a conflict on `uq_review_event_seq`
+by recomputing the next position on the same connection, up to 50 attempts. This also covers thread
+outcomes and the transaction that clears an answering mark. Standalone writers still retry a unique
+violation on a fresh connection.
+
+`PostTimelineContentionIT` holds either the next position or the one after it until PostgreSQL
+identifies the blocked insert. The later collision leaves room for `CommentsPosted` and forces
+`ThreadResolved` or `ThreadReplied` to retry. The test checks the exact order, thread detail and
+resolution, finding links, verdict, lifecycle and pending post after delivery and redelivery.
+A separate case checks that a late post attaches its thread to the earlier round's finding on
+the same line and leaves the current post pending until its own result arrives.
+
+The rollback case raises a PostgreSQL error after the lifecycle insert sees the retried
+`ThreadResolved` line, before publication to Kafka. It compares the stored run, pending payload,
+threads, findings and lifecycle history with their pre-delivery values. Only the competitor's
+line should survive. Replay starts above that line and redelivery must leave the result unchanged.
+
+`TransactionalAppendEventTest` supplies 50 zero update counts or an unrelated constraint error
+on an enlisted connection. It checks that exhaustion and SQL errors reach the caller without
+borrowing another connection. `StandaloneAppendEventTest` covers the separate auto-commit retry
+limit and error handling. Live impact remains unverified.

@@ -1617,18 +1617,7 @@ public class ReviewProjection {
 
     /** Every append ends here, so a test fake that overrides this one sees them all. */
     public void appendEvent(EventLine line) {
-        String reviewId = line.reviewId();
-        for (int attempt = 1; attempt <= EventLines.SEQ_RETRY_LIMIT; attempt++) {
-            try (Connection c = dataSource.getConnection()) {
-                EventLines.insert(c, line);
-                return;
-            } catch (SQLException e) {
-                if (!EventLines.UNIQUE_VIOLATION.equals(e.getSQLState()) || attempt == EventLines.SEQ_RETRY_LIMIT) {
-                    throw new IllegalStateException("review_event write failed for " + reviewId, e);
-                }
-                // lost the seq race to a concurrent consumer — recompute MAX and retry
-            }
-        }
+        EventLines.append(dataSource, line);
     }
 
     // ---- reads (REST + WS) -------------------------------------------------
