@@ -5,6 +5,7 @@ import com.github.dockerjava.api.model.Container;
 import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.EnterpriseEnvironment;
+import dev.codespire.runtime.ImagePull;
 import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.RegistryCredential;
@@ -22,10 +23,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Logger;
 import java.util.logging.SimpleFormatter;
 import java.util.logging.StreamHandler;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -96,8 +99,9 @@ class DockerCheckImageIT {
     private VerifyRun verify(RegistryCredential login, Duration timeout, List<ContainerSpec> checks) {
         ContainerSpec prepare = new ContainerSpec(LOCAL_IMAGE, List.of("sh", "-c", PREPARE), Map.of(),
                 List.of(Mount.readOnly(VerifyUnitSpec.HANDOFF, "/handoff"), workspace()));
+        Set<String> images = checks.stream().map(ContainerSpec::image).collect(Collectors.toSet());
         VerifyUnitSpec spec = new VerifyUnitSpec(held.runId(), attempt, prepare, checks,
-                EnterpriseEnvironment.NONE, MEMORY, CPUS, DISK, timeout).withPull(login);
+                EnterpriseEnvironment.NONE, MEMORY, CPUS, DISK, timeout).withPull(login == null ? null : new ImagePull(login, images));
         return runtime.verifyHeld(held, KEY, spec, () -> true);
     }
 

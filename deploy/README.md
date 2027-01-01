@@ -1234,13 +1234,12 @@ To see every build that waits, also those in the bucket:
 | `HANDOFF_LOST` | the build's disk is gone (its node on node-bound storage, or a deleted claim) | the item is built again; use network storage |
 | `CHECKPOINT_MISSING` | a plan step could not read the build before it; or a delivery found that the object is gone from the bucket | after a plan step, Retry build starts from the base. After a delivery nothing is built again by itself: the run fails with `PUBLISHER_FAILED`, with this word in its detail, and the item stops with `publication_failed` until you act. Readmit builds it again from the base |
 | `verify_could_not_run` | the checks could not start; only the run worker's log names why | read that log, then Retry build |
-| `check_image_unavailable` | the image of a check with its own tools could not be made, saved or pulled, or the run worker is of an older version. The run worker's log has the name of the fault | test the registry under Settings → Image registries; update every run worker; then Retry build |
+| `check_image_unavailable` | the image of a check with its own tools could not be made, saved or pulled, or no run worker at work is new enough to make it. In the first case the run worker's log has the name of the fault. In the second the check was never sent, and only the orchestrator's log says so | test the registry under Settings → Image registries; update every run worker; then Retry build |
 | `publication_permit_expired` | the publisher pod did not push in time, or the run worker that made the delivery died | look at the branch first: the push may have landed. When it did not, raise `factory.publicationPermitSeconds`; see Slow storage |
 
 **Checks with tools and private images.** When the checks of a build have their own tools, their pod names a pull login of its own: that of the
-selected image registry. Kubernetes then does not add the `imagePullSecrets` of the run namespace's default service account to that pod. So a
-private agent image or a private publisher image that needs those cannot be pulled for it. Use one of these: put the images on the nodes, give the nodes
-themselves a login for that registry, or use images that can be pulled without one.
+selected image registry. It is for the images with tools. The pod also names the `imagePullSecrets` of the run namespace's default service account, as every
+other pod of a run has them, so a private agent image or a private publisher image is pulled as before. On Docker those keep the login of `SPIRE_RUN_REGISTRY_*`.
 
 A claim of a build that can no longer be published is removed by the run worker after `heldRetention`. To free one
 sooner, delete its anchor, and the claim goes with it: `kubectl -n <run namespace> delete configmap unit-<id>`. Never

@@ -1121,12 +1121,12 @@ permit does it, the next permit before it is claimed.
 
 **A verify of a parked build (step 5, 2026-12-18).** One attempt is a claim of its own, `unit-<d>-verify-<a>` (`<a>` is
 8 hex digits of the attempt id's digest), and two pods that use it one after the other. Every object carries the unit's
-label, the label `dev.codespire/verify-attempt` and the anchor as its owner.
+label, the label `dev.codespire/verify-attempt` and the anchor as its owner. Only the pull Secret has another owner: the claim of the attempt.
 
 | Pod | Role label | What it runs | What it holds | Its policy |
 |---|---|---|---|---|
 | `…-prepare` | `verify-prepare` | a seal, then `spire-verify-prepare` (publisher image) | the Secret `unit-<d>-env-verify-<a>` (the forge's read credential, which can push), the handoff claim read-only, the verify claim | DNS, public addresses, the forge's blocks; no ingress |
-| `…-checks` | `verify` | a seal, then each command as an init container and the last as the pod's container (agent image, `/bin/sh -c`, in `/workspace`) | the verify claim and a memory `/tmp`; no token, no handoff, and no Secret in a container. With a login for its images it names the Secret `unit-<d>-verify-pull-<a>` for the kubelet | DNS only; no ingress |
+| `…-checks` | `verify` | a seal, then each command as an init container and the last as the pod's container (`/bin/sh -c`, in `/workspace`; each command in the image with its own tools when it has some, else in the agent image) | the verify claim and a memory `/tmp`; no token, no handoff, and no Secret in a container. With a login for its images it names the Secret `unit-<d>-verify-pull-<a>` for the kubelet | DNS only; no ingress |
 
 The order is the guard: the prepare pod ends, its exit code and its `prepared` line are read, the Secret is deleted by
 name (a delete that the API server accepts is the proof, because the Role may not read one), the pod and its policy are
@@ -1208,12 +1208,15 @@ other time grows, not the drain, the age of a record or the quota. Each second t
 of these questions in a row may fail, for example while the database starts again. What was saved or loaded stays, so the next try does not make it again. No
 lock of the database is held meanwhile, and two workers that make the same image write the same bytes.
 
-Docker pulls an image with that login when it is on the login's registry, and with `SPIRE_RUN_REGISTRY_*` otherwise. An image that
+That login is for the images that the run worker made for this verify (`ImagePull`), and for no other one. Docker pulls every other image with `SPIRE_RUN_REGISTRY_*`, the agent image
+on the same registry too. An image that
 was loaded into the daemon (`LocalImages`, Docker only) has no digest in a registry: its id names it, and it is never pulled. On Kubernetes
 every image comes from a registry. A pod that names a pull Secret does not get the `imagePullSecrets` of the run namespace's default service
-account. So an agent image that needs those cannot run in the same checks pod as an image with its own login. The publisher image, which the
-seal of the pod uses, has the same problem when it is private and not on the node yet: then the pod does not start, and that is not
-`imageUnavailable`.
+account, and a private agent or publisher image can need those. So the checks pod names them too, beside its own. The run worker may not read
+the account: it takes them from the prepare pod of the attempt, which names none and so came back from the API server with those of the account (`AttemptPull`).
+A publisher image that cannot be pulled for the seal keeps the pod from its start, and that is not `imageUnavailable`.
+The owner of the pull Secret is the claim of the attempt alone. An older run worker that takes the attempt over does not know the Secret, but it
+deletes the claim, and then the cluster deletes the Secret. With the anchor as a second owner it would stay until the build is released.
 `VerifyRun.imageUnavailable` says that a check did not run because its image did not come; the checks before it keep their results.
 That is a missing image, a refused login, or a registry that does not answer. Docker waits for 10 minutes. Kubernetes waits for 2
 minutes after a refusal, and for `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` when the kubelet says nothing. The time limit of the verify can

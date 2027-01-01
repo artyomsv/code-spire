@@ -12,6 +12,7 @@ import dev.codespire.runtime.VerifyUnitSpec;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
 import io.fabric8.kubernetes.api.model.ContainerStatusBuilder;
 import io.fabric8.kubernetes.api.model.HasMetadata;
+import io.fabric8.kubernetes.api.model.OwnerReferenceBuilder;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.Secret;
 import io.fabric8.kubernetes.client.KubernetesClient;
@@ -41,6 +42,9 @@ final class VerifyMocks {
     static final String PUBLISHER_IMAGE = "TEST-publisher:TEST";
     static final String AGENT_IMAGE = "TEST-agent:TEST";
     static final String CLONE_SECRET = "TEST-clone-secret";
+    /** What the API server said of an attempt whose service account has no pull Secret. */
+    static final AttemptPull PULL = new AttemptPull(new OwnerReferenceBuilder().withApiVersion("v1")
+            .withKind("PersistentVolumeClaim").withName(VerifyNames.claim(RUN, ATTEMPT)).withUid("TEST-claim-uid").build(), List.of());
     private static final String PODS = "/api/v1/namespaces/" + NAMESPACE + "/pods/";
     private static final long WAIT_SECONDS = 90;
 

@@ -1,16 +1,18 @@
 package dev.codespire.runtime.docker;
 
 import com.github.dockerjava.api.DockerClient;
+import dev.codespire.runtime.ImagePull;
 import dev.codespire.runtime.PublisherImages.Fetch;
 import dev.codespire.runtime.PublisherImages.Presence;
 import dev.codespire.runtime.RegistryCredential;
 
 import java.time.Duration;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Gets the image of a check before its container is made. An image on the registry of the unit's own login is pulled with
- * that login, and every other one as before, with the login of the deployment. The login goes into the pull command alone.
+ * Gets the image of a check before its container is made. An image that the unit's own login is for is pulled with that
+ * login, and every other one as before, with the login of the deployment, also when both are on one host. The login goes into the pull command alone.
  *
  * <p>Nothing here names an image, a login or the answer of a registry: the caller gets one word.
  */
@@ -30,14 +32,16 @@ final class DockerCheckImages {
 
     private final DockerImages ofTheDeployment;
     private final DockerImages ofTheUnit;
+    private final Set<String> imagesOfTheUnit;
 
     /**
      * @param deployment the deployment's login, or null
-     * @param unit the unit's own login, or null
+     * @param unit the unit's own login and the images it is for, or null
      */
-    DockerCheckImages(DockerClient client, RegistryCredential deployment, RegistryCredential unit) {
+    DockerCheckImages(DockerClient client, RegistryCredential deployment, ImagePull unit) {
         this.ofTheDeployment = new DockerImages(client, deployment);
-        this.ofTheUnit = new DockerImages(client, unit);
+        this.ofTheUnit = new DockerImages(client, unit == null ? null : unit.login());
+        this.imagesOfTheUnit = unit == null ? Set.of() : unit.images();
     }
 
     /** @param deadline of the whole verify, on the clock of {@link System#nanoTime()} */
@@ -60,7 +64,7 @@ final class DockerCheckImages {
     }
 
     private DockerImages loginFor(String image) {
-        return ofTheUnit.authFor(image).isPresent() ? ofTheUnit : ofTheDeployment;
+        return imagesOfTheUnit.contains(image) ? ofTheUnit : ofTheDeployment;
     }
 
     private static Answer answerOf(Presence presence) {

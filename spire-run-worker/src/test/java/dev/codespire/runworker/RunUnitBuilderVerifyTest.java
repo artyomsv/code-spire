@@ -84,7 +84,8 @@ class RunUnitBuilderVerifyTest {
 
     /** The login is for the pull alone: what a check can read has nothing of it. */
     @Test void eachCheckRunsInItsOwnImageAndNoContainerHasTheLogin() throws Exception {
-        var login = new dev.codespire.runtime.RegistryCredential("registry.invalid", "TEST-robot", "TEST-registry-secret");
+        var login = new dev.codespire.runtime.ImagePull(new dev.codespire.runtime.RegistryCredential("registry.invalid", "TEST-robot", "TEST-registry-secret"),
+                java.util.Set.of("TEST-jdk-image", "TEST-node-image"));
         var unit = successors.verifyUnit(held(), verify(600, "mvn verify", "npm test"),
                 new CheckImages.Resolved(List.of("TEST-jdk-image", "TEST-node-image"), login));
         assertEquals(List.of("TEST-jdk-image", "TEST-node-image"), unit.checks().stream().map(ContainerSpec::image).toList());

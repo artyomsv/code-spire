@@ -11,10 +11,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.runtime.CheckInternet;
 import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.ImagePull;
 import dev.codespire.runtime.RegistryCredential;
 import dev.codespire.runtime.VerifyRun;
 import dev.codespire.runtime.VerifyUnitSpec;
 import io.fabric8.kubernetes.api.model.LocalObjectReference;
+import io.fabric8.kubernetes.api.model.OwnerReference;
+import io.fabric8.kubernetes.api.model.PersistentVolumeClaim;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodBuilder;
 import io.fabric8.kubernetes.api.model.Secret;
@@ -44,8 +47,9 @@ class VerifyPullSecretTest {
     private static final String RUN = VerifyMocks.RUN;
     private static final String SECRET = "TEST-pull-secret-value";
     private static final RegistryCredential LOGIN = login("registry.example.test:5000");
-    private static final VerifyUnitSpec SPEC = VerifyMocks.spec("TEST-one", "TEST-two").withPull(LOGIN);
+    private static final VerifyUnitSpec SPEC = VerifyMocks.spec("TEST-one", "TEST-two").withPull(pull(LOGIN));
     private static final String NAME = VerifyNames.pullSecret(RUN, VerifyMocks.ATTEMPT);
+    private static final String PODS = "/api/v1/namespaces/" + VerifyMocks.NAMESPACE + "/pods";
     private static final UUID PERMIT = UUID.fromString("00000000-0000-4000-8000-000000000006");
 
     KubernetesClient client;
@@ -63,6 +67,10 @@ class VerifyPullSecretTest {
 
     private static RegistryCredential login(String registry) {
         return new RegistryCredential(registry, "TEST-user", SECRET);
+    }
+
+    private static ImagePull pull(RegistryCredential login) {
+        return new ImagePull(login, Set.of(VerifyMocks.AGENT_IMAGE));
     }
 
     private static List<String> pullSecretsOf(Pod pod) {
@@ -85,7 +93,7 @@ class VerifyPullSecretTest {
     }
 
     private static JsonNode loginsFor(String registry) throws IOException {
-        return loginsIn(PullSecret.of(VerifyMocks.unit(SPEC.withPull(login(registry)))));
+        return loginsIn(PullSecret.of(VerifyMocks.unit(SPEC.withPull(pull(login(registry)))), VerifyMocks.PULL.claim()));
     }
 
     private static List<String> namesIn(JsonNode logins) {
@@ -115,6 +123,44 @@ class VerifyPullSecretTest {
         assertEquals(List.of(), pullSecretsOf(VerifyPods.web(unit, 60)));
     }
 
+    /** The API server adds the account's Secrets to a pod that names none, and the prepare pod is one. */
+    @Test
+    void theChecksPodKeepsThePullSecretsOfItsServiceAccount() {
+        Pod prepare = new PodBuilder(new VerifyPods(held.disk()).prepare(VerifyMocks.unit(SPEC), 60)).editSpec()
+                .addNewImagePullSecret("TEST-of-the-account").endSpec().build();
+        server.expect().post().withPath(PODS).andReturn(HttpURLConnection.HTTP_CREATED, prepare).once();
+        Pod ended = new PodBuilder(prepare).withNewStatus().withPhase("Succeeded")
+                .withInitContainerStatuses(MockUnits.ended(PodSupport.SEAL, 0))
+                .withContainerStatuses(MockUnits.ended(VerifyNames.PREPARE, 0)).endStatus().build();
+        server.expect().get().withPath(PODS + "/" + VerifyMocks.preparePod()).andReturn(HttpURLConnection.HTTP_OK, ended).always();
+        verify.preparePrints("{\"event\":\"prepared\",\"head\":\"" + VerifyMocks.HEAD + "\"}\n");
+
+        CompletableFuture<VerifyRun> verifying = verify.verifying(SPEC, () -> true);
+        verify.units.awaitPod(VerifyMocks.checksPod());
+
+        assertEquals(Set.of("TEST-of-the-account", NAME), Set.copyOf(pullSecretsOf(verify.pod(VerifyMocks.checksPod()))));
+        verify.checksAre(VerifyMocks.Phase.SUCCEEDED, VerifyMocks.exited(0, 0), VerifyMocks.exited(1, 0));
+        VerifyMocks.resultOf(verifying);
+    }
+
+    /** An older worker that takes the attempt over deletes the claim, and it does not know the Secret. */
+    @Test
+    void theOwnerOfTheLoginIsTheClaimOfTheAttemptAlone() {
+        CompletableFuture<VerifyRun> verifying = verify.verifying(SPEC, () -> true);
+        verify.prepares(VerifyMocks.HEAD);
+        verify.units.awaitPod(VerifyMocks.checksPod());
+
+        PersistentVolumeClaim claim = client.persistentVolumeClaims().inNamespace(VerifyMocks.NAMESPACE)
+                .withName(VerifyNames.claim(RUN, VerifyMocks.ATTEMPT)).get();
+        List<OwnerReference> owners = pullSecret().getMetadata().getOwnerReferences();
+        assertEquals(List.of("PersistentVolumeClaim/" + claim.getMetadata().getName()),
+                owners.stream().map(owner -> owner.getKind() + "/" + owner.getName()).toList());
+        assertNotNull(claim.getMetadata().getUid(), "the case this test is for");
+        assertEquals(claim.getMetadata().getUid(), owners.getFirst().getUid());
+        verify.checksAre(VerifyMocks.Phase.SUCCEEDED, VerifyMocks.exited(0, 0), VerifyMocks.exited(1, 0));
+        VerifyMocks.resultOf(verifying);
+    }
+
     /** A pod that names a pull Secret does not get those of its service account, so none is named without a login. */
     @Test
     void aVerifyWithNoLoginOfItsOwnHasNoPullSecret() {
@@ -130,7 +176,7 @@ class VerifyPullSecretTest {
 
     @Test
     void theKubeletFindsTheLoginByTheHostAsItIsWritten() throws IOException {
-        Secret secret = PullSecret.of(VerifyMocks.unit(SPEC));
+        Secret secret = PullSecret.of(VerifyMocks.unit(SPEC), VerifyMocks.PULL.claim());
 
         assertEquals("kubernetes.io/dockerconfigjson", secret.getType());
         assertEquals(List.of(".dockerconfigjson"), List.copyOf(secret.getData().keySet()));
@@ -183,7 +229,7 @@ class VerifyPullSecretTest {
     private VerifyReport.Checks checksWithin(VerifyWait.Bounds bounds) {
         KubernetesRuntimeConfig config = MockUnits.shortConfig();
         return new VerifyChecks(client, new VerifyPods(held.disk()), new VerifyWait(client, config))
-                .run(VerifyMocks.unit(SPEC), bounds);
+                .run(VerifyMocks.unit(SPEC), VerifyMocks.PULL, bounds);
     }
 
     @Test
@@ -199,7 +245,7 @@ class VerifyPullSecretTest {
 
     @Test
     void itGoesWhenThePodCouldNotBeCreated() {
-        server.expect().post().withPath("/api/v1/namespaces/" + VerifyMocks.NAMESPACE + "/pods")
+        server.expect().post().withPath(PODS)
                 .andReturn(HttpURLConnection.HTTP_FORBIDDEN, new StatusBuilder().withCode(HttpURLConnection.HTTP_FORBIDDEN)
                         .withReason("Forbidden").withMessage("TEST not allowed").build()).always();
 
@@ -212,7 +258,7 @@ class VerifyPullSecretTest {
 
     private void seedWhatADeadWorkerLeft() {
         verify.seedAttempt(SPEC);
-        client.secrets().inNamespace(VerifyMocks.NAMESPACE).resource(PullSecret.of(VerifyMocks.unit(SPEC))).create();
+        client.secrets().inNamespace(VerifyMocks.NAMESPACE).resource(PullSecret.of(VerifyMocks.unit(SPEC), VerifyMocks.PULL.claim())).create();
     }
 
     @Test

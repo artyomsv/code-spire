@@ -4,6 +4,7 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.work.CheckImage;
 import dev.codespire.contract.work.WorkVerification;
 import dev.codespire.runtime.PublicationKey;
+import dev.codespire.runtime.ImagePull;
 import dev.codespire.runtime.RegistryCredential;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.VerifyRun;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
@@ -24,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class VerifyWithToolsTest extends VerifyWorkerCase {
 
     private static final CheckImages.Resolved MADE = new CheckImages.Resolved(List.of("TEST-made-image"),
-            new RegistryCredential(CheckImagesCase.HOST, "TEST-robot", CheckImagesCase.SECRET));
+            new ImagePull(new RegistryCredential(CheckImagesCase.HOST, "TEST-robot", CheckImagesCase.SECRET), Set.of("TEST-made-image")));
 
     /** As the orchestrator sends it: only the field for new workers has the real limit. */
     private final RunCommand.VerifyWork withTools = command.withImages(List.of(CheckImagesCase.JDK)).forImageMakers();

@@ -136,8 +136,7 @@ final class DockerImages implements PublisherImages {
 
     private boolean pull(String image, ResultCallbackTemplate<?, PullResponseItem> callback, Duration limit)
             throws InterruptedException {
-        // At least a second: a shorter wait would end before the daemon can answer at all.
-        return pullCommandFor(image).exec(callback).awaitCompletion(Math.max(1, limit.toSeconds()), TimeUnit.SECONDS);
+        return pullCommandFor(image).exec(callback).awaitCompletion(limit.toNanos(), TimeUnit.NANOSECONDS);
     }
 
     /**

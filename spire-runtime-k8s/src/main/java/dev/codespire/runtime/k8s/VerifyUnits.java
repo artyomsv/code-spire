@@ -7,6 +7,7 @@ import dev.codespire.runtime.UnitRefusedException;
 import dev.codespire.runtime.VerifyRun;
 import dev.codespire.runtime.VerifyUnitSpec;
 import io.fabric8.kubernetes.api.model.ConfigMap;
+import io.fabric8.kubernetes.api.model.PersistentVolumeClaim;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
@@ -71,7 +72,7 @@ final class VerifyUnits {
                 return prepared.unprepared();
             }
             return spec.checks().isEmpty() ? checked(prepared.head(), new VerifyReport.Checks(List.of(), false))
-                    : check(unit, prepared.head(), bounds);
+                    : check(unit, prepared, bounds);
         } catch (RuntimeCallFailedException failed) {
             // The worker logs only the class of what a runtime throws. This message is the arm's own: what failed and
             // the API server's code and reason, never an object's content.
@@ -91,8 +92,9 @@ final class VerifyUnits {
         if (!bounds.mayContinue().getAsBoolean()) { // The removal can take a minute.
             return Prepared.failed(VerifyRun.Prepare.FAILED, false);
         }
+        PersistentVolumeClaim claim;
         try {
-            client.persistentVolumeClaims().inNamespace(config.namespace()).resource(VerifyPods.claim(unit)).create();
+            claim = client.persistentVolumeClaims().inNamespace(config.namespace()).resource(VerifyPods.claim(unit)).create();
         } catch (KubernetesClientException notMade) {
             throw ApiServerFault.failed("the verify disk of run " + unit.runId() + " could not be created", notMade);
         }
@@ -101,7 +103,7 @@ final class VerifyUnits {
         if (!bounds.mayContinue().getAsBoolean()) {
             return Prepared.failed(VerifyRun.Prepare.FAILED, false);
         }
-        return prepare(unit, bounds);
+        return prepare(unit, claim, bounds);
     }
 
     /** Refused before any object: found later, it would leave a claim and a credential behind. */
@@ -134,20 +136,25 @@ final class VerifyUnits {
         }
     }
 
-    /** What the prepare pod left: the head it prepared, or the verify's result without one. */
-    private record Prepared(String head, VerifyRun unprepared) {
-        static Prepared failed(VerifyRun.Prepare how, boolean timedOut) {
-            return new Prepared(null, new VerifyRun(null, how, List.of(), timedOut));
+    /** What the prepare pod left: the head it prepared and what the pull of the images needs, or the verify's result without them. */
+    record Prepared(String head, AttemptPull pull, VerifyRun unprepared) {
+        Prepared(String head, AttemptPull pull) {
+            this(head, pull, null);
+        }
+
+        private static Prepared failed(VerifyRun.Prepare how, boolean timedOut) {
+            return new Prepared(null, null, new VerifyRun(null, how, List.of(), timedOut));
         }
     }
 
-    private Prepared prepare(VerifyUnit unit, VerifyWait.Bounds bounds) {
+    private Prepared prepare(VerifyUnit unit, PersistentVolumeClaim claim, VerifyWait.Bounds bounds) {
         String runId = unit.runId();
         VerifyWait.Awaited awaited;
         Optional<String> head = Optional.empty();
         Integer exit = null;
+        Pod admitted;
         try {
-            createPrepare(unit, bounds);
+            admitted = createPrepare(unit, bounds);
             awaited = waits.await(new VerifyWait.Target(unit.preparePod(), VerifyNames.PREPARE), bounds);
             if (awaited.end() == VerifyWait.End.ENDED) {
                 exit = UnitStart.exitOf(awaited.pod(), VerifyNames.PREPARE);
@@ -168,16 +175,17 @@ final class VerifyUnits {
                     awaited.detail());
             return Prepared.failed(VerifyRun.Prepare.FAILED, false);
         }
-        return new Prepared(head.orElseThrow(), null);
+        return new Prepared(head.orElseThrow(), AttemptPull.of(claim, admitted));
     }
 
-    private void createPrepare(VerifyUnit unit, VerifyWait.Bounds bounds) {
+    /** @return the pod as the API server made it */
+    private Pod createPrepare(VerifyUnit unit, VerifyWait.Bounds bounds) {
         String namespace = config.namespace();
         try {
             client.network().v1().networkPolicies().inNamespace(namespace)
                     .resource(VerifyPolicies.prepare(unit)).create();
             client.secrets().inNamespace(namespace).resource(VerifyPods.secret(unit)).create();
-            client.pods().inNamespace(namespace).resource(pods.prepare(unit, bounds.secondsLeft())).create();
+            return client.pods().inNamespace(namespace).resource(pods.prepare(unit, bounds.secondsLeft())).create();
         } catch (KubernetesClientException notMade) {
             throw ApiServerFault.failed("the prepare pod of run " + unit.runId() + " could not be created", notMade);
         }
@@ -188,7 +196,8 @@ final class VerifyUnits {
      * revoked or the time limit passed while the checkpoint was prepared. No checks pod is made then. Whatever fails from
      * here on keeps the head: the worker compares it with the asked one before it offers anybody to accept the build.
      */
-    VerifyRun check(VerifyUnit unit, String head, VerifyWait.Bounds bounds) {
+    VerifyRun check(VerifyUnit unit, Prepared prepared, VerifyWait.Bounds bounds) {
+        String head = prepared.head();
         if (!bounds.mayContinue().getAsBoolean()) {
             return checked(head, new VerifyReport.Checks(List.of(), false));
         }
@@ -196,7 +205,7 @@ final class VerifyUnits {
             return checked(head, new VerifyReport.Checks(List.of(VerifyChecks.NEVER_RAN), true));
         }
         try {
-            return checked(head, checks.run(unit, bounds));
+            return checked(head, checks.run(unit, prepared.pull(), bounds));
         } catch (RuntimeCallFailedException failed) {
             LOG.warn("the checks of run {} could not run: {}", unit.runId(), failed.getMessage());
             return failed.isQuotaFull() ? new VerifyRun(head, VerifyRun.Prepare.NO_ROOM, List.of(), false)

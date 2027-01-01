@@ -7,6 +7,7 @@ import com.github.dockerjava.api.command.PullImageCmd;
 import com.github.dockerjava.api.exception.NotFoundException;
 import com.github.dockerjava.api.model.AuthConfig;
 import com.github.dockerjava.api.model.PullResponseItem;
+import dev.codespire.runtime.ImagePull;
 import dev.codespire.runtime.RegistryCredential;
 import dev.codespire.runtime.docker.DockerCheckImages.Answer;
 import org.junit.jupiter.api.Test;
@@ -16,6 +17,7 @@ import java.lang.reflect.Proxy;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -28,7 +30,8 @@ class DockerCheckImagesTest {
     private static final String SAVED_HOST = "saved.example.invalid";
     private static final String SAVED_IMAGE = SAVED_HOST + "/team/check" + DIGEST;
     private static final String DEPLOYMENT_HOST = "deployment.example.invalid";
-    private static final RegistryCredential UNIT = new RegistryCredential(SAVED_HOST, "TEST-unit", "TEST-unit-value");
+    private static final ImagePull UNIT =
+            new ImagePull(new RegistryCredential(SAVED_HOST, "TEST-unit", "TEST-unit-value"), Set.of(SAVED_IMAGE));
     private static final RegistryCredential DEPLOYMENT =
             new RegistryCredential(DEPLOYMENT_HOST, "TEST-deployment", "TEST-deployment-value");
 
@@ -39,7 +42,7 @@ class DockerCheckImagesTest {
     private boolean isPresent;
     private boolean isDaemonDown;
     private AuthConfig auth;
-    private long waitedSeconds;
+    private Duration waited;
 
     private final DockerCheckImages images = new DockerCheckImages(client(), DEPLOYMENT, UNIT);
 
@@ -77,6 +80,20 @@ class DockerCheckImagesTest {
         assertNull(auth);
     }
 
+    /** The account for the images of checks may not read the agent images, although one host has both. */
+    @Test
+    void anAgentImageOnTheHostOfTheUnitsLoginHasTheLoginOfTheDeployment() {
+        RegistryCredential sameHost = new RegistryCredential(SAVED_HOST, "TEST-deployment", "TEST-deployment-value");
+        DockerCheckImages mixed = new DockerCheckImages(client(), sameHost, UNIT);
+
+        mixed.fetch(SAVED_HOST + "/agents/agent" + DIGEST, deadlineIn(Duration.ofHours(1)));
+        assertEquals("TEST-deployment", auth.getUsername());
+
+        isPresent = false;
+        mixed.fetch(SAVED_IMAGE, deadlineIn(Duration.ofHours(1)));
+        assertEquals("TEST-unit", auth.getUsername());
+    }
+
     /** The daemon uses a login for Docker Hub under this old address only. */
     @Test
     void aLoginForDockerHubHasTheAddressThatTheDaemonLooksFor() {
@@ -84,7 +101,8 @@ class DockerCheckImagesTest {
             isPresent = false;
             auth = null;
             RegistryCredential hub = new RegistryCredential(typed, "TEST-hub", "TEST-hub-value");
-            new DockerCheckImages(client(), null, hub).fetch("docker.io/team/check" + DIGEST, deadlineIn(Duration.ofHours(1)));
+            String image = "docker.io/team/check" + DIGEST;
+            new DockerCheckImages(client(), null, new ImagePull(hub, Set.of(image))).fetch(image, deadlineIn(Duration.ofHours(1)));
             assertEquals("https://index.docker.io/v1/", auth.getRegistryAddress(), typed);
             assertEquals("TEST-hub", auth.getUsername());
         }
@@ -112,7 +130,7 @@ class DockerCheckImagesTest {
     void aRegistryThatDoesNotAnswerWithinTheLimitOfAPullIsUnavailable() {
         pull = Pull.NEVER_ENDS;
         assertEquals(Answer.UNAVAILABLE, fetch(SAVED_IMAGE));
-        assertEquals(600, waitedSeconds);
+        assertEquals(Duration.ofMinutes(10), waited);
     }
 
     /** The time limit of the verify came first: the image may be there. */
@@ -120,11 +138,22 @@ class DockerCheckImagesTest {
     void aPullStopsAtTheTimeLimitOfTheVerify() {
         pull = Pull.NEVER_ENDS;
         assertEquals(Answer.OUT_OF_TIME, images.fetch(SAVED_IMAGE, deadlineIn(Duration.ofSeconds(30))));
-        assertTrue(waitedSeconds <= 30, "waited " + waitedSeconds);
+        assertTrue(waited.compareTo(Duration.ofSeconds(30)) <= 0, "waited " + waited);
 
         pulled.clear();
         assertEquals(Answer.OUT_OF_TIME, images.fetch(SAVED_IMAGE, System.nanoTime() - 1));
         assertEquals(List.of(), pulled);
+    }
+
+    /** In whole seconds the wait ends too early for most limits, and too late for one below a second. */
+    @Test
+    void aPullWaitsForExactlyWhatIsLeftOfTheVerify() {
+        pull = Pull.NEVER_ENDS;
+        images.fetch(SAVED_IMAGE, deadlineIn(Duration.ofMillis(29_900)));
+        assertTrue(waited.compareTo(Duration.ofSeconds(29)) > 0, "waited " + waited);
+
+        images.fetch(SAVED_IMAGE, deadlineIn(Duration.ofMillis(900)));
+        assertTrue(waited.compareTo(Duration.ofMillis(900)) <= 0, "waited " + waited);
     }
 
     @Test
@@ -179,7 +208,7 @@ class DockerCheckImagesTest {
         return new ResultCallback.Adapter<>() {
             @Override
             public boolean awaitCompletion(long timeout, TimeUnit unit) throws InterruptedException {
-                waitedSeconds = unit.toSeconds(timeout);
+                waited = Duration.of(timeout, unit.toChronoUnit());
                 switch (pull) {
                     case NEVER_ENDS -> { return false; }
                     case IS_INTERRUPTED -> throw new InterruptedException("TEST-interrupt");

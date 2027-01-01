@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.codespire.runtime.ImagePull;
 import dev.codespire.runtime.RegistryCredential;
 import dev.codespire.runtime.VerifyUnitSpec;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
@@ -13,6 +14,7 @@ import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
 import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -21,7 +23,7 @@ import org.junit.jupiter.api.Test;
 class VerifyWaitImageTest {
     private static final String REGISTRY = "registry.example.test";
     private static final VerifyUnitSpec SPEC = VerifyMocks.spec("TEST-one")
-            .withPull(new RegistryCredential(REGISTRY, "TEST-user", "TEST-pull-value"));
+            .withPull(new ImagePull(new RegistryCredential(REGISTRY, "TEST-user", "TEST-pull-value"), Set.of(VerifyMocks.AGENT_IMAGE)));
     private static final ContainerStatus SEALED = MockUnits.ended(PodSupport.SEAL, 0);
 
     KubernetesClient client;

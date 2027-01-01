@@ -46,10 +46,17 @@ class VerifyOutcomesTest {
     @Test void aCheckThatNeverStartedCouldNotRun() {
         assertEquals("verify_could_not_run", classify(prepared(false, exit(null)), "TEST-a").reason());
     }
+    /** An older orchestrator does not know the newer reason, and would read no result at all. */
+    @Test void aVerifyWithoutToolsKeepsTheReasonOfTheReleasedVersions() {
+        assertEquals("verify_could_not_run", classify(notPulled(exit(null)), "TEST-a").reason());
+    }
+    private WorkVerification classifyWithTools(VerifyRun run, String... commands) {
+        return VerifyOutcomes.classify(command(commands).withImages(java.util.Collections.nCopies(commands.length, CheckImagesCase.JDK)), run);
+    }
     @Test void anImageThatWasNotMadeOrPulledIsNamed() {
-        assertEquals("check_image_unavailable", classify(new VerifyRun(null, VerifyRun.Prepare.NO_IMAGE, List.of(), false), "TEST-a").reason());
-        assertEquals("check_image_unavailable", classify(notPulled(exit(0), exit(null)), "TEST-a", "TEST-b").reason());
-        assertEquals("check_failed", classify(notPulled(exit(2), exit(null)), "TEST-a", "TEST-b").reason(), "what is known of the code comes first");
+        assertEquals("check_image_unavailable", classifyWithTools(new VerifyRun(null, VerifyRun.Prepare.NO_IMAGE, List.of(), false), "TEST-a").reason());
+        assertEquals("check_image_unavailable", classifyWithTools(notPulled(exit(0), exit(null)), "TEST-a", "TEST-b").reason());
+        assertEquals("check_failed", classifyWithTools(notPulled(exit(2), exit(null)), "TEST-a", "TEST-b").reason(), "what is known of the code comes first");
     }
     private VerifyRun notPulled(VerifyRun.Check... checks) {
         return new VerifyRun(head, VerifyRun.Prepare.PREPARED, List.of(checks), false, true);

@@ -102,7 +102,7 @@ class VerifyGuardsTest {
         VerifyWait.Bounds revoked =
                 new VerifyWait.Bounds(System.nanoTime() + Duration.ofMinutes(1).toNanos(), () -> false);
 
-        VerifyRun run = flow().check(VerifyMocks.unit(VerifyMocks.spec("TEST-one")), VerifyMocks.HEAD, revoked);
+        VerifyRun run = flow().check(VerifyMocks.unit(VerifyMocks.spec("TEST-one")), new VerifyUnits.Prepared(VerifyMocks.HEAD, VerifyMocks.PULL), revoked);
 
         assertEquals(List.of(), run.checks());
         assertFalse(run.timedOut());
@@ -114,7 +114,7 @@ class VerifyGuardsTest {
         held.seedParked(RUN);
         VerifyWait.Bounds over = new VerifyWait.Bounds(System.nanoTime() - 1, () -> true);
 
-        VerifyRun run = flow().check(VerifyMocks.unit(VerifyMocks.spec("TEST-one")), VerifyMocks.HEAD, over);
+        VerifyRun run = flow().check(VerifyMocks.unit(VerifyMocks.spec("TEST-one")), new VerifyUnits.Prepared(VerifyMocks.HEAD, VerifyMocks.PULL), over);
 
         assertTrue(run.timedOut());
         assertEquals(Collections.singletonList(null), run.checks().stream().map(VerifyRun.Check::exitCode).toList());

@@ -5,6 +5,7 @@ import dev.codespire.contract.work.CheckImage;
 import dev.codespire.imagestore.ComposedImage;
 import dev.codespire.imagestore.ImageStoreException;
 import dev.codespire.imagestore.RegistryLogin;
+import dev.codespire.runtime.ImagePull;
 import dev.codespire.runtime.LocalImages;
 import dev.codespire.runtime.RegistryCredential;
 import dev.codespire.runtime.RunRuntime;
@@ -13,11 +14,13 @@ import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
 
 import java.time.Duration;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.function.BooleanSupplier;
 
@@ -46,9 +49,9 @@ public class CheckImages {
 
     /**
      * @param images one for each check, in order
-     * @param pull   the login that the images with tools are pulled with, or null when no registry has them
+     * @param pull   the login for the images with tools, and for no agent image; null when no registry has them
      */
-    record Resolved(List<String> images, RegistryCredential pull) {
+    record Resolved(List<String> images, ImagePull pull) {
 
         Resolved {
             images = List.copyOf(images);
@@ -94,7 +97,7 @@ public class CheckImages {
         Map<String, String> made = watched(command, maker, mayContinue);
         List<String> images = command.images().stream()
                 .map(image -> image.isAgent() ? agentImage : made.get(image.key())).toList();
-        return new Resolved(images, login.map(CheckImages::pullWith).orElse(null));
+        return new Resolved(images, login.map(own -> pullWith(own, made.values())).orElse(null));
     }
 
     /** Puts an image where the runtime can take it, and gives the name to run it by. */
@@ -147,8 +150,8 @@ public class CheckImages {
         private static final long serialVersionUID = 1L;
     }
 
-    private static RegistryCredential pullWith(RegistryLogin login) {
-        return new RegistryCredential(login.address().host(), login.username(), login.secret());
+    private static ImagePull pullWith(RegistryLogin login, Collection<String> made) {
+        return new ImagePull(new RegistryCredential(login.address().host(), login.username(), login.secret()), Set.copyOf(made));
     }
 
     /** One name of a fixed list or a class: the text of a failure can hold an address or an answer. */

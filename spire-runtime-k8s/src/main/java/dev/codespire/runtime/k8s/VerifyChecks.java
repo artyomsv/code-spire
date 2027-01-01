@@ -35,9 +35,10 @@ final class VerifyChecks {
     /**
      * With the attempt's web proxy first, for checks that may open hosts: a check's first download must find it.
      *
+     * @param pull used only when the unit has a login of its own
      * @throws RuntimeCallFailedException when the quota is full, so that the gate can say so
      */
-    VerifyReport.Checks run(VerifyUnit unit, VerifyWait.Bounds bounds) {
+    VerifyReport.Checks run(VerifyUnit unit, AttemptPull pull, VerifyWait.Bounds bounds) {
         String webIp = null;
         if (unit.spec().internet().throughAProxy()) {
             VerifyWeb.Started web = webs.start(unit, bounds);
@@ -46,7 +47,8 @@ final class VerifyChecks {
             }
             webIp = web.ip();
         }
-        if (!create(unit, bounds, webIp)) {
+        Pod checksPod = pods.checks(unit, bounds.secondsLeft());
+        if (!create(unit, pull, webIp == null ? checksPod : VerifyPods.withWeb(checksPod, webIp))) {
             return new VerifyReport.Checks(List.of(NEVER_RAN), false);
         }
         int count = unit.spec().checks().size();
@@ -70,18 +72,17 @@ final class VerifyChecks {
         return new VerifyReport.Checks(List.of(NEVER_RAN), end == VerifyWait.End.TIMED_OUT);
     }
 
-    /** @param webIp the attempt's web proxy, or null for checks that have none */
-    private boolean create(VerifyUnit unit, VerifyWait.Bounds bounds, String webIp) {
+    private boolean create(VerifyUnit unit, AttemptPull pull, Pod checks) {
         String namespace = unit.namespace();
-        Pod checks = pods.checks(unit, bounds.secondsLeft());
+        boolean hasLogin = unit.spec().pull() != null;
         try {
             client.network().v1().networkPolicies().inNamespace(namespace)
                     .resource(VerifyPolicies.checks(unit)).create();
-            if (unit.spec().pull() != null) {
-                client.secrets().inNamespace(namespace).resource(PullSecret.of(unit)).create();
+            if (hasLogin) {
+                client.secrets().inNamespace(namespace).resource(PullSecret.of(unit, pull.claim())).create();
             }
             client.pods().inNamespace(namespace)
-                    .resource(webIp == null ? checks : VerifyPods.withWeb(checks, webIp)).create();
+                    .resource(hasLogin ? VerifyPods.withPullSecretsOf(pull, checks) : checks).create();
             return true;
         } catch (KubernetesClientException notMade) {
             if (ApiServerFault.isQuota(notMade)) {

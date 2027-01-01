@@ -96,7 +96,14 @@ final class VerifyPods {
                 .addToHostAliases(PodSupport.alias(webPodIp, RunUnitSpec.WEB_PROXY_ALIAS)).endSpec().build();
     }
 
-    /** @param deadlineSeconds what is left of the verify's one time limit */
+    /** The same checks pod, which also names the pull Secrets of its service account: with a name of its own it loses them. */
+    static Pod withPullSecretsOf(AttemptPull pull, Pod checks) {
+        return new PodBuilder(checks).editSpec()
+                .addAllToImagePullSecrets(pull.ofTheAccount()).endSpec().build();
+    }
+
+    /** It names no pull Secret, so it shows those of the service account ({@link AttemptPull}).
+     *  @param deadlineSeconds what is left of the verify's one time limit */
     Pod prepare(VerifyUnit unit, long deadlineSeconds) {
         KubernetesRuntimeConfig config = unit.config();
         List<String> canaries = new ArrayList<>(config.sealCanaries());
@@ -167,8 +174,8 @@ final class VerifyPods {
     }
 
     /**
-     * The name of the login, for the kubelet. None without a login of its own: a pod that names one no longer gets the
-     * pull Secrets of its service account.
+     * The name of the login, for the kubelet. None without a login of its own: the API server then gives the pod the pull
+     * Secrets of its service account. {@link #withPullSecretsOf} adds those beside a name.
      */
     private static List<LocalObjectReference> pullSecrets(VerifyUnit unit) {
         return unit.spec().pull() == null ? List.of()

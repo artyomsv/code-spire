@@ -3,6 +3,7 @@ package dev.codespire.runtime.k8s;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.codespire.runtime.RegistryCredential;
+import io.fabric8.kubernetes.api.model.OwnerReference;
 import io.fabric8.kubernetes.api.model.Secret;
 import io.fabric8.kubernetes.api.model.SecretBuilder;
 import java.nio.charset.StandardCharsets;
@@ -14,6 +15,10 @@ import java.util.Map;
  * The login for the images of one attempt's checks. The checks pod names it ({@code imagePullSecrets}), the kubelet reads
  * it, and no container has it: not as a mount and not in an environment. It is made just before the checks pod and goes
  * with the attempt ({@link VerifySecrets#of}).
+ *
+ * <p>Its owner is the claim of the attempt alone. A run worker of an older version that takes the attempt over does not know
+ * this Secret, but it deletes the claim, and then the cluster deletes the Secret. With the anchor as a second owner the
+ * cluster would wait for both, and the anchor can stay for days.
  */
 final class PullSecret {
     static final String TYPE = "kubernetes.io/dockerconfigjson";
@@ -23,13 +28,17 @@ final class PullSecret {
     private PullSecret() {
     }
 
-    /** @param unit an attempt with a login of its own */
-    static Secret of(VerifyUnit unit) {
+    /**
+     * @param unit  an attempt with a login of its own
+     * @param claim the attempt's claim, as an owner
+     */
+    static Secret of(VerifyUnit unit, OwnerReference claim) {
         return new SecretBuilder()
                 .withMetadata(unit.metadata(VerifyNames.pullSecret(unit.runId(), unit.attemptId()), UnitSecrets.SECRET_ROLE))
+                .editMetadata().withOwnerReferences(claim).endMetadata()
                 .withType(TYPE)
                 .withImmutable(true)
-                .withData(Map.of(FILE, base64(file(unit.spec().pull()))))
+                .withData(Map.of(FILE, base64(file(unit.spec().pull().login()))))
                 .build();
     }
 

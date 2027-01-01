@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 class VerifyPullTest {
     private static final RegistryCredential LOGIN =
             new RegistryCredential("registry.example.invalid", "TEST-user", "TEST-pull-value");
+    private static final ImagePull PULL = new ImagePull(LOGIN, Set.of("registry.example.invalid/check"));
     private static final VerifyRun.Check PASSED = new VerifyRun.Check(0, 1, List.of());
     private static final VerifyRun.Check NEVER_RAN = new VerifyRun.Check(null, 0, List.of());
 
@@ -34,20 +35,20 @@ class VerifyPullTest {
     @Test
     void aVerifyHasNoLoginOfItsOwnUntilItGetsOne() {
         assertNull(spec().pull());
-        assertEquals(LOGIN, spec().withPull(LOGIN).pull());
+        assertEquals(PULL, spec().withPull(PULL).pull());
     }
 
     @Test
     void theLoginAndTheInternetSettingDoNotRemoveEachOther() {
         CheckInternet open = CheckInternet.through(new EgressPolicy(EgressPolicy.Mode.REPORT, Set.of()));
 
-        assertEquals(LOGIN, spec().withPull(LOGIN).withInternet(open).pull());
-        assertEquals(open, spec().withInternet(open).withPull(LOGIN).internet());
+        assertEquals(PULL, spec().withPull(PULL).withInternet(open).pull());
+        assertEquals(open, spec().withInternet(open).withPull(PULL).internet());
     }
 
     @Test
     void theTextOfAVerifyHasNoLoginAndNoAddress() {
-        String text = spec().withPull(LOGIN).toString();
+        String text = spec().withPull(PULL) + " " + PULL;
 
         for (String hidden : List.of("TEST-pull-value", "TEST-user", "registry.example.invalid")) {
             assertFalse(text.contains(hidden), text);

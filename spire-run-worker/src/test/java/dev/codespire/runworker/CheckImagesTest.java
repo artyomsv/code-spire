@@ -5,12 +5,14 @@ import dev.codespire.contract.image.SealedImageRegistry;
 import dev.codespire.contract.work.CheckImage;
 import dev.codespire.imagestore.ImageStoreException;
 import dev.codespire.imagestore.ImageStoreFault;
+import dev.codespire.runtime.ImagePull;
 import dev.codespire.runtime.RegistryCredential;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 
@@ -49,7 +51,7 @@ class CheckImagesTest extends CheckImagesCase {
     void withARegistryTheImageIsSavedThereOnBothRuntimes() {
         RunCommand.VerifyWork check = checks(JDK).withRegistry(sealed(command.runId()));
         CheckImages.Resolved expected = new CheckImages.Resolved(List.of(savedAs(JDK)),
-                new RegistryCredential(HOST, "TEST-robot", SECRET));
+                new ImagePull(new RegistryCredential(HOST, "TEST-robot", SECRET), Set.of(savedAs(JDK))));
 
         assertEquals(expected, resolve(check), "an arm with images of its own");
         local = null;
@@ -57,6 +59,15 @@ class CheckImagesTest extends CheckImagesCase {
 
         assertEquals(List.of(JDK.key(), JDK.key()), store.saved);
         assertEquals(List.of(), daemon.loads, "a registry that is selected is used");
+    }
+
+    /** The agent image can be on the same registry, under an account that the saved login cannot read. */
+    @Test
+    void theLoginIsForTheImagesThatWereMadeAndNotForTheAgentImage() {
+        CheckImages.Resolved resolved = resolve(checks(CheckImage.AGENT, JDK).withRegistry(sealed(command.runId())));
+
+        assertEquals(List.of(AGENT, savedAs(JDK)), resolved.images());
+        assertEquals(Set.of(savedAs(JDK)), resolved.pull().images());
     }
 
     @Test

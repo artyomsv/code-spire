@@ -58,7 +58,8 @@ final class VerifyOutcomes {
         if (!command.head().equals(run.preparedHead())) return "checkpoint_missing";
         if (run.timedOut()) return "timed_out";
         for (VerifyRun.Check check : run.checks()) {
-            if (check.exitCode() == null) return run.imageUnavailable() ? WorkVerification.IMAGE_UNAVAILABLE : COULD_NOT_RUN;
+            // Without tools the reason stays the one of the released versions: one of them that reads it may not know the newer one.
+            if (check.exitCode() == null) return run.imageUnavailable() && command.hasTools() ? WorkVerification.IMAGE_UNAVAILABLE : COULD_NOT_RUN;
             // Inferred, not proven: the shell's codes for "cannot run" and "not found", which a suite could also use.
             if (check.exitCode() == NOT_EXECUTABLE || check.exitCode() == NOT_FOUND) return "tool_missing";
             if (check.exitCode() != 0) return "check_failed";

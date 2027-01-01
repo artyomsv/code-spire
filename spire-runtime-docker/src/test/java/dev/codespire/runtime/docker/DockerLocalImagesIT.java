@@ -2,6 +2,7 @@ package dev.codespire.runtime.docker;
 
 import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.exception.NotFoundException;
+import com.github.dockerjava.core.command.WaitContainerResultCallback;
 import dev.codespire.runtime.LocalImages;
 import dev.codespire.runtime.RuntimeCallFailedException;
 import org.junit.jupiter.api.AfterEach;
@@ -16,6 +17,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -74,7 +76,12 @@ class DockerLocalImagesIT {
         assertEquals(DockerCheckImages.Answer.HERE,
                 new DockerCheckImages(client, null, null).fetch(id, System.nanoTime()));
         String container = client.createContainerCmd(id).withCmd("true").exec().getId();
-        client.removeContainerCmd(container).withForce(true).exec();
+        try {
+            client.startContainerCmd(container).exec();
+            assertEquals(0, client.waitContainerCmd(container).exec(new WaitContainerResultCallback()).awaitStatusCode(1, TimeUnit.MINUTES));
+        } finally {
+            client.removeContainerCmd(container).withForce(true).exec();
+        }
     }
 
     /** The store, or the registry that the layers come from, can fail in the middle. */

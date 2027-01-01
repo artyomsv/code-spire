@@ -17,12 +17,12 @@ import java.util.regex.Pattern;
  *
  * @param timeout the limit for prepare and every check together
  * @param internet what the checks may reach, from the repository's internet setting
- * @param pull the login that the runtime pulls the images of the checks with, or null for the login of the deployment.
- *     It is for the pull alone: a check never gets it in its environment, its files or its mounts
+ * @param pull the login that the runtime pulls some images of the checks with, or null when there is none. Every other
+ *     image has the login of the deployment. It is for the pull alone: a check never gets it in its environment, its files or its mounts
  */
 public record VerifyUnitSpec(String runId, UUID attemptId, ContainerSpec prepare, List<ContainerSpec> checks,
                              EnterpriseEnvironment enterprise, long memoryBytes, long nanoCpus, long diskBytes,
-                             Duration timeout, CheckInternet internet, RegistryCredential pull) {
+                             Duration timeout, CheckInternet internet, ImagePull pull) {
     /** The verify volume's logical name is this prefix plus the attempt id. */
     public static final String VOLUME_PREFIX = "verify-";
     public static final String HANDOFF = "handoff";
@@ -70,10 +70,10 @@ public record VerifyUnitSpec(String runId, UUID attemptId, ContainerSpec prepare
                 timeout, reach, pull);
     }
 
-    /** The same attempt, whose check images are pulled with this login. */
-    public VerifyUnitSpec withPull(RegistryCredential login) {
+    /** The same attempt with a login for some of its check images. */
+    public VerifyUnitSpec withPull(ImagePull own) {
         return new VerifyUnitSpec(runId, attemptId, prepare, checks, enterprise, memoryBytes, nanoCpus, diskBytes,
-                timeout, internet, login);
+                timeout, internet, own);
     }
 
     /** The same attempt with less time: a part of its limit was needed before the unit. */
