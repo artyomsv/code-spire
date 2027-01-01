@@ -27,11 +27,12 @@ public class HttpClientLogFloor {
     /** Before anything in this app makes a call. */
     void onStart(@Observes @Priority(Interceptor.Priority.PLATFORM_BEFORE) StartupEvent started) {
         LogContext loggers = LogContext.getLogContext();
+        raise(loggers.getLogger(LIBRARY));
         // From the settings, because the log manager does not list a logger that nobody holds, and still keeps its level.
         ConfigProvider.getConfig().unwrap(SmallRyeConfig.class).getConfigMapping(LogRuntimeConfig.class)
                 .categories().keySet().stream()
                 .filter(category -> category.startsWith(LIBRARY + "."))
-                .forEach(category -> loggers.getLogger(category));
+                .forEach(category -> raise(loggers.getLogger(category)));
     }
 
     private static void raise(Logger logger) {

@@ -157,8 +157,8 @@ public final class ImageStore implements AutoCloseable {
      * it, and {@link #close()} waits some seconds for it.
      */
     public void test(RegistryLogin login) {
-        RegistryRepository target = RegistryRepository.own(targets, login, IMAGE, RegistryRepository.EVERYTHING);
-        RegistryRepository removal = RegistryRepository.own(targets, login, IMAGE, RegistryRepository.PULL_AND_PUSH);
+        RegistryRepository target = RegistryRepository.own(targets, login, IMAGE, RegistryRepository.PULL_AND_PUSH);
+        RegistryRepository removal = RegistryRepository.own(targets, login, IMAGE, RegistryRepository.EVERYTHING);
         new RegistryProbe(target, removal, cleanUp).run();
     }
 
