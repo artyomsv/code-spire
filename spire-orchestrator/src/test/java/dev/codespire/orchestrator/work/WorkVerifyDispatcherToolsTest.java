@@ -7,6 +7,7 @@ import dev.codespire.contract.image.ImageRegistryConnection;
 import dev.codespire.contract.image.SealedImageRegistry;
 import dev.codespire.contract.work.CheckImage;
 import dev.codespire.contract.work.ToolBlock;
+import dev.codespire.contract.work.WorkGate;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.encryption.EncryptionService;
@@ -89,12 +90,17 @@ class WorkVerifyDispatcherToolsTest extends WorkPreparedFixture {
     private String built(int number) throws Exception {
         String id = admit("autonomous", number);
         register(id);
+        checkpoint();
+        assertEquals("verify", store.load(id).phase());
+        return id;
+    }
+
+    /** The build that waits is sent, and it reaches its checkpoint. */
+    private void checkpoint() {
         dispatcher.drain();
         RunCommand.ExecuteWorkRun command = heldCommands.getLast();
         saga.on(new RunResult.RunWorkReady(command.runId(), command.work(), "b".repeat(40), List.of("TEST-file"),
                 Map.of("INPUT", 7L), 9));
-        assertEquals("verify", store.load(id).phase());
-        return id;
     }
 
     @Test
@@ -149,6 +155,43 @@ class WorkVerifyDispatcherToolsTest extends WorkPreparedFixture {
         WorkItemEvent item = store.load(id);
         assertEquals("waiting_approval", item.workflowStatus());
         assertEquals("check_image_unavailable", item.progress().execution().verification().reason());
+    }
+
+    /**
+     * docs/HISTORY.md, before a rollback: an old version cannot load such an item, whatever became of it since. The row loses
+     * the reason when its result is applied, so a query on the reason would find none.
+     */
+    @Test
+    void theQueryBeforeARollbackListsEachItemWhoseImageWasUnavailable() throws Exception {
+        workerThatSays(null);
+        String id = built(216);
+        verifier.drain();
+        assertUnavailable(id);
+        assertEquals(1, count("SELECT count(*) FROM work_verify_effect WHERE work_item_id=? AND state='applied' AND reason IS NULL", id));
+        assertEquals(1, listedBeforeARollback(id));
+
+        WorkGate gate = store.load(id).gate();
+        assertEquals(200, transitions.answer(gate.id(), gate.version(), "TEST-retry", true, null, "TEST-accept-admin").status());
+        executeWith("UPDATE run_worker SET tool_images='LOCAL'");
+        checkpoint();
+        verifyPassed(id);
+        assertTrue(store.load(id).progress().execution().verification().passed());
+        assertEquals(1, listedBeforeARollback(id), "its history still has the reason");
+
+        for (String end : List.of("completed", "retired")) {
+            executeWith("UPDATE work_item SET workflow_status=? WHERE id=?", end, id);
+            assertEquals(1, listedBeforeARollback(id), end);
+        }
+
+        String passed = built(217);
+        verifyPassed(passed);
+        assertEquals(0, listedBeforeARollback(passed), "an old version can load it");
+    }
+
+    private long listedBeforeARollback(String id) throws Exception {
+        String query = GuideText.of("docs/HISTORY.md").part("## Tools of each check in the build setup", "**After the rollback**")
+                .blocks("").get(1).replace(";", "");
+        return count("SELECT count(*) FROM (" + query + ") listed WHERE work_item_id=?", id);
     }
 
     @Test

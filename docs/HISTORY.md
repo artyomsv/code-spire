@@ -6676,11 +6676,19 @@ check before it makes a container, and the result is `verify_could_not_run`. Ret
    ```
 
    An item whose history has the result `check_image_unavailable` cannot be loaded by an older orchestrator at all, also after it is finished.
-   For such an item there is no way back without a backup.
+   No column keeps that reason. This query lists every item that may have it, and also items with tools that were not verified for another reason:
+
+   ```sql
+   SELECT DISTINCT work_item_id FROM orchestrator.work_verify_effect
+    WHERE needs_images AND outcome = 'UNVERIFIED'
+    ORDER BY work_item_id;
+   ```
+
+   Open each item in the new version. When its history shows `check_image_unavailable`, the old version cannot load it, so stay on the new version or go back with a backup.
 
 3. Let each item with images finish, or stop it. An old orchestrator drops the images when it reads the item, and sends its checks to the
    agent image.
 
 **After the rollback** do not go on with a stopped or suspended one of these items: no Resume, Retry, Raise limits or Re-admit. The same is true for a completed item with
-images whose ticket is opened again. The query does not list it, because it was finished. The events that the old version writes
+images whose ticket is opened again. The first query does not list it, because it was finished. The events that the old version writes
 have no images, so this also holds after the next upgrade. Prepare such a ticket again.
