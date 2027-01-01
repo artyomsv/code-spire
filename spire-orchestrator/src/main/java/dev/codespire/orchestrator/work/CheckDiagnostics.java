@@ -120,10 +120,12 @@ final class CheckDiagnostics {
         return (open < 0 ? kept : kept.substring(0, open)).strip();
     }
 
-    /** The scrub costs most of the scan, so it runs only on a line that has a fact; the fact comes from its result. */
+    /** Skip plain progress lines without running the diagnostic patterns. A control can
+     * split any of these tokens, so always normalize those lines before matching. */
     static String scrubbedFact(SecretScrub scrub, String line) {
-        String plain = plain(line);
-        return fact(plain.strip()) == null ? null : fact(scrub.cleanDiagnosticLine(plain).strip());
+        if (!line.contains("FAIL") && !line.contains("ERROR") && !line.contains(".")
+                && line.chars().noneMatch(c -> c < 32 || c > 126)) return null;
+        return fact(clean(scrub, line));
     }
 
     /** The annotated places that are source files, each once, under the same rules as a log line. */
@@ -186,7 +188,7 @@ final class CheckDiagnostics {
     }
 
     /** The structured part of one cleaned line, or null when it has none. */
-    static String fact(String line) {
+    private static String fact(String line) {
         for (Pattern test : List.of(GO_TEST, TEST_FILE, JVM_TEST, SUREFIRE)) {
             Matcher failed = test.matcher(line);
             if (failed.find()) return failed.group("test") + TEST_FAILED;

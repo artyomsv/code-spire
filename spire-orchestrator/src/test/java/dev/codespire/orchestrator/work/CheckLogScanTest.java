@@ -64,6 +64,21 @@ class CheckLogScanTest {
         assertEquals(List.of("RealTest FAILED"), scan(log).direct().facts());
     }
 
+    @Test void lateVerificationUsesScrubbedFactsBeforeApplyingTheLimit() {
+        SecretScrub scrub = SecretScrub.of(List.of(new SecretScrub.Credential("TEST-user", "TESTHidden")));
+        CheckLogScan scan = new CheckLogScan(scrub, CheckScope.REQUIRED);
+        String log = "SafeTest > TESTHidden FAILED\nTEST\033[31mHiddenTest FAILED\n"
+                + "OneTest FAILED\nTwoTest FAILED\nThreeTest FAILED\nFourTest FAILED" + FAILED_STEP;
+        byte[] bytes = log.getBytes(StandardCharsets.UTF_8);
+        scan.accept(bytes, bytes.length);
+        CheckLogScan.Result result = scan.finish(Stop.SIZE);
+        assertEquals(4, result.direct().facts().size());
+        assertFalse(result.direct().facts().contains("SafeTest FAILED"));
+        assertFalse(result.candidates().contains("TESTHidden"));
+        RelatedCheckFacts paths = RelatedCheckFacts.from(List.of("tests/SafeTest.java", "tests/TESTHiddenTest.java"));
+        assertEquals(List.of("SafeTest FAILED"), result.related(paths).facts());
+    }
+
     @Test void anUnterminatedDumpNeverGrowsTheLineBuffer() {
         byte[] chunk = new byte[CheckLogStream.CHUNK_BYTES];
         Arrays.fill(chunk, (byte) 'x');

@@ -184,9 +184,6 @@ final class CheckLogScan implements CheckLogStream.Attempt<CheckLogScan.Result> 
 
         void read(SecretScrub scrub, String raw) {
             signals.line(scrub, raw);
-            // Every supported format has a file extension, FAILED, FAIL or [ERROR].
-            if (!raw.contains(".") && !raw.contains("FAIL") && !raw.contains("ERROR")
-                    && raw.chars().noneMatch(c -> c < 32 || c > 126)) return;
             String fact = CheckDiagnostics.scrubbedFact(scrub, raw);
             if (fact == null || fact.length() > CheckDiagnostics.MAX_LINE) return;
             if (!last.isEmpty() && last.getLast().equals(fact)) return;
