@@ -1,7 +1,6 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.scm.CheckAnnotation;
-import dev.codespire.contract.scm.LogTail;
 import dev.codespire.secrets.SecretScrub;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -119,16 +118,6 @@ final class CheckDiagnostics {
         }
         int open = kept.indexOf('('); // GitHub cuts a long name, and its closing bracket with it
         return (open < 0 ? kept : kept.substring(0, open)).strip();
-    }
-
-    /** Whether the text is the end of the log: a cut from its middle says nothing about how the job ended. */
-    static boolean readable(LogTail tail) {
-        return tail != null && tail.reachedEnd() && tail.text() != null;
-    }
-
-    /** The last facts of a {@link #readable} log's whole lines, oldest first. */
-    static List<String> logFacts(SecretScrub scrub, String text) {
-        return new CheckLogScan(scrub, text).facts();
     }
 
     /** The scrub costs most of the scan, so it runs only on a line that has a fact; the fact comes from its result. */

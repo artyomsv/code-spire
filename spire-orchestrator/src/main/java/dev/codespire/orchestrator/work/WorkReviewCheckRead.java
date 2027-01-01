@@ -36,13 +36,13 @@ final class WorkReviewCheckRead {
     private final Ask ask;
     private final long deadline;
     private final ExecutorService reads = Executors.newVirtualThreadPerTaskExecutor();
-    private final CheckLogReads tails;
+    private final CheckLogReads logReads;
     private volatile boolean retryable;
 
     private WorkReviewCheckRead(DiffSource source, Ask ask) {
         this.source = source;
         this.ask = ask;
-        this.tails = new CheckLogReads(source, ask);
+        this.logReads = new CheckLogReads(source, ask);
         this.deadline = System.nanoTime() + ask.budget().toNanos();
     }
 
@@ -69,7 +69,7 @@ final class WorkReviewCheckRead {
     private record Job(String name, Identity id, boolean dependency) {}
     private record Diagnostics(CheckRead<Log> log, CheckRead<List<String>> annotations) {}
 
-    private final Map<String, CheckRead<String>> logs = new HashMap<>();
+    private final Map<String, CheckRead<CheckLogScan.Result>> logs = new HashMap<>();
     private final Map<String, CheckRead<List<String>>> annotations = new HashMap<>();
     private final Set<Identity> jobs = new HashSet<>();
     private final View direct = new View();
@@ -124,14 +124,21 @@ final class WorkReviewCheckRead {
             Diagnosis diagnosis = id.absent() ? Diagnosis.UNKNOWN : diagnose(id, check.conclusion());
             located |= diagnosis.cause() == CheckCause.CODE;
             String message = diagnosis.message();
+            List<String> contributors = List.of();
             if (CheckDiagnostics.UNAVAILABLE.equals(message) && expansions.containsKey(id)) {
                 List<Job> found = expansions.get(id).await(deadline);
                 if (found == null) discoveryFailed();
                 else if (ask.scope() == CheckScope.REQUIRED) {
-                    List<String> clues = related(found, definitions);
-                    located |= !clues.isEmpty();
-                    if (!clues.isEmpty()) message = String.join("\n", clues);
+                    Related clues = related(found, definitions);
+                    located |= clues.located();
+                    contributors = clues.entries();
                 } else if ("failure".equals(check.conclusion()) && covered(found)) continue;
+            }
+            String warning = logReads.warning(id.log());
+            if (!contributors.isEmpty()) {
+                message = (warning.isEmpty() ? "" : warning + "\n") + String.join("\n", contributors);
+            } else if (!warning.isEmpty()) {
+                message += "\n" + warning;
             }
             int number = targets.size() + 1;
             targets.add(new WorkReviewFixPrompt.Target(number, "check:" + number, "BLOCKER",
@@ -141,7 +148,7 @@ final class WorkReviewCheckRead {
     }
 
     private synchronized Evidence result(List<WorkReviewFixPrompt.Target> targets, Outcome outcome) {
-        CheckLogNotice notice = tails.notice(logsKnown && !overflow ? logs.size() : -1);
+        CheckLogNotice notice = logReads.notice(logsKnown && !overflow ? logs.size() : -1);
         if (overflow) return new Evidence(Outcome.INSUFFICIENT, List.of(), notice);
         if (!complete && outcome == Outcome.UNLOCATED) outcome = Outcome.INSUFFICIENT;
         return Evidence.measured(outcome, targets, notice);
@@ -176,7 +183,7 @@ final class WorkReviewCheckRead {
         };
     }
 
-    /** A shared handle is fetched once. Direct and related uses can select different facts from the same tail. */
+    /** A shared handle is fetched once. Direct and related uses can select different facts from the same stream. */
     private static final class View {
         private final Map<String, CheckRead<Log>> scans = new HashMap<>();
         private final Map<Identity, Diagnostics> entries = new ConcurrentHashMap<>();
@@ -200,17 +207,14 @@ final class WorkReviewCheckRead {
     }
 
     private CheckRead<Log> scan(CheckRun job, View view) {
-        CheckRead<String> text = logs.computeIfAbsent(job.logRef(), ref -> submit(new CheckRead.Name("log", ref), () -> tails.lines(job)));
-        Callable<Log> search = () -> {
-            String lines = text.await(deadline);
-            if (lines == null) return null;
-            if (view == direct) return new CheckLogScan(ask.scrub(), lines).direct();
-            RelatedCheckFacts files = checkout.await(deadline);
-            if (files != null) return new Log(new CheckLogScan(ask.scrub(), lines, files::verify).facts(), Set.of());
-            // No tree is needed to establish that a generic exit code names no place.
-            return CheckDiagnostics.logFacts(ask.scrub(), lines).isEmpty() ? Log.EMPTY : null;
+        CheckRead<CheckLogScan.Result> stream = logs.computeIfAbsent(job.logRef(),
+                ref -> submit(new CheckRead.Name("log", ref), () -> logReads.scan(job)));
+        Callable<Log> select = () -> {
+            CheckLogScan.Result result = stream.await(deadline);
+            if (result == null) return null;
+            return view == direct ? result.direct() : result.related(checkout.await(deadline));
         };
-        return new CheckRead<>(new CheckRead.Name("log search", job.logRef()), reads.submit(inTime(search)), text);
+        return new CheckRead<>(new CheckRead.Name("log search", job.logRef()), reads.submit(inTime(select)), stream);
     }
 
     private static final CheckRead<List<String>> EMPTY = CheckRead.answered(List.of());
@@ -218,7 +222,7 @@ final class WorkReviewCheckRead {
     /** Each direct job can start discovery as soon as both its handles answer, independently of slow peers. */
     private List<Job> expand(FailedCheck check, Diagnostics own) throws InterruptedException {
         if (!CheckDiagnostics.UNAVAILABLE.equals(diagnose(identity(check), check.conclusion()).message())) return List.of();
-        if (ask.scope() == CheckScope.ALL && (tails.truncated(check.logRef())
+        if (ask.scope() == CheckScope.ALL && (logReads.truncated(check.logRef())
                 || own.log().await(deadline) == null || own.annotations().await(deadline) == null)) return List.of();
         if (deadline - System.nanoTime() <= 0) return null;
         DiffSource.RelatedFailures found = source.fetchRelatedFailures(ask.repo(), ask.head(), check);
@@ -272,7 +276,7 @@ final class WorkReviewCheckRead {
         Log log = read.log().await(deadline);
         List<String> places = read.annotations().await(deadline);
         if (log == null || places == null) incomplete();
-        boolean reliable = id.log() != null && !tails.truncated(id.log()) && ask.failed().stream()
+        boolean reliable = id.log() != null && !logReads.truncated(id.log()) && ask.failed().stream()
                 .filter(check -> id.log().equals(check.logRef()) || id.annotation() != null && id.annotation().equals(check.runRef())).count() == 1;
         return CheckDiagnostics.diagnose(log, places, reliable ? conclusion : null);
     }
@@ -288,18 +292,25 @@ final class WorkReviewCheckRead {
         return CheckDiagnostics.message(log == null ? List.of() : log.facts(), places == null ? List.of() : places);
     }
 
-    private List<String> related(List<Job> found, List<String> definitions) throws InterruptedException {
+    private record Related(List<String> entries, boolean located) {}
+
+    private Related related(List<Job> found, List<String> definitions) throws InterruptedException {
         List<String> facts = new ArrayList<>();
+        boolean located = false;
         for (Job job : found) {
             Diagnostics read = related.entries.get(job.id());
             if (read == null) continue;
             String message = relatedMessage(read);
-            if (!CheckDiagnostics.UNAVAILABLE.equals(message)) {
+            boolean evidence = !CheckDiagnostics.UNAVAILABLE.equals(message);
+            located |= evidence;
+            String warning = logReads.warning(job.id().log());
+            if (evidence || !warning.isEmpty()) {
+                if (!warning.isEmpty()) message += "\n" + warning;
                 String label = job.dependency() ? "Failed dependency: " : "Failed job in the same run: ";
                 facts.add(label + CheckDiagnostics.jobName(ask.scrub(), job.name(), definitions) + "\n" + message);
             }
         }
-        return facts;
+        return new Related(facts, located);
     }
 
     static boolean fits(List<WorkReviewFixPrompt.Target> targets) { return WorkReviewFixPrompt.checks(targets).length() <= MAX_SECTION; }

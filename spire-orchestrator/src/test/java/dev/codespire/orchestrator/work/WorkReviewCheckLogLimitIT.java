@@ -27,7 +27,8 @@ class WorkReviewCheckLogLimitIT extends WorkReviewChecksFixture {
 
     @Test void theSavedLimitDecidesWhatARepairSees() throws Exception {
         WorkItemEvent item = store.load(delivered(61));
-        String log = "src/Main.ts:7 error TS9999: TEST\n" + "TEST noise line\n".repeat(1_280);
+        String log = "src/Main.ts:7 error TS9999: TEST" + WorkReviewChecksTest.FAILED_STEP
+                + "TEST noise line\n".repeat(1_280) + "LateTest FAILED" + WorkReviewChecksTest.FAILED_STEP;
         assertTrue(log.length() > 16 * 1024 && log.length() < 32 * 1024);
         gateReads(HEAD);
         forge.stubFor(get(urlEqualTo("/repos/" + scope + "/actions/jobs/11/logs")).willReturn(ok(log)));
@@ -36,12 +37,16 @@ class WorkReviewCheckLogLimitIT extends WorkReviewChecksFixture {
         limit.set(16);
         WorkReviewChecks.Evidence small = checks.read(item, red, CheckScope.ALL);
         assertEquals(new CheckLogNotice(HEAD, 16, 1, 1, (long) log.length()), small.logs());
-        assertEquals(WorkReviewChecks.Outcome.UNLOCATED, small.outcome());
+        assertEquals(WorkReviewChecks.Outcome.READY, small.outcome());
+        String prompt = WorkReviewFixPrompt.checks(small.targets());
+        assertTrue(prompt.contains("src/Main.ts:7 error TS9999\nLog was not read to the end because of the size limit (16 KiB)."));
+        assertFalse(prompt.contains("LateTest"));
 
         limit.set(32);
         WorkReviewChecks.Evidence large = checks.read(item, red, CheckScope.ALL);
         assertEquals(new CheckLogNotice(HEAD, 32, 1, 0, null), large.logs());
-        assertEquals("src/Main.ts:7 error TS9999", large.targets().getFirst().message());
+        assertEquals(16, small.logs().limitKib());
+        assertEquals("src/Main.ts:7 error TS9999\nLateTest FAILED", large.targets().getFirst().message());
     }
 
     private static final int KIB = 1024;

@@ -3,7 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.scm.CheckAnnotation;
 import dev.codespire.contract.scm.CheckRun;
-import dev.codespire.contract.scm.LogTail;
+import dev.codespire.orchestrator.work.WorkReviewChecksTest.Body;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.work.WorkReviewChecksTest.Fake;
 import dev.codespire.orchestrator.work.WorkReviewChecksTest.SharedLog;
@@ -49,8 +49,8 @@ class WorkReviewCheckReadLogTest {
 
     @Test void aRecoveredSharedLogSuppliesBothTargetsAndOneSizeWithoutALogicalWarning() {
         long size = LOG_KIB * 1024L + 1;
-        SharedLog source = new SharedLog(new LogTail(
-                "src/Cut.ts:9 error TS1000\nsrc/Main.ts:44 error TS2322: TEST", true, size));
+        SharedLog source = new SharedLog(new Body(
+                "src/Main.ts:44 error TS2322: TEST" + WorkReviewChecksTest.FAILED_STEP + "src/Cut.ts:9 error TS1000", size));
         assertEquals(List.of(), warningsOf(() -> assertRecovered(source, size)));
         assertEquals(List.of(LOG_KIB * 1024), source.limits);
     }
@@ -74,7 +74,8 @@ class WorkReviewCheckReadLogTest {
         WorkReviewChecks.Evidence evidence = source.read();
         assertEquals(new CheckLogNotice(WorkReviewChecksTest.HEAD, LOG_KIB, 1, 1, size), evidence.logs());
         assertEquals(WorkReviewChecks.Outcome.READY, evidence.outcome());
-        assertEquals(List.of("src/Main.ts:44 error TS2322", "src/Main.ts:44 error TS2322"),
+        String message = "src/Main.ts:44 error TS2322\n" + WorkReviewChecksTest.WARNING;
+        assertEquals(List.of(message, message),
                 evidence.targets().stream().map(WorkReviewFixPrompt.Target::message).toList());
     }
 
@@ -101,7 +102,7 @@ class WorkReviewCheckReadLogTest {
 
     @Test void aStalledLogIsNamedAndNotTheSearchThatWaitedForIt() {
         Fake source = new Fake() {
-            @Override public LogTail fetchCheckLogTail(RepoRef repo, CheckRun job, int bytes) {
+            @Override public Body body(RepoRef repo, CheckRun job, int bytes) {
                 try { Thread.sleep(30_000); }
                 catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
                 return null;
@@ -130,7 +131,7 @@ class WorkReviewCheckReadLogTest {
     @Test void aReadThatAnsweredSaysNothing() {
         assertEquals(List.of(), warningsOf(new Fake()::read));
         Fake source = new Fake();
-        source.tail = new LogTail("Could not download plugin TEST-private: connection timed out", true);
+        source.logBody = new Body("Could not download plugin TEST-private: connection timed out");
         assertEquals(List.of(), warningsOf(source::read));
     }
 }

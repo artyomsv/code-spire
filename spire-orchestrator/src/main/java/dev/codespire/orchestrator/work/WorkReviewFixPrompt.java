@@ -95,7 +95,7 @@ public final class WorkReviewFixPrompt {
     }
 
     static boolean hasEvidence(Target target) {
-        return isStatus(target) ? target.message() != null : !CheckDiagnostics.UNAVAILABLE.equals(target.message());
+        return isStatus(target) ? target.message() != null : target.cause() == CheckCause.CODE;
     }
 
     private static final String CONFLICT_KEY = "conflict";

@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** What one job's log and annotations say, as structure only. */
 class CheckDiagnosticsTest {
     private static String said(String log, CheckAnnotation... annotations) {
-        return CheckDiagnostics.message(CheckDiagnostics.logFacts(SecretScrub.none(), log),
+        return CheckDiagnostics.message(CheckLogScanTest.scan(log).direct().facts(),
                 CheckDiagnostics.places(SecretScrub.none(), List.of(annotations)));
     }
 
@@ -88,7 +88,7 @@ class CheckDiagnosticsTest {
                 Stream.of("src/failing.ts:2 error TS2000: TEST", "##[error]Process completed with exit code 2."), step("TEST-after"),
                 Stream.of("src/after.ts:3 error TS3000: TEST")).flatMap(lines -> lines));
         assertEquals("src/failing.ts:2 error TS2000", said(log));
-        assertEquals(3, said(log.replace("##[error]Process", "Process")).lines().count(), "no step is marked: the whole tail is read");
+        assertEquals(3, said(log.replace("##[error]Process", "Process")).lines().count(), "no step is marked: the whole log is read");
     }
 
     @Test void anAnnotationIsOnlyItsPlaceAndIsToldOnce() {
@@ -105,7 +105,7 @@ class CheckDiagnosticsTest {
         return Stream.of("##[group]Run " + command, command, "shell: /usr/bin/bash -e {0}", "##[endgroup]");
     }
 
-    /** The tail starts inside the step that failed: what a later, successful step prints is not why. */
+    /** The log starts inside the step that failed: what a later, successful step prints is not why. */
     @Test void aFailedStepWithoutALineIsStillAFailedStep() {
         assertEquals(CheckDiagnostics.UNAVAILABLE, said(actionsLog(Stream.of("##[error]Process completed with exit code 1.",
                 "##[group]Run TEST-report", "src/demo.ts:3 error TS1000: TEST sample"))));
@@ -134,8 +134,6 @@ class CheckDiagnosticsTest {
         Stream<String> grouped = Stream.concat(step("TEST-build src/demo.ts:9 error"), Stream.of("src/a.ts:1 error TS1000: TEST",
                 "##[group]TEST-compile", "src/b.ts:2 error TS2000: TEST", "##[endgroup]", failed));
         assertEquals("src/a.ts:1 error TS1000\nsrc/b.ts:2 error TS2000", said(actionsLog(grouped)));
-        assertEquals(CheckDiagnostics.UNAVAILABLE, said("  TEST_A: src/a.ts:1 error\n##[endgroup]\n" + failed),
-                "the group's first line was cut off");
     }
 
     /** A tool may call its group "Run tests", and may put the failed test in a group's title only. */
