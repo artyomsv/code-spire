@@ -6692,3 +6692,10 @@ check before it makes a container, and the result is `verify_could_not_run`. Ret
 **After the rollback** do not go on with a stopped or suspended one of these items: no Resume, Retry, Raise limits or Re-admit. The same is true for a completed item with
 images whose ticket is opened again. The first query does not list it, because it was finished. The events that the old version writes
 have no images, so this also holds after the next upgrade. Prepare such a ticket again.
+
+## Forward reads of failed job logs (2027-01-01)
+
+The SCM port can now stream a GitHub job log from byte zero. The adapter shares the tail reader's
+redirect checks, clocks and expiry warnings. It bounds each chunk and gives each download attempt
+its own consumer so a retry cannot duplicate earlier output. The review worker still reads tails.
+Repair scanning and the settings change remain separate steps.

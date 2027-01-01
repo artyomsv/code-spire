@@ -2,6 +2,7 @@ package dev.codespire.scm.github;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.codespire.contract.scm.CheckAnnotation;
+import dev.codespire.contract.scm.CheckLogStream;
 import dev.codespire.contract.scm.CheckRun;
 import dev.codespire.contract.scm.LogTail;
 import dev.codespire.contract.scm.RepoRef;
@@ -12,6 +13,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -89,11 +91,20 @@ final class GitHubCiReads {
 
     /** The end of an Actions job's log: {@code GET /actions/jobs/{id}/logs}, a redirect to the log's storage. */
     LogTail logTail(RepoRef repo, CheckRun check, int maxBytes) {
+        GitHubLogDownload download = logDownload(repo, check);
+        return download == null ? null : download.read(maxBytes);
+    }
+
+    <T> CheckLogStream.Result<T> stream(CheckLogStream.Request request, Supplier<CheckLogStream.Attempt<T>> attempts) {
+        GitHubLogDownload download = logDownload(request.repo(), request.check());
+        return download == null ? CheckLogStream.Result.unavailable() : download.stream(request.maxBytes(), attempts);
+    }
+
+    private GitHubLogDownload logDownload(RepoRef repo, CheckRun check) {
         String ref = check.logRef();
-        if (ref == null || !ID.matcher(ref).matches()) {
-            return null;
-        }
-        return client.getTail("/repos/" + repo.full() + "/actions/jobs/" + ref + "/logs", maxBytes,
+        if (ref == null || !ID.matcher(ref).matches()) return null;
+        String path = "/repos/" + repo.full() + "/actions/jobs/" + ref + "/logs";
+        return new GitHubLogDownload(client, path,
                 new GitHubLogDownload.Limits(BodyTail.DEADLINE, BodyTail.BODY_LIMIT), ref);
     }
 

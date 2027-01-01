@@ -1441,7 +1441,7 @@ the wait for redirect DNS validation. The configured host is trusted. For other 
 refuses unspecified, loopback, link-local, IPv4 private, IPv6 site-local and IPv6 unique-local
 addresses. Other special-use ranges may still be reachable. Successful headers start a fixed
 five-second body limit. More bytes do not extend it. An earlier download deadline or cancellation by
-the shared check read takes precedence. On body expiry the adapter discards the partial log.
+the shared check read takes precedence. On body expiry the tail reader discards the partial log.
 If time remains and the caller has not cancelled, it retries the original authenticated GET once
 within the same logical read and deadline. It validates redirects afresh and sends credentials only
 to the API origin. Only the successful response determines the tail and size. A second expiry or
@@ -1452,6 +1452,24 @@ Each body expiry warns, even if the retry succeeds, with the numeric job ID, neg
 response status, bytes consumed (including bytes outside the retained tail) and numeric `Content-Length` or `unknown`.
 The warning omits log text, credentials, URLs and exception details. Caller interruption alone produces
 no body warning. The orchestrator still reports an unanswered logical read separately.
+
+**Forward log reads.** The optional `DiffSource.streamCheckLog` takes a `CheckLogStream.Request`
+(repository, check and positive byte budget) and a factory for a fresh consumer per response.
+Unsupported sources and invalid job handles return `UNAVAILABLE` without starting a consumer.
+The review worker's `RepoCiInputs` continues to use `fetchCheckLogTail`.
+
+GitHub delivers ordered chunks of at most 8192 bytes from byte zero through the smaller of the
+request budget and 16 MiB. Consumers process the borrowed buffer synchronously and retain only
+safe derived state. At the boundary a known length decides completion. With unknown length,
+one extra byte may be read to detect overflow and is never delivered. `EOF` carries the measured
+size. `SIZE` and `TIME` carry a declared length when available. Only `EOF` confirms a final
+unterminated line.
+
+The same redirect rules, header limits, five-second body clock and 30-second download deadline
+apply. Only local body expiry permits one fresh GET. A completed retry, including a size cutoff,
+supersedes the first attempt. On terminal timeout the result carries the consumer value from the
+longest delivered prefix (first on a tie), or no value if no body started. Callers publish only
+that selected result. Interruption cancels the read. HTTP refusals still propagate as errors.
 
 **CI log limit** (Settings → General, admin only). Each repair reads `factory.check-log-limit-kib` afresh.
 `PUT /api/settings/check-log-limit` accepts a whole `limitKib` from 16 through 4096 or `null` to clear it.

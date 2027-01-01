@@ -4879,3 +4879,10 @@ through this API against a local `registry:3`, and the run worker opened the log
   there, with or without its tag.
 - The page Settings → Image registries against the real API. Its tests use a stand-in for it, and so did the look at it in Chrome on
   2026-12-31, at 390 to 1280 px wide. Nobody listened to it with a screen reader.
+
+## Forward reads of failed job logs (2027-01-01)
+
+The adapter tests use generated bodies and a local HTTP server. Live verification is outstanding.
+Once repairs use the stream, check a real failed GitHub run with an early failure outside the last
+4 MiB and a late failure. Verify both reach the repair, check the reported size against the log,
+and confirm that a stalled download leaves only safe progress from one attempt.
