@@ -6693,29 +6693,6 @@ check before it makes a container, and the result is `verify_could_not_run`. Ret
 images whose ticket is opened again. The first query does not list it, because it was finished. The events that the old version writes
 have no images, so this also holds after the next upgrade. Prepare such a ticket again.
 
-<<<<<<< HEAD
-## Check tools and image preparation (artyomsv/code-spire#854, 2027-01-01)
-
-The plan decision box and dialog used to promise exact tools even while a factory-written plan still showed
-the current build setup. Both now explain that registration fixes the tool versions for that plan. Prepared
-tickets keep the exact-tools promise. The rules for binding images and detecting a changed setup are unchanged.
-
-When image preparation times out or leaves too little time to start checks, the run worker now logs one
-warning with the run ID and the seconds spent preparing images. The verify still shares one deadline and
-returns `timed_out` with no checks.
-
-Docker check durations now run from the container start request through exit or timeout. Image fetches,
-container creation and timeout cleanup used to inflate those durations. The verify still has one deadline
-across preparation and all checks.
-
-Waiting checks with tools used to count every open run again for each attempt. Both checks left in the
-queue and those passed over now share the pass’s worker counts when they can wait. Settlement confirms
-a missing image maker with a fresh count. Claims still recheck capacity and order under the queue lock.
-
-Older installations could store both `docker.io/x` and `docker.io:443/x`. Editing either login used to
-send the operator to edit the other one, which failed for the same reason. The page now marks Address
-and explains that the operator can delete the other row before retrying. The refusal leaves both intact.
-=======
 ## Concurrent timeline updates during review posting (2027-01-01)
 
 A competing writer could take the next timeline position while the orchestrator recorded a posted
@@ -6741,4 +6718,25 @@ line should survive. Replay starts above that line and redelivery must leave the
 on an enlisted connection. It checks that exhaustion and SQL errors reach the caller without
 borrowing another connection. `StandaloneAppendEventTest` covers the separate auto-commit retry
 limit and error handling. Live impact remains unverified.
->>>>>>> spire-base-f6e09250374b654b97e78c3773b73f1e93f95186
+
+## Check tools and image preparation (artyomsv/code-spire#854, 2027-01-01)
+
+The plan decision box and dialog used to promise exact tools even while a factory-written plan still showed
+the current build setup. Both now explain that registration fixes the tool versions for that plan. Prepared
+tickets keep the exact-tools promise. The rules for binding images and detecting a changed setup are unchanged.
+
+When image preparation times out or leaves too little time to start checks, the run worker now logs one
+warning with the run ID and the seconds spent preparing images. The verify still shares one deadline and
+returns `timed_out` with no checks.
+
+Docker check durations now run from the container start request through exit or timeout. Image fetches,
+container creation and timeout cleanup used to inflate those durations. The verify still has one deadline
+across preparation and all checks.
+
+Waiting checks with tools used to count every open run again for each attempt. Both checks left in the
+queue and those passed over now share the pass’s worker counts when they can wait. Settlement confirms
+a missing image maker with a fresh count. Claims still recheck capacity and order under the queue lock.
+
+Older installations could store both `docker.io/x` and `docker.io:443/x`. Editing either login used to
+send the operator to edit the other one, which failed for the same reason. The page now marks Address
+and explains that the operator can delete the other row before retrying. The refusal leaves both intact.
