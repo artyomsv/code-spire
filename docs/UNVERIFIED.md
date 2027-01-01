@@ -4906,7 +4906,30 @@ through this API against a local `registry:3`, and the run worker opened the log
 - The page Settings → Image registries against the real API. Its tests use a stand-in for it, and so did the look at it in Chrome on
   2026-12-31, at 390 to 1280 px wide. Nobody listened to it with a screen reader.
 
-<<<<<<< HEAD
+## Forward reads of failed job logs (2027-01-01)
+
+The adapter tests use generated bodies and a local HTTP server. Live verification is outstanding.
+On a real failed GitHub run, set a small limit and check that an early confirmed failure survives
+a cutoff, the job shows the size warning and unconfirmed output stays out of the prompt.
+Compare measured and unknown sizes on the item. Clear the saved limit for a log that fits in 16384 KiB,
+then verify the next repair includes a late failure and clears the warning. Live checks of stalled
+downloads and logs larger than 16 MiB remain outstanding. At the maximum, check that the item
+gives no advice to raise the limit and reports an unknown size without estimating it.
+The 8 MiB case in `WorkReviewCheckLogLimitIT` uses synthetic output. On a live failed run, compare
+a blank setting, a saved 4096 KiB and a cleared setting without restarting. Expect early and late
+failures at the default, and only the early failure with a size warning at 4096 KiB. Record only
+the pull request, head, workflow run and outcome. Keep raw logs and reports private.
+On a slow live run, check that a stalled direct or related job shows a time warning beside
+confirmed failures, pending output stays out and a previous size warning remains. Check that
+a successful retry shows only the successful attempt and that a stall without usable evidence
+follows the normal retry window and hand-off.
+On a live run with repeated failures and competing annotations, verify that each job lists
+up to 16 distinct tests in encounter order before up to four source diagnostics. Check that
+a test shared by two jobs appears in both and an annotated test file keeps its name.
+With 19 distinct failures and repeats across steps, check for three omitted names on that job
+and no count on a job with 16. Verify that pending steps at a size or time cutoff add nothing
+to the count and the cutoff warning remains visible.
+
 ## Check tools and image preparation (artyomsv/code-spire#854, 2027-01-01)
 
 The decision box and dialog tests use fake tickets. On a live installation, open a factory-written plan and
@@ -4942,28 +4965,3 @@ Try moving a test login to an occupied address and path. Confirm the page asks f
 without suggesting deletion. Try adding the same registry and check that the page suggests editing
 the saved entry or changing the path.
 No deletion is needed for these checks.
-=======
-## Forward reads of failed job logs (2027-01-01)
-
-The adapter tests use generated bodies and a local HTTP server. Live verification is outstanding.
-On a real failed GitHub run, set a small limit and check that an early confirmed failure survives
-a cutoff, the job shows the size warning and unconfirmed output stays out of the prompt.
-Compare measured and unknown sizes on the item. Clear the saved limit for a log that fits in 16384 KiB,
-then verify the next repair includes a late failure and clears the warning. Live checks of stalled
-downloads and logs larger than 16 MiB remain outstanding. At the maximum, check that the item
-gives no advice to raise the limit and reports an unknown size without estimating it.
-The 8 MiB case in `WorkReviewCheckLogLimitIT` uses synthetic output. On a live failed run, compare
-a blank setting, a saved 4096 KiB and a cleared setting without restarting. Expect early and late
-failures at the default, and only the early failure with a size warning at 4096 KiB. Record only
-the pull request, head, workflow run and outcome. Keep raw logs and reports private.
-On a slow live run, check that a stalled direct or related job shows a time warning beside
-confirmed failures, pending output stays out and a previous size warning remains. Check that
-a successful retry shows only the successful attempt and that a stall without usable evidence
-follows the normal retry window and hand-off.
-On a live run with repeated failures and competing annotations, verify that each job lists
-up to 16 distinct tests in encounter order before up to four source diagnostics. Check that
-a test shared by two jobs appears in both and an annotated test file keeps its name.
-With 19 distinct failures and repeats across steps, check for three omitted names on that job
-and no count on a job with 16. Verify that pending steps at a size or time cutoff add nothing
-to the count and the cutoff warning remains visible.
->>>>>>> spire-base-a62acc19c5fd65d0f4fb44ab9d267f831c298c12
