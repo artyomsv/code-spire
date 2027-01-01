@@ -663,6 +663,23 @@ A worker may record that a build is gone, drop its disk or end it at once only w
 (`KeptWorkCipher`, `AES256_GCM_HKDF_1MB`) under the key of its row, with the run id as associated data. One bundle is enough:
 it holds everything from the base to the approved head, also after several plan steps (`OneBundleIsEnoughTest`).
 
+## Image registries (orchestrator V221)
+
+`image_registry` has one row for each registry whose login an admin saved. `host` and `path_prefix` are unique together and in
+one form: a lower-case host, with its port when it has one, no scheme, no slash at an end of the path.
+
+- `username`, `secret`: the login. `secret` is encrypted with the AAD `image-registry:<id>:secret:<login>`. The login is `host`,
+  `path_prefix` and `username`, each with its length in front (`4:team`). So a secret that was moved to another row, or whose
+  address or user name was changed in the table, does not open, and no login is sent anywhere. Every save encrypts it again.
+  **Only `ImageRegistryCipher` may open it.** A row whose address the app does not accept, after a change by hand or a stricter rule, is
+  treated as one whose secret cannot be read: it is listed as it is, sent nowhere, and can be edited and deleted.
+- `selected`: the one registry that gets the images. A partial unique index allows one row at most. The first row is selected; a
+  delete of the selected row leaves none.
+- `revision`: raised by each save of the row, not by selecting it. An edit or a delete with an older one is refused, by the `UPDATE` or the `DELETE` itself too.
+- `updated_by`, `updated_at`: who saved or selected it last, as the stable subject.
+
+Every change takes one advisory lock first (`ImageRegistryRows.lockForChange`), so two first registries cannot both be selected.
+
 ## Provider keys and budgets (orchestrator V159)
 
 `harness_credential` is now the one table of vendor keys, for reviews and runs. V159 adds:
@@ -1038,7 +1055,8 @@ includes the account platform separately from the source type.
 - **Cleartext (queryable):** read-model status/counts/ids/branch names, severities, timeline summaries.
 - **Encrypted credentials:** machine accounts in `scm_provider.auth_secret` (AAD
   `provider:<id>`); vendor API keys and seats in `harness_credential.api_key` (AAD `harness-credential:<id>`, V159);
-  the keys of a build store in `build_store.access_key_enc` and `secret_key_enc` (AAD `build-store:<id>:<access-key or secret-key>:<place>`, V161; opened only by `BuildStoreCipher`).
+  the keys of a build store in `build_store.access_key_enc` and `secret_key_enc` (AAD `build-store:<id>:<access-key or secret-key>:<place>`, V161; opened only by `BuildStoreCipher`);
+  the secret of an image registry in `image_registry.secret` (AAD `image-registry:<id>:secret:<login>`, V221; opened only by `ImageRegistryCipher`).
 - **Never stored:** diffs/source (re-fetched by commit). Bootstrap encryption and service secrets
   come from the deployment secret store; registered account tokens are encrypted in PostgreSQL.
 

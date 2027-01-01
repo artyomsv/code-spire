@@ -1,7 +1,7 @@
 import WorkPolicies from './components/work-items/WorkPolicies';
 import { useEffect, useState, type ReactElement } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { Bot, Brain, FileText, GitPullRequest, LayoutDashboard, KeyRound, ListTodo, SlidersHorizontal, UsersRound } from 'lucide-react';
+import { Bot, GitPullRequest, LayoutDashboard, ListTodo } from 'lucide-react';
 import Tooltip from './components/Tooltip';
 import AttentionBell from './components/AttentionBell';
 import SessionMenu from './components/SessionMenu';
@@ -9,9 +9,11 @@ import ReviewsList from './components/ReviewsList';
 import ReviewDetail from './components/ReviewDetail';
 import RegisterPrDialog from './components/RegisterPrDialog';
 import ReviewModeToggle from './components/ReviewModeToggle';
+import SettingsNav from './components/SettingsNav';
 import SettingsGeneral from './components/SettingsGeneral';
 import SettingsProviders from './components/SettingsProviders';
 import AiProviders from './components/ai-providers/AiProviders';
+import ImageRegistries from './components/image-registries/ImageRegistries';
 import SettingsContextProviders from './components/SettingsContextProviders';
 import SettingsWebhookRepos from './components/SettingsWebhookRepos';
 import RepositoryRegistryPage from './components/repositories/RepositoryRegistryPage';
@@ -39,14 +41,6 @@ export default function App() {
   useReviewChanges();
   const location = useLocation();
   const navigate = useNavigate();
-  const onGeneral = location.pathname.startsWith('/settings/general');
-  const onAccounts = location.pathname.startsWith('/settings/accounts');
-  const onAiProviders = location.pathname.startsWith('/settings/ai-providers');
-  const onContext = location.pathname.startsWith('/settings/context');
-  const onRepositories = location.pathname.startsWith('/settings/repositories');
-  const onDlq = location.pathname.startsWith('/settings/dlq');
-  const onPrompts = location.pathname.startsWith('/settings/prompts');
-  const onMemory = location.pathname.startsWith('/settings/memory');
   const onRuns = location.pathname.startsWith('/runs');
   const onWorkItems = location.pathname.startsWith('/work-items');
   // Reviews owns the list and every review detail page -- a POSITIVE test. It used to be styled as
@@ -185,76 +179,7 @@ export default function App() {
               gets Reviews and nothing else here. Hidden rather than shown-and-refused: the API
               answers 403 regardless of what is rendered, so a nav entry that can only lead to a
               refusal is noise. */}
-          {admin && (
-          <>
-          <div className="label">Configure</div>
-          <a className={onMemory ? 'active' : ''} href="#/settings/memory">
-            <Brain className="ic" size={16} />
-            Memory
-          </a>
-          <a className={onAccounts ? 'active' : ''} href="#/settings/accounts">
-            <UsersRound className="ic" size={16} />
-            Accounts
-          </a>
-          <a className={onGeneral ? 'active' : ''} href="#/settings/general">
-            <svg className="ic" viewBox="0 0 16 16" fill="none">
-              <path d="M2 4h9M2 8h12M2 12h6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-              <circle cx="13" cy="4" r="1.6" stroke="currentColor" strokeWidth="1.4" />
-              <circle cx="9" cy="12" r="1.6" stroke="currentColor" strokeWidth="1.4" />
-            </svg>
-            General
-          </a>
-          {/* Work sources left the rail: where tickets come from, and who may start work, are part of a
-              repository's Factory tab now. Profiles stay here because every repository shares them. */}
-          <a className={location.pathname.startsWith('/settings/profiles') ? 'active' : ''} href="#/settings/profiles">
-            <SlidersHorizontal className="ic" size={16} aria-hidden="true" />Profiles</a>
-          <a className={onContext ? 'active' : ''} href="#/settings/context">
-            <svg className="ic" viewBox="0 0 16 16" fill="none">
-              <ellipse cx="8" cy="3.6" rx="5" ry="2.1" stroke="currentColor" strokeWidth="1.4" />
-              <path d="M3 3.6v8.8c0 1.16 2.24 2.1 5 2.1s5-.94 5-2.1V3.6" stroke="currentColor" strokeWidth="1.4" />
-              <path d="M3 8c0 1.16 2.24 2.1 5 2.1s5-.94 5-2.1" stroke="currentColor" strokeWidth="1.4" />
-            </svg>
-            Context
-          </a>
-          <a className={onRepositories ? 'active' : ''} href="#/settings/repositories">
-            <svg className="ic" viewBox="0 0 16 16" fill="none">
-              <circle cx="4" cy="3.5" r="1.9" stroke="currentColor" strokeWidth="1.4" />
-              <circle cx="4" cy="12.5" r="1.9" stroke="currentColor" strokeWidth="1.4" />
-              <circle cx="12" cy="3.5" r="1.9" stroke="currentColor" strokeWidth="1.4" />
-              <path d="M4 5.4v5.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-              <path d="M12 5.4c0 3.4-3.5 3.6-6 5.1" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-            </svg>
-            Repositories
-          </a>
-          <a className={onAiProviders ? 'active' : ''} href="#/settings/ai-providers">
-            <KeyRound className="ic" size={16} />
-            AI providers
-          </a>
-          <a className={onPrompts ? 'active' : ''} href="#/settings/prompts">
-            <FileText className="ic" />
-            Prompts
-          </a>
-          {/* A dead-letter row carries the raw payload of the message that failed — a wire record
-              quoting source or carrying a brokered credential. It was admin-only before the rest of
-              this section was, and for a second reason: not merely configuration, but disclosure. */}
-          <a className={onDlq ? 'active' : ''} href="#/settings/dlq">
-            <svg
-              className="ic"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <rect x="2" y="2" width="12" height="12" rx="2.5" />
-              <path d="M8 5.4v3.4" />
-              <circle cx="8" cy="11" r="0.8" fill="currentColor" stroke="none" />
-            </svg>
-            Dead-letter
-          </a>
-          </>
-          )}
+          {admin && <SettingsNav />}
         </nav>
         <div className="spacer"></div>
         {/* Reads as well as writes: the mode endpoint is admin-only, so for a viewer this control
@@ -319,6 +244,7 @@ export default function App() {
           <Route path="/settings/operators" element={<RedirectKeepingQuery to="/settings/accounts" />} />
           <Route path="/settings/webhooks" element={configure(<SettingsWebhookRepos />)} />
           <Route path="/settings/ai-providers" element={configure(<AiProviders />)} />
+          <Route path="/settings/image-registries" element={configure(<ImageRegistries />)} />
           <Route path="/settings/llm" element={<RedirectKeepingQuery to="/settings/ai-providers" />} />
           <Route path="/settings/harness-credentials" element={<RedirectKeepingQuery to="/settings/ai-providers?tab=harnesses" />} />
           <Route path="/settings/work-sources" element={<RedirectKeepingQuery to="/settings/repositories" />} />

@@ -6619,3 +6619,14 @@ records which plan decisions bind written text or a preparation and why review
 permission alone cannot establish the pull request's current head. Stale plan
 and review approvals retain their stop and repair hand-off rules. Extending
 replacement to either phase remains a separate scope decision.
+
+## An image store and saved image registries (2026-12-31)
+
+The new module `spire-image-store` puts published tool layers on a base image without a build, and saves
+the result in a registry by its digest, or writes it as an archive for a Docker daemon.
+Administrators save the logins of registries under **Settings → Image registries**, test them
+and select the one that gets the images (V221). A secret is encrypted and never shown again. An edit and a
+delete need the revision that was shown, so nobody overwrites or deletes a login that was saved meanwhile.
+No log level in the settings makes Apache HttpClient print a login, a token or a signed link in the orchestrator. In
+`quarkusDev` the dev console can lower a level after the start, and then it does. The packaged app has no such console.
+No check uses these images yet, and no saved login was tried against a real registry through the page.

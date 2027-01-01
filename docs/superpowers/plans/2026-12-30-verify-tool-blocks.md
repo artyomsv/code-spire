@@ -139,7 +139,7 @@ final class ToolChoice {
 **Files:**
 - Create: `spire-image-store/build.gradle.kts`, `spire-image-store/src/main/java/dev/codespire/imagestore/{RegistryAddress,RegistryLogin,RegistryClient,BearerTokens,GuardedDns,ImageComposer,ComposedImage,ImageStore,ImageStoreException,ImageStoreFault}.java`
 - Modify: `settings.gradle.kts`, `Dockerfile`, the `testFast` list
-- Test: `ImageComposerTest`, `RegistryClientTest`, `ImageStoreTest` (WireMock), `ImageStoreRegistryIT` (a real `registry:2` through Testcontainers, in the `testServices` tier; declare the Docker lock that `DockerTestsAreSerialisedTest` asks for if it drives the daemon)
+- Test: `ImageComposerTest`, `RegistryClientTest`, `ImageCopyTest`, `KeptImageTest`, `ImageLoginTest`, `RegistryProbeTest`, `ImageArchiveTest` (stand-in registries), `ImageStoreRegistryIT` (a real `registry:2` through Testcontainers, in the `testServices` tier; declare the Docker lock that `DockerTestsAreSerialisedTest` asks for if it drives the daemon)
 
 **Interfaces:**
 - Consumes: `CheckImage` (Task 2); `NetworkAddresses` from `spire-secrets`.
@@ -182,7 +182,7 @@ enum ImageStoreFault { UNREACHABLE, REFUSED_LOGIN, REFUSED_WRITE, FORBIDDEN_ADDR
 ```
 
 - [ ] **Step 4: Implement `RegistryClient` and `ImageStore`.** Ask for the computed digest, never for a tag, so nobody can put another image in its place. Stream each layer from its source to the upload; write no file. Order: layers, configs, platform manifests, index, then the tag `<first 40 characters of the key>` so that a registry's clean-up keeps it. An upload `Location` on another host gets no login.
-- [ ] **Step 5: `test(login)`** uploads a tiny blob and a manifest under `spire-check-test`, reads them back, and deletes them when the registry allows it.
+- [ ] **Step 5: `test(login)`** writes a tiny layer, config, platform manifest and index into `spire-check` itself, and last a tag in the form of the tags that `save` writes and unique to the test. It reads them back, and deletes them when the registry allows it. It asks for pull and push, as `save` does; only the deletion asks for the right to delete. Rights are given for each repository, so another name could give the opposite answer.
 - [ ] **Step 6: `writeArchive`** writes a tar with an OCI layout and a `manifest.json`, tagged `spire-check:<first 40 characters of the key>`, for one platform.
 - [ ] **Step 7: Push; CI is green**, `ImageStoreRegistryIT` included. Commit `Make check images from published layers`.
 
@@ -336,7 +336,7 @@ CheckImages.Resolved resolve(RunCommand.VerifyWork command, String agentImage, B
 @Test void aPersonMayAcceptAnImageThatIsUnavailable();
 ```
 
-- [ ] **Step 2: Implement.** Resolve after `mayGoOn` and before `verifyHeld`, inside `WorkerStopped.after`. `VerifyOutcomes` names `check_image_unavailable` after a failed check and before `verify_could_not_run`. Register the registry secret in `LiveSecrets` before use. New wire components go through withers that name every component once; null decodes as "no tools".
+- [ ] **Step 2: Implement.** Resolve after `mayGoOn` and before `verifyHeld`, inside `WorkerStopped.after`. `VerifyOutcomes` names `check_image_unavailable` after a failed check and before `verify_could_not_run`. Register the registry secret in `LiveSecrets` before use. Keep Apache HttpClient at INFO or above in the run worker too, whatever level the settings have: the same startup step as `HttpClientLogFloor` of the orchestrator, with the tests of `RegistryTransportLogTest` (levels of `org.apache.hc` only, given by a test resource and not by the profile, or they stay low for the other tests). `SecretLogFilter` alone is not enough, because it does not know a token that a registry gives or a signed link. New wire components go through withers that name every component once; null decodes as "no tools".
 - [ ] **Step 3: The orchestrator seals the selected registry into the command in `claim`,** with `aadForRun(runId)`. The target worker's `toolImages` decides whether a check with tools may go.
 - [ ] **Step 4: Push; CI is green.** Commit `Run each check in an image with its own tools`.
 
@@ -347,7 +347,7 @@ CheckImages.Resolved resolve(RunCommand.VerifyWork command, String agentImage, B
 - Modify: `BuildStep.tsx:54,94,133,183`, `buildDefaultsApi.ts`, `workPreparationApi.ts`, `DecisionTexts.tsx:33`, `VerifyResult.tsx`, `StepEvidence.tsx`, `workReasons.ts`, `spire-ui/docs/WIDGETS.md`
 
 - [ ] **Step 1: Write the tests:** a move takes the tools with the command; a second JDK is disabled and its title names the first; "Yarn 4 needs Node. Add Node to this check." shows and Save is off; an empty command turns Save off; an old setup without tools shows "none: runs in the agent image, as today" and saves unchanged; `REGISTRY_REQUIRED` with no registry shows a link to Image registries; `NO_WORKER` shows a warning and saves; the plan decision and the verify step name the tools beside each command; Accept unverified is offered for `check_image_unavailable`.
-- [ ] **Step 2: Build it** as `pick-tools.png`, `approve-the-plan.png`, `verify-passed.png`, `verify-failed.png` and `verify-no-image.png`, without the cache box and the cache line. The verify step reads the tools from the item's bound preparation, never from the present setup.
+- [ ] **Step 2: Build it** as `pick-tools.png`, `approve-the-plan.png`, `verify-passed.png`, `verify-failed.png` and `verify-no-image.png`, without the cache box and the cache line. The verify step reads the tools from the item's bound preparation, never from the present setup. Take out what is not true any more: the sentence "No check uses these images yet." in `image-registries/ImageRegistries.tsx`, its test, and its line in `docs/UNVERIFIED.md`. When `changelog.d/added-image-registries.md` is not released yet, take the same words out of it too.
 - [ ] **Step 3: Push; CI is green.** Put each screen beside its picture, dark and light, 1280 and 520 wide, and show the operator before the merge.
 - [ ] **Step 4: Commit** `Pick tools for each check`.
 

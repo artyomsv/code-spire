@@ -508,6 +508,29 @@ writes, reads and deletes one small object, asks for one that does not exist, an
 text of the store is never in an answer. A run worker puts an encrypted copy of each finished build in the
 selected place, reads it from there and frees the disk of the build. A build that could not be stored stays on its disk.
 
+**Image registries** (admin only, reads included; the page is `/settings/image-registries`; design
+docs/superpowers/specs/2026-12-30-verify-tool-blocks-design.md). Where the app is to save the images that it makes for
+checks. Nothing reads them yet. `GET /api/settings/image-registries` gives a list, by address and path. Each row has `id`,
+`address` (the host, with its port), `path` (may be empty), `username`, `secretSet` (false when the saved secret cannot be read
+or the saved address is not usable: type the values again), `selected` and `revision`. No answer holds a secret. These calls answer the whole list:
+
+- `POST` adds a registry: `address`, `path`, `username`, `secret` (write-only). The first one is selected.
+- `PUT …/{id}` takes the same fields and the `revision` that was read. An empty `secret` means the saved one, and only while
+  the address, the path and the user name are the saved ones.
+- `PUT …/{id}/selected` (no body) selects this one in place of the other. It does not raise `revision`.
+- `DELETE …/{id}?revision=<n>` deletes the login, with the `revision` that was read. Images stay in the registry. After a delete of the selected one, none is selected.
+
+`https://` in front, one slash at the end of the address and one at each end of the path are taken off. A refusal is
+`{"reason": …}`: 400 `registry_address_invalid`, `registry_not_https`, `registry_address_has_path`,
+`registry_path_invalid`, `registry_username_invalid` (empty, with a colon or a control character, or above 255 characters),
+`registry_secret_required` or `registry_revision_required`; 404 `registry_unknown`; 409 `registry_changed` (an older
+revision in an edit or a delete) or `registry_exists` (another row has this address and path).
+
+`POST …/test` takes the fields of an add, saves nothing in the app, writes a tiny image with a tag of its own to the registry, reads it
+back and asks for its deletion. Only the deletion asks for the right to delete, and a refusal of it does not change the answer. With an empty `secret` it needs the `id` of a row, and uses the secret of that row by the rule of an edit. It answers
+`{"ok": …, "cause": …}`. `cause` is null, or `unreachable`, `refused_login`, `refused_write`, `forbidden_address`, `timed_out`
+(30 seconds for the write and the read) or `stopped`. The answer can come 3 seconds later, because the call waits that long for a deletion. The text of the registry is never in an answer.
+
 A key is added with `POST /api/llm-providers/{id}/keys` and changed with `PUT …/keys/{keyId}`: `label`, `apiKey`
 (write-only), `baseUrl`, `budgetMillicents`, `budgetResetDay`. `baseUrl` is the provider's address as the caller saw it,
 required with an `apiKey` (400). It must equal the stored address exactly, or the answer is 409 and the secret is sent

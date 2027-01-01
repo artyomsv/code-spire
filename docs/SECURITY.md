@@ -225,6 +225,24 @@ A second Docker host (deploy/README.md, "A second Docker host") moves the bounda
   was saved before uses its own keys, and a new path in the selected bucket takes those of the selected place. The card shows
   which one by the end of the access key. A typed key stays in its input and is cleared by a save. No key, no signed link and no text of the store reaches a log
   line or an exception: the client (`spire-object-store`) gives a named cause only.
+- **The login of an image registry** is in `image_registry` (V221). The secret has the AAD
+  `image-registry:<id>:secret:<login>`, where the login is the address, the path and the user name. So a secret that was moved to
+  another row, or whose address was changed in the table, does not open, and no request is sent with it. Only
+  `ImageRegistryCipher` may open it. It comes from the settings form only: no environment variable, ConfigMap or Secret holds
+  it, and `SPIRE_RUN_REGISTRY_*` is another login, for the agent and publisher images. No API returns it. A saved secret is
+  used only for the address, the path and the user name it was saved for, in a save and in a test; for another one it must be typed again.
+  A registry is called over HTTPS only, and its address is checked at each connect: loopback, link-local and unspecified addresses
+  are refused, and private ones are allowed. The login goes to the registry and to the token server that this registry names, and
+  nowhere else. A run worker is to get it encrypted in one command, with the AAD `run-registry:<runId>`, and no stored command may
+  keep it; no command carries it yet. No address, no login and no text of a registry reaches a log line or an exception. A fault of the
+  database is logged without its text too, because that text can quote the row.
+  The HTTP client of the registry can print each header and each byte that it sends, and so the login, which Base64 does not hide.
+  It can also print the address of a call with its query, which is a credential in a signed link that a registry redirects to. All of
+  that is below INFO, so the orchestrator keeps every log category of the library (`org.apache.hc` and all below it) at INFO or above
+  from its start (`HttpClientLogFloor`). A lower level in the settings, for a category above, for one of these or for all, does not change that.
+  Only the dev console of Quarkus (`quarkusDev`) can lower a level after the start. The packaged app has none.
+  A build-time `min-level` of Quarkus is not used, because a setting at run time could go around it. To look into a registry problem, use
+  the named cause of the test and the log of the registry.
 - **A finished build in a build store** (ADR-053, artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683 and artyomsv/code-spire#675). The agent's container gets no link and no key, on both
   arms. On Kubernetes no network rule opens the store for it. After it ended, a container of the publisher image encrypts one bundle and sends it. That container gets a signed
   link to one object and the data key of one build, and never the store's keys: only the run worker holds those, signs the

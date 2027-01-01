@@ -765,6 +765,12 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   One that removes something, or records that it is gone, asks for the host with `HeldHosts.IS_HERE` or `MAY_BE_RECORDED_GONE` (`held_on`, run worker V12, artyomsv/code-spire#680): a worker on another host finds nothing, whether the build is there or not.
   A check and a permit name their own host (`ran_on`, `published_on`, V13), which is not always that of the build. A claim that lets a Docker host make a container for a stored build calls `GuestRows.expect` in its own transaction, or nobody removes that container. Never look for, or start, a publisher of another host: `LostPublication` only writes the end. Another name can be an older name of this same host: before you remove something of a build that names another host, ask for its disk (`checkpointReadable`), as `GuestUnits` does.
 
+- **Image registries** (V221, page `/settings/image-registries`, `components/image-registries/`; built, not live-proven). An admin saves the logins of
+  registries and selects one as the place for images of checks; nothing saves an image there yet. The words for each reason and cause are in
+  `registryWords.ts` only, and an unknown one gets a general sentence, never a pass. A passed test proves that the app can save and read: never say
+  that strangers cannot read. `needsSecret` must compare a login as `TypedRegistry` and `ImageRegistries.login` do: change them together, and clean text with `javaText.ts`, because `trim` of JavaScript knows other white space than Java. A row is green only when it is selected and
+  `secretSet`. An edit and a delete (`?revision=`) send the revision that was shown. `HttpClientLogFloor` keeps Apache HttpClient at INFO or above, because below that it prints logins and signed links: never replace it with a `min-level`. After a change the page reads the list again. Never write the answer of the change into the cache: it can come late and hide a newer one (docs/CONTRACT.md, "Image registries"; docs/UNVERIFIED.md, "The saved registries").
+
 - **Agent images with a toolchain** (artyomsv/code-spire#634, V171, ADR-032 amended 2026-12-24; live-proven the same day on Docker with this repository, in docs/factory/JAVA-BUILDS-ACCEPTANCE.md). An operator lists
   images as `harness/name=image` (`SPIRE_FACTORY_TOOLCHAIN_IMAGES`, chart `factory.toolchainImages`); a build setup picks the name, never an image
   reference. `WorkPreparation.toolchain` binds it, hashed only when set, and every build and check of the item runs in it; a `/fix` takes the

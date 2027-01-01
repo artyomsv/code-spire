@@ -4771,7 +4771,7 @@ images. `tools.sh --self-test` proves the order and the refusals of a publish ag
 
 On 2026-12-31 the same recipes, built on a PC (amd64), ran on a local kind cluster (Kubernetes 1.37) in a namespace that enforces
 `restricted` pod security. Each of the 12 tools started in a pod of its own, on the base and with the tools it needs, as user
-1001 with no capability; it could write the cache folder and not the tools. Four real projects passed there: Spring Petclinic
+1001 with no capability; it could write the cache folder and not the tools. Two real projects passed there, each in two ways: Spring Petclinic
 with Maven and with Gradle 9 on JDK 17 (84 tests each, 4 of them skipped in the Maven run), and Express with npm and with
 pnpm on Node 24 (1234 tests each). The pods were written by hand in the shape of `VerifyPods.checks`: no seal, no network policy
 and no proxy, so the downloads went straight to the internet. `check-block.sh` stacked the images, not the application.
@@ -4786,3 +4786,38 @@ At the first run by hand from master, check these:
 - The Trivy scan of each image runs and its report reaches Code scanning. It has not run at all.
 - `ToolCatalog` reads the printed `check-tools.yaml`. `ToolsJsonTest` reads the rows of `tools.json` with made-up digests, not
   the printed file.
+
+## Check images made from published layers (2026-12-31)
+
+`spire-image-store` puts the layers of tools on a base image and saves the result in a registry. Its tests use stand-in
+registries over HTTPS, one real `registry:2.8.3` with a password file, and the Docker daemon of the test machine. The
+orchestrator uses only its test of a login, and no container ran on an image that it made.
+
+At the first use with the published tools, check these:
+
+- A save in GHCR, Docker Hub, and each other registry that an operator names. They give tokens, name upload places and
+  refuse a deletion in ways that only a stand-in showed. ECR and similar registries need a repository before the first save, and
+  that is `REFUSED_WRITE`, with no word about the reason.
+- The test of a login in a real registry other than `registry:2.8.3`. It writes a tiny image with an index into `spire-check` itself,
+  with a tag of its own, and has 3 seconds to delete it. Where deletion is refused or slow, each test leaves that image of a few bytes
+  there, and its tag can keep it from the registry's own clean-up. Its config says `created` 1970-01-01 and it has one layer with one file,
+  `test`, so a person can find and delete it. A registry that deletes no tag by its name must remove it with its index.
+- A tag in a registry that reports no `Docker-Content-Digest`. It is written again by each save, and a registry with fixed tags may
+  refuse that as `REFUSED_WRITE`.
+- A registry with a certificate of a private authority. Only the authorities of the Java runtime are trusted, and there is
+  no setting.
+- A site that reaches registries only through an HTTP proxy. The client uses none.
+- A layer of some hundred megabytes: the limit for one copy is 30 minutes, and a token may end meanwhile.
+- An arm64 image that runs on an arm64 node, and an archive that a daemon with the containerd image store loads.
+
+**The saved registries** (V221, Settings API `/api/settings/image-registries`). No login was saved and tested against a real registry
+through this API: its tests put a stand-in in place of the call, and the real client was only refused there, at addresses of the
+machine itself. Not tried either:
+
+- A slow registry that works but needs more than 30 seconds for the test. It is reported as `timed_out`, and the test image can stay
+  there, with or without its tag.
+- A run worker that opens the sealed registry. No command carries one yet.
+- The page Settings → Image registries against the real API. Its tests use a stand-in for it, and so did the look at it in Chrome on
+  2026-12-31, at 390 to 1280 px wide. Nobody listened to it with a screen reader.
+- The page says what the selected registry is for ("Saves images here"), and that no check uses the images yet. The second sentence, its
+  test and this line go with Task 10 of docs/superpowers/plans/2026-12-30-verify-tool-blocks.md.

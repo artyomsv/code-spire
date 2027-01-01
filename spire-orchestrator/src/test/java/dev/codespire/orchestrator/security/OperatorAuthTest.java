@@ -60,6 +60,7 @@ class OperatorAuthTest {
             "/api/settings/conversation-level",
             "/api/settings/caps",
             "/api/settings/llm-default-model",
+            "/api/settings/image-registries",
     };
 
     @Test
