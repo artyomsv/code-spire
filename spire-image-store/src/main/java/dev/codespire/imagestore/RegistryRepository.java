@@ -211,7 +211,7 @@ final class RegistryRepository {
                 if (isOwn && response.getCode() == 401) {
                     return new Reply<>(null, challenges(response), null);
                 }
-                if (!Answers.isTrouble(response.getCode())) {
+                if (response.getCode() > 0) {
                     hasLetIn = true;
                 }
                 if (call.isRead() && Answers.isRedirect(response.getCode())) {

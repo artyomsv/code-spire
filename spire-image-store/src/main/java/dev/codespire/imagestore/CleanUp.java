@@ -44,7 +44,7 @@ final class CleanUp implements AutoCloseable {
             } catch (RuntimeException failed) {
                 // Whatever it is, the test has its result. The next path can still work, but each one would try a refused
                 // login again.
-                if (isRefusedLogin(failed)) {
+                if (isRefusedLogin(failed) && paths.isEmpty()) {
                     return;
                 }
             }
