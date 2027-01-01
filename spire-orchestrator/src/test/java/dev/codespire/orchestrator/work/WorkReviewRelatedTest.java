@@ -6,7 +6,7 @@ import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.scm.CheckAnnotation;
 import dev.codespire.contract.scm.CheckRun;
-import dev.codespire.contract.scm.LogTail;
+import dev.codespire.orchestrator.work.WorkReviewChecksTest.Body;
 import dev.codespire.contract.scm.RepoRef;
 import java.time.Duration;
 import java.util.List;
@@ -38,13 +38,13 @@ class WorkReviewRelatedTest {
         Required() {
             scope = CheckScope.REQUIRED;
             held = List.of(SUMMARY);
-            tail = new LogTail("partial\nWorkGateChannelsIT > example FAILED\nAssertionError: TEST-value", true, 811_008L);
+            logBody = new Body("WorkGateChannelsIT > example FAILED\nAssertionError: TEST-value" + FAILED_STEP, 811_008L);
         }
 
-        @Override public LogTail fetchCheckLogTail(RepoRef repo, CheckRun job, int bytes) {
+        @Override public Body body(RepoRef repo, CheckRun job, int bytes) {
             calls.add("log-" + job.logRef());
-            if (job.logRef().startsWith("summary")) return new LogTail("Process completed with exit code 1", true, 42L);
-            return super.fetchCheckLogTail(repo, job, bytes);
+            if (job.logRef().startsWith("summary")) return new Body("Process completed with exit code 1", 42L);
+            return super.body(repo, job, bytes);
         }
 
         @Override public List<CheckAnnotation> fetchCheckAnnotations(RepoRef repo, String ref) {
@@ -87,10 +87,10 @@ class WorkReviewRelatedTest {
         Required source = new Required();
         source.related = new RelatedFailures(List.of(new RelatedJob("other", "2", "22", false)), true);
         source.annotations = List.of(new CheckAnnotation("src/Credential.java", 42));
-        source.tail = new LogTail("CredentialTest FAILED\nsrc/Credential.java:7 error", true);
+        source.logBody = new Body("CredentialTest FAILED\nsrc/Credential.java:7 error");
         assertEquals(UNLOCATED, source.read().outcome());
-        source.tail = new LogTail("CredentialTest FAILED\nExample.java:3 error CredentialException\n"
-                + "Credential.WorkGateChannelsIT > Credential FAILED", true);
+        source.logBody = new Body("CredentialTest FAILED\nExample.java:3 error CredentialException\n"
+                + "Credential.WorkGateChannelsIT > Credential FAILED");
         String message = source.read().targets().getFirst().message();
         assertTrue(message.contains("WorkGateChannelsIT FAILED"));
         assertTrue(message.contains("Example.java:3 error"));
@@ -111,7 +111,7 @@ class WorkReviewRelatedTest {
     @Test void failedAnnotationsDoNotHideACompleteSizeMeasurement() {
         Required source = new Required();
         source.related = new RelatedFailures(List.of(new RelatedJob("other", "2", "denied", false)), true);
-        source.tail = new LogTail("exit code 1", true, 11L);
+        source.logBody = new Body("exit code 1", 11L);
         WorkReviewChecks.Evidence result = source.read();
         assertEquals(INSUFFICIENT, result.outcome());
         assertEquals(new CheckLogNotice(HEAD, LOG_KIB, 2, 0, null), result.logs());
@@ -125,7 +125,7 @@ class WorkReviewRelatedTest {
         WorkReviewChecks.Evidence result = source.read();
         assertEquals(3, result.targets().size());
         assertEquals(List.of("check:1", "check:2", "check:3"), result.targets().stream().map(WorkReviewFixPrompt.Target::key).toList());
-        for (WorkReviewFixPrompt.Target target : result.targets()) assertEquals("Failed dependency: test-1\nWorkGateChannelsIT FAILED", target.message());
+        for (WorkReviewFixPrompt.Target target : result.targets()) assertEquals("Failed dependency: test-1\nWorkGateChannelsIT FAILED\n" + WARNING, target.message());
         assertEquals(5, source.calls.size());
         assertEquals(Set.of("log-summary", "log-summary2", "annotation-summary-run", "log-2", "annotation-denied"),
                 Set.copyOf(source.calls));
@@ -140,6 +140,7 @@ class WorkReviewRelatedTest {
             }
         };
         source.scope = CheckScope.ALL;
+        source.logBody = new Body("WorkGateChannelsIT FAILED");
         FailedCheck independent = annotated("legacy", "summary2", "summary-independent");
         source.held = List.of(annotated("test-1", "3", "33"), SUMMARY, independent, annotated("other", "2", "22"));
         source.related = new RelatedFailures(List.of(new RelatedJob("other", "2", "22", true),
@@ -183,11 +184,11 @@ class WorkReviewRelatedTest {
     }
 
     @Test void allChecksRetainSummariesWithTheirOwnFactsOrAnIncompleteRead() {
-        for (LogTail own : List.of(new LogTail("ExampleTest FAILED", true), new LogTail("exit", false),
-                new LogTail("exit", true, 811_008L))) {
+        for (Body own : List.of(new Body("ExampleTest FAILED"), Body.cut("exit"),
+                new Body("exit", 811_008L))) {
             Required source = new Required() {
-                @Override public LogTail fetchCheckLogTail(RepoRef repo, CheckRun job, int bytes) {
-                    return job.logRef().equals("summary") ? own : super.fetchCheckLogTail(repo, job, bytes);
+                @Override public Body body(RepoRef repo, CheckRun job, int bytes) {
+                    return job.logRef().equals("summary") ? own : super.body(repo, job, bytes);
                 }
             };
             source.scope = CheckScope.ALL;
@@ -210,9 +211,9 @@ class WorkReviewRelatedTest {
         assertEquals(INSUFFICIENT, partial.outcome());
         assertNull(partial.logs());
         source.related = new RelatedFailures(List.of(new RelatedJob("other", "2", "22", false)), true);
-        source.tail = new LogTail("exit code 1", true);
+        source.logBody = new Body("exit code 1");
         assertEquals(UNLOCATED, source.read().outcome());
-        source.tail = null;
+        source.logBody = null;
         assertEquals(INSUFFICIENT, source.read().outcome());
         assertEquals(Set.of(SUMMARY), source.discoveries);
     }
@@ -265,13 +266,13 @@ class WorkReviewRelatedTest {
                 return List.of();
             }
         };
-        source.tail = new LogTail("partial\nexit code 1", true, 811_008L);
+        source.logBody = new Body("partial\nexit code 1", 811_008L);
         source.related = new RelatedFailures(List.of(new RelatedJob("other", "2", "slow", false)), true);
         WorkReviewChecks.Evidence evidence = assertTimeoutPreemptively(Duration.ofSeconds(3),
                 () -> source.read(Duration.ofMillis(500)));
         assertEquals(INSUFFICIENT, evidence.outcome());
         assertEquals(new CheckLogNotice(HEAD, LOG_KIB, 2, 1, 811_008L), evidence.logs());
-        source.tail = new LogTail("WorkGateChannelsIT FAILED", true);
+        source.logBody = new Body("WorkGateChannelsIT FAILED");
         WorkReviewChecks.Evidence located = assertTimeoutPreemptively(Duration.ofSeconds(3),
                 () -> source.read(Duration.ofMillis(500)));
         assertEquals(READY, located.outcome());
@@ -283,8 +284,8 @@ class WorkReviewRelatedTest {
         source.held = List.of(SUMMARY, annotated("other", "summary2", "second"));
         String file = "src/" + "dir/".repeat(50) + "Main.java";
         source.paths = List.of(file);
-        source.tail = new LogTail(IntStream.rangeClosed(1, 4).mapToObj(line -> file + ":" + line + ": error")
-                .collect(java.util.stream.Collectors.joining("\n")), true);
+        source.logBody = new Body(IntStream.rangeClosed(1, 4).mapToObj(line -> file + ":" + line + ": error")
+                .collect(java.util.stream.Collectors.joining("\n")));
         source.related = new RelatedFailures(IntStream.rangeClosed(1, 10)
                 .mapToObj(i -> new RelatedJob("test-1", "" + i, "run-" + i, false)).toList(), true);
         WorkReviewChecks.Evidence evidence = source.read();
@@ -294,4 +295,5 @@ class WorkReviewRelatedTest {
         source.held = List.of(SUMMARY);
         assertEquals(READY, source.read().outcome());
     }
+
 }

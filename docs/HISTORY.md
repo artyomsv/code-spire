@@ -6718,3 +6718,21 @@ line should survive. Replay starts above that line and redelivery must leave the
 on an enlisted connection. It checks that exhaustion and SQL errors reach the caller without
 borrowing another connection. `StandaloneAppendEventTest` covers the separate auto-commit retry
 limit and error handling. Live impact remains unverified.
+
+## Forward reads of failed job logs (2027-01-01)
+
+The SCM port can now stream a GitHub job log from byte zero. The adapter shares the tail reader's
+redirect checks, clocks and expiry warnings. It bounds each chunk and gives each download attempt
+its own consumer so a retry cannot duplicate earlier output. The review worker still reads tails.
+Check repairs now stream each shared handle once from the start. They keep confirmed failures
+at the size limit and warn beside each affected job. Related jobs use repository verification
+before selection. The default and maximum rose from 4096 to 16384 KiB per job. Existing limits,
+including 256 and 4096 KiB, remain in effect until an administrator changes or clears them.
+When the body or shared deadline expires, the prompt identifies each affected job and keeps
+confirmed failures. A successful retry replaces the earlier attempt. A timed-out read without
+a location follows the existing retry and hand-off rules.
+Each job now lists its first 16 distinct failing tests before up to four source diagnostics.
+Repeated failures across steps count once per job. Annotations can add positions without
+replacing a failing test file or the log's detail at a matching position.
+Above 16 tests the prompt reports how many additional distinct names it omitted for each job.
+Related jobs count verified identities. A cutoff warning can appear alongside the count.

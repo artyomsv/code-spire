@@ -4220,6 +4220,13 @@ file is protected. A protected file that both sides changed always needs a perso
 
 ### Check repair evidence and fallback (unverified live)
 
+Confirm that multiple pytest nodes from one related job appear only as a single tracked file
+in the target and prompt, with no node suffixes.
+When a log times out after reporting a confirmed failure, verify that a stalled annotation
+request, related-job lookup or repository tree read each triggers a retry before repair.
+Check that a failed summary stays blocking when a dependency has a source annotation
+and its log is unavailable or access is denied.
+
 Use an authorized factory pull request with Review `auto`
 and “After checks finish”. Record the pull request, heads and round outcomes. Confirm the
 bound reviewer can read the job logs. Check that two failed jobs retain their distinct test
@@ -4234,9 +4241,7 @@ or an incomplete inventory leads to hand-off. Pattern-based filtering may miss u
 secrets or discard useful errors. Do not record log contents in the acceptance report.
 The structured facts were written from the known output of javac, Gradle, Maven, tsc, Go, Rust, pytest and
 Vitest, not from collected CI logs: another tool's failure gives no fact and the item is handed over.
-The 4096 KiB default still needs live verification. With the CI log limit blank, confirm that a repair finds a Java
-failure deep in a failed step of a multi-MiB job. Record the pull request, head, workflow run and outcome without
-raw logs or reports. `WorkReviewCheckLogLimitIT` uses synthetic 792 KiB and 3261 KiB logs.
+The live checks for the new default and existing saved limits are under **Forward reads of failed job logs** below.
 
 Synthetic streams, WireMock and a loopback socket fixture use shortened GitHub job-log deadlines.
 The socket tests simulate recovery on one fresh GET and two consecutive stalls ending in 408.
@@ -4245,8 +4250,10 @@ Live recovery and DNS timing remain unverified. The historical cause is unknown 
 is unproven. Slow headers and redirects can still consume the shared 20 seconds.
 
 On a live forge, verify that a stalled body ends within five seconds of successful headers and that
-the same logical read retries once if time remains and the caller has not cancelled. Check that only
-the successful response supplies the tail and size. Expect one warning per expired body, even on
+the same logical read retries once if time remains and the caller has not cancelled. If the retry succeeds, check that it alone
+supplies the facts and size. If the forward read times out, check that only confirmed failures from
+the longest delivered prefix survive (first on a tie). Expect no facts before the first byte and no
+size measurement for a timed-out log, even with a declared length. Expect one warning per expired body, even on
 recovery, with numeric job ID, HTTP version, actual status, bytes consumed and declared length or `unknown`. Check the
 separate `CheckRead` warning for an unanswered read. Record only timings and sanitized metadata,
 without log text, tokens or signed URLs.
@@ -4254,7 +4261,7 @@ without log text, tokens or signed URLs.
 The failed-step and annotation rules from artyomsv/code-spire#663 were
 run by hand on the collected logs of artyomsv/code-spire#650 and artyomsv/code-spire#651; no repair has started from them
 live. Open: Recheck on the items of artyomsv/code-spire#646 and artyomsv/code-spire#642 after the release. A step that
-prints its own `##[group]Run ` line hides what it printed before it, and an error further from the end than the CI log limit is not seen; the item warns of such a log, seen by tests only.
+prints its own `##[group]Run ` line hides what it printed before it, and an error beyond the scan budget from the start is not seen; the item warns of such a log, seen by tests only.
 The two queue workers, the one-minute interval, two checks with one name, a changed "Wait for" setting, a refused gate
 read, a check list over one page, a withheld job name and a moved page boundary are proven by tests only. A gate that is unreadable for another lasting reason, such as a
 branch rule that requires workflows, is not told apart from a passing fault: the item stays at `review_skipped`.
@@ -4898,3 +4905,27 @@ through this API against a local `registry:3`, and the run worker opened the log
   there, with or without its tag.
 - The page Settings → Image registries against the real API. Its tests use a stand-in for it, and so did the look at it in Chrome on
   2026-12-31, at 390 to 1280 px wide. Nobody listened to it with a screen reader.
+
+## Forward reads of failed job logs (2027-01-01)
+
+The adapter tests use generated bodies and a local HTTP server. Live verification is outstanding.
+On a real failed GitHub run, set a small limit and check that an early confirmed failure survives
+a cutoff, the job shows the size warning and unconfirmed output stays out of the prompt.
+Compare measured and unknown sizes on the item. Clear the saved limit for a log that fits in 16384 KiB,
+then verify the next repair includes a late failure and clears the warning. Live checks of stalled
+downloads and logs larger than 16 MiB remain outstanding. At the maximum, check that the item
+gives no advice to raise the limit and reports an unknown size without estimating it.
+The 8 MiB case in `WorkReviewCheckLogLimitIT` uses synthetic output. On a live failed run, compare
+a blank setting, a saved 4096 KiB and a cleared setting without restarting. Expect early and late
+failures at the default, and only the early failure with a size warning at 4096 KiB. Record only
+the pull request, head, workflow run and outcome. Keep raw logs and reports private.
+On a slow live run, check that a stalled direct or related job shows a time warning beside
+confirmed failures, pending output stays out and a previous size warning remains. Check that
+a successful retry shows only the successful attempt and that a stall without usable evidence
+follows the normal retry window and hand-off.
+On a live run with repeated failures and competing annotations, verify that each job lists
+up to 16 distinct tests in encounter order before up to four source diagnostics. Check that
+a test shared by two jobs appears in both and an annotated test file keeps its name.
+With 19 distinct failures and repeats across steps, check for three omitted names on that job
+and no count on a job with 16. Verify that pending steps at a size or time cutoff add nothing
+to the count and the cutoff warning remains visible.

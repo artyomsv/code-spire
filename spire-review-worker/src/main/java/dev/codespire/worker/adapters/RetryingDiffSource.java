@@ -4,6 +4,7 @@ import dev.codespire.contract.port.DiffSource;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.scm.CheckAnnotation;
+import dev.codespire.contract.scm.CheckLogStream;
 import dev.codespire.contract.scm.CheckRun;
 import dev.codespire.contract.scm.Diff;
 import dev.codespire.contract.scm.LogTail;
@@ -135,6 +136,13 @@ public class RetryingDiffSource implements DiffSource {
     @Override
     public List<String> fetchCiDefinitions(RepoRef repo, String commit) {
         return withRetry("fetchCiDefinitions", () -> delegate.fetchCiDefinitions(repo, commit));
+    }
+
+    @Override
+    public <T> CheckLogStream.Result<T> streamCheckLog(CheckLogStream.Request request,
+            Supplier<CheckLogStream.Attempt<T>> attempts) {
+        // Only the provider can restart within the original deadline.
+        return delegate.streamCheckLog(request, attempts);
     }
 
     @Override

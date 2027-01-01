@@ -8,7 +8,7 @@ import java.math.BigDecimal;
 import java.util.Optional;
 
 /**
- * The CI log limit (Settings → General): how many KiB from the end of a failed job's log a check repair reads
+ * The CI log limit (Settings → General): how many KiB from the start of a failed job's log a check repair reads
  * (artyomsv/code-spire#663). No row means {@link #DEFAULT_KIB}.
  *
  * <p>Read fresh for every repair, so a change applies to the next Recheck without a restart. A failed read and an invalid
@@ -22,13 +22,13 @@ public class CheckLogLimit {
     /** {@code app_setting} key. No row means the default. */
     public static final String KEY = "factory.check-log-limit-kib";
 
-    public static final int DEFAULT_KIB = 4096;
+    public static final int DEFAULT_KIB = 16384;
 
     /** What the reader took before the setting existed. */
     public static final int MIN_KIB = 16;
 
-    /** Twelve logs are held and searched at once inside one 20-second budget. */
-    public static final int MAX_KIB = 4096;
+    /** Twelve logs can be streamed at once inside one 20-second budget. */
+    public static final int MAX_KIB = 16384;
 
     @Inject
     AppSettingRepository settings;
