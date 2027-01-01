@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.port.DiffSource.RelatedFailures;
 import dev.codespire.contract.port.DiffSource.RelatedJob;
 import dev.codespire.contract.port.PullRequestLander.CheckScope;
+import dev.codespire.contract.scm.CheckAnnotation;
 import dev.codespire.contract.scm.CheckRun;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.work.WorkReviewRelatedTest.Required;
@@ -13,6 +14,23 @@ import static dev.codespire.orchestrator.work.WorkReviewChecksTest.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class WorkReviewCheckSizeTest {
+    @Test void anAnnotationCannotCoverTheSummaryWithoutADependencyLog() {
+        for (String ref : List.of("missing", "denied")) {
+            Required source = new Required();
+            source.logBody = null;
+            source.annotations = List.of(new CheckAnnotation("Example.java", 7));
+            source.related = new RelatedFailures(List.of(new RelatedJob("test-1", ref, "11", true)), true);
+            source.scope = CheckScope.ALL;
+            source.held = List.of(source.held.getFirst(), annotated("test-1", ref, "11"));
+            var evidence = source.read();
+            assertEquals(READY, evidence.outcome());
+            assertEquals(2, evidence.targets().size());
+            assertTrue(evidence.targets().getFirst().blocking());
+            assertEquals(CheckDiagnostics.UNAVAILABLE, evidence.targets().getFirst().message());
+            assertEquals("Example.java:7 error", evidence.targets().getLast().message());
+        }
+    }
+
     @Test void aTruncatedDependencyCannotCoverTheSummary() {
         Required source = new Required();
         source.logBody = Body.cut("EarlyTest FAILED" + FAILED_STEP);

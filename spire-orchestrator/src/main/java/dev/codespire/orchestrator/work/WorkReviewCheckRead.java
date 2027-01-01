@@ -242,6 +242,7 @@ final class WorkReviewCheckRead {
             if (id.log() == null || id.annotation() == null
                     || ask.failed().stream().noneMatch(check -> !check.commitStatus()
                             && "failure".equals(check.conclusion()) && identity(check).equals(id))
+                    || direct.entries.get(id).log().await(deadline) == null
                     || diagnose(id, "failure").cause() == CheckCause.UNKNOWN
                     || logReads.truncated(id.log())) return false;
         }

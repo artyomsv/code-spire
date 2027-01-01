@@ -4209,6 +4209,8 @@ Confirm that multiple pytest nodes from one related job appear only as a single 
 in the target and prompt, with no node suffixes.
 Verify that a stalled annotation request still triggers a retry when a log times out after
 reporting a confirmed failure.
+Check that a failed summary stays blocking when a dependency has a source annotation
+and its log is unavailable or access is denied.
 
 Use an authorized factory pull request with Review `auto`
 and “After checks finish”. Record the pull request, heads and round outcomes. Confirm the
