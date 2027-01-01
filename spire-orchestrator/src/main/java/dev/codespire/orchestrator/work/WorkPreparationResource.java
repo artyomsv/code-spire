@@ -4,6 +4,7 @@ import dev.codespire.contract.llm.HarnessPolicy;
 import dev.codespire.contract.work.WorkGate;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkPreparation;
+import dev.codespire.orchestrator.factory.CheckTools;
 import dev.codespire.orchestrator.factory.HarnessCatalogues;
 import dev.codespire.orchestrator.factory.HarnessImage;
 import dev.codespire.orchestrator.security.OidcSubjects;
@@ -32,6 +33,7 @@ public class WorkPreparationResource {
     @Inject dev.codespire.orchestrator.factory.BuildDefaults buildDefaults;
     @Inject dev.codespire.orchestrator.factory.AgentInternetSettings internet;
     @Inject HarnessCatalogues catalogues;
+    @Inject CheckTools checkTools;
     public record Input(long expectedRevision,WorkPreparation.Artifact specification,WorkPreparation.Artifact plan,
                         String baseBranch,String baseCommit,String harness,String model) {}
     /**
@@ -152,11 +154,13 @@ public class WorkPreparationResource {
         // A hand-registered task verifies with the repository's checks too, copied and bound like the sweep's (M4):
         // without them no build of it would ever be verified.
         var checks=buildDefaults.get(item.repositoryId());
+        checkTools.refusal(checks).ifPresent(reason->{ throw refused(400,reason); });
         try { preparation=new WorkPreparation(input.specification(),input.plan(),input.baseBranch(),input.baseCommit(),input.harness(),input.model(),actor,
                 WorkPreparation.VERIFY_BINDING,null,null,checks.verifyCommands(),checks.verifyTimeoutSeconds())
                 .withAgentInternet(internet.get(item.repositoryId()).setting())
                 // The checks above are the setup's, so its image is too; a name belongs to one harness only.
-                .withToolchain(input.harness()!=null && input.harness().equals(checks.harness())?checks.toolchain():null); }
+                .withToolchain(input.harness()!=null && input.harness().equals(checks.harness())?checks.toolchain():null)
+                .withCheckImages(checkTools.images(checks)); }
         catch(IllegalArgumentException | NullPointerException invalid) { throw new BadRequestException(invalid.getMessage()); }
         // The model was typed for this task, not checked with the setup, so the image it would run in is asked now, before
         // a person approves a build that the dispatch refuses.

@@ -18,11 +18,11 @@ export function modeWords(mode: string | undefined): string {
   }
 }
 
-/** A cell becomes a step state: the factory-step vocabulary plus the three states a run adds. */
+/** A cell becomes a step state: the factory-step vocabulary plus the three states a run adds. A step that waits for a person is `missing`, in amber. */
 export function stepState(cell: Cell): string {
   if (cell === 'done' || cell === 'now-done') return 'done';
-  if (cell === 'now-waiting' || cell === 'now-queued' || cell === 'now-running') return 'editing';
-  if (cell === 'now-blocked') return 'missing';
+  if (cell === 'now-queued' || cell === 'now-running') return 'editing';
+  if (cell === 'now-waiting' || cell === 'now-blocked') return 'missing';
   if (cell === 'now-failed') return 'failed';
   if (cell === 'visited' || cell === 'now-stopped' || cell === 'now-ignored') return 'stopped';
   return 'later';
@@ -62,6 +62,12 @@ export function laterSummary(mode: string | undefined): string {
 }
 
 type CheckedItem = Partial<Pick<WorkItemDetail, 'generation' | 'events' | 'progress'>>;
+
+/** Whether a check of the newest build of this attempt said no. A check that could not run says nothing, so it is not one. */
+export function hasFailedCheck({ generation, progress }: CheckedItem): boolean {
+  const execution = progress?.execution;
+  return execution?.verification?.outcome === 'FAILED' && execution.build.generation === generation;
+}
 
 /** Whether the newest build of this attempt went on although nothing checked it. A tick there would claim a proof that nobody has. */
 export function isUnchecked({ generation, events = [], progress }: CheckedItem): boolean {

@@ -1,1 +1,1 @@
-- Add the catalog of check tools and the rules for a list of tools. Nothing uses it yet.
+- Add the catalog of check tools and the rules for a list of tools. It names 12 published tools by digest.

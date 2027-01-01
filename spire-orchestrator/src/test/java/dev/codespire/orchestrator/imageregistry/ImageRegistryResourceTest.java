@@ -120,6 +120,7 @@ class ImageRegistryResourceTest extends ImageRegistryFixture {
             "' HTTPS://Registry.Example.com:5000 ', team/checks, registry.example.com:5000, team/checks",
             "registry.example.com, /team/, registry.example.com, team",
             "registry.example.com, , registry.example.com, ''",
+            "docker.io:443, team, docker.io, team",
     })
     void anAddressIsCleaned(String address, String path, String savedAddress, String savedPath) {
         add(registry(address, path)).statusCode(200).body("[0].address", equalTo(savedAddress))
@@ -135,6 +136,8 @@ class ImageRegistryResourceTest extends ImageRegistryFixture {
             "registry.example.com, /Team/, registry_path_invalid",
             "registry.example.com, a//b, registry_path_invalid",
             "registry.example.com, ../team, registry_path_invalid",
+            "docker.io, '', registry_path_required",
+            "docker.io:443, /, registry_path_required",
             "'', '', registry_address_invalid",
             "https://, '', registry_address_invalid",
             "registry, '', registry_address_invalid",

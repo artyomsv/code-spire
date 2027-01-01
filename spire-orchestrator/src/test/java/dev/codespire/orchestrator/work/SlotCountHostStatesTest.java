@@ -69,15 +69,15 @@ class SlotCountHostStatesTest {
         FactorySlots.Usage usage = state.usage();
         long there = LongStream.of(0, 1).filter(side -> isReadBy(state, (int) side, host))
                 .map(side -> state.roomForNewWork((int) side)).sum();
-        require(usage.free(host) <= Math.min(there, usage.free()), "it has a slot there only when that host has one", state);
-        if (usage.free(host) == 0) {
+        require(usage.free(SlotNeeds.of(host)) <= Math.min(there, usage.free()), "it has a slot there only when that host has one", state);
+        if (usage.free(SlotNeeds.of(host)) == 0) {
             return;
         }
-        RunTarget target = usage.target(host, "TEST-next");
+        RunTarget target = usage.target(SlotNeeds.of(host), "TEST-next");
         if (target.workerId() != null) {
             require(isReadBy(state, Integer.parseInt(target.workerId()), host), "never a worker that cannot read it", state);
             State next = state.with(new Command(Row.OPEN, Listed.BY_NOBODY, target.partition()));
-            require(next.usage().free(host) == usage.free(host) - 1, "it takes a slot of that host", state);
+            require(next.usage().free(SlotNeeds.of(host)) == usage.free(SlotNeeds.of(host)) - 1, "it takes a slot of that host", state);
         }
     }
 
@@ -94,9 +94,9 @@ class SlotCountHostStatesTest {
                 if (state.commands().stream().noneMatch(command -> command.isFinishedOn(B))) {
                     FactorySlots.Usage before = withoutHosts(state).usage();
                     FactorySlots.Usage now = state.usage();
-                    require(now.free() == before.free() && now.free(A) == before.free() && now.inUse() == before.inUse()
+                    require(now.free() == before.free() && now.free(SlotNeeds.of(A)) == before.free() && now.inUse() == before.inUse()
                             && now.unplaced() == before.unplaced() && now.byRepository().equals(before.byRepository()), "the counts", state);
-                    require(now.target(A, "TEST-next").equals(before.target("TEST-next")), "the target", state);
+                    require(now.target(SlotNeeds.of(A), "TEST-next").equals(before.target("TEST-next")), "the target", state);
                 }
             }
         }

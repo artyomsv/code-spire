@@ -137,7 +137,7 @@ this store at run time (FR-F14), but an image with none at all fails before that
 ### `shell` — the image has `/bin/sh`
 
 Verify (M4) runs each of the repository's check commands in this image as `/bin/sh -c <command>`, with
-your entrypoint overridden, so a check is the operator's command line and nothing else. Without a shell
+your entrypoint overridden (a check with tools of its own runs in another image), so a check is the operator's command line and nothing else. Without a shell
 every check fails to start, and the build is reported as unverified, never as passed.
 
 *Verified by:* running the image.

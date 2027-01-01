@@ -15,6 +15,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -65,11 +66,14 @@ public class WorkVerifyDeadline {
         WorkItemEvent item = store.load(silent.item());
         if (!VerifyWait.isOver(endOf(silent, item), now)) return false;
         // The item began a new generation and has no build yet, so no result can name one. Nobody waits for this answer.
-        if (item.progress().execution() == null) return close(silent.attempt());
-        LOG.warnf("verify %s for %s sent no result within its limit; reported as could not run", silent.attempt(), silent.run());
-        results.apply(new RunVerification.RunWorkVerified(silent.run(), item.progress().execution().build(),
-                new WorkVerification(silent.attempt(), silent.head(), WorkVerification.Outcome.UNVERIFIED, "verify_could_not_run", List.of())));
-        return true;
+        if (item.progress().execution() == null) return close(silent);
+        boolean isReported = results.applySilent(new RunVerification.RunWorkVerified(silent.run(), item.progress().execution().build(),
+                new WorkVerification(silent.attempt(), silent.head(), WorkVerification.Outcome.UNVERIFIED, "verify_could_not_run", List.of())),
+                timestamp(silent.storedEnd()));
+        if (isReported) {
+            LOG.warnf("verify %s for %s sent no result within its limit; reported as could not run", silent.attempt(), silent.run());
+        }
+        return isReported;
     }
 
     /** The stored end is the one that the run worker has too. A check that was sent before it was stored counts from its claim. */
@@ -85,10 +89,17 @@ public class WorkVerifyDeadline {
                 ? item.preparation().verifyTimeoutSeconds() : BuildDefaults.DEFAULT_VERIFY_SECONDS;
     }
 
-    private boolean close(UUID attempt) {
+    private static Timestamp timestamp(Instant end) {
+        return end == null ? null : Timestamp.from(end);
+    }
+
+    /** As with an answer, only the send that was read. */
+    private boolean close(Silent silent) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "UPDATE work_verify_effect SET state='refused',reason='work_item_changed' WHERE attempt_id=? AND state IN ('sent','uncertain')")) {
-            ps.setObject(1, attempt);
+                "UPDATE work_verify_effect SET state='refused',reason='work_item_changed' WHERE attempt_id=? AND "
+                        + WorkVerifyResults.SAME_SEND)) {
+            ps.setObject(1, silent.attempt());
+            ps.setTimestamp(2, timestamp(silent.storedEnd()));
             return ps.executeUpdate() == 1;
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }

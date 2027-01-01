@@ -1,9 +1,12 @@
 package dev.codespire.contract.command;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import dev.codespire.contract.image.SealedImageRegistry;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.store.SealedBuildStore;
+import dev.codespire.contract.work.CheckImage;
 import dev.codespire.contract.work.HarnessPayer;
 
 import java.util.List;
@@ -455,28 +458,85 @@ public sealed interface RunCommand {
      * Check a held build's checkpoint with the operator's commands (M4 verify). Rides the WORK topic: it
      * takes one of the worker's build slots like a build. It carries no credential: the worker reuses the
      * held build's own read credential, and the check containers receive none.
+     *
+     * <p>A check without tools is written exactly as before there were tools: its three last components are left out.
+     *
+     * @param timeoutSeconds not the limit of a check with tools: read {@link #limitSeconds()}
+     * @param images   the image of each command, in the same order; empty when every check runs in the agent image
+     * @param registry where the worker saves those images and pulls them from; null when there is none. Never stored
+     * @param toolsTimeoutSeconds the limit of a check that {@link #forImageMakers()} sent; null in every other one
      */
     record VerifyWork(String runId, dev.codespire.contract.work.WorkRunBinding work, java.util.UUID attemptId, String head,
-                      List<String> commands, long timeoutSeconds, SealedBuildStore store, java.time.Instant expiresAt) implements RunCommand {
+                      List<String> commands, long timeoutSeconds, SealedBuildStore store, java.time.Instant expiresAt,
+                      @JsonInclude(JsonInclude.Include.NON_EMPTY) List<CheckImage> images,
+                      @JsonInclude(JsonInclude.Include.NON_NULL) SealedImageRegistry registry,
+                      @JsonInclude(JsonInclude.Include.NON_NULL) Long toolsTimeoutSeconds) implements RunCommand {
+        /** More than any run worker allows, so each one that reads only {@code timeoutSeconds} refuses before a container. */
+        private static final long OVER_EVERY_MAXIMUM = Long.MAX_VALUE;
+
         /** A check of a build on the worker's disk, with no end of its own. */
         public VerifyWork(String runId, dev.codespire.contract.work.WorkRunBinding work, java.util.UUID attemptId, String head,
                           List<String> commands, long timeoutSeconds) {
             this(runId, work, attemptId, head, commands, timeoutSeconds, null, null);
         }
+
+        /** For callers from before the tools. A rebuild uses the {@code with...} methods, or it loses the images. */
+        public VerifyWork(String runId, dev.codespire.contract.work.WorkRunBinding work, java.util.UUID attemptId, String head,
+                          List<String> commands, long timeoutSeconds, SealedBuildStore store, java.time.Instant expiresAt) {
+            this(runId, work, attemptId, head, commands, timeoutSeconds, store, expiresAt, List.of(), null, null);
+        }
+
         public VerifyWork {
             WorkCommandRules.requireVerify(runId, work, attemptId, head);
             commands = WorkCommandRules.commands(commands);
             WorkCommandRules.requireTime(timeoutSeconds);
+            images = WorkCommandRules.checkImages(images, commands.size());
+            if (toolsTimeoutSeconds != null) WorkCommandRules.requireTime(toolsTimeoutSeconds);
+        }
+
+        /** The time limit of the check. Nothing else may read {@code timeoutSeconds}. */
+        public long limitSeconds() {
+            return toolsTimeoutSeconds == null ? timeoutSeconds : toolsTimeoutSeconds;
+        }
+
+        /** A check with tools whose real limit was lost on the way, as in a row that an older run worker stored. */
+        public boolean hasNoLimit() {
+            return limitSeconds() == OVER_EVERY_MAXIMUM;
+        }
+
+        /**
+         * The form in which a check with tools is sent, and the last change before that. A run worker of an older version can
+         * get it after all, and it does not know of images: it would run the check in the agent image. It refuses this one,
+         * because the time limit that it reads is over its maximum. A check without tools stays as it is.
+         */
+        public VerifyWork forImageMakers() {
+            return hasTools() ? new VerifyWork(runId, work, attemptId, head, commands, OVER_EVERY_MAXIMUM, store, expiresAt, images,
+                    registry, limitSeconds()) : this;
+        }
+
+        /** Whether a check has an image of its own. */
+        public boolean hasTools() {
+            return !images.isEmpty();
         }
 
         /** The build store that holds the build, null for the worker's disk. */
         public VerifyWork withStore(SealedBuildStore holder) {
-            return new VerifyWork(runId, work, attemptId, head, commands, timeoutSeconds, holder, expiresAt);
+            return new VerifyWork(runId, work, attemptId, head, commands, timeoutSeconds, holder, expiresAt, images, registry, toolsTimeoutSeconds);
         }
 
         /** When the orchestrator stops waiting for the check. Null from an older one: then the message's own time counts. */
         public VerifyWork endingAt(java.time.Instant end) {
-            return new VerifyWork(runId, work, attemptId, head, commands, timeoutSeconds, store, end);
+            return new VerifyWork(runId, work, attemptId, head, commands, timeoutSeconds, store, end, images, registry, toolsTimeoutSeconds);
+        }
+
+        /** The image of each check, as the approval of the build named it. */
+        public VerifyWork withImages(List<CheckImage> bound) {
+            return new VerifyWork(runId, work, attemptId, head, commands, timeoutSeconds, store, expiresAt, bound, registry, toolsTimeoutSeconds);
+        }
+
+        /** The registry for the images of the checks, or null. */
+        public VerifyWork withRegistry(SealedImageRegistry selected) {
+            return new VerifyWork(runId, work, attemptId, head, commands, timeoutSeconds, store, expiresAt, images, selected, toolsTimeoutSeconds);
         }
     }
 

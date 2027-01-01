@@ -19,24 +19,24 @@ public class FactoryQueueRows {
      * A build continues its item when the item has an older build of the same generation. That covers every entry mode:
      * a later step, a retry, a land fix and a review fix each start another build in the generation, and a readmission
      * starts a new generation with a first build. A specification whose read is deferred waits for its time, not for a slot.
-     * The last column is where the build of the row can be read. A build whose start {@link WorkStarts} did not find yet has
+     * The last two columns are where the build of the row can be read, and whether the worker must make images for it. A build whose start {@link WorkStarts} did not find yet has
      * none here, and its claim looks for itself. While no run worker reports its status, work that came back waits a minute
      * before it goes again: nobody knows the right host then, and each try of a build asks the tracker and the forge.
      */
     private static final String PENDING = """
-            SELECT 'CHECK' AS kind, e.attempt_id, e.work_item_id, w.repository_id, e.created_at, r.held_host
+            SELECT 'CHECK' AS kind, e.attempt_id, e.work_item_id, w.repository_id, e.created_at, r.held_host, e.needs_images
               FROM work_verify_effect e JOIN work_item w ON w.id = e.work_item_id LEFT JOIN factory_run r ON r.run_id = e.run_id
              WHERE e.state = 'pending' AND e.needs_slot AND (e.given_back_at IS NULL OR e.given_back_at <= now() - INTERVAL '1 minute'
                    OR EXISTS (SELECT 1 FROM run_worker))
             UNION ALL
             SELECT CASE WHEN EXISTS (SELECT 1 FROM work_run_effect older WHERE older.work_item_id = e.work_item_id
                                         AND older.generation = e.generation AND older.created_at < e.created_at)
-                        THEN 'CONTINUATION' ELSE 'FIRST_BUILD' END, e.attempt_id, e.work_item_id, w.repository_id, e.created_at, r.held_host
+                        THEN 'CONTINUATION' ELSE 'FIRST_BUILD' END, e.attempt_id, e.work_item_id, w.repository_id, e.created_at, r.held_host, false
               FROM work_run_effect e JOIN work_item w ON w.id = e.work_item_id LEFT JOIN factory_run r ON r.run_id = e.start_run_id
              WHERE e.state = 'pending' AND (e.given_back_at IS NULL OR e.given_back_at <= now() - INTERVAL '1 minute'
                    OR EXISTS (SELECT 1 FROM run_worker))
             UNION ALL
-            SELECT 'DRAFT', e.attempt_id, e.work_item_id, w.repository_id, e.created_at, NULL
+            SELECT 'DRAFT', e.attempt_id, e.work_item_id, w.repository_id, e.created_at, NULL, false
               FROM work_prepare_effect e JOIN work_item w ON w.id = e.work_item_id
              WHERE e.state = 'pending' AND (e.retry_after IS NULL OR e.retry_after <= now())
             """;
@@ -72,7 +72,8 @@ public class FactoryQueueRows {
         try (PreparedStatement ps = c.prepareStatement(PENDING); ResultSet rs = ps.executeQuery()) {
             while (rs.next()) {
                 rows.add(new FactoryOrder.Pending(FactoryOrder.Kind.valueOf(rs.getString(1)), rs.getObject(2, UUID.class),
-                        rs.getString(3), rs.getObject(4, UUID.class), rs.getTimestamp(5).toInstant(), rs.getString(6)));
+                        rs.getString(3), rs.getObject(4, UUID.class), rs.getTimestamp(5).toInstant(),
+                        new SlotNeeds(rs.getString(6), rs.getBoolean(7))));
             }
         }
         return rows;

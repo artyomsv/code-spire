@@ -92,17 +92,17 @@ class KnownPartitionsTest {
         FactorySlots.Usage both = count(THREE, List.of(on("test:TEST-a", "TEST-1", 1, 0), on("test:TEST-b", "TEST-2", 1, 1)));
         FactorySlots.Usage withoutPartition = count(THREE, List.of(on("test:TEST-a", "TEST-1", 1, 7), on("test:TEST-b", "TEST-2", 1, 1)));
 
-        assertThrows(NoRoomOnItsHost.class, () -> KnownPartitions.UNKNOWN.target(both, "test:TEST-a", RUN));
-        assertThrows(NoRoomOnItsHost.class, () -> THREE.target(withoutPartition, "test:TEST-a", RUN));
-        assertEquals(new RunTarget("TEST-1", 0), THREE.target(both, "test:TEST-a", RUN));
-        assertEquals(RunTarget.BY_KEY, KnownPartitions.UNKNOWN.target(both, null, RUN));
+        assertThrows(NoRoomOnItsHost.class, () -> KnownPartitions.UNKNOWN.target(both, SlotNeeds.of("test:TEST-a"), RUN));
+        assertThrows(NoRoomOnItsHost.class, () -> THREE.target(withoutPartition, SlotNeeds.of("test:TEST-a"), RUN));
+        assertEquals(new RunTarget("TEST-1", 0), THREE.target(both, SlotNeeds.of("test:TEST-a"), RUN));
+        assertEquals(RunTarget.BY_KEY, KnownPartitions.UNKNOWN.target(both, SlotNeeds.ANY, RUN));
     }
 
     @Test
     void byKeyWithOneHost() {
         FactorySlots.Usage usage = count(THREE, List.of(on("test:TEST-a", "TEST-1", 1, 0), on("test:TEST-a", "TEST-2", 1, 1)));
 
-        assertEquals(RunTarget.BY_KEY, KnownPartitions.UNKNOWN.target(usage, "test:TEST-a", RUN));
+        assertEquals(RunTarget.BY_KEY, KnownPartitions.UNKNOWN.target(usage, SlotNeeds.of("test:TEST-a"), RUN));
     }
 
     /** A run worker with 0 slots reads no builds, so the key cannot give it one. */
@@ -110,7 +110,7 @@ class KnownPartitionsTest {
     void byKeyWhenTheOtherWorkerTakesNoBuilds() {
         FactorySlots.Usage usage = count(THREE, List.of(on("test:TEST-a", "TEST-1", 1, 0), on("test:TEST-b", "TEST-2", 0, 1)));
 
-        assertEquals(RunTarget.BY_KEY, KnownPartitions.UNKNOWN.target(usage, "test:TEST-a", RUN));
+        assertEquals(RunTarget.BY_KEY, KnownPartitions.UNKNOWN.target(usage, SlotNeeds.of("test:TEST-a"), RUN));
     }
 
     /** B got the partition after the command for A was sent to it. */

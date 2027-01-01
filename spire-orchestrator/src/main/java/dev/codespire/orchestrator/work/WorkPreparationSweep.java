@@ -178,7 +178,7 @@ public class WorkPreparationSweep {
                 actor == null ? "system:build-defaults@" + setup.revision() : actor,
                 WorkPreparation.VERIFY_BINDING, setup.effort(), setup.payWith(),
                 setup.verifyCommands(), setup.verifyTimeoutSeconds()).withAgentInternet(internet.get(item.repositoryId()).setting())
-                .withToolchain(setup.toolchain());
+                .withToolchain(setup.toolchain()).withCheckImages(defaults.checkImages(setup));
 
         // The saved setup is compared again INSIDE the registration's own transaction: it was read
         // before a forge call this waited on, and a repository whose setup or internet setting changed since is refused.

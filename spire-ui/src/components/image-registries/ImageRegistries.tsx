@@ -90,7 +90,6 @@ export default function ImageRegistries() {
         <div className="prov-head"><h2 className="prov-title">Image registries</h2></div>
         <p className="prov-note">
           The app saves the images that it makes for checks here. On Kubernetes one is needed. On Docker you can do without.
-          No check uses these images yet.
         </p>
         <ActionOutcome outcome={actions.outcome} />
         <ListStatus {...read} />

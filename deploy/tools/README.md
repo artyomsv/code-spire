@@ -2,7 +2,9 @@
 
 A person picks the tools of each check command. The application then makes the image for that command from the images in
 this folder: the **base**, and one **block** for each picked tool. It copies the layers and runs no build
-(`docs/superpowers/specs/2026-12-30-verify-tool-blocks-design.md`). Nothing uses these images yet.
+(`docs/superpowers/specs/2026-12-30-verify-tool-blocks-design.md`). All of them are
+published since 2027-01-01, and `check-tools.yaml` names them by digest. Each of the 12 tools ran in a check of the application
+on that day, on amd64 (`docs/factory/CHECK-TOOLS-ACCEPTANCE.md`).
 
 | Image | Tag | Content |
 |---|---|---|
@@ -42,12 +44,14 @@ reason beside it. Never skip the check.
 
 ## A row of tools.json
 
-`id`, `label`, `group`, `kind`, `needs`, `path`, `environment` and `fault` go into `check-tools.yaml` with the same values
+`id`, `name`, `label`, `group`, `kind`, `needs`, `path`, `environment` and `fault` go into `check-tools.yaml` with the same values
 (`spire-check-tools`, `ToolCatalog`). The others are for the build:
 
 | Field | Meaning |
 |---|---|
 | `id` | Lower-case letters, digits and single hyphens, once in the file. `base` and `all` have a meaning in `tools.sh` and are refused |
+| `name` | The short name that every screen shows: the tool and its version line, as `JDK 21` or `Maven 3.9`. An id is never removed and means one line, so the name must stay true after a rebuild: no full version in it. Letters, digits, dots, hyphens and single spaces, at most 24, and another one for each tool |
+| `label` | The full version, which the title of the choice shows |
 | `tool`, `version` | The folder of the block, and the name and tag of its image. A tag cannot hold `+`, so JDK `21.0.13.1+2` is `21.0.13.1_2`, as in the vendor's file name |
 | `build` | Raise it to publish the same version again, for example after a change of the recipe |
 | `recipe` | The folder with the Dockerfile |
@@ -75,7 +79,8 @@ Read from the vendors on 2026-12-31. Every licence here allows redistribution, s
 | `yarn4` | Yarn 4.19.0 | BSD-2-Clause |
 | `pnpm12` | pnpm 12.31.0 | MIT |
 
-`graalvm21` has a `fault`: GraalVM published no Community build of Java 21 after 21.0.2 of January 2024.
+`graalvm21` has a `fault`: GraalVM published no Community build of Java 21 after 21.0.2 of January 2024. `node22` and `node24` have one
+too, for the npm inside them (the scan of 2027-01-01). Look for a newer Node before you publish them again.
 
 ### Checksums
 
@@ -134,7 +139,7 @@ version. Then copy that `fault` into `check-tools.yaml`; the image does not chan
 ## Publish
 
 1. Merge to `master`.
-2. Actions → **tools** → Run workflow on `master`. Write `all` the first time. Later write only the ids that changed, for
+2. Actions → **tools** → Run workflow on `master`. `all` was for the first time (2027-01-01) and is refused now. Write only the ids that changed, for
    example `base jdk21`. The run stops before any build when one of their tags exists, or when a tool that you did not name
    is not published.
 3. Check that each new package is public: GitHub → Packages → the package → Package settings.

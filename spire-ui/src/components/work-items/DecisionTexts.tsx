@@ -3,10 +3,10 @@ import FactoryDocument, { SourceToggle } from './FactoryDocument';
 import PlanView, { PlanWarnings } from './PlanView';
 import SpecificationView from './SpecificationView';
 import WritingCost from './WritingCost';
+import ApprovedChecks, { ToolsRefusal } from './ApprovedChecks';
 import { harnessLabel } from '../harnessLabels';
 import { agentInternetLabel } from './agentInternet';
-import type { Decision, DecisionProps } from './useDecision';
-import { noChecksOutcome } from './VerifyResult';
+import type { DecisionProps } from './useDecision';
 import { workRefusal } from './workReasons';
 import { STEPS_BINDING, type Artifact } from './workPreparationApi';
 
@@ -30,12 +30,17 @@ function PreparedFacts({ preparation }: { preparation: Preparation }) {
     <div><dt>Plan</dt><dd className="v"><ArtifactRef artifact={preparation.plan} /> {preparation.bindingVersion !== STEPS_BINDING && '· one step'}</dd></div>
     <div><dt>Pays with</dt><dd className="v">{preparation.payWith === 'SUBSCRIPTION' ? 'a subscription seat' : 'an API key'}</dd></div>
     <div><dt>Agent may open</dt><dd className="v">{agentInternetLabel(preparation.agentInternet)}</dd></div>
-    <div><dt>Checks</dt><dd className="v mono">{preparation.verifyCommands?.length ? preparation.verifyCommands.join(' → ') : 'none'}</dd></div>
+    {!preparation.verifyCommands?.length && <div><dt>Checks</dt><dd className="v mono">none</dd></div>}
   </dl>;
 }
 
+interface TextsProps extends DecisionProps {
+  /** The checks are beside the answers of the plan decision, so they are not said here again. */
+  hasChecksInBox: boolean;
+}
+
 /** A prepared task: what a build of it is given. A ticket that moved since is named and not shown, so its text never reads as approved. */
-function PreparedTexts({ decision, preparation }: { decision: Decision; preparation: Preparation }) {
+function PreparedTexts({ decision, preparation, hasChecksInBox }: TextsProps & { preparation: Preparation }) {
   const { value: evidence, error } = decision.texts.evidence;
   const isPlan = decision.gate?.phase === 'plan';
   const steps = isPlan && evidence?.steps?.length ? evidence.steps : null;
@@ -46,6 +51,7 @@ function PreparedTexts({ decision, preparation }: { decision: Decision; preparat
     {!decision.isAdmin && <p className="factory-note">Only an administrator can read the texts of the tickets here.</p>}
     {evidence?.reason && <p className="prov-error" role="alert">{workRefusal(evidence.reason, evidence.detail)}</p>}
     <PreparedFacts preparation={preparation} />
+    {!hasChecksInBox && <ApprovedChecks decision={decision} />}
     {evidence?.specification && <>
       <p className="prov-sub">Specification — the ticket text, as it was prepared</p>
       <SourceToggle text={evidence.specification} label="Specification text" isDecision><FactoryDocument text={evidence.specification} isDecision /></SourceToggle></>}
@@ -59,24 +65,28 @@ function PreparedTexts({ decision, preparation }: { decision: Decision; preparat
 }
 
 /** What the factory wrote. A setup saved since is not what the text was made for, so none of its settings are shown. */
-function WrittenTexts({ decision, item }: { decision: Decision; item: WorkItemDetail }) {
+function WrittenTexts({ decision, item, hasChecksInBox }: TextsProps & { item: WorkItemDetail }) {
   const { view, written, draftName } = decision.texts;
   if (!view || !written) return null;
   const setup = view.setupChanged ? {} : { internet: agentInternetLabel(view.agentInternet), agentImage: view.toolchain,
-    noChecks: view.checksDeclared === false ? noChecksOutcome(item.effectiveModes) : undefined };
+    hasCheckTools: view.checks?.some(check => check.tools.length > 0) };
+  const isPlan = decision.gate?.phase === 'plan';
   return <>
     {view.setupChanged && <p className="prov-error" role="alert">The build setup of this repository was saved after the factory began to write this {draftName}. Approving it starts no build: answer this decision, then readmit the item to have it written again.</p>}
-    {decision.gate?.phase === 'plan' && view.plan
+    {!isPlan && <ToolsRefusal view={view} draftName={draftName} />}
+    {!hasChecksInBox && <ApprovedChecks decision={decision} />}
+    {isPlan && view.plan
       ? <PlanView plan={view.plan} cost={<WritingCost item={item} kind="PLAN" />} {...setup} />
       : <SpecificationView specification={written} ticketLink={view.ticketLink ?? item.trackerUrl} isDecision cost={<WritingCost item={item} kind="SPEC" />} />}
   </>;
 }
 
 /** The texts an open decision binds, as they are stored: the ones {@link useDecision} checked, so no others can be approved. */
-export default function DecisionTexts({ decision }: DecisionProps) {
+export default function DecisionTexts({ decision, hasChecksInBox = false }: DecisionProps & Partial<TextsProps>) {
   const { item, texts } = decision;
   if (!item || texts.shownIn === null) return null;
   return <section className="decision-sec" aria-label="What you approve">
-    {item.preparation ? <PreparedTexts decision={decision} preparation={item.preparation} /> : <WrittenTexts decision={decision} item={item} />}
+    {item.preparation ? <PreparedTexts decision={decision} preparation={item.preparation} hasChecksInBox={hasChecksInBox} />
+      : <WrittenTexts decision={decision} item={item} hasChecksInBox={hasChecksInBox} />}
   </section>;
 }

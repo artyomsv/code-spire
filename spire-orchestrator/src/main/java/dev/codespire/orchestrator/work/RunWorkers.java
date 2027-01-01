@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.RunWorkerStatus;
+import dev.codespire.contract.event.ToolImages;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -11,7 +12,9 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import javax.sql.DataSource;
 
 /** The last status of each run worker, and what each one said that it holds. {@link SlotRows} reads them. */
@@ -59,12 +62,13 @@ public class RunWorkers {
 
     private static boolean isNewer(Connection c, RunWorkerStatus status) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
-                INSERT INTO run_worker (worker_id, arm, build_slots, sequence, seen_at, partitions, is_stopped, host)
-                VALUES (?, ?, ?, ?, now(), ?, ?, ?)
+                INSERT INTO run_worker (worker_id, arm, build_slots, sequence, seen_at, partitions, is_stopped, host,
+                                        tool_images)
+                VALUES (?, ?, ?, ?, now(), ?, ?, ?, ?)
                 ON CONFLICT (worker_id) DO UPDATE
                    SET arm = EXCLUDED.arm, build_slots = EXCLUDED.build_slots, sequence = EXCLUDED.sequence,
                        seen_at = EXCLUDED.seen_at, partitions = EXCLUDED.partitions, is_stopped = EXCLUDED.is_stopped,
-                       host = EXCLUDED.host
+                       host = EXCLUDED.host, tool_images = EXCLUDED.tool_images
                  WHERE run_worker.sequence < EXCLUDED.sequence
                 """)) {
             ps.setString(1, status.workerId());
@@ -74,6 +78,7 @@ public class RunWorkers {
             ps.setArray(5, status.partitions() == null ? null : c.createArrayOf("integer", status.partitions().toArray()));
             ps.setBoolean(6, Boolean.TRUE.equals(status.stopped()));
             ps.setString(7, status.host());
+            ps.setString(8, status.toolImages() == null ? null : status.toolImages().name());
             return ps.executeUpdate() > 0;
         }
     }
@@ -112,6 +117,27 @@ public class RunWorkers {
                 ps.setLong(1, FORGET_AFTER.toSeconds());
                 ps.executeUpdate();
             }
+        }
+    }
+
+    /**
+     * How the workers that take builds now make the image of a check with tools. A worker that does not say it is of an
+     * older version and cannot: it is left out, so an empty answer means that no worker can.
+     */
+    public Set<ToolImages> toolImagesAtWork() {
+        Set<ToolImages> said = EnumSet.noneOf(ToolImages.class);
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "SELECT DISTINCT tool_images FROM run_worker WHERE tool_images IS NOT NULL AND build_slots > 0"
+                        + " AND NOT is_stopped AND seen_at > now() - make_interval(secs => ?)")) {
+            ps.setLong(1, FactorySlots.WORKER_SILENCE.toSeconds());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    said.add(ToolImages.valueOf(rs.getString(1)));
+                }
+            }
+            return said;
+        } catch (SQLException failure) {
+            throw WorkSourceRegistry.database(failure);
         }
     }
 

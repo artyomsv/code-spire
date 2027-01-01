@@ -4,6 +4,7 @@ import { hasPassed, missingIn, needsSecret, refusalText, refusedField, testText 
 
 const REASONS = [
   'registry_address_invalid', 'registry_not_https', 'registry_address_has_path', 'registry_path_invalid',
+  'registry_path_required',
   'registry_username_invalid', 'registry_secret_required', 'registry_revision_required', 'registry_unknown',
   'registry_changed', 'registry_exists',
 ];
@@ -50,6 +51,16 @@ it.each([
 it('keeps the saved secret for the same login in another spelling', () => {
   const typed = { address: ' https://Registry.example.com/ ', path: '/spired/checks/', username: ' TEST-robot ' };
   expect(needsSecret(typed, FIRST)).toBe(false);
+});
+
+it('keeps the saved secret for Docker Hub with its port, and for no other registry', () => {
+  const hub = { ...FIRST, address: 'docker.io' };
+  expect(needsSecret({ ...hub, address: 'Docker.io:443' }, hub)).toBe(false);
+  expect(needsSecret({ ...FIRST, address: `${FIRST.address}:443` }, FIRST)).toBe(true);
+});
+
+it('points at the path when Docker Hub needs one', () => {
+  expect(refusedField('registry_path_required')).toBe('path');
 });
 
 it('cleans a login as the server does, also where JavaScript would trim more or less', () => {

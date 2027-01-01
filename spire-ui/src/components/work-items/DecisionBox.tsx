@@ -1,4 +1,5 @@
 import type { WorkItemDetail } from '../../api';
+import ApprovedChecks from './ApprovedChecks';
 import DecisionAnswers, { DecisionNote } from './DecisionAnswers';
 import DecisionFreshness from './DecisionFreshness';
 import DecisionFindings, { DecisionProblems } from './DecisionFindings';
@@ -40,7 +41,7 @@ function Settled({ decision: { reading, readError } }: DecisionProps) {
 
 /**
  * The open decision on the item page. Its texts are in their own step below, so an answer that goes on with them is
- * offered only while that step is open.
+ * offered only while that step is open. A plan decision has its checks here, beside the answer that lets them run.
  */
 export default function DecisionBox({ decision, item, step, isLocked }: Props) {
   const { gate, texts, settled, error, answering } = decision;
@@ -52,6 +53,7 @@ export default function DecisionBox({ decision, item, step, isLocked }: Props) {
   return <div className="decision-box">
     <DecisionFreshness decision={decision} />
     <DecisionTerms decision={decision} />
+    {gate.phase === 'plan' && <ApprovedChecks decision={decision} />}
     <DecisionFindings decision={decision} />
     <DecisionProblems decision={decision} />
     {error && <p className="prov-error" role="alert">{error}</p>}

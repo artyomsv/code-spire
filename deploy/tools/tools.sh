@@ -263,7 +263,7 @@ print_catalog() {
   jqr --argjson images "$1" '
     "base: \($images.base | @json)", "tools:",
     (.tools[] |
-      "  - id: \(.id | @json)", "    label: \(.label | @json)", "    group: \(.group | @json)", "    kind: \(.kind | @json)",
+      "  - id: \(.id | @json)", "    name: \(.name | @json)", "    label: \(.label | @json)", "    group: \(.group | @json)", "    kind: \(.kind | @json)",
       (if .needs == [] then empty else "    needs: \(.needs | @json)" end),
       "    image: \($images[.id] | @json)", "    path: \(.path | @json)",
       (if .environment == {} then empty else "    environment: \(.environment | @json)" end),
@@ -428,7 +428,8 @@ STUB
   [ "$(grep -c "^    image: \"reg.test/o/spire-tool-[a-z]*@sha256:$(printf '%064d' 9)\"$" "$work/catalog.out")" -eq "$(($(wc -w <<< "$all") - 1))" ] \
     || fail "self-test catalog: not every tool has an image by digest"
   STUB_PUBLISHED="$(published)" STUB_SINGLE=1 STUB_TYPE="$single" run catalog-single 'holds a single image' catalog
-  ! grep -E '^ *-? *(base|id|label|group|kind|image|fault): [^"]' "$work/catalog.out" || fail "self-test catalog: a text without quotes"
+  ! grep -E '^ *-? *(base|id|name|label|group|kind|image|fault): [^"]' "$work/catalog.out" || fail "self-test catalog: a text without quotes"
+  grep -qxF '    name: "JDK 21"' "$work/catalog.out" || fail "self-test catalog: a tool without its short name"
   with_row '.tools[0].group = "Build: JVM"'
   STUB_PUBLISHED="$(published)" run catalog-text ok catalog
   grep -qxF '    group: "Build: JVM"' "$work/catalog-text.out" || fail "self-test catalog-text: the group is not a JSON text"

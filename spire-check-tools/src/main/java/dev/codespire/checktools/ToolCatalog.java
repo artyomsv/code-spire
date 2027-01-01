@@ -34,7 +34,17 @@ public final class ToolCatalog {
     private static final Set<String> FILE_FIELDS = Set.of("base", "tools");
 
     private static final Set<String> TOOL_FIELDS =
-            Set.of("id", "label", "group", "kind", "needs", "image", "path", "environment", "fault");
+            Set.of("id", "name", "label", "group", "kind", "needs", "image", "path", "environment", "fault");
+
+    /** The id is the name of an image and a folder too, so this is the rule of `deploy/tools/tools.sh`, with a longest length. */
+    private static final Pattern ID = Pattern.compile("[a-z0-9]+(?:-[a-z0-9]+)*");
+
+    private static final int LONGEST_ID = 40;
+
+    /** A short name goes into a reason between colons and into the sentences of the screens, so it has no other sign. */
+    private static final Pattern NAME = Pattern.compile("[A-Za-z0-9.-]+(?: [A-Za-z0-9.-]+)*");
+
+    private static final int LONGEST_NAME = 24;
 
     /** A tool's own folder, `/opt/spire/tools/<tool>/<version>`, or one below it. Group 1 is the tool's folder. */
     private static final Pattern TOOL_PATH = Pattern.compile(
@@ -63,7 +73,8 @@ public final class ToolCatalog {
         }
     }
 
-    static ToolCatalog parse(InputStream file) {
+    /** A catalog in the form of the shipped file. The app uses {@link #shipped}; a test brings its own tools. */
+    public static ToolCatalog parse(InputStream file) {
         JsonNode root = tree(file);
         if (!root.isObject()) throw invalid("the file", "is not a map with 'base' and 'tools'");
         refuseUnknownFields(root, FILE_FIELDS, "the file");
@@ -72,9 +83,12 @@ public final class ToolCatalog {
 
         List<Tool> tools = new ArrayList<>();
         Set<String> ids = new HashSet<>();
+        Set<String> names = new HashSet<>();
         for (int index = 0; index < entries.size(); index++) {
             Tool tool = tool(entries.get(index), "entry " + (index + 1));
             if (!ids.add(tool.id())) throw invalid("tool '" + tool.id() + "'", "is listed twice");
+            // Two choices that read the same cannot be told apart.
+            if (!names.add(tool.name())) throw invalid("tool '" + tool.id() + "'", "has the name of another tool");
             tools.add(tool);
         }
 
@@ -83,6 +97,11 @@ public final class ToolCatalog {
         if (base != null && !ToolBlock.isPinned(base))
             throw invalid("'base'", "needs an image as host/path@sha256:<digest>");
         return new ToolCatalog(base, tools);
+    }
+
+    /** Whether a text can be the id of a tool. Every tool of a catalog has such an id, and a caller's list may hold no other text. */
+    public static boolean isId(String text) {
+        return text != null && text.length() <= LONGEST_ID && ID.matcher(text).matches();
     }
 
     /** The image every tool block fits on, by digest; null when the file names no base. */
@@ -118,13 +137,21 @@ public final class ToolCatalog {
         refuseUnknownFields(entry, TOOL_FIELDS, name);
 
         String toolId = text(entry, "id", name);
+        if (!isId(toolId)) throw invalid(name, "needs an id of a-z, 0-9 and single hyphens, at most " + LONGEST_ID + " long");
         String image = text(entry, "image", name);
         if (!ToolBlock.isPinned(image)) throw invalid(name, "needs an image as host/path@sha256:<digest>");
         if (absent(entry, "path")) throw invalid(name, "has no 'path'");
-        return new Tool(toolId, text(entry, "label", name), text(entry, "group", name),
+        return new Tool(toolId, shortName(entry, name), text(entry, "label", name), text(entry, "group", name),
                 kind(text(entry, "kind", name), name), needs(entry, name),
                 block(toolId, image, path(entry, name), environment(entry, name), name),
                 optionalText(entry, "fault", name));
+    }
+
+    private static String shortName(JsonNode entry, String name) {
+        String shortName = text(entry, "name", name);
+        if (shortName.length() > LONGEST_NAME || !NAME.matcher(shortName).matches())
+            throw invalid(name, "needs a 'name' of letters, digits, dots, hyphens and single spaces, at most " + LONGEST_NAME + " long");
+        return shortName;
     }
 
     private static ToolBlock block(String id, String image, List<String> path, Map<String, String> environment,

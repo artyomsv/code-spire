@@ -13,16 +13,14 @@ import com.github.dockerjava.api.model.Frame;
 import com.github.dockerjava.api.model.HostConfig;
 import com.github.dockerjava.core.command.WaitContainerResultCallback;
 import dev.codespire.runtime.CheckInternet;
-import dev.codespire.runtime.CheckProxyEnvironment;
 import dev.codespire.runtime.CheckTail;
 import dev.codespire.runtime.ContainerSpec;
-import dev.codespire.runtime.EgressPolicy;
-import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.StoreLink;
 import dev.codespire.runtime.VerifyRun;
 import dev.codespire.runtime.VerifyUnitSpec;
+import dev.codespire.secrets.WithoutText;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -35,7 +33,6 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
-import java.util.function.Function;
 
 /**
  * Runs verify units against held builds on the Docker daemon (M4, spec §3.1). Separate from
@@ -46,12 +43,13 @@ final class DockerVerifyUnits {
     private static final System.Logger LOG = System.getLogger(DockerVerifyUnits.class.getName());
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final int PREPARE_CHECKPOINT_MISSING = 3;
+    private static final VerifyRun.Check NEVER_RAN = new VerifyRun.Check(null, 0, List.of());
 
     private final DockerRunRuntime runtime;
     private final DockerClient client;
     private final DockerRunNetworks networks;
     /** How this attempt's checks reach the network; one instance runs one attempt. Prepare is never behind it. */
-    private Reach reach = Reach.AS_INSTALLED;
+    private DockerCheckReach reach = DockerCheckReach.AS_INSTALLED;
 
     DockerVerifyUnits(DockerRunRuntime runtime, DockerClient client, DockerRunNetworks networks) {
         this.runtime = runtime;
@@ -60,38 +58,18 @@ final class DockerVerifyUnits {
     }
 
     /**
-     * Where a check container sits. With no setting it stays on the default bridge with the deployment's whole
-     * environment, as before the setting reached the checks. Closed is no network. Through a proxy it joins the
-     * attempt's internal network alone, and the proxy forwards to a corporate upstream itself.
-     *
-     * @param networkMode null for the daemon's default
-     */
-    private record Reach(String networkMode, Function<EnterpriseEnvironment, Map<String, String>> deployment) {
-        static final Reach AS_INSTALLED = new Reach(null, EnterpriseEnvironment::environment);
-        static final Reach CLOSED = new Reach("none", EnterpriseEnvironment::trustEnvironment);
-
-        static Reach through(String network) {
-            return new Reach(network, enterprise -> {
-                Map<String, String> applied = new LinkedHashMap<>(enterprise.trustEnvironment());
-                applied.putAll(CheckProxyEnvironment.of(EgressPolicy.PROXY_ALIAS, EgressPolicy.PROXY_PORT));
-                return applied;
-            });
-        }
-    }
-
-    /**
      * Opens what the checks' internet setting asks for; the network and the proxy carry the attempt's labels.
      *
      * @return empty when the attempt may not go on; no check may run then
      */
-    private Optional<Reach> reachOf(VerifyUnitSpec spec, Map<String, String> labels, BooleanSupplier mayContinue) {
+    private Optional<DockerCheckReach> reachOf(VerifyUnitSpec spec, Map<String, String> labels, BooleanSupplier mayContinue) {
         CheckInternet internet = spec.internet();
         if (!internet.throughAProxy()) {
-            return Optional.of(internet.kind() == CheckInternet.Kind.CLOSED ? Reach.CLOSED : Reach.AS_INSTALLED);
+            return Optional.of(internet.kind() == CheckInternet.Kind.CLOSED ? DockerCheckReach.CLOSED : DockerCheckReach.AS_INSTALLED);
         }
         runtime.ensureImage(networks.image());
         return networks.openForChecks(new DockerRunNetworks.ForChecks(attemptName(spec.runId(), spec.attemptId()),
-                internet.proxy(), spec.enterprise(), mayContinue), labels).map(Reach::through);
+                internet.proxy(), spec.enterprise(), mayContinue), labels).map(DockerCheckReach::through);
     }
 
     private static String attemptName(String runId, UUID attemptId) {
@@ -124,32 +102,55 @@ final class DockerVerifyUnits {
     }
 
     private VerifyRun runChecks(VerifyUnitSpec spec, Map<String, String> labels, String head, long deadline, BooleanSupplier mayContinue) {
-        List<VerifyRun.Check> checks = new ArrayList<>();
         try {
-            Optional<Reach> opened = reachOf(spec, labels, mayContinue);
-            if (opened.isEmpty()) return new VerifyRun(head, VerifyRun.Prepare.PREPARED, checks, false);
+            Optional<DockerCheckReach> opened = reachOf(spec, labels, mayContinue);
+            if (opened.isEmpty()) return new VerifyRun(head, VerifyRun.Prepare.PREPARED, List.of(), false);
             reach = opened.orElseThrow();
         } catch (RuntimeException noNetwork) {
             LOG.log(System.Logger.Level.WARNING, "the network of the checks of " + spec.runId() + " could not be made", noNetwork);
-            return new VerifyRun(head, VerifyRun.Prepare.PREPARED, List.of(new VerifyRun.Check(null, 0, List.of())), false);
+            return new VerifyRun(head, VerifyRun.Prepare.PREPARED, List.of(NEVER_RAN), false);
         }
-        for (int index = 0; index < spec.checks().size() && mayContinue.getAsBoolean(); index++) {
+        return runEach(new Attempt(spec, labels, deadline, mayContinue), head);
+    }
+
+    /** What every check of one attempt needs. */
+    private record Attempt(VerifyUnitSpec spec, Map<String, String> labels, long deadline, BooleanSupplier mayContinue) {}
+
+    private VerifyRun runEach(Attempt attempt, String head) {
+        VerifyUnitSpec spec = attempt.spec();
+        DockerCheckImages images = new DockerCheckImages(client, runtime.registryCredential().orElse(null), spec.pull());
+        List<VerifyRun.Check> checks = new ArrayList<>();
+        for (int index = 0; index < spec.checks().size() && attempt.mayContinue().getAsBoolean(); index++) {
             long started = System.nanoTime();
-            String id;
-            try {
-                id = checkContainer(spec, index, labels);
-            } catch (RuntimeException notCreated) {
-                LOG.log(System.Logger.Level.WARNING, "verify check " + index + " of " + spec.runId() + " could not be created", notCreated);
-                checks.add(new VerifyRun.Check(null, 0, List.of()));
-                break;
+            // Before the container, which would pull it with the login of the deployment.
+            DockerCheckImages.Answer image = images.fetch(spec.checks().get(index).image(), attempt.deadline());
+            Optional<String> id = image == DockerCheckImages.Answer.HERE ? created(attempt, index) : Optional.empty();
+            if (id.isEmpty()) {
+                checks.add(NEVER_RAN);
+                LOG.log(System.Logger.Level.WARNING, "verify check " + index + " of " + spec.runId() + " has no container; its image: " + image);
+                VerifyRun ended = new VerifyRun(head, VerifyRun.Prepare.PREPARED, checks, image == DockerCheckImages.Answer.OUT_OF_TIME);
+                return image == DockerCheckImages.Answer.UNAVAILABLE ? ended.withImageUnavailable() : ended;
             }
-            if (!mayContinue.getAsBoolean()) break; // As before the start of the prepare container; its image may have been pulled.
-            Exit exit = runToExit(id, deadline);
-            checks.add(new VerifyRun.Check(exit.code(), Duration.ofNanos(System.nanoTime() - started).toMillis(), tailOf(id)));
+            if (!attempt.mayContinue().getAsBoolean()) break; // As before the start of the prepare container; its image may have been pulled.
+            Exit exit = runToExit(id.orElseThrow(), attempt.deadline());
+            checks.add(new VerifyRun.Check(exit.code(), Duration.ofNanos(System.nanoTime() - started).toMillis(), tailOf(id.orElseThrow())));
             if (exit.timedOut()) return new VerifyRun(head, VerifyRun.Prepare.PREPARED, checks, true);
             if (exit.code() == null || exit.code() != 0) break;
         }
         return new VerifyRun(head, VerifyRun.Prepare.PREPARED, checks, false);
+    }
+
+    /** @return empty when it could not be created */
+    private Optional<String> created(Attempt attempt, int index) {
+        VerifyUnitSpec spec = attempt.spec();
+        try {
+            return Optional.of(checkContainer(spec, index, attempt.labels()));
+        } catch (RuntimeException notCreated) {
+            // The daemon names the image in its answer, and with it the registry that an administrator saved.
+            Throwable shown = spec.pull() == null ? notCreated : WithoutText.of(notCreated);
+            LOG.log(System.Logger.Level.WARNING, "verify check " + index + " of " + spec.runId() + " could not be created", shown);
+            return Optional.empty();
+        }
     }
 
     /** Its containers name it. A check makes the first one within moments of its volume. */
@@ -219,12 +220,14 @@ final class DockerVerifyUnits {
                 .withAutoRemove(false);
     }
 
-    /** Named per attempt and role, so a second observer or a restart finds the same container instead of a twin. */
+    /**
+     * Named per attempt and role, so a second observer or a restart finds the same container instead of a twin. Its image is
+     * here already: nothing is pulled at this point, where the login of the deployment would be used.
+     */
     private String createContainer(VerifyUnitSpec spec, ContainerSpec container, Map<String, String> labels, String suffix, HostConfig host) {
         String name = DockerRunRuntime.volumeName(spec.runId(), spec.volume() + "-" + suffix);
         try { return client.inspectContainerCmd(name).exec().getId(); }
         catch (NotFoundException absent) { /* created below */ }
-        runtime.ensureImage(container.image());
         List<String> env = new ArrayList<>();
         container.environment().forEach((key, value) -> env.add(key + "=" + value));
         // What the container's place on the network asks for. Prepare is created while the reach is still "as

@@ -448,7 +448,7 @@ starts:
    remote, imports the agent's handoff bundles newest first, through the same no-follow copy as the
    publisher, until the gated head resolves, and resets a new volume to exactly that commit. It runs
    nothing the agent wrote.
-2. **one check per command**, in the build's agent image:
+2. **one check per command**, in the build's agent image, or in an image of its own when the check has tools ("The image of a check", below):
    - `/bin/sh -c <command>` with the entrypoint overridden;
    - only the new volume mounted at `/workspace`;
    - no handoff, no credential, the agent's CPU, memory and `/tmp` limits.
@@ -992,7 +992,9 @@ to pod P (measured with codex-cli 0.156.1: with an empty `NO_PROXY` it goes to t
 pod that holds the model credential. W's log joins `egressOf` as source `web`; a refused or unreached web host is never the run's
 failure cause. Off adds no pod. An agent that has a proxy, W or on an unproxied unit
 the egress proxy, also gets it as `JAVA_TOOL_OPTIONS` (since 2026-12-24), because a JVM reads no proxy variable; `spire-model` is in
-its `http.nonProxyHosts`. The model proxy never gets that variable.
+its `http.nonProxyHosts`. Maven 3.9 and later and Yarn 2 or later need more: in that variable an option for Maven 3.9 and one for Maven 4, each with one that
+keeps its logger quiet, and `YARN_HTTP_PROXY` and `YARN_HTTPS_PROXY`. Yarn has no list of direct hosts, and it never calls `spire-model`. All of them come from
+`CheckProxyEnvironment.ofTools`, for the checks too. The model proxy never gets these variables.
 
 **On Docker** the web proxy is one more container of the unit, label role `web`, from the egress proxy's image, with the same
 address `http://spire-web:8891`. It is on the default bridge and the agent's network, never on the model proxy's second network,
@@ -1121,12 +1123,12 @@ permit does it, the next permit before it is claimed.
 
 **A verify of a parked build (step 5, 2026-12-18).** One attempt is a claim of its own, `unit-<d>-verify-<a>` (`<a>` is
 8 hex digits of the attempt id's digest), and two pods that use it one after the other. Every object carries the unit's
-label, the label `dev.codespire/verify-attempt` and the anchor as its owner.
+label, the label `dev.codespire/verify-attempt` and the anchor as its owner. Only the pull Secret has another owner: the claim of the attempt.
 
 | Pod | Role label | What it runs | What it holds | Its policy |
 |---|---|---|---|---|
 | `…-prepare` | `verify-prepare` | a seal, then `spire-verify-prepare` (publisher image) | the Secret `unit-<d>-env-verify-<a>` (the forge's read credential, which can push), the handoff claim read-only, the verify claim | DNS, public addresses, the forge's blocks; no ingress |
-| `…-checks` | `verify` | a seal, then each command as an init container and the last as the pod's container (agent image, `/bin/sh -c`, in `/workspace`) | the verify claim and a memory `/tmp`; no Secret, no token, no handoff | DNS only; no ingress |
+| `…-checks` | `verify` | a seal, then each command as an init container and the last as the pod's container (`/bin/sh -c`, in `/workspace`; each command in the image with its own tools when it has some, else in the agent image) | the verify claim and a memory `/tmp`; no token, no handoff, and no Secret in a container. With a login for its images it names the Secret `unit-<d>-verify-pull-<a>` for the kubelet | DNS only; no ingress |
 
 The order is the guard: the prepare pod ends, its exit code and its `prepared` line are read, the Secret is deleted by
 name (a delete that the API server accepts is the proof, because the Role may not read one), the pod and its policy are
@@ -1192,13 +1194,52 @@ removal owed.
 The wait gives up after 3 minutes, a permit's at its expiry if that is sooner, and nothing starts after that. A removal
 that has already begun is not interrupted: on Kubernetes one can take a minute, so the answer can come that much later.
 
+**The image of a check.** Each check can have an image of its own, and `VerifyUnitSpec.pull` is the login for it.
+The run worker makes the images of checks with tools before this attempt has a container or a pod (`CheckImages`), one image for equal tools.
+The claim row is there already, and what older attempts left is removed first. A pull from a registry comes later, just before its check: the prepare step
+has run then, and so have the checks before it. So `check_image_unavailable` does not always mean that nothing ran.
+
+| The command has | Docker | Kubernetes |
+|---|---|---|
+| a registry | saved there, and pulled by digest with its login | the same |
+| no registry, or a login that cannot be opened | loaded into the daemon, and named by its image id | `check_image_unavailable` |
+
+An image that cannot be made is `check_image_unavailable`, also on Docker when a registry is selected and refuses: the operator chose it, so its fault
+is shown. An image that is already in the daemon is used only when its id is the one that this image must have: the digest of its
+configuration, or of its manifest when the daemon has the containerd image store. A check never runs in the agent image in place of its own. The
+time for the images is a part of the verify's time limit: the unit gets what is left, and with nothing left the verify is `timed_out`, also while an image is made or pulled. `check_image_unavailable` is only for an
+image that failed before that limit. So no
+other time grows, not the drain, the age of a record or the quota. Each second the worker asks whether the build is still wanted and the check is still its own. Five
+of these questions in a row may fail, for example while the database starts again. What was saved or loaded stays, so the next try does not make it again. No
+lock of the database is held meanwhile, and two workers that make the same image write the same bytes.
+
+That login is for the images that the run worker made for this verify (`ImagePull`), and for no other one. Docker pulls every other image with `SPIRE_RUN_REGISTRY_*`, the agent image
+on the same registry too. An image that
+was loaded into the daemon (`LocalImages`, Docker only) has no digest in a registry: its id names it, and it is never pulled. On Kubernetes
+every image comes from a registry. A pod that names a pull Secret does not get the `imagePullSecrets` of the run namespace's default service
+account, and a private agent or publisher image can need those. So the checks pod names them too, beside its own. The run worker may not read
+the account: it takes them from the prepare pod of the attempt, which names none and so came back from the API server with those of the account (`AttemptPull`).
+The pull Secret names each image by its host and its path and never by the host alone, so the kubelet does not offer the saved login for the agent image or the publisher image
+on the same registry. It compares the start of the path: a repository whose name begins with `…/spire-check` gets the login too. Docker Hub works in the same way.
+A publisher image that cannot be pulled for the seal keeps the pod from its start, and that is not `imageUnavailable`.
+The owner of the pull Secret is the claim of the attempt alone. An older run worker that takes the attempt over does not know the Secret, but it
+deletes the claim, and then the cluster deletes the Secret. With the anchor as a second owner it would stay until the build is released.
+`VerifyRun.imageUnavailable` says that a check did not run because its image did not come; the checks before it keep their results.
+That is a missing image, a refused login, or a registry that does not answer. Docker waits for 10 minutes. Kubernetes waits for 2
+minutes after a refusal, and for `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` when the kubelet says nothing. The time limit of the verify can
+end each wait earlier, and then the reason is `timed_out`.
+A pull that works but is slow looks the same on Kubernetes, because the kubelet says nothing while it pulls. Without another setting a pull of more
+than 5 minutes reads as a missing image, and the kubelet pulls one image at a time, so the time that it pulls for another pod counts too. An
+operator can raise `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` (with the numbers that must follow it, deploy/README.md, "Slow storage"), use a registry near the cluster, or run
+the check again: the node keeps the layers that it has completed.
+
 **What the checks may open** follows the repository's internet setting (`VerifyUnitSpec.internet`, read from the held
 build's own command). With no setting, and with Off, the checks pod's policy opens DNS only. With a list or with Open
 the attempt has a third pod, `unit-<d>-verify-<a>-web` (role `verify-web`): the egress image as a web proxy with the
 Secret `unit-<d>-env-verify-web-<a>`, which is its configuration and no credential. It is made after the prepare Secret,
 pod and policy are gone, and the checks pod is made only once it listens. Its policy takes the checks pod of the same
 attempt on port 8891 and reaches DNS and public addresses, and for a list the blocks opened for agents. The checks
-policy adds that one port. The checks get the proxy variables, `JAVA_TOOL_OPTIONS` and a host alias `spire-web`. The two
+policy adds that one port. The checks get the proxy variables, `JAVA_TOOL_OPTIONS`, the two `YARN_` variables and a host alias `spire-web`. The two
 pods may be on two nodes. Behind a corporate proxy a list and Open are refused (`agent_internet_behind_corporate_proxy`).
 On Docker, with no setting the check containers keep the default bridge; Off is network `none`; a list or Open is one
 internal network and one egress proxy, both named for the attempt and removed with it.

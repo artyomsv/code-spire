@@ -4,6 +4,7 @@ import io.fabric8.kubernetes.api.model.ContainerState;
 import io.fabric8.kubernetes.api.model.ContainerStateTerminated;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
 import io.fabric8.kubernetes.api.model.Pod;
+import io.fabric8.kubernetes.api.model.PodBuilder;
 import io.fabric8.kubernetes.api.model.PodCondition;
 import io.fabric8.kubernetes.api.model.PodStatus;
 import java.util.ArrayList;
@@ -44,6 +45,24 @@ final class UnitStartFailure {
         List<String> tail = tail(logTail);
         return headline + " (" + describe(pod) + "); last output: "
                 + (tail.isEmpty() ? "none" : String.join(SEPARATOR, tail));
+    }
+
+    /**
+     * The pod as a log may show it when its images come from a registry with a login of its own: with no image name and
+     * no message of the kubelet, because both can hold the registry's address or its answer.
+     */
+    static Pod withoutItsRegistry(Pod pod) {
+        if (pod == null || pod.getSpec().getImagePullSecrets() == null || pod.getSpec().getImagePullSecrets().isEmpty()) {
+            return pod;
+        }
+        Pod shown = new PodBuilder(pod).build();
+        for (ContainerStatus status : statuses(shown)) {
+            status.setImage(null);
+            if (status.getState() != null && status.getState().getWaiting() != null) {
+                status.getState().getWaiting().setMessage(null);
+            }
+        }
+        return shown;
     }
 
     static boolean isImageProblem(Pod pod) {

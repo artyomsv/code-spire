@@ -33,7 +33,7 @@ record VerifyUnit(VerifyUnitSpec spec, KubernetesRuntimeConfig config, OwnerRefe
         return VerifyNames.webPod(runId(), attemptId());
     }
 
-    /** Owned by the anchor, so a release of the build removes what a verify left. */
+    /** Owned by the anchor, so a release of the build removes what a verify left. {@link PullSecret} has another owner. */
     ObjectMeta metadata(String name, String role) {
         return new ObjectMetaBuilder()
                 .withName(name)

@@ -73,7 +73,7 @@ ExecuteWorkRun(runId: java.lang.String, execution: dev.codespire.contract.comman
 HoldWorkRun(runId: java.lang.String, work: dev.codespire.contract.work.WorkRunBinding)
 PublishWorkRun(runId: java.lang.String, permit: dev.codespire.contract.work.WorkPublicationPermit, scmCredential: java.lang.String, store: dev.codespire.contract.store.SealedBuildStore)
 SteerRun(runId: java.lang.String, instruction: java.lang.String)
-VerifyWork(runId: java.lang.String, work: dev.codespire.contract.work.WorkRunBinding, attemptId: java.util.UUID, head: java.lang.String, commands: java.util.List<java.lang.String>, timeoutSeconds: long, store: dev.codespire.contract.store.SealedBuildStore, expiresAt: java.time.Instant)
+VerifyWork(runId: java.lang.String, work: dev.codespire.contract.work.WorkRunBinding, attemptId: java.util.UUID, head: java.lang.String, commands: java.util.List<java.lang.String>, timeoutSeconds: long, store: dev.codespire.contract.store.SealedBuildStore, expiresAt: java.time.Instant, images: java.util.List<dev.codespire.contract.work.CheckImage>, registry: dev.codespire.contract.image.SealedImageRegistry, toolsTimeoutSeconds: java.lang.Long)
 
 # RunResult
 RunCredentialObserved(runId: java.lang.String, observedAt: java.time.Instant, numbers: java.util.Map<java.lang.String, java.lang.Double>)
@@ -210,7 +210,7 @@ Limit(source: java.lang.String, resource: java.lang.String, limit: long, remaini
 Refusal(source: java.lang.String, resource: java.lang.String, refusedAt: java.time.Instant, retryAfterSeconds: java.lang.Integer, resetAt: java.time.Instant)
 
 # RunWorkerStatus
-RunWorkerStatus(workerId: java.lang.String, arm: java.lang.String, buildSlots: java.lang.Integer, sequence: long, at: java.time.Instant, partitions: java.util.List<java.lang.Integer>, holds: java.util.List<java.lang.String>, stopped: java.lang.Boolean, host: java.lang.String)
+RunWorkerStatus(workerId: java.lang.String, arm: java.lang.String, buildSlots: java.lang.Integer, sequence: long, at: java.time.Instant, partitions: java.util.List<java.lang.Integer>, holds: java.util.List<java.lang.String>, stopped: java.lang.Boolean, host: java.lang.String, toolImages: dev.codespire.contract.event.ToolImages)
 
 # SealedBuildStore
 SealedBuildStore(id: java.util.UUID, revision: long, connection: java.lang.String)
@@ -226,3 +226,12 @@ SealedImageRegistry(id: java.util.UUID, revision: long, connection: java.lang.St
 
 # ImageRegistryConnection
 ImageRegistryConnection(id: java.util.UUID, revision: long, host: java.lang.String, pathPrefix: java.lang.String, username: java.lang.String, secret: java.lang.String)
+
+# WorkPreparation
+WorkPreparation(specification: dev.codespire.contract.work.WorkPreparation$Artifact, plan: dev.codespire.contract.work.WorkPreparation$Artifact, baseBranch: java.lang.String, baseCommit: java.lang.String, harness: java.lang.String, model: java.lang.String, registeredBy: java.lang.String, bindingVersion: int, effort: java.lang.String, payWith: java.lang.String, verifyCommands: java.util.List<java.lang.String>, verifyTimeoutSeconds: long, agentInternet: dev.codespire.contract.work.AgentInternet, toolchain: java.lang.String, checkImages: java.util.List<dev.codespire.contract.work.CheckImage>)
+
+# CheckImage
+CheckImage(base: java.lang.String, blocks: java.util.List<dev.codespire.contract.work.ToolBlock>)
+
+# ToolBlock
+ToolBlock(id: java.lang.String, image: java.lang.String, path: java.util.List<java.lang.String>, environment: java.util.Map<java.lang.String, java.lang.String>)

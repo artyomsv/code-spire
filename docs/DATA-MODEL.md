@@ -179,6 +179,10 @@ V171 adds `repository_build_defaults.toolchain` (null, or 1 to 40 characters): t
 the harness's own image. A save that leaves the field out keeps the stored name while the harness stays the same; a blank one clears it. `harness_catalogue.harness` holds `harness/name` for the answer of such an image. A preparation has the name in
 its own `toolchain` field, which is part of its binding only when it is set.
 
+V222 adds `repository_build_defaults.verify_tools` (JSON): the ids of the tools of each check, one list for each of `verify_commands`. `[]` means
+that no check has tools. The table refuses another number of lists. The row has ids only. The digests are in the preparation
+(`checkImages`), so a later release does not change what was approved.
+
 V149 adds `repository_agent_internet`: `revision`, `mode` (`installed`, `off`, `hosts`, `open`), `hosts`, `updated_by` and
 `updated_at`. No row is `installed`. `run_egress` gains `source` (`model`, `web`; part of its key) and `unreached`.
 V169 adds `repository_fix_settings`: `revision`, `enabled`, `updated_by` and `updated_at`, one row for each repository whose `/fix` switch
@@ -536,6 +540,9 @@ starts from the base or from the branch of its pull request. The claim makes the
 `factory_run.held_host_order` is the number of the look that found `held_host` (`RunWorkHeldElsewhere.placeOrder`). A place with a lower number, or with none, does not replace one that has a number.
 Null: the end of the build said it, an older run worker, or a worker of another arm after the disk was dropped.
 
+V223 adds `tool_images` to `run_worker`: how the worker makes the image of a check with tools, `LOCAL` or `REGISTRY_REQUIRED`. Null is an older worker, which
+cannot make one and gets no check with tools.
+
 V185 adds these two columns to `work_run_effect` and to `work_verify_effect`. `waits_for_host_since` says since when the waiting row's host takes no work while
 another one does; null when it does not wait for a host. `given_back_at` says when a run worker gave the work back last: while no worker reports its status, the
 row is sent again only a minute later. A build that waited too long is `refused` with the reason `host_away`, or it starts from the base; then the build that it
@@ -555,10 +562,14 @@ V160 also adds to `work_verify_effect`:
 
 - `sent_at` (nullable): when the check was claimed for its send. Its deadline counts from it, or from `created_at` for a row from
   before V160.
-- `sent_limit_seconds` (nullable): the time limit that was sent, which is shorter than the preparation's when the item had less
+- `sent_limit_seconds` (nullable): the time limit that was sent (`VerifyWork.limitSeconds()`), which is shorter than the preparation's when the item had less
   time left. The deadline uses it; a row from before V160 counts with the preparation's limit.
 - `needs_slot`: false for a check with no commands, which is answered without a run worker. True for every row from before V160;
   the claim of such a row still answers it without a slot.
+
+V224 adds `needs_images` beside it: true for a check with tools, which only a worker with `run_worker.tool_images` can take. False for every older row. The queue, its line on the
+screen and the wait for a host read it, because the item's history is encrypted. It is a hint for the order: the claim decides from the command itself (`VerifyWork.hasTools()`), so a wrong
+value cannot send a check to a worker that makes no images. It is written once, with the row. A check that a run worker gives back keeps its row, and a new attempt gets a new one.
 
 V181 (artyomsv/code-spire#678) adds `expires_at` (nullable): when the orchestrator stops waiting for the check, by the clock of the database, set with the claim and sent with the check. A row
 from before V181 has none, and its end is counted from `sent_at` as above.
@@ -609,7 +620,7 @@ encrypted with the AAD `worker-build-store:<id>`. When the orchestrator says tha
 `deleted_at` is set. The row stays, so a command that was sent before the delete does not bring the keys back.
 `work_publication_declined` has one row for each permit that was not taken because the store gave no answer, or that was taken and given back because its publisher could not read the store: `attempt_id` and
 `issued_at` name the permit, and `reported_at` is null until the broker has the report. Rows go a day after the permit expired.
-No row of this schema holds a command with a store: `work_run.execution`, `work_run.permit` and `work_verify.command` are saved without it.
+No row of this schema holds a command with a store: `work_run.execution`, `work_run.permit` and `work_verify.command` are saved without it. `work_verify.command` is saved without its image registry too.
 `work_run` gets:
 
 - `store_id`, `object_key`, `data_key`: written with the claim, before anything exists, so an uploaded object always has a row

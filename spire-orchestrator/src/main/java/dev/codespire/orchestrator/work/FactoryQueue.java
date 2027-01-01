@@ -23,7 +23,8 @@ import org.jboss.logging.Logger;
  * order.
  *
  * <p>A row whose build can be read on some hosts only waits for a slot there, and the rows behind it go on: those hosts can be
- * busy or away for hours. {@link WorkHostWait} ends the wait for one that stays away.
+ * busy or away for hours. {@link WorkHostWait} ends the wait for one that stays away. A check with tools waits in the same way for a
+ * worker that can make its images, and {@link WorkVerifyDispatcher#settle} answers it when there is none.
  */
 @ApplicationScoped
 public class FactoryQueue {
@@ -83,10 +84,10 @@ public class FactoryQueue {
         hostWait.pass(found);
     }
 
-    /** @param passedBy gets the rows that no host with a free slot can read */
+    /** @param passedBy gets the rows that no worker with a free slot can take */
     private void send(FactoryOrder order, FactorySlots.Usage usage, List<FactoryOrder.Pending> passedBy) {
         Supplier<KnownPartitions> askedInThisPass = topic.forOnePass();
-        Set<String> full = new HashSet<>();
+        Set<SlotNeeds> full = new HashSet<>();
         long free = usage.free();
         try {
             while (free > 0) {
@@ -95,13 +96,13 @@ public class FactoryQueue {
                     return;
                 }
                 FactoryOrder.Pending row = next.get();
-                // Before the tracker and the forge are asked. Of the hosts that this pass filled only a claim knows it.
-                if (usage.free(row.place()) == 0) {
+                // Before the tracker and the forge are asked. Of the workers that this pass filled only a claim knows it.
+                if (usage.free(row.needs()) == 0) {
                     order.passedBy(row);
                     passedBy.add(row);
-                } else if (full.contains(row.place())) {
+                } else if (full.contains(row.needs())) {
                     passedBy.add(row);
-                } else if (isSent(row, new FactoryTurn(row.attemptId(), now -> order.isStillFirst(row, now), askedInThisPass, row.place()), full)) {
+                } else if (isSent(row, new FactoryTurn(row.attemptId(), now -> order.isStillFirst(row, now), askedInThisPass, row.needs()), full)) {
                     order.holds(row);
                     free--;
                 }
@@ -111,8 +112,8 @@ public class FactoryQueue {
         }
     }
 
-    /** One row that fails must not hold back the ones behind it. {@code full} gets the place that its claim found no room on. */
-    private boolean isSent(FactoryOrder.Pending row, FactoryTurn turn, Set<String> full) {
+    /** One row that fails must not hold back the ones behind it. {@code full} gets the needs that its claim found no room for. */
+    private boolean isSent(FactoryOrder.Pending row, FactoryTurn turn, Set<SlotNeeds> full) {
         try {
             return switch (row.kind()) {
                 case CHECK -> checks.dispatch(turn);
@@ -122,8 +123,8 @@ public class FactoryQueue {
         } catch (NoFreeSlot taken) {
             throw taken;
         } catch (NoRoomOnItsHost waits) {
-            if (row.place() != null) { // Null here: the claim knew more than the row, and other rows without a place can go.
-                full.add(row.place());
+            if (!row.needs().isAny()) { // Any here: the claim knew more than the row, and other rows like it can go.
+                full.add(row.needs());
             }
             return false;
         } catch (RuntimeException failure) {

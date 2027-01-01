@@ -11,6 +11,9 @@ final class RegistryRefused extends RuntimeException {
 
     static final String PATH_INVALID = "registry_path_invalid";
 
+    /** Docker Hub has no image without an account in its name. */
+    static final String PATH_REQUIRED = "registry_path_required";
+
     static final String USERNAME_INVALID = "registry_username_invalid";
 
     static final String SECRET_REQUIRED = "registry_secret_required";

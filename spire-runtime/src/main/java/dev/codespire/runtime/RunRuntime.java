@@ -233,6 +233,14 @@ public interface RunRuntime {
     }
 
     /**
+     * The images this arm keeps itself, for a check image that is in no registry. Empty when its units can run on a machine
+     * that this process does not choose: such an arm pulls every image from a registry, by its digest.
+     */
+    default Optional<LocalImages> localImages() {
+        return Optional.empty();
+    }
+
+    /**
      * The longest that one {@link #describeImage} may take. A run asks once, before its unit exists, so this is in no other
      * window. Zero for an arm that sets no limit to it.
      */

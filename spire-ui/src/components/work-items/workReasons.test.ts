@@ -31,6 +31,16 @@ describe('workReason', () => {
     expect(workReason('label_audit_too_long')).toContain('Use a new ticket');
   });
 
+  it('names the check and the tool of a refused build setup', () => {
+    expect(workReason('verify_tools:2:tool_unknown:test-gone')).toContain('Check 2 of the build setup uses the tool test-gone');
+    expect(workReason('verify_tools:1:TEST-new-rule')).toBe('Check 1 of the build setup has tools that are refused (TEST-new-rule). Change its tools.');
+  });
+
+  it.each(['check_image_unavailable', 'image_registry_required', 'verify_tools_mismatch', 'verify_tools_invalid', 'verify_tools_required'])(
+    'has a sentence for %s', reason => {
+      expect(workReason(reason)).not.toBe(reason);
+    });
+
   it('passes an unknown reason through rather than inventing one', () => {
     expect(workReason('TEST-reason-nobody-wrote')).toBe('TEST-reason-nobody-wrote');
   });

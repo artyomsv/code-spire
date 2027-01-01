@@ -10,18 +10,20 @@ import VerifyResult, { resultReason } from './VerifyResult';
 import BuildEvidence from './BuildEvidence';
 import DeliveryEvidence from './DeliveryEvidence';
 import DraftArtifact from './DraftArtifact';
+import { isDecisionOver } from './DecisionReplaced';
 import DecisionTexts from './DecisionTexts';
 import ReviewFindings from './ReviewFindings';
 import LandBlocks from './LandBlocks';
 import ReviewFixRounds from './ReviewFixRounds';
 import { planApprovalOf } from './approvalOf';
+import { boundChecks } from './boundChecks';
 import type { Decision } from './useDecision';
 import { useDraft } from './useDraft';
 import { useItemReview } from './useItemReview';
 import { STEPS_BINDING } from './workPreparationApi';
 
 export type StepItem = Pick<WorkItemDetail, 'id' | 'generation' | 'phase' | 'workflowStatus' | 'reason' | 'effectiveModes' | 'profile' | 'appliedLabels' | 'ignoredLabels'
-  | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue' | 'preparing' | 'pullRequest' | 'pullRequestState' | 'closureDeliveries' | 'pushes' | 'limitStop' | 'pushObservedAfterStop' | 'costs'
+  | 'people' | 'operators' | 'preparation' | 'toolNames' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue' | 'preparing' | 'pullRequest' | 'pullRequestState' | 'closureDeliveries' | 'pushes' | 'limitStop' | 'pushObservedAfterStop' | 'costs'
   | 'issueKey' | 'trackerUrl' | 'repositoryId' | 'maxRepairs'>;
 
 /** Proof only from this attempt. An entry that does not say its attempt is history, never current proof. */
@@ -95,7 +97,7 @@ function Verification({ item }: { item: StepItem }) {
   if (isSkipped && execution.verification?.reason === 'no_checks_declared') return null;
   // The outcome decides the look: a recorded attempt is not a pass (M4).
   return execution.verification
-    ? <VerifyResult verification={execution.verification} reason={resultReason(item)} />
+    ? <VerifyResult verification={execution.verification} reason={resultReason(item)} bound={boundChecks(item)} />
     : <p className="factory-note">{execution.verificationAttempt ? 'Verification recorded without a result' : 'Verification not recorded'}</p>;
 }
 
@@ -197,7 +199,9 @@ export default function StepEvidence({ item, phase, decision }: Props) {
   // The status box above shows what the checks found, beside the answers to it.
   if (phase === 'verify') return <><DecisionTexts decision={decision} /><AcceptedUnverified item={item} /></>;
   if (phase !== 'spec' && phase !== 'plan') return <><DecisionTexts decision={decision} /><StepProof item={item} phase={phase} /></>;
+  // The box draws the checks only while the decision can be answered. After that they stand with the plan.
+  const hasChecksInBox = phase === 'plan' && !isDecisionOver(decision) && !decision.settled;
   // Only an administrator is given the texts, so for others the step says why they are missing.
-  return <><DecisionTexts decision={decision} />{!decision.isAdmin && <DraftArtifact item={item} part={phase} />}
+  return <><DecisionTexts decision={decision} hasChecksInBox={hasChecksInBox} />{!decision.isAdmin && <DraftArtifact item={item} part={phase} />}
     {phase === 'plan' && <Decisions item={item} phase="plan" isAsked />}</>;
 }

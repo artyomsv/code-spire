@@ -47,16 +47,19 @@ class RunUnitSpecWebTest {
         assertEquals("http://spire-egress:8888", unit.environmentFor(unit.modelProxy()).get("HTTPS_PROXY"));
     }
 
-    /** A JVM reads no proxy variable, so Gradle in a plan step gets the web proxy as system properties. */
+    /** A JVM and Yarn read no proxy variable, so a build tool in a plan step gets the web proxy in its own way. */
     @Test
-    void aBuildToolOnAJvmGetsTheWebProxyToo() {
+    void aBuildToolThatReadsNoProxyVariableGetsTheWebProxyToo() {
         RunUnitSpec unit = proxied().withWeb(LISTED);
 
         assertEquals("-Dhttp.proxyHost=spire-web -Dhttp.proxyPort=8891 -Dhttps.proxyHost=spire-web -Dhttps.proxyPort=8891"
-                        + " -Dhttp.nonProxyHosts=spire-model|localhost|127.0.0.1",
+                        + " -Dhttp.nonProxyHosts=spire-model|localhost|127.0.0.1"
+                        + CheckInternetTest.MAVEN_OPTIONS,
                 unit.environmentFor(unit.agent()).get("JAVA_TOOL_OPTIONS"));
         assertFalse(unit.environmentFor(unit.modelProxy()).containsKey("JAVA_TOOL_OPTIONS"),
                 "the model proxy is a JVM too, and it is not behind the web proxy");
+        assertEquals("http://spire-web:8891", unit.environmentFor(unit.agent()).get("YARN_HTTP_PROXY"));
+        assertEquals("http://spire-web:8891", unit.environmentFor(unit.agent()).get("YARN_HTTPS_PROXY"));
     }
 
     @Test
@@ -64,6 +67,7 @@ class RunUnitSpecWebTest {
         assertNull(proxied().web());
         assertFalse(proxied().environmentFor(proxied().agent()).containsKey("JAVA_TOOL_OPTIONS"));
         assertFalse(proxied().environmentFor(proxied().agent()).containsKey("HTTPS_PROXY"));
+        assertFalse(proxied().environmentFor(proxied().agent()).containsKey("YARN_HTTPS_PROXY"));
     }
 
     @Test
@@ -74,9 +78,11 @@ class RunUnitSpecWebTest {
 
     @Test
     void aProxyVariableOfTheAgentsOwnIsRefused() {
-        RunUnitSpec unit = proxied().withAgent(container(Map.of("HTTPS_PROXY", "http://TEST-own:1")));
+        for (String name : List.of("HTTPS_PROXY", "JAVA_TOOL_OPTIONS", "YARN_HTTP_PROXY", "YARN_HTTPS_PROXY")) {
+            RunUnitSpec unit = proxied().withAgent(container(Map.of(name, "http://TEST-own:1")));
 
-        assertThrows(IllegalArgumentException.class, () -> unit.withWeb(LISTED));
+            assertThrows(IllegalArgumentException.class, () -> unit.withWeb(LISTED), name);
+        }
     }
 
     @Test

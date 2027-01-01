@@ -44,8 +44,12 @@ final class VerifyReport {
      * The checks in their order, up to the first that did not pass.
      *
      * @param timedOut whether the walk stopped at a check that the time limit ended
+     * @param imageUnavailable whether the walk stopped at a check whose image could not be pulled
      */
-    record Checks(List<VerifyRun.Check> checks, boolean timedOut) {
+    record Checks(List<VerifyRun.Check> checks, boolean timedOut, boolean imageUnavailable) {
+        Checks(List<VerifyRun.Check> checks, boolean timedOut) {
+            this(checks, timedOut, false);
+        }
     }
 
     /**
@@ -77,7 +81,8 @@ final class VerifyReport {
             }
             checks.add(status.map(known -> checkOf(pod, known, null))
                     .orElseGet(() -> new VerifyRun.Check(null, 0, List.of())));
-            return new Checks(checks, awaited.end() == VerifyWait.End.TIMED_OUT);
+            return new Checks(checks, awaited.end() == VerifyWait.End.TIMED_OUT,
+                    awaited.end() == VerifyWait.End.NO_IMAGE);
         }
         return new Checks(checks, false);
     }

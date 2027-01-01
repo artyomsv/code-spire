@@ -72,6 +72,11 @@ public class WorkVerifyStore {
         }
     }
 
+    /** The keys of a store and the login of a registry end with the message that brought them. */
+    private static RunCommand.VerifyWork withoutLogins(RunCommand.VerifyWork command) {
+        return command.withStore(null).withRegistry(null);
+    }
+
     private void insertRunning(Connection c, RunCommand.VerifyWork command) throws SQLException {
         // Not now(): that is when this transaction began, and the wait for the lock after it has no limit.
         try (PreparedStatement insert = c.prepareStatement("""
@@ -80,7 +85,7 @@ public class WorkVerifyStore {
                 """)) {
             insert.setObject(1, command.attemptId());
             insert.setString(2, command.runId());
-            insert.setBytes(3, encode(command.attemptId(), "command", command.withStore(null)));
+            insert.setBytes(3, encode(command.attemptId(), "command", withoutLogins(command)));
             insert.setString(4, leases.ownerId());
             insert.setString(5, host.id());
             insert.executeUpdate();
@@ -97,7 +102,7 @@ public class WorkVerifyStore {
                 """)) {
             insert.setObject(1, command.attemptId());
             insert.setString(2, command.runId());
-            insert.setBytes(3, encode(command.attemptId(), "command", command.withStore(null)));
+            insert.setBytes(3, encode(command.attemptId(), "command", withoutLogins(command)));
             insert.setBytes(4, encode(command.attemptId(), "result", result));
             insert.executeUpdate();
         }

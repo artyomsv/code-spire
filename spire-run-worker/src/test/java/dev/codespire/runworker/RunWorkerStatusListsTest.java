@@ -2,10 +2,12 @@ package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import dev.codespire.contract.event.ToolImages;
 import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.runtime.StartupEvent;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /** What a worker says of the partitions that it reads and the work that it has. */
@@ -24,6 +26,16 @@ class RunWorkerStatusListsTest extends RunWorkerStatusReporterCase {
         reporter.report();
 
         assertEquals(List.of(DraftDispatchTest.DRAFT.runId()), last().holds());
+    }
+
+    /** Null would mark it as a worker that cannot run a check with tools. */
+    @Test
+    void aStatusSaysHowItMakesTheImageOfACheck() {
+        for (Map.Entry<String, ToolImages> arm : Map.of("docker", ToolImages.LOCAL, "kubernetes", ToolImages.REGISTRY_REQUIRED).entrySet()) {
+            reporter(arm.getKey()).started(new StartupEvent());
+
+            assertEquals(arm.getValue(), last().toolImages());
+        }
     }
 
     @Test

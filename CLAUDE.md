@@ -388,7 +388,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   2026-12-22): every claim that uses its kept work takes `HeldBuildRows.lock` first, and ends the checks it was told of
   through `HeldBuildUsers`. Never use a held build's work, or write `cleaned_at` without a removal that succeeded. One attempt is a claim `unit-<d>-verify-<a>` and two pods, one
   after the other: the prepare pod holds the forge credential and rebuilds the checkpoint; the checks pod runs the
-  operator's commands as init containers, with no Secret, no token, no handoff and a policy that opens DNS only. Never make
+  operator's commands as init containers, with no Secret in a container, no token, no handoff and a policy that opens DNS only. Never make
   the checks pod while the Secret `unit-<d>-env-verify-<a>` may exist: that token can push. A timeout or a stop reads the
   statuses and the tails before it deletes the pod. A permit removes a verify's leftovers before its mark.
   **Step 6, a build that continues** (branch `feat/k8s-continued-builds`, ADR-052 amended 2026-12-19; in CI on kind;
@@ -408,7 +408,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   default bridge on Docker. `OFF`: closed on both. `HOSTS`/`OPEN`: a web proxy pod of the attempt
   (`VerifyWeb`, role `verify-web`), made after the prepare credential is gone and before the checks pod; on Docker a
   network and an egress proxy named for the attempt. The arm sets the proxy variables and `JAVA_TOOL_OPTIONS`
-  (`CheckProxyEnvironment`). A refused verify is `verify_could_not_run`; only the run worker's log names why. A full quota is `runtime_quota_full`.
+  (`CheckProxyEnvironment`). Maven and Yarn read no proxy variable: what they need is in `ofTools`, for checks and agents. A refused verify is `verify_could_not_run`; only the run worker's log names why. A full quota is `runtime_quota_full`.
   A permit lasts `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30 on Docker, 300 from the chart).
   **Two run workers** (artyomsv/code-spire#677, run worker V10; built, not live-proven): on one run namespace, or on one Docker daemon, they do not harm
   each other's checks and publications. A second one gets work only when the topic has a partition for it ("Work goes to a free worker", below), and nobody ran two of them live. A check's row
@@ -441,7 +441,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   worker, `BuildLaneWork` is what holds a slot: enter before the claim, leave after the result. `WorkPartitions` runs on the thread that polls: it must not throw or wait. A null list
   is an older worker and an empty one is none: never mix them. `RunTopics` raises the partitions and never stops the start.
   **Work goes to the host of its build** (artyomsv/code-spire#680, V184; built, not live-proven; one host is still the rule for operators): `HostPlace.admits` is the one test of whether a worker can read a build; a null place or host admits all.
-  A row without room on its hosts is passed by (`NoRoomOnItsHost`), unlike `NoFreeSlot`, which ends the pass. Never send by key or without a worker while `Usage.isReadByAll(place)` is false. A finished build keeps a slot on its host only when
+  A row without room on its hosts is passed by (`NoRoomOnItsHost`), unlike `NoFreeSlot`, which ends the pass. Never send by key or without a worker while `Usage.isTakenByAll(needs)` is false. A finished build keeps a slot on its host only when
   not every worker can read it, or one host would count in another way than before. `WorkStarts.startOf` must make the same choice as `WorkRunAssembly`: change both together.
   `WorkHostWait` (V185) ends a wait for a host that takes no work while another one does; the clock is the row's `waits_for_host_since`, never its age. A build that a retry gave up has a `work_run_hold_outbox` row: ask `WorkVerifyHistory.canStartFrom`,
   never `checkpointReadable` alone, before a build starts from it. Make no permit while `WorkDeliveryHosts` finds no worker at work for the place: a permit that nobody takes stops the item.
@@ -765,11 +765,25 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   One that removes something, or records that it is gone, asks for the host with `HeldHosts.IS_HERE` or `MAY_BE_RECORDED_GONE` (`held_on`, run worker V12, artyomsv/code-spire#680): a worker on another host finds nothing, whether the build is there or not.
   A check and a permit name their own host (`ran_on`, `published_on`, V13), which is not always that of the build. A claim that lets a Docker host make a container for a stored build calls `GuestRows.expect` in its own transaction, or nobody removes that container. Never look for, or start, a publisher of another host: `LostPublication` only writes the end. Another name can be an older name of this same host: before you remove something of a build that names another host, ask for its disk (`checkpointReadable`), as `GuestUnits` does.
 
-- **Image registries** (V221, page `/settings/image-registries`, `components/image-registries/`; built, not live-proven). An admin saves the logins of
-  registries and selects one as the place for images of checks; nothing saves an image there yet. The words for each reason and cause are in
+- **Image registries** (V221, page `/settings/image-registries`, `components/image-registries/`; the API live-proven 2027-01-01 with a local `registry:3`, the page and a real vendor not). An admin saves the logins of
+  registries and selects one as the place for images of checks. The words for each reason and cause are in
   `registryWords.ts` only, and an unknown one gets a general sentence, never a pass. A passed test proves that the app can save and read: never say
   that strangers cannot read. `needsSecret` must compare a login as `TypedRegistry` and `ImageRegistries.login` do: change them together, and clean text with `javaText.ts`, because `trim` of JavaScript knows other white space than Java. A row is green only when it is selected and
-  `secretSet`. An edit and a delete (`?revision=`) send the revision that was shown. `HttpClientLogFloor` keeps Apache HttpClient at INFO or above, because below that it prints logins and signed links: never replace it with a `min-level`. After a change the page reads the list again. Never write the answer of the change into the cache: it can come late and hide a newer one (docs/CONTRACT.md, "Image registries"; docs/UNVERIFIED.md, "The saved registries").
+  `secretSet`. An edit and a delete (`?revision=`) send the revision that was shown. `HttpClientLogFloor` (a copy in the orchestrator and one in the run worker: change both) keeps Apache HttpClient at INFO or above, because below that it prints logins and signed links: never replace it with a `min-level`. After a change the page reads the list again. Never write the answer of the change into the cache: it can come late and hide a newer one (docs/CONTRACT.md, "Image registries"; docs/UNVERIFIED.md, "The saved registries").
+
+- **Tools of each check** (V222 to V224, `CheckTools`; live-proven 2027-01-01 on local kind and Docker with a stand-in agent and the published images of the shipped catalog, all through the API, in docs/factory/CHECK-TOOLS-ACCEPTANCE.md; not on arm64,
+  not with a registry of a vendor, and not on the screens). A build setup keeps tool ids, one list for each command; only a preparation has
+  digests (`WorkPreparation.checkImages`, hashed last and only when set). Whatever makes a preparation must call `CheckTools.refusal` and then `CheckTools.images`: an unknown id is refused by name, never run in
+  the agent image. Never remove an id from the catalog; `ToolCatalog.isId` is the one rule for an id. Every screen shows the short `name` of a tool (`toolNames`), which must stay true after a rebuild: never put a full version in it, or the `label` beside a bound image. Do not change `CheckImage.appendParts`: open approvals hash it. A run worker with no `toolImages` cannot make an image, and a registry counts only
+  with a readable login (`ImageRegistries.hasUsable`, never `hasSelected`). On the screens (`repositories/factory/checks/`),
+  `toolRules.ts` has the rules and the words of a refusal: change it together with `ToolChoice`. The verify step and a prepared decision read the bound preparation (`boundChecks`), never the build setup; only a plan that is
+  not bound yet shows the setup, from the draft read. A saved id that this version does not have stays on screen until a person removes it (docs/CONTRACT.md, "Tools of a check"; docs/UNVERIFIED.md).
+  The run worker makes the images (`CheckImages`, called by `HeldChecks` before the attempt has a container or a pod); a pull from a registry comes later, just before its check. An image that cannot be made or pulled is `check_image_unavailable`, never the agent image, so that reason does not mean that nothing ran; when the limit of the verify ends first, it is `timed_out`. `SlotNeeds` is
+  the one rule for which worker can take a command, by its host and by these images; `Usage.lacksAMaker` ends the wait of a check that no worker can make images for. The guard itself is `VerifyWork.forImageMakers`: an older worker ignores `images`, but it refuses the huge `timeoutSeconds`. Keep it the last step of the claim, and read
+  the limit with `limitSeconds()` only. `VerifyWork.registry` is a login: store no command with it (`withoutLogins`), and register it in `LiveSecrets` before its first use.
+  The time for the images is taken from the limit of the verify (`WatchedWork`), so `LongestWork` does not grow: put no wait beside it. A daemon's image is used only when `ComposedImage.isLoadedAs` says that it is this very one, never by its name.
+  The login for the images of a verify is `VerifyUnitSpec.pull`, for the pull alone and for the images it names, never by their host: never put it in a container. A new Secret of an attempt needs its name in `VerifySecrets.of`, or nothing removes it. For a kubelet a login is
+  named by the host and the path of each image (`PullSecret.nameFor`), never by a host alone. For a daemon name one for Docker Hub with `RegistryCredential.DOCKER_HUB_LOGIN`, because some do not use it under `docker.io`. `VerifyRun.imageUnavailable` is only for a check that did not run (docs/factory/RUN-TOPOLOGY.md, "The image of a check").
 
 - **Agent images with a toolchain** (artyomsv/code-spire#634, V171, ADR-032 amended 2026-12-24; live-proven the same day on Docker with this repository, in docs/factory/JAVA-BUILDS-ACCEPTANCE.md). An operator lists
   images as `harness/name=image` (`SPIRE_FACTORY_TOOLCHAIN_IMAGES`, chart `factory.toolchainImages`); a build setup picks the name, never an image

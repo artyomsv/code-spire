@@ -50,8 +50,8 @@ interface Props {
   internet?: string;
   /** The agent image its builds and checks run in; left out for the harness's own, and once the plan is registered. */
   agentImage?: string | null;
-  /** Set when the build setup has no check command: what then happens to each build of this plan. */
-  noChecks?: string;
+  /** A check has tools of its own, so it does not run in that agent image. */
+  hasCheckTools?: boolean;
   /** What was paid to write it, when that is known. */
   cost?: ReactNode;
 }
@@ -61,7 +61,7 @@ interface Props {
  * open beside them. The warnings and what a person must do are never folded. All of it is model output from a ticket
  * anyone could write: titles are plain text, and each text opens as it is stored, which is what the approval binds.
  */
-export default function PlanView({ plan, internet, agentImage, noChecks, cost }: Props) {
+export default function PlanView({ plan, internet, agentImage, hasCheckTools = false, cost }: Props) {
   return <div className="decision-plan">
     <div className="plan-facts">
       <span>Written by the factory</span>
@@ -73,7 +73,6 @@ export default function PlanView({ plan, internet, agentImage, noChecks, cost }:
     <PlanSteps steps={plan.steps} rows={[]} isDecision />
     <OperatorActions actions={plan.operatorActions} isDecision />
     {internet && <p className="prov-note">If you approve, the agent may open: <b>{internet}</b>. The check commands may open the same sites, and never the model.</p>}
-    {agentImage && <p className="prov-note">Its builds and their checks run in the agent image <b>{agentImage}</b>.</p>}
-    {noChecks && <p className="prov-note">No check commands are set for this repository. {noChecks}</p>}
+    {agentImage && <p className="prov-note">Its builds{hasCheckTools ? ', and the checks without tools,' : ' and their checks'} run in the agent image <b>{agentImage}</b>.</p>}
   </div>;
 }

@@ -1,5 +1,7 @@
 import { apiFetch } from '../../../auth';
 import { workRefusal } from '../../work-items/workReasons';
+import type { CheckImagesState } from './checks/CheckList';
+import type { ToolOffer } from './checks/toolRules';
 
 /** A repository's saved build setup. Saved outside the query cache (the Factory tab), so a cached answer may be old. */
 export const buildDefaultsKey = (repositoryId: string) => ['build-defaults', repositoryId] as const;
@@ -16,6 +18,10 @@ export interface BuildDefaults {
   payWith?: PayWith | null;
   /** The checks verify runs, in order (M4). Absent from an older server. */
   verifyCommands?: string[];
+  /** The tool ids of each check, one list for each command; an empty one is the agent image. Absent from an older server. */
+  verifyTools?: string[][];
+  /** The short names of those tools, by id; a tool that this version does not have is not in it. Absent from an older server. */
+  toolNames?: Record<string, string>;
   /** The limit for all checks together, in seconds. Absent from an older server. */
   verifyTimeoutSeconds?: number;
   /** How the specification and plan are made (M4 slice 3). Absent from an older server, which only copies. */
@@ -81,6 +87,10 @@ export interface BuildOptions {
   toolchains?: Record<string, string[]>;
   /** Per build harness and name, the models THAT image runs. Absent from an older server. */
   toolchainModels?: Record<string, Record<string, HarnessModels>>;
+  /** The tools that a check can have; empty when this version has none. Absent from an older server. */
+  tools?: ToolOffer[];
+  /** Whether the images of checks with tools can be made now. Absent from an older server. */
+  checkImages?: CheckImagesState;
 }
 /** `account` is the role whose account answered: a REVIEWER-read head is not proof the factory can push. */
 export interface BranchHead { branch: string; commit: string; account: string }
@@ -103,7 +113,7 @@ export const buildDefaults = (repository: string) => read<BuildDefaults>(`${base
 export const buildOptionsKey = (repositoryId: string) => ['build-options', repositoryId] as const;
 export const buildOptions = (repository: string) => read<BuildOptions>(`${base(repository)}/build/options`);
 export const saveBuildDefaults = (repository: string, input: { expectedRevision: number; baseBranch: string; harness: string; model: string; effort: string | null; payWith: PayWith;
-  verifyCommands: string[]; verifyTimeoutSeconds: number; preparation?: Preparation; toolchain?: string }) =>
+  verifyCommands: string[]; verifyTools?: string[][]; verifyTimeoutSeconds: number; preparation?: Preparation; toolchain?: string }) =>
   read<BuildDefaults>(`${base(repository)}/build`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
 export const repositoryBranchHead = (repository: string, branch: string) =>
   read<BranchHead>(`${base(repository)}/branch-head?branch=${encodeURIComponent(branch)}`);

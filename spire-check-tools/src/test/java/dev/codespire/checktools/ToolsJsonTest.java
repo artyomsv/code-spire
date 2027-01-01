@@ -25,7 +25,7 @@ class ToolsJsonTest {
 
     /** What {@code print_catalog} in {@code deploy/tools/tools.sh} prints of a row; it adds the image. */
     private static final List<String> PRINTED =
-            List.of("id", "label", "group", "kind", "needs", "path", "environment", "fault");
+            List.of("id", "name", "label", "group", "kind", "needs", "path", "environment", "fault");
 
     private static final String DIGEST = "@sha256:" + "1".repeat(64);
 
@@ -69,6 +69,16 @@ class ToolsJsonTest {
             List<String> path = catalog.find(row.get("id").asText()).orElseThrow().block().path();
             assertFalse(path.isEmpty(), row.get("id").asText());
             for (String entry : path) assertTrue((entry + "/").startsWith(folder + "/"), entry);
+        }
+    }
+
+    /** A row gets a new version under the same id, and the screens then show the name for a build of the old one too. */
+    @Test
+    void aNameHasTheVersionLineAndNotTheVersion() throws IOException {
+        for (JsonNode row : toolsJson().get("tools")) {
+            String version = row.get("version").asText();
+            String line = row.get("name").asText().replaceFirst("^.* ", "");
+            assertTrue(version.startsWith(line + "."), row.get("id").asText() + " is not of the line " + line);
         }
     }
 

@@ -67,6 +67,24 @@ it('counts the questions of every part that asks some', async () => {
   expect(await screen.findByText('2 open questions')).toBeInTheDocument();
 });
 
+it('counts the checks that passed, and names the one that failed', () => {
+  const head = 'b'.repeat(40);
+  const line = (outcome: 'PASSED' | 'FAILED', exitCodes: number[], commands: string[]) => {
+    const verification = { attemptId: 'TEST', head, outcome, reason: outcome === 'FAILED' ? 'check_failed' : null,
+      checks: exitCodes.map((exitCode, index) => ({ command: commands[index], exitCode, wallMillis: 0, outputTail: '' })) };
+    const execution = { runId: 'TEST-run', build: { workItemId: 'TEST-item', generation: 1, buildAttemptId: 'TEST', preparationBinding: 'a'.repeat(64) }, head,
+      verificationAttempt: 'TEST', pullRequest: null, reviewId: null, verification };
+    const artifact = { sha256: 'c'.repeat(64), location: { ref: { type: 'GITHUB', origin: 'https://TEST.example', projectId: 'TEST', issueId: '1' }, issueKey: '1', link: 'https://TEST.example/1' } };
+    const preparation = { specification: artifact, plan: artifact, baseBranch: 'main', baseCommit: 'd'.repeat(40), harness: 'TEST', model: 'TEST', registeredBy: 'TEST', verifyCommands: commands };
+    cleanup();
+    render(<p data-testid="line"><StepSummary item={{ ...BARE_ITEM, preparation, progress: { execution } }} phase="verify" /></p>, { wrapper: queryWrapper() });
+    return screen.getByTestId('line').textContent;
+  };
+  expect(line('PASSED', [0, 0], ['TEST-a', 'TEST-b'])).toBe('2 of 2 checks passed');
+  expect(line('FAILED', [0, 1], ['TEST-a', 'TEST-b', 'TEST-c'])).toBe('Check 2 failed, the rest did not run');
+  expect(line('FAILED', [0, 1], ['TEST-a', 'TEST-b'])).toBe('Check 2 failed');
+});
+
 it('says that no commands were set only when the server skipped the checks for that', () => {
   const head = 'b'.repeat(40);
   const execution = { runId: 'TEST-run', build: { workItemId: 'TEST-item', generation: 1, buildAttemptId: 'TEST', preparationBinding: 'a'.repeat(64) }, head,

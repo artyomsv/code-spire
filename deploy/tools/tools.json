@@ -7,6 +7,7 @@
   "tools": [
     {
       "id": "jdk17",
+      "name": "JDK 17",
       "label": "JDK 17.0.21.1 (Temurin)",
       "group": "Java",
       "kind": "JDK",
@@ -40,6 +41,7 @@
     },
     {
       "id": "jdk21",
+      "name": "JDK 21",
       "label": "JDK 21.0.13.1 (Temurin)",
       "group": "Java",
       "kind": "JDK",
@@ -73,6 +75,7 @@
     },
     {
       "id": "jdk25",
+      "name": "JDK 25",
       "label": "JDK 25.0.5.1 (Temurin)",
       "group": "Java",
       "kind": "JDK",
@@ -106,6 +109,7 @@
     },
     {
       "id": "graalvm21",
+      "name": "GraalVM 21",
       "label": "JDK 21.0.2 (GraalVM Community)",
       "group": "Java",
       "kind": "JDK",
@@ -140,6 +144,7 @@
     },
     {
       "id": "maven39",
+      "name": "Maven 3.9",
       "label": "Maven 3.9.16",
       "group": "Java",
       "kind": "MAVEN",
@@ -173,6 +178,7 @@
     },
     {
       "id": "gradle8",
+      "name": "Gradle 8",
       "label": "Gradle 8.14.9",
       "group": "Java",
       "kind": "GRADLE",
@@ -206,6 +212,7 @@
     },
     {
       "id": "gradle9",
+      "name": "Gradle 9",
       "label": "Gradle 9.9.4",
       "group": "Java",
       "kind": "GRADLE",
@@ -239,6 +246,7 @@
     },
     {
       "id": "kotlin25",
+      "name": "Kotlin 2.5",
       "label": "Kotlin compiler 2.5.0",
       "group": "Kotlin",
       "kind": "KOTLIN",
@@ -272,6 +280,7 @@
     },
     {
       "id": "node22",
+      "name": "Node 22",
       "label": "Node 22.24.0",
       "group": "Node",
       "kind": "NODE",
@@ -298,10 +307,12 @@
       "arm64": {
         "url": "https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-arm64.tar.gz",
         "sha256": "c43161714546e5d65752727747aa2cec49248b03429bc26d406a8c1b097cee85"
-      }
+      },
+      "fault": "The npm that comes with this Node has known security faults, found by the scan of 2027-01-01."
     },
     {
       "id": "node24",
+      "name": "Node 24",
       "label": "Node 24.24.0",
       "group": "Node",
       "kind": "NODE",
@@ -328,10 +339,12 @@
       "arm64": {
         "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-arm64.tar.gz",
         "sha256": "b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8"
-      }
+      },
+      "fault": "The npm that comes with this Node has known security faults, found by the scan of 2027-01-01."
     },
     {
       "id": "yarn4",
+      "name": "Yarn 4",
       "label": "Yarn 4.19.0",
       "group": "Node",
       "kind": "YARN",
@@ -364,6 +377,7 @@
     },
     {
       "id": "pnpm12",
+      "name": "pnpm 12",
       "label": "pnpm 12.31.0",
       "group": "Node",
       "kind": "PNPM",

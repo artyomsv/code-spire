@@ -87,7 +87,7 @@ class WorkStepHostIT extends WorkStepsFixture {
         starts.fill();
 
         assertEquals(first.runId(), startOf(id));
-        assertEquals(HOST_A, row(id).place());
+        assertEquals(HOST_A, row(id).needs().place());
     }
 
     @Test
@@ -99,7 +99,7 @@ class WorkStepHostIT extends WorkStepsFixture {
         starts.fill();
 
         assertEquals(first.runId(), startOf(id));
-        assertEquals(HOST_A, row(id).place());
+        assertEquals(HOST_A, row(id).needs().place());
     }
 
     /** The row came after the pass wrote down the starts, so the row itself names no host. */
@@ -107,7 +107,7 @@ class WorkStepHostIT extends WorkStepsFixture {
     void theClaimAsksForTheHostItself() throws Exception {
         String id = building("autonomous", 283, 2);
         checked("c".repeat(40), true);
-        assertNull(row(id).place());
+        assertNull(row(id).needs().place());
         onlyHostBTakesBuilds();
 
         assertThrows(NoRoomOnItsHost.class, () -> builds.dispatch(EffectDrain.turn(attempt(id))));

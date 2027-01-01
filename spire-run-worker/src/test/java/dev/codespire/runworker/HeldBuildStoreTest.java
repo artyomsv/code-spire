@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.work.WorkPublicationPermit;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
+import dev.codespire.contract.image.SealedImageRegistry;
 import dev.codespire.contract.store.SealedBuildStore;
 import dev.codespire.encryption.EncryptionService;
 import dev.codespire.runtime.RuntimeType;
@@ -63,6 +64,21 @@ class HeldBuildStoreTest extends HeldBuildCase {
         RunCommand.VerifyWork refused = HeldBuildFixture.checkOf(taken);
         assertEquals(HeldClaim.Answer.REFUSED, verifies.claim(refused.withStore(STORE)).answer());
         assertFalse(commandOf(refused).contains(STORE.connection()));
+    }
+
+    @Test
+    void theStoredCommandHasNoRegistry() throws SQLException {
+        SealedImageRegistry registry = new SealedImageRegistry(UUID.randomUUID(), 1, "TEST-registry-ciphertext");
+        RunCommand.VerifyWork check = HeldBuildFixture.checkOf(fixture.waiting()).withImages(List.of(CheckImagesCase.JDK));
+        assertTrue(verifies.claim(check.withRegistry(registry)).isClaimed());
+        assertFalse(commandOf(check).contains(registry.connection()));
+        assertTrue(commandOf(check).contains("jdk21"), "the images are no secret");
+
+        RunCommand.ExecuteWorkRun taken = fixture.waiting();
+        runs.claim(fixture.retryOf(taken));
+        RunCommand.VerifyWork refused = HeldBuildFixture.checkOf(taken);
+        assertEquals(HeldClaim.Answer.REFUSED, verifies.claim(refused.withRegistry(registry)).answer());
+        assertFalse(commandOf(refused).contains(registry.connection()));
     }
 
     private String commandOf(RunCommand.VerifyWork check) throws SQLException {

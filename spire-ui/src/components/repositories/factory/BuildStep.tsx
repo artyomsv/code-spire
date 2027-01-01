@@ -7,6 +7,8 @@ import SettingField from '../../SettingField';
 import BuildModelFields, { modelChoices } from './BuildModelFields';
 import AgentImageField, { offersAgentImage } from './AgentImageField';
 import FactoryStep from './FactoryStep';
+import CheckList from './checks/CheckList';
+import { emptyChecks, entriesOf, overLimits, shownTools, toolProblem } from './checks/toolRules';
 import { imageModels } from './imageModels';
 import { harnessLabel } from '../../harnessLabels';
 import { PAY_WITH_LABEL, STORED_SEAT_LABEL, buildDefaultsKey, buildOptions, buildOptionsKey, harnessOffersModel, mayPayWithSubscription, repositoryBranchHead, subscriptionRefused, saveBuildDefaults, type BuildDefaults, type PayWith, type Preparation } from './buildDefaultsApi';
@@ -41,7 +43,12 @@ const NO_CHOICES: Choices = { harnesses: [], subscriptionHarnesses: [], models: 
 const PREPARATION_LABEL: Record<Preparation, string> = { composed: 'Copy the ticket as one step', generated: 'Write them with the build model' };
 /** The verify limit a setup takes when none was saved; the server bounds it by the deployment's wall clock. */
 const DEFAULT_VERIFY_SECONDS = 1800;
-const verifyLines = (text: string) => text.split('\n').map(line => line.trim()).filter(line => line.length > 0);
+
+/** The saved checks in one line, each with its tools. */
+function checksLine({ verifyCommands = [], verifyTools = [], toolNames }: BuildDefaults) {
+  if (verifyCommands.length === 0) return 'no checks';
+  return `checks: ${verifyCommands.map((command, index) => verifyTools[index]?.length ? `${command} (${shownTools(verifyTools[index], toolNames).join(', ')})` : command).join(', ')}`;
+}
 
 export default function BuildStep({ repositoryId, defaults, open, setOpen, changed, reload }: Props) {
   const live = useRef(true);
@@ -50,8 +57,7 @@ export default function BuildStep({ repositoryId, defaults, open, setOpen, chang
     baseBranch: defaults.baseBranch ?? '', harness: defaults.harness ?? '', model: defaults.model ?? '',
     effort: defaults.effort ?? '', payWith: (defaults.payWith ?? 'API_KEY') as PayWith, preparation: (defaults.preparation ?? 'composed') as Preparation,
     toolchain: defaults.toolchain ?? '',
-    // One command per line on screen; a list on the wire (M4).
-    verifyCommands: (defaults.verifyCommands ?? []).join('\n'), verifyTimeoutSeconds: String(defaults.verifyTimeoutSeconds ?? DEFAULT_VERIFY_SECONDS),
+    checks: entriesOf(defaults.verifyCommands ?? [], defaults.verifyTools), verifyTimeoutSeconds: String(defaults.verifyTimeoutSeconds ?? DEFAULT_VERIFY_SECONDS),
   });
   const [busy, setBusy] = useState<'saving' | 'head' | null>(null);
   const [error, setError] = useState(''), [head, setHead] = useState<{ commit: string; account: string } | null>(null);
@@ -59,7 +65,9 @@ export default function BuildStep({ repositoryId, defaults, open, setOpen, chang
   const client = useQueryClient();
   // Read only while the form is open, and both or neither: the selects fall back to what is already saved, and the save
   // still refuses an unrunnable pair.
-  const optionsRead = useQuery({ queryKey: buildOptionsKey(repositoryId), queryFn: () => buildOptions(repositoryId), enabled: editing });
+  const optionsRead = useQuery({ queryKey: buildOptionsKey(repositoryId), queryFn: () => buildOptions(repositoryId), enabled: editing,
+    // The notice sends the person to another tab for a registry, so it must be right when they come back.
+    refetchOnWindowFocus: query => query.state.data?.checkImages === 'REGISTRY_REQUIRED' && 'always' });
   const modelsRead = useQuery({ queryKey: preparationKeys.llmModels(), queryFn: () => fetchLlmModels(), enabled: editing });
   const options = optionsRead.data, models = modelsRead.data;
   // A wire answer of the wrong shape offers nothing rather than blanking the step.
@@ -85,13 +93,13 @@ export default function BuildStep({ repositoryId, defaults, open, setOpen, chang
     setBusy('saving'); setError('');
     try {
       // An empty level is the model's own default, sent as null rather than as a level called "".
-      // Blank lines are dropped here as the server drops them: a blank command would run, exit 0 and pass.
+      // The tools are sent only to a server that offers them: an older one keeps none.
       // The preparation is sent only when the choice is on screen: none keeps what is stored, so a server that
       // stopped offering generated is never switched back by a form that could not show it.
       // The agent image is the same: '' is the harness's own image, and none keeps what is stored.
-      const { preparation, toolchain, ...coordinates } = form;
+      const { preparation, toolchain, checks, ...coordinates } = form;
       const saved = await saveBuildDefaults(repositoryId, { expectedRevision: defaults.revision, ...coordinates, effort: form.effort || null,
-        verifyCommands: verifyLines(form.verifyCommands), verifyTimeoutSeconds: Number(form.verifyTimeoutSeconds),
+        verifyCommands: checks.map(check => check.command.trim()), ...(options?.tools ? { verifyTools: checks.map(check => check.tools) } : {}), verifyTimeoutSeconds: Number(form.verifyTimeoutSeconds),
         ...(offersGenerated ? { preparation } : {}), ...(showsAgentImage ? { toolchain } : {}) });
       // The saved row goes into its key first, so the list and the preparation form are right even if the re-read fails.
       // Written whether or not this form is still open, and after cancelling an older read that would overwrite it.
@@ -122,6 +130,9 @@ export default function BuildStep({ repositoryId, defaults, open, setOpen, chang
   const levels = known?.status === 'OK' ? known.offered.find(model => model.slug === form.model)?.efforts ?? [] : [];
   const levelUnusable = !!form.effort && !levels.includes(form.effort);
   const complete = !!form.baseBranch.trim() && !!form.harness && !!picked && picked.blocked === null && !levelUnusable;
+  const withoutCommand = emptyChecks(form.checks);
+  const tooMuch = overLimits(form.checks);
+  const checksReady = withoutCommand.length === 0 && tooMuch.length === 0 && form.checks.every(check => toolProblem(check.tools, options?.tools) === null);
   // Save stays off until these are filled; saying which is what an operator needs (feedback, 2026-09-27).
   const missing = [!form.baseBranch.trim() && 'Base branch', !form.harness && 'Harness', form.harness && !form.model && 'Model']
     .filter((field): field is string => !!field);
@@ -130,7 +141,7 @@ export default function BuildStep({ repositoryId, defaults, open, setOpen, chang
       onClick={() => setOpen('build')}>{defaults.revision > 0 ? 'Change' : 'Set up the build'}</button>}>
     {defaults.revision > 0
       ? <div className="factory-row"><b>{harnessLabel(defaults.harness ?? '')} · {defaults.model}{defaults.effort ? ` · ${defaults.effort}` : ''}</b><span className="prov-sub">{defaults.toolchain ? `agent image ${defaults.toolchain} · ` : ''}starts from {defaults.baseBranch} · paid with {PAY_WITH_LABEL[(defaults.payWith ?? 'API_KEY') as PayWith]}
-        {defaults.verifyCommands?.length ? ` · checks: ${defaults.verifyCommands.join(', ')}` : ' · no checks'}</span></div>
+        {` · ${checksLine(defaults)}`}</span></div>
       : <p className="factory-note">Not set, so every ticket has to be given a branch, a harness and a model by hand.</p>}
     <p className="factory-note">A prepared task copies these. Changing them here never changes a decision that is already open.</p>
     {editing && <fieldset className="form-lock factory-form" aria-label="Set up the build" disabled={busy !== null}>
@@ -179,12 +190,9 @@ export default function BuildStep({ repositoryId, defaults, open, setOpen, chang
         <p className="factory-note">Before the first approval this spends two short runs, and up to one automatic retry each, when the
           specification and plan phases are set to run without approval.</p>
       </fieldset>}
-      <SettingField label="Check commands" scope="build setup" hint="One command per line, run in order on a clean copy of the build. The first failure stops the rest; only a build whose checks all pass is pushed. They run in the build's agent image, so it must hold the tools they need. A command that downloads needs “What it may open”.">
-        <textarea aria-label="Check commands" rows={4} value={form.verifyCommands} placeholder="./gradlew check"
-          onChange={event => setForm(previous => ({ ...previous, verifyCommands: event.target.value }))} /></SettingField>
-      {verifyLines(form.verifyCommands).length === 0 && <p className="factory-note" role="status">No checks: builds are not verified. With verify on auto they go on, and the pull request says so; on approve each one waits for a person; with verify off the item ends as not eligible.</p>}
+      <CheckList checks={form.checks} offers={options?.tools} images={options?.checkImages} onChange={checks => setForm(previous => ({ ...previous, checks }))} />
       <SettingField label="Verify time limit (seconds)" scope="build setup" hint={`For all checks together. At most ${choices.verifyMaxSeconds ?? DEFAULT_VERIFY_SECONDS}.`}>
-        <input aria-label="Verify time limit (seconds)" type="number" min={60} max={choices.verifyMaxSeconds ?? DEFAULT_VERIFY_SECONDS}
+        <input className="short-number" aria-label="Verify time limit (seconds)" type="number" min={60} max={choices.verifyMaxSeconds ?? DEFAULT_VERIFY_SECONDS}
           value={form.verifyTimeoutSeconds} onChange={event => setForm(previous => ({ ...previous, verifyTimeoutSeconds: event.target.value }))} /></SettingField>
       {/* A select whose every option is disabled ignores clicks and keys alike, and looked broken (operator,
           2026-09-23). Say why nothing can be chosen, and where to fix it. */}
@@ -197,14 +205,17 @@ export default function BuildStep({ repositoryId, defaults, open, setOpen, chang
       {levelUnusable && picked && <p className="prov-error" role="alert">
         The thinking level {form.effort} cannot be checked or is not offered for {form.model} here.{' '}
         <button className="btn-ghost sm" type="button" onClick={() => setForm(previous => ({ ...previous, effort: '' }))}>Use the model default</button></p>}
+      {optionsRead.error && <p className="prov-error" role="alert">What this deployment can run could not be read: {optionsRead.error.message}</p>}
       {error && <p className="prov-error" role="alert">{error}</p>}
       {/* A stale revision cannot be retried from this form: every attempt resends the number it loaded. */}
       {error.includes('Reload it') && <div className="prov-actions">
         <button className="btn-ghost sm" type="button" onClick={reload}>Reload the saved setup</button></div>}
       {busy === 'saving' && <p className="factory-note" role="status">Saving the build setup. The form unlocks when the server answers.</p>}
       {busy === null && missing.length > 0 && <p className="factory-note" role="status">To save, fill in: {missing.join(', ')}.</p>}
+      {busy === null && withoutCommand.length > 0 && <p className="factory-note" role="status">To save, write a command for check {withoutCommand.join(', ')}, or remove it.</p>}
+      {busy === null && tooMuch.map(todo => <p key={todo} className="prov-error" role="alert">To save, {todo}.</p>)}
       <div className="prov-actions">
-        <button className="btn" type="button" disabled={busy !== null || !complete} onClick={() => void submit()}>{busy === 'saving' ? 'Saving…' : 'Save build setup'}</button>
+        <button className="btn" type="button" disabled={busy !== null || !complete || !checksReady} onClick={() => void submit()}>{busy === 'saving' ? 'Saving…' : 'Save build setup'}</button>
         <button className="btn-ghost" type="button" disabled={busy !== null} onClick={() => setOpen(null)}>Cancel</button></div>
     </fieldset>}
   </FactoryStep>;

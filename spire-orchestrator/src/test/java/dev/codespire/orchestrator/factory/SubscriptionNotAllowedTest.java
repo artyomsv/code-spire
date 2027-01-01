@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -139,6 +140,7 @@ class SubscriptionNotAllowedTest {
         resource.catalogues = new HarnessCatalogues() {
             @Override public Optional<Catalogue> get(String harness) { return Optional.empty(); }
         };
+        resource.checkTools = TestCheckTools.with(Set.of(), false);
 
         RepositoryBuildResource.Options build = resource.options();
         assertEquals(List.of(CLAUDE, CODEX), build.harnesses(), "every configured harness is still listed");

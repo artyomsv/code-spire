@@ -25,9 +25,11 @@ import java.util.List;
  *                   finishes what it holds
  * @param host       the host on which it makes its run units ({@link dev.codespire.contract.store.HostPlace}). Null from an
  *                   older worker, which then counts as one that can read every build
+ * @param toolImages how it makes the image of a check that has tools. Null from an older worker, which cannot make one and
+ *                   would run the check in the agent image: it must never get such a check
  */
 public record RunWorkerStatus(String workerId, String arm, Integer buildSlots, long sequence, Instant at,
-                              List<Integer> partitions, List<String> holds, Boolean stopped, String host) {
+                              List<Integer> partitions, List<String> holds, Boolean stopped, String host, ToolImages toolImages) {
 
     public RunWorkerStatus {
         partitions = partitions == null ? null : List.copyOf(partitions);
@@ -43,5 +45,11 @@ public record RunWorkerStatus(String workerId, String arm, Integer buildSlots, l
     public RunWorkerStatus(String workerId, String arm, Integer buildSlots, long sequence, Instant at,
                            List<Integer> partitions, List<String> holds, Boolean stopped) {
         this(workerId, arm, buildSlots, sequence, at, partitions, holds, stopped, null);
+    }
+
+    /** What a worker says that makes no images for checks. */
+    public RunWorkerStatus(String workerId, String arm, Integer buildSlots, long sequence, Instant at,
+                           List<Integer> partitions, List<String> holds, Boolean stopped, String host) {
+        this(workerId, arm, buildSlots, sequence, at, partitions, holds, stopped, host, null);
     }
 }

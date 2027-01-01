@@ -67,6 +67,9 @@ function Consequence({ item, phase, texts }: { item: WorkItemDetail; phase: stri
   if (texts.written && texts.view?.setupChanged) return <section aria-label="If you approve">
     <p>Approving starts no build, because the build setup changed after this {texts.draftName} was begun. Answer this decision, then readmit the item.</p>
   </section>;
+  if (texts.written && texts.view?.toolsRefusal) return <section aria-label="If you approve">
+    <p>Approving starts no build, because the tools of a check are refused.</p>
+  </section>;
   const isResult = isVerifyResultGate(item);
   const limits = item.effectiveLimits;
   const hasNoChecks = !isResult && (phase === 'plan' || phase === 'build') && item.preparation && !item.preparation.verifyCommands?.length;

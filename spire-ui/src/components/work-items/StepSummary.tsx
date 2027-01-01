@@ -54,11 +54,18 @@ function BuildSummary({ item }: { item: StepItem }) {
     own.length > 0 && <CostAmounts costs={costsOf(own)} isShort />]} />;
 }
 
+/** Which check failed. The first failure stops the checks after it. */
+function failedCheck(checks: { exitCode: number | null }[], declared: number) {
+  const failed = checks.findIndex(check => check.exitCode !== null && check.exitCode !== 0) + 1;
+  if (failed === 0) return 'A check failed';
+  return `Check ${failed} failed${failed < Math.max(declared, checks.length) ? ', the rest did not run' : ''}`;
+}
+
 function VerifySummary({ item }: { item: StepItem }) {
   const execution = item.progress?.execution;
   const result = execution?.build.generation === item.generation ? execution.verification : null;
-  if (result?.outcome === 'PASSED') return 'The checks passed';
-  if (result?.outcome === 'FAILED') return 'A check failed';
+  if (result?.outcome === 'PASSED') return `${result.checks.length} of ${plural(result.checks.length, 'check')} passed`;
+  if (result?.outcome === 'FAILED') return failedCheck(result.checks, item.preparation?.verifyCommands?.length ?? 0);
   const isUndeclared = result?.reason === 'no_checks_declared';
   // A worker can also say this of an item that has commands. Only the skip, which the server checked, says that it had none.
   const isSkipped = item.events.some(event => event.type === 'VERIFY_SKIPPED' && event.generation === item.generation);

@@ -22,23 +22,23 @@ record KnownPartitions(int count) {
 
     /** Where a command goes that starts from no other build. */
     RunTarget target(FactorySlots.Usage usage, String commandId) {
-        return target(usage, null, commandId);
+        return target(usage, SlotNeeds.ANY, commandId);
     }
 
     /**
      * The partition is named also when no worker is chosen: the producer's own number of partitions is up to five minutes
      * old, and its choice from the key could fall on one that is gone. By its key only when the broker did not say.
      *
-     * <p>Both let any worker have the command, so they are for a build that each worker which takes builds can read.
+     * <p>Both let any worker have the command, so they are for a command that each worker which takes builds can take.
      *
-     * @param place the hosts that can read the build of the command, or null for any
+     * @param needs which workers can take the command
      */
-    RunTarget target(FactorySlots.Usage usage, String place, String commandId) {
-        RunTarget chosen = isKnown() ? usage.target(place, commandId) : RunTarget.BY_KEY;
+    RunTarget target(FactorySlots.Usage usage, SlotNeeds needs, String commandId) {
+        RunTarget chosen = isKnown() ? usage.target(needs, commandId) : RunTarget.BY_KEY;
         if (chosen.partition() != null) {
             return chosen;
         }
-        if (!usage.isReadByAll(place)) {
+        if (!usage.isTakenByAll(needs)) {
             throw new NoRoomOnItsHost();
         }
         return isKnown() ? new RunTarget(null, Math.floorMod(commandId.hashCode(), count)) : RunTarget.BY_KEY;

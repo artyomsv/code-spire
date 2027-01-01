@@ -200,7 +200,10 @@ class ContractSchemaSnapshotTest {
             dev.codespire.contract.store.HeldIn.class,
             // The image registry of a check travels encrypted, as a store does.
             dev.codespire.contract.image.SealedImageRegistry.class,
-            dev.codespire.contract.image.ImageRegistryConnection.class);
+            dev.codespire.contract.image.ImageRegistryConnection.class,
+            // A preparation is stored in every event of its item, and its hash is what an open approval names.
+            dev.codespire.contract.work.WorkPreparation.class, dev.codespire.contract.work.CheckImage.class,
+            dev.codespire.contract.work.ToolBlock.class);
 
     /**
      * Component ORDER is preserved, not sorted: it is part of the record's canonical constructor, and

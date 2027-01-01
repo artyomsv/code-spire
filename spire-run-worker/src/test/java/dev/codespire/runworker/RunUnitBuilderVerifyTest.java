@@ -82,6 +82,25 @@ class RunUnitBuilderVerifyTest {
         assertEquals(List.of(Mount.writable("verify-" + attempt, "/workspace")), check.mounts());
     }
 
+    /** The login is for the pull alone: what a check can read has nothing of it. */
+    @Test void eachCheckRunsInItsOwnImageAndNoContainerHasTheLogin() throws Exception {
+        var login = new dev.codespire.runtime.ImagePull(new dev.codespire.runtime.RegistryCredential("registry.invalid", "TEST-robot", "TEST-registry-secret"),
+                java.util.Set.of("TEST-jdk-image", "TEST-node-image"));
+        var unit = successors.verifyUnit(held(), verify(600, "mvn verify", "npm test"),
+                new CheckImages.Resolved(List.of("TEST-jdk-image", "TEST-node-image"), login));
+        assertEquals(List.of("TEST-jdk-image", "TEST-node-image"), unit.checks().stream().map(ContainerSpec::image).toList());
+        assertEquals(List.of("npm test"), unit.checks().getLast().argv());
+        assertEquals(login, unit.pull());
+        assertEquals("TEST-publisher", unit.prepare().image());
+        assertTrue(unit.checks().stream().allMatch(check -> check.environment().isEmpty()));
+        assertFalse(unit.prepare().environment().containsValue("TEST-registry-secret"));
+    }
+
+    @Test void aCheckWithToolsGetsNoUnitWithoutItsImage() {
+        var tools = verify(600, "make").withImages(List.of(CheckImagesCase.JDK));
+        assertThrows(IllegalArgumentException.class, () -> successors.verifyUnit(held(), tools));
+    }
+
     RunCommand.ExecuteWorkRun heldWith(AgentInternet setting) throws Exception {
         return new RunCommand.ExecuteWorkRun(execution("TEST-run").withAgentInternet(setting), binding);
     }
@@ -122,6 +141,36 @@ class RunUnitBuilderVerifyTest {
 
     @Test void aTimeLimitOverTheWorkersMaximumIsRefused() {
         assertThrows(IllegalArgumentException.class, () -> successors.verifyUnit(held(), verify(1801, "make")));
+    }
+
+    /** An older worker drops the images and the real limit, so this rule and this number are all that it has. */
+    @Test void theRuleOfAnOlderWorkerRefusesTheNumberThatIsSent() {
+        long sent = verify(60, "make").withImages(List.of(CheckImagesCase.JDK)).forImageMakers().timeoutSeconds();
+
+        assertTrue(HeldUnitSuccessors.isOverMaximum(sent, Long.MAX_VALUE - 1));
+    }
+
+    /** As it is read back from a row that an older worker stored. This version has no maximum that allows it. */
+    @Test void aCheckWithNoRealLimitIsRefusedAtEveryMaximum() {
+        successors.maxWallClockSeconds = Long.MAX_VALUE;
+
+        assertThrows(IllegalArgumentException.class, () -> successors.verifyUnit(held(), verify(Long.MAX_VALUE, "make")));
+    }
+
+    @Test void aCheckWithToolsHasItsRealLimit() throws Exception {
+        List<Duration> asked = new java.util.ArrayList<>();
+        successors.reads = new FakeStoredReads() {
+            @Override java.util.Optional<java.util.Map<String, String>> forCheck(String heldRunId, Duration limit) {
+                asked.add(limit);
+                return super.forCheck(heldRunId, limit);
+            }
+        };
+        var tools = verify(600, "make").withImages(List.of(CheckImagesCase.JDK)).forImageMakers();
+
+        var unit = successors.verifyUnit(held(), tools, new CheckImages.Resolved(List.of("TEST-jdk-image"), null));
+
+        assertEquals(Duration.ofSeconds(600), unit.timeout());
+        assertEquals(List.of(Duration.ofSeconds(600)), asked, "a link of a build store lives for it");
     }
 
     @Test void aVerifyOfAnotherBuildIsRefused() {

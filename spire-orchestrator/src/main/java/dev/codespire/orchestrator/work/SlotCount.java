@@ -56,11 +56,18 @@ final class SlotCount {
      * @param partitions null when the worker is of a version that does not say
      * @param listings   every id that it listed and that is not forgotten
      * @param host       the host of its run units, or null when the worker is of a version that does not say
+     * @param makesImages whether it can make the images of a check with tools; one of an older version cannot
      */
     record Worker(String id, int slots, Instant seenAt, boolean isStopped, List<Integer> partitions, List<Listing> listings,
-                  String host) {
+                  String host, boolean makesImages) {
 
-        /** A worker that does not name its host. */
+        /** A worker that makes no images. */
+        Worker(String id, int slots, Instant seenAt, boolean isStopped, List<Integer> partitions, List<Listing> listings,
+               String host) {
+            this(id, slots, seenAt, isStopped, partitions, listings, host, false);
+        }
+
+        /** A worker that does not name its host either. */
         Worker(String id, int slots, Instant seenAt, boolean isStopped, List<Integer> partitions, List<Listing> listings) {
             this(id, slots, seenAt, isStopped, partitions, listings, null);
         }
@@ -71,7 +78,8 @@ final class SlotCount {
 
         private Worker within(KnownPartitions known) {
             return partitions == null ? this
-                    : new Worker(id, slots, seenAt, isStopped, partitions.stream().filter(known::has).toList(), listings, host);
+                    : new Worker(id, slots, seenAt, isStopped, partitions.stream().filter(known::has).toList(), listings, host,
+                            makesImages);
         }
     }
 
@@ -254,7 +262,7 @@ final class SlotCount {
     }
 
     /** Whether it does not matter to which worker a command for this build goes. A worker without a host is in no such set. */
-    static boolean isReadByAll(Set<String> hosts, String place) {
+    private static boolean isReadByAll(Set<String> hosts, String place) {
         return hosts.stream().allMatch(host -> HostPlace.admits(place, host));
     }
 
@@ -272,7 +280,13 @@ final class SlotCount {
         List<WorkerLoad> loads = giving.keySet().stream().sorted().map(this::loadOf).toList();
         long capacity = loads.stream().mapToLong(WorkerLoad::slots).sum();
         long inUse = unplaced + loads.stream().mapToLong(WorkerLoad::taken).sum();
-        return new FactorySlots.Usage(isGated, capacity, Math.toIntExact(inUse), unplaced, byRepository, now, loads, hosts, Set.of());
+        return new FactorySlots.Usage(isGated, capacity, Math.toIntExact(inUse), unplaced, byRepository, now, loads, takers(), Set.of());
+    }
+
+    /** The workers that take builds, one that has no partition now included. */
+    private Set<SlotNeeds.Taker> takers() {
+        return atWork.values().stream().filter(worker -> worker.slots() > 0)
+                .map(worker -> new SlotNeeds.Taker(worker.host(), worker.makesImages())).collect(Collectors.toUnmodifiableSet());
     }
 
     /** By the free slots and not by the room: a slot whose thread is about to end is as good for a check that comes later. */
@@ -286,6 +300,6 @@ final class SlotCount {
         List<String> listed = worker.listings().stream().filter(Listing::isHeld).map(Listing::holdId).toList();
         int ended = Math.toIntExact(listed.stream().filter(finished::contains).count());
         return new WorkerLoad(id, worker.slots(), giving.get(id), listed.size(), ended, sent.getOrDefault(id, 0), worker.host(),
-                reserved.getOrDefault(id, 0));
+                reserved.getOrDefault(id, 0), worker.makesImages());
     }
 }

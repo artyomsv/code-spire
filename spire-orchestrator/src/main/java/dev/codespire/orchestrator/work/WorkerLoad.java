@@ -15,8 +15,10 @@ import java.util.List;
  *                   worker of its host left there
  * @param host       the host of its run units, or null when it does not say
  * @param reserved   how many finished builds keep a slot here for their check, because not every host can read them
+ * @param makesImages whether it can make the images of a check with tools
  */
-record WorkerLoad(String workerId, int slots, List<Integer> partitions, int listed, int finished, int sent, String host, int reserved) {
+record WorkerLoad(String workerId, int slots, List<Integer> partitions, int listed, int finished, int sent, String host, int reserved,
+                  boolean makesImages) {
 
     /** The greatest one has the most room, and is the first by id of those. */
     static final Comparator<WorkerLoad> MOST_ROOM = Comparator.comparingInt(WorkerLoad::room)
@@ -27,7 +29,7 @@ record WorkerLoad(String workerId, int slots, List<Integer> partitions, int list
     }
 
     WorkerLoad(String workerId, int slots, List<Integer> partitions, int listed, int finished, int sent) {
-        this(workerId, slots, partitions, listed, finished, sent, null, 0);
+        this(workerId, slots, partitions, listed, finished, sent, null, 0, false);
     }
 
     int taken() {
@@ -49,7 +51,11 @@ record WorkerLoad(String workerId, int slots, List<Integer> partitions, int list
 
     /** One more command is on its way to it. */
     WorkerLoad withOneMore() {
-        return new WorkerLoad(workerId, slots, partitions, listed, finished, sent + 1, host, reserved);
+        return new WorkerLoad(workerId, slots, partitions, listed, finished, sent + 1, host, reserved, makesImages);
+    }
+
+    SlotNeeds.Taker taker() {
+        return new SlotNeeds.Taker(host, makesImages);
     }
 
     RunTarget target(String commandId) {

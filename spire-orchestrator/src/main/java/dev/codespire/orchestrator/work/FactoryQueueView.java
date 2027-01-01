@@ -61,26 +61,26 @@ public class FactoryQueueView {
             FactorySlots.Usage left = usage;
             for (int index = 0; index < order.size(); index++) {
                 FactoryOrder.Pending row = order.get(index);
-                // The rule of the pass: a row that finds a free slot goes, and one whose host has none does not hold back the
+                // The rule of the pass: a row that finds a free slot goes, and one whose workers have none does not hold back the
                 // rows behind it. Only a row that goes takes a slot from them, on the worker that its claim would choose.
-                boolean goes = left.free(row.place()) > 0;
+                boolean goes = left.free(row.needs()) > 0;
                 if (goes) {
-                    left = left.besides(waiting).afterOneFor(row.place());
+                    left = left.besides(waiting).afterOneFor(row.needs());
                     waiting.remove(row);
                 }
                 // An item stands where its first row stands.
                 if (seen.add(row.workItemId()) && !goes) {
-                    places.put(row.workItemId(), new Place(index + 1, order.size(), reasonOf(usage, row.place())));
+                    places.put(row.workItemId(), new Place(index + 1, order.size(), reasonOf(usage, row.needs())));
                 }
             }
             return new Shown(usage.capacity(), usage.inUse(), order.size(), Map.copyOf(places));
         }
 
-        private static String reasonOf(FactorySlots.Usage usage, String place) {
+        private static String reasonOf(FactorySlots.Usage usage, SlotNeeds needs) {
             if (usage.hasNoWorker()) {
                 return NO_RUN_WORKER;
             }
-            return usage.isAway(place) ? HOST_AWAY : WAITING_FOR_SLOT;
+            return usage.isAway(needs.withoutImages()) ? HOST_AWAY : WAITING_FOR_SLOT;
         }
     }
 

@@ -21,6 +21,8 @@ import org.jboss.logmanager.Logger;
  *
  * <p>It acts once, at the start. The dev console of Quarkus ({@code quarkusDev}) can lower a level after that, and then the
  * log does hold logins. The packaged app has no such console.
+ *
+ * <p>The run worker has a copy of it. Change both.
  */
 @ApplicationScoped
 public class HttpClientLogFloor {

@@ -17,8 +17,8 @@ public final class ToolChoice {
 
     /**
      * Why the list is refused, or empty when it is good: {@code tool_unknown:<id>}, {@code tool_kind_twice:<KIND>} or
-     * {@code tool_needs:<id>:<KIND>}. When several apply they rank in that order, and within one the first tool of
-     * the list is named.
+     * {@code tool_needs:<name>:<KIND>}, which has the short name of the tool. When several apply they rank in that order,
+     * and within one the first tool of the list is named.
      */
     public static Optional<String> refusal(ToolCatalog catalog, List<String> ids) {
         List<Tool> tools = new ArrayList<>();
@@ -33,7 +33,7 @@ public final class ToolChoice {
         }
         for (Tool tool : tools) {
             for (ToolKind need : tool.needs()) {
-                if (!kinds.contains(need)) return Optional.of("tool_needs:" + tool.id() + ":" + need);
+                if (!kinds.contains(need)) return Optional.of("tool_needs:" + tool.name() + ":" + need);
             }
         }
         return Optional.empty();

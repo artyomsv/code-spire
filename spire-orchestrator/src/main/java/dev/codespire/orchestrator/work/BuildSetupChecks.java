@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.review.TokenType;
 import dev.codespire.contract.work.PayWith;
 import dev.codespire.orchestrator.factory.BuildDefaults;
+import dev.codespire.orchestrator.factory.CheckTools;
 import dev.codespire.orchestrator.factory.HarnessCatalogues;
 import dev.codespire.orchestrator.factory.ToolchainImages;
 import dev.codespire.orchestrator.llm.LlmModelPricer;
@@ -11,6 +12,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -30,9 +32,14 @@ class BuildSetupChecks {
     @Inject
     HarnessCatalogues catalogues;
 
+    @Inject
+    CheckTools tools;
+
     /** @return why a build of this setup may not run, or null when it may */
     String refusal(BuildDefaults.Defaults setup) {
         if (!setup.set()) return "build_defaults_missing";
+        Optional<String> noImages = tools.refusal(setup);
+        if (noImages.isPresent()) return noImages.orElseThrow();
         boolean subscription = PayWith.SUBSCRIPTION.equals(setup.payWith());
         try {
             // A subscription is not priced per token, so the price list neither enables nor blocks it.
@@ -62,6 +69,6 @@ class BuildSetupChecks {
     static boolean settledLocally(String reason) {
         return reason.equals("build_defaults_missing") || reason.equals("model_disabled")
                 || reason.equals("catalogue_unavailable") || reason.equals(ToolchainImages.UNCONFIGURED)
-                || reason.startsWith("model_pricing_incomplete:");
+                || reason.startsWith("model_pricing_incomplete:") || CheckTools.isRefusal(reason);
     }
 }

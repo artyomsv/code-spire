@@ -122,7 +122,7 @@ final class WorkPlanRestart {
         String head = command.checked().preview().targets().configuredBase().head();
         WorkDraft old = item.draft();
         WorkDraft draft = new WorkDraft(old.mode(), old.specification(), old.plan(), 0, 0, true, false, head, setup.revision());
-        WorkPreparation preparation = WorkDraftRegistration.preparation(draft, setup)
+        WorkPreparation preparation = WorkDraftRegistration.preparation(draft, setup, transitions.defaults.checkImages(setup))
                 .withAgentInternet(item.preparation().agentInternet());
         WorkControl control = command.restartControl(item).withBuildStart(item.generation() + 1, null);
         WorkProgress progress = item.progress().supersedeAttempt().reserve(false).withSteps(0).withExecution(null);

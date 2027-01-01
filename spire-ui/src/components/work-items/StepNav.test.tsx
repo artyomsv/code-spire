@@ -47,6 +47,33 @@ it('gives no tick to a Verify step that nothing checked', () => {
   expect(screen.getByRole('button', { name: 'Step 5: Verify, done' })).toHaveClass('done');
 });
 
+/** The item at its Verify step, with what the checks of the build of that attempt found. */
+function verifying(outcome: string, more: Partial<SteppedItem> = {}, generation = 1): SteppedItem {
+  const head = 'b'.repeat(40);
+  return { ...item, phase: 'verify', generation: 1, ...more, progress: { execution: { runId: 'TEST-run', head, verificationAttempt: 'TEST-verify', pullRequest: null, reviewId: null,
+    build: { workItemId: 'TEST-item', generation, buildAttemptId: 'TEST-attempt', preparationBinding: 'd'.repeat(64) },
+    verification: { attemptId: 'TEST-verify', head, outcome, reason: 'TEST-reason', checks: [] } } } } as SteppedItem;
+}
+
+it.each<[string, SteppedItem, string, string]>([
+  ['red while the decision about a failed check is open', verifying('FAILED'), 'failed', 'Step 5: Verify, a check failed, waiting for a decision, active'],
+  ['red when the item stopped after a failed check', verifying('FAILED', { workflowStatus: 'stopped' }), 'failed', 'Step 5: Verify, a check failed, stopped, active'],
+  ['red when the item is not eligible any more after a failed check', verifying('FAILED', { workflowStatus: 'not_eligible' }), 'failed', 'Step 5: Verify, a check failed, not eligible, active'],
+  ['red when the step itself failed', { ...item, phase: 'verify', workflowStatus: 'failed' }, 'failed', 'Step 5: Verify, failed, active'],
+  ['amber when the checks could not run', verifying('UNVERIFIED'), 'missing', 'Step 5: Verify, waiting for a decision, active'],
+  ['amber when the failed check is of an earlier attempt', verifying('FAILED', {}, 0), 'missing', 'Step 5: Verify, waiting for a decision, active'],
+  ['violet while the checks run', verifying('FAILED', { workflowStatus: 'active' }), 'editing', 'Step 5: Verify, running, active'],
+])('is %s', (_, verify, state, name) => {
+  render(<StepNav item={verify} open="verify" choose={vi.fn()} />);
+  expect(screen.getByRole('button', { name })).toHaveClass('step-tab', state);
+});
+
+it('is amber while the plan waits for a decision, and no later step is red for a check of it', () => {
+  render(<StepNav item={{ ...verifying('FAILED'), phase: 'plan' }} open="plan" choose={vi.fn()} />);
+  expect(screen.getByRole('button', { name: 'Step 3: Plan, waiting for a decision, active' })).toHaveClass('missing');
+  expect(screen.getByRole('button', { name: 'Step 5: Verify, not started' })).toHaveClass('later');
+});
+
 it('has no active step after the last one', () => {
   render(<StepNav item={{ ...item, phase: 'complete', workflowStatus: 'completed' }} open="land" choose={vi.fn()} />);
   expect(screen.queryByRole('button', { name: /active/ })).toBeNull();

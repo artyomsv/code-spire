@@ -6629,4 +6629,66 @@ and select the one that gets the images (V221). A secret is encrypted and never 
 delete need the revision that was shown, so nobody overwrites or deletes a login that was saved meanwhile.
 No log level in the settings makes Apache HttpClient print a login, a token or a signed link in the orchestrator. In
 `quarkusDev` the dev console can lower a level after the start, and then it does. The packaged app has no such console.
-No check uses these images yet, and no saved login was tried against a real registry through the page.
+No saved login was tried against a real registry through the page.
+
+## Tools of each check in the build setup (2027-01-01)
+
+A build setup keeps the tools of each check command (V222), and a preparation binds the images by digest (docs/CONTRACT.md,
+"Tools of a check", says when). A run worker says how it makes such an image (V223). An approval from before keeps its hash. The catalog of this release names
+12 tools, by the digest of their images on GHCR: JDK 17, 21 and 25, GraalVM 21, Maven 3.9, Gradle 8 and 9, the Kotlin compiler 2.5, Node 22 and 24, Yarn 4 and pnpm 12
+(deploy/tools/README.md has the full versions). The form offers them for each check, and the plan decision and the verify step name them beside each command.
+So with this release a person can really pick tools, and the order under "Upgrading" below counts.
+
+The run worker makes the image of a check with tools before the attempt has a container or a pod (docs/factory/RUN-TOPOLOGY.md, "The image of a check").
+It saves the image in the selected registry, or loads it into its Docker daemon when no registry is selected. On Kubernetes a registry is necessary.
+A pull from that registry comes later, just before the check, so earlier checks may have run. When an image cannot be made or pulled, the check does not run: the result is `UNVERIFIED` with the new reason `check_image_unavailable`, and an
+administrator may accept it. When the time limit of the verify ends first, the reason is `timed_out`. A run worker of an older version never runs a check with tools: it gets none, and it refuses one that reaches it after all.
+
+**Live-proven on 2027-01-01** with a stand-in agent on local kind and on Docker (docs/factory/CHECK-TOOLS-ACCEPTANCE.md): Maven on JDK 21 and Yarn 4 on Node 22 passed and failed for the right
+reason, a second repository with the same tools uploaded nothing, and a registry that was off gave `check_image_unavailable`. Those tool images were made on the PC. The
+published ones came later that day (run 53147551312 of the workflow `tools`), and then Maven and Yarn passed and failed for the right reason with them too, on both. The other eight tools ran once each, on kind, on good code. The proof found that Maven 3.9 and Yarn 4 ignored the proxy of a check, and an agent had the same gap; both
+get it in their own way now (`CheckProxyEnvironment`).
+
+**Upgrading.** No setup has tools after the update, and without tools the order of the services does not matter. It matters from the first tool that somebody saves. So do this in this order:
+
+1. Stop every old orchestrator, then start the new one.
+2. Update every run worker, and wait until the old ones are gone. An old one that drains can need a long time.
+3. On Kubernetes, select a registry under **Settings → Image registries**. Without one the form refuses tools. The run worker must reach `ghcr.io`, where the tools are.
+4. Only then pick tools in a build setup.
+
+**An old orchestrator beside a new one** does not know the column. It prepares a ticket of such a setup without the images, and then **the checks run in the agent image** and nothing says so. When it changes the order of
+the commands, a tool can move to another command, and when it changes their number, the save fails.
+
+**An old run worker beside a new one** does not run a check with tools. It does not say that it can make the images, so it gets no check with tools. Beside a newer one the check waits for that one (V224);
+with older ones only, the result is `check_image_unavailable`. A partition can still go to an old worker after the check was sent, in a rolling update or after a rollback. That worker refuses the
+check before it makes a container, and the result is `verify_could_not_run`. Retry build is the way on for both.
+
+**Before a rollback**, do this in the new version, in this order:
+
+1. Clear the tools of every build setup, so that no new item gets them.
+2. Find the items that were prepared with tools. They keep the images in their encrypted events, and SQL cannot read those. This query lists
+   every item that may have some. `GET /api/work-items/{id}` shows them in `preparation.checkImages`; an empty list needs nothing.
+
+   ```sql
+   SELECT id, phase, workflow_status FROM orchestrator.work_item
+    WHERE workflow_status NOT IN ('completed', 'retired')
+    ORDER BY id;
+   ```
+
+   An item whose history has the result `check_image_unavailable` cannot be loaded by an older orchestrator at all, also after it is finished.
+   No column keeps that reason. This query lists every item that may have it, and also items with tools that were not verified for another reason:
+
+   ```sql
+   SELECT DISTINCT work_item_id FROM orchestrator.work_verify_effect
+    WHERE needs_images AND outcome = 'UNVERIFIED'
+    ORDER BY work_item_id;
+   ```
+
+   Open each item in the new version. When its history shows `check_image_unavailable`, the old version cannot load it, so stay on the new version or go back with a backup.
+
+3. Let each item with images finish, or stop it. An old orchestrator drops the images when it reads the item, and sends its checks to the
+   agent image.
+
+**After the rollback** do not go on with a stopped or suspended one of these items: no Resume, Retry, Raise limits or Re-admit. The same is true for a completed item with
+images whose ticket is opened again. The first query does not list it, because it was finished. The events that the old version writes
+have no images, so this also holds after the next upgrade. Prepare such a ticket again.

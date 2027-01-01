@@ -18,6 +18,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -33,6 +34,10 @@ public class WorkVerifyResults {
     private static final Logger LOG = Logger.getLogger(WorkVerifyResults.class);
     private static final String REPORTED = "reported";
     private static final String APPLIED = "applied";
+    private static final String NOT_SENT = "state='pending'";
+    private static final String OPEN = "state IN ('pending','sent','uncertain')";
+    /** The send that somebody read before: each send has an end of its own. None was stored before V181. */
+    static final String SAME_SEND = "state IN ('sent','uncertain') AND expires_at IS NOT DISTINCT FROM CAST(? AS timestamptz)";
     @Inject DataSource dataSource;
     @Inject EncryptionService encryption;
     @Inject ObjectMapper mapper;
@@ -54,7 +59,7 @@ public class WorkVerifyResults {
 
     public void apply(RunVerification.RunWorkVerified verified) {
         WorkVerification verification = verified.verification();
-        String item = report(verified);
+        String item = report(verified, OPEN);
         RunVerification.RunWorkVerified decided = verified;
         if (item == null) {
             item = reportedItem(verification.attemptId());
@@ -72,11 +77,49 @@ public class WorkVerifyResults {
             LOG.warnf("verification %s for %s matches no open verify attempt; ignored", verification.attemptId(), verified.runId());
             return;
         }
+        applyTo(item, decided);
+    }
+
+    /**
+     * An answer that the orchestrator made itself for a check that it did not send. The lock of that decision is gone, and another
+     * orchestrator can have claimed the check since. So the answer counts only while the check still waits for its send: a
+     * run worker answers for one that was sent.
+     */
+    void applyUnsent(RunVerification.RunWorkVerified answer) {
+        String item = report(answer, NOT_SENT);
+        if (item == null) {
+            LOG.infof("verification %s for %s was claimed or answered meanwhile; the answer %s is dropped",
+                    answer.verification().attemptId(), answer.runId(), answer.verification().reason());
+            return;
+        }
+        applyTo(item, answer);
+    }
+
+    /**
+     * The answer for a check that sent no result. Its row was read without a lock, and a run worker can have given the check
+     * back since, and another orchestrator sent it again. So the answer counts only for the send that was read.
+     *
+     * @param end the stored end of that send, or null when it has none
+     * @return whether the check took the answer
+     */
+    boolean applySilent(RunVerification.RunWorkVerified answer, Timestamp end) {
+        String item = report(answer, SAME_SEND, end);
+        if (item == null) {
+            LOG.infof("verification %s for %s was answered, given back or sent again meanwhile; the answer %s is dropped",
+                    answer.verification().attemptId(), answer.runId(), answer.verification().reason());
+            return false;
+        }
+        applyTo(item, answer);
+        return true;
+    }
+
+    private void applyTo(String item, RunVerification.RunWorkVerified decided) {
+        UUID attempt = decided.verification().attemptId();
         var outcome = transitions.verified(item, decided);
         // An authority outage (503) is retried by the sweep; any other answer is final for this attempt.
         // A late result is accounted, not applied to the phase; its reason keeps it out of a later retry's prompt (A6).
         boolean appliedToPhase = outcome.status() == 200 && !outcome.reason().startsWith("late_result");
-        if (outcome.status() != 503) applied(verification.attemptId(), appliedToPhase ? null : outcome.reason());
+        if (outcome.status() != 503) applied(attempt, appliedToPhase ? null : outcome.reason());
     }
 
     /** Re-applies results stored before a crash between storing and applying. */
@@ -98,19 +141,26 @@ public class WorkVerifyResults {
         }
     }
 
-    /** Stores the result once, on the attempt whose run and head it names. @return the work item, or null */
-    private String report(RunVerification.RunWorkVerified verified) {
+    /**
+     * Stores the result once, on the attempt whose run and head it names.
+     *
+     * @param condition when the row takes this result, read under its lock
+     * @param values    for the parameters of that condition
+     * @return the work item, or null
+     */
+    private String report(RunVerification.RunWorkVerified verified, String condition, Object... values) {
         WorkVerification verification = verified.verification();
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 UPDATE work_verify_effect SET state='reported',outcome=?,reason=?,result=?
-                WHERE attempt_id=? AND run_id=? AND head=? AND state IN ('pending','sent','uncertain') RETURNING work_item_id
-                """)) {
+                WHERE attempt_id=? AND run_id=? AND head=? AND %s RETURNING work_item_id
+                """.formatted(condition))) {
             ps.setString(1, verification.outcome().name());
             ps.setString(2, verification.reason());
             ps.setBytes(3, encryption.encrypt(mapper.writeValueAsBytes(verified), aad(verification.attemptId())));
             ps.setObject(4, verification.attemptId());
             ps.setString(5, verified.runId());
             ps.setString(6, verification.head());
+            for (int i = 0; i < values.length; i++) ps.setObject(7 + i, values[i]);
             try (ResultSet rs = ps.executeQuery()) { return rs.next() ? rs.getString(1) : null; }
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         catch (IOException failure) { throw new IllegalStateException("Cannot encode verification " + verification.attemptId(), failure); }

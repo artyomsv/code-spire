@@ -94,14 +94,6 @@ it('renders titles as text', () => {
   expect(container.querySelector('b')).toBeNull();
 });
 
-// artyomsv/code-spire#615: the plan decision is the last moment to say it before a run is spent.
-it('says what happens to a build when the setup has no check commands', () => {
-  const { rerender } = render(<PlanView plan={plan('TEST-step-1')} noChecks="TEST-outcome" />);
-  expect(screen.getByText(/No check commands are set for this repository/)).toHaveTextContent('TEST-outcome');
-  rerender(<PlanView plan={plan('TEST-step-1')} />);
-  expect(screen.queryByText(/No check commands are set/)).toBeNull();
-});
-
 it('writes out where a link in an instruction goes', () => {
   render(<PlanView plan={only('Read [the docs](https://example.test/a)')} />);
   openInstructions();

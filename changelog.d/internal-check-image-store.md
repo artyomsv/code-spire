@@ -1,1 +1,1 @@
-- Add the code that makes a check image from published tool layers and saves it in an image registry. Nothing uses it yet.
+- Add the code that makes a check image from published tool layers and saves it in an image registry.

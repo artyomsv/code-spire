@@ -19,12 +19,27 @@ class RegistryAddressTest {
             "registry.test, team/images, registry.test/team/images/spire-check@",
             "Registry.TEST:5000, '', registry.test:5000/spire-check@",
             "10.0.0.1:5000, team, 10.0.0.1:5000/team/spire-check@",
+            "registry.test:443, team, registry.test:443/team/spire-check@",
+            "Docker.io:443, team, docker.io/team/spire-check@",
     })
     void anAcceptedAddressGivesANameThatCanBePulled(String host, String prefix, String expected) {
         String name = RegistryAddress.of(host, prefix).reference("spire-check", DIGEST);
 
         assertEquals(expected + DIGEST, name);
         assertTrue(ToolBlock.isPinned(name));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "docker.io, '', true",
+            "index.docker.io, '', true",
+            "registry-1.docker.io, '', true",
+            "docker.io:443, '', true",
+            "docker.io, team, false",
+            "registry.test, '', false",
+    })
+    void onlyDockerHubNeedsAnAccountInThePath(String host, String prefix, boolean isLacking) {
+        assertEquals(isLacking, RegistryAddress.of(host, prefix).lacksAnAccount());
     }
 
     @ParameterizedTest

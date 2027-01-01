@@ -5,7 +5,104 @@
 #
 # base: repository@sha256:...      the image every tool fits on; required when tools are listed
 # tools:
-#   - id, label, group, kind (JDK, MAVEN, GRADLE, KOTLIN, NODE, YARN, PNPM)
+#   - id, name (short, without the full version: "JDK 21"), label (the full version), group, kind (JDK, MAVEN, GRADLE, KOTLIN, NODE, YARN, PNPM)
 #     needs (kinds, optional), image (repository@sha256:...), path (list),
 #     environment (map, optional), fault (one sentence, optional)
-tools: []
+base: "ghcr.io/artyomsv/spire-check-base@sha256:c0ddb58e7ad0d48e43be8ee37f902ba08d260abfadce1b20a109595a11c6e684"
+tools:
+  - id: "jdk17"
+    name: "JDK 17"
+    label: "JDK 17.0.21.1 (Temurin)"
+    group: "Java"
+    kind: "JDK"
+    image: "ghcr.io/artyomsv/spire-tool-jdk@sha256:294ae6f0ee48957357e7efed37dc3c965f577251fb4e9712a9a5fffdcd154d2f"
+    path: ["/opt/spire/tools/jdk/17.0.21.1_2/bin"]
+    environment: {"JAVA_HOME":"/opt/spire/tools/jdk/17.0.21.1_2"}
+  - id: "jdk21"
+    name: "JDK 21"
+    label: "JDK 21.0.13.1 (Temurin)"
+    group: "Java"
+    kind: "JDK"
+    image: "ghcr.io/artyomsv/spire-tool-jdk@sha256:abd33568a20838e0058a879695b3e37059fd1cc269dc04e6196d8b2ee257982c"
+    path: ["/opt/spire/tools/jdk/21.0.13.1_2/bin"]
+    environment: {"JAVA_HOME":"/opt/spire/tools/jdk/21.0.13.1_2"}
+  - id: "jdk25"
+    name: "JDK 25"
+    label: "JDK 25.0.5.1 (Temurin)"
+    group: "Java"
+    kind: "JDK"
+    image: "ghcr.io/artyomsv/spire-tool-jdk@sha256:b11d7b852e5dc83b74743d131eee0874ff0a03e27f97b2a24971945aa58d29db"
+    path: ["/opt/spire/tools/jdk/25.0.5.1_2/bin"]
+    environment: {"JAVA_HOME":"/opt/spire/tools/jdk/25.0.5.1_2"}
+  - id: "graalvm21"
+    name: "GraalVM 21"
+    label: "JDK 21.0.2 (GraalVM Community)"
+    group: "Java"
+    kind: "JDK"
+    image: "ghcr.io/artyomsv/spire-tool-graalvm@sha256:c73851a5e1d50cee76d271c957db2de38574d38bb982c3d720ecf2dfd7d5108b"
+    path: ["/opt/spire/tools/graalvm/21.0.2/bin"]
+    environment: {"JAVA_HOME":"/opt/spire/tools/graalvm/21.0.2"}
+    fault: "The last GraalVM Community build of Java 21, from January 2024. It has none of the later security fixes."
+  - id: "maven39"
+    name: "Maven 3.9"
+    label: "Maven 3.9.16"
+    group: "Java"
+    kind: "MAVEN"
+    needs: ["JDK"]
+    image: "ghcr.io/artyomsv/spire-tool-maven@sha256:a270eccf45e2768416f9707c3bfd11b67791d37730851614ef472d9378bd6859"
+    path: ["/opt/spire/tools/maven/3.9.16/bin"]
+  - id: "gradle8"
+    name: "Gradle 8"
+    label: "Gradle 8.14.9"
+    group: "Java"
+    kind: "GRADLE"
+    needs: ["JDK"]
+    image: "ghcr.io/artyomsv/spire-tool-gradle@sha256:2658538f5317f9d7c4e9b8c1553d8f7865a954a78c51baf85087bd4522035ea3"
+    path: ["/opt/spire/tools/gradle/8.14.9/bin"]
+  - id: "gradle9"
+    name: "Gradle 9"
+    label: "Gradle 9.9.4"
+    group: "Java"
+    kind: "GRADLE"
+    needs: ["JDK"]
+    image: "ghcr.io/artyomsv/spire-tool-gradle@sha256:0545f7e04d4256b70b84ab81f217c315c4e0275acc27234950b98aff75c44503"
+    path: ["/opt/spire/tools/gradle/9.9.4/bin"]
+  - id: "kotlin25"
+    name: "Kotlin 2.5"
+    label: "Kotlin compiler 2.5.0"
+    group: "Kotlin"
+    kind: "KOTLIN"
+    needs: ["JDK"]
+    image: "ghcr.io/artyomsv/spire-tool-kotlin@sha256:1995e51f96fc7cf4bbbc9b8e9c8123c0a852e66aeb4bc3e4c39f21276fc47b38"
+    path: ["/opt/spire/tools/kotlin/2.5.0/bin"]
+  - id: "node22"
+    name: "Node 22"
+    label: "Node 22.24.0"
+    group: "Node"
+    kind: "NODE"
+    image: "ghcr.io/artyomsv/spire-tool-node@sha256:068f8ea7ca9e18c0824271efc1864a091c01ac7855f70992cc289b89be6012ce"
+    path: ["/opt/spire/tools/node/22.24.0/bin"]
+    fault: "The npm that comes with this Node has known security faults, found by the scan of 2027-01-01."
+  - id: "node24"
+    name: "Node 24"
+    label: "Node 24.24.0"
+    group: "Node"
+    kind: "NODE"
+    image: "ghcr.io/artyomsv/spire-tool-node@sha256:8cb4090e6dc0f9af1af0b128746db58ad30d44a1540fc11ae4fee2c509953601"
+    path: ["/opt/spire/tools/node/24.24.0/bin"]
+    fault: "The npm that comes with this Node has known security faults, found by the scan of 2027-01-01."
+  - id: "yarn4"
+    name: "Yarn 4"
+    label: "Yarn 4.19.0"
+    group: "Node"
+    kind: "YARN"
+    needs: ["NODE"]
+    image: "ghcr.io/artyomsv/spire-tool-yarn@sha256:f2c1f0294594c472431f9c147c795be20b362fdbb0aaeb31b218952b61331572"
+    path: ["/opt/spire/tools/yarn/4.19.0/bin"]
+  - id: "pnpm12"
+    name: "pnpm 12"
+    label: "pnpm 12.31.0"
+    group: "Node"
+    kind: "PNPM"
+    image: "ghcr.io/artyomsv/spire-tool-pnpm@sha256:676e49ec0b32db6998e80ba98d5b7bbf7a623a391207cbb0c71474b1097f94de"
+    path: ["/opt/spire/tools/pnpm/12.31.0"]

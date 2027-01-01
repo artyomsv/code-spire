@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.factory;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import dev.codespire.contract.llm.HarnessPolicy;
 import dev.codespire.contract.llm.HarnessTokenReport;
 import dev.codespire.contract.port.PullRequestLander;
@@ -54,12 +55,15 @@ public class RepositoryBuildResource {
      * @param buildHarnesses the listed harnesses that may build; the others only review (harness reviews 3b)
      * @param toolchains per build harness, the names of the toolchain images a setup may choose; never an image reference
      * @param toolchainModels the same names, each with the models ITS image runs: another image may hold another CLI
+     * @param tools the tools a check command may have, in the order of the catalog
+     * @param checkImages whether the images of checks with tools can be made now
      */
     public record Options(List<String> harnesses, Map<String, List<String>> reportedTypes,
                           Map<String, HarnessModels> models, long verifyMaxSeconds, List<String> preparations,
                           List<String> subscriptionHarnesses, List<String> buildHarnesses,
                           Map<String, List<String>> toolchains,
-                          Map<String, Map<String, HarnessModels>> toolchainModels) {}
+                          Map<String, Map<String, HarnessModels>> toolchainModels,
+                          List<CheckTools.ToolOffer> tools, CheckTools.Readiness checkImages) {}
 
     /**
      * The models a harness can run, as its image declares them, and why there are none when there are none.
@@ -78,14 +82,22 @@ public class RepositoryBuildResource {
                                 List<String> keyPriced) {}
 
     @Inject HarnessCatalogues catalogues;
+    @Inject CheckTools checkTools;
     @Inject ToolchainImages toolchains = new ToolchainImages();
     /** @param account the role whose account answered, so a reviewer-confirmed head is not read as factory push access */
     public record Head(String branch, String commit, String account) {}
 
+    /** @param toolNames the short names of the tools that the checks have, by id ({@link CheckTools#names}) */
+    public record Setup(@JsonUnwrapped BuildDefaults.Defaults defaults, Map<String, String> toolNames) {}
+
+    private Setup withNames(BuildDefaults.Defaults setup) {
+        return new Setup(setup, checkTools.names(setup.verifyTools().stream().flatMap(List::stream)));
+    }
+
     @GET @Path("/build")
-    public BuildDefaults.Defaults get(@PathParam("repository") UUID repository) {
+    public Setup get(@PathParam("repository") UUID repository) {
         repositories.get(repository).orElseThrow(NotFoundException::new);
-        return defaults.get(repository);
+        return withNames(defaults.get(repository));
     }
 
     @GET @Path("/build/options")
@@ -101,7 +113,8 @@ public class RepositoryBuildResource {
                 harnesses.stream().filter(HarnessPolicy::allowsBuilds)
                         .collect(java.util.stream.Collectors.toMap(harness -> harness, toolchains::namesFor)),
                 harnesses.stream().filter(HarnessPolicy::allowsBuilds)
-                        .collect(java.util.stream.Collectors.toMap(harness -> harness, this::toolchainModelsOf)));
+                        .collect(java.util.stream.Collectors.toMap(harness -> harness, this::toolchainModelsOf)),
+                checkTools.offers(), checkTools.readiness());
     }
 
     private Map<String, HarnessModels> toolchainModelsOf(String harness) {
@@ -124,11 +137,11 @@ public class RepositoryBuildResource {
     }
 
     @PUT @Path("/build")
-    public BuildDefaults.Defaults save(@PathParam("repository") UUID repository, BuildDefaults.Input input) {
+    public Setup save(@PathParam("repository") UUID repository, BuildDefaults.Input input) {
         String actor = OidcSubjects.of(identity);
         if (actor.isBlank()) throw new ForbiddenException("A verified operator identity is required");
         try {
-            return defaults.save(repository, input, actor);
+            return withNames(defaults.save(repository, input, actor));
         } catch (BuildDefaults.Refused refused) {
             throw refused(switch (refused.reason()) {
                 case "repository_unknown" -> 404;

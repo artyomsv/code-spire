@@ -119,6 +119,18 @@ the step as a failed run does: the verify gate opens on the chain's head, `UNVER
 
 **When a check is over.** `VerifyWork.expiresAt` is the moment after which the orchestrator reports the check as `verify_could_not_run`: its time limit plus 15 minutes from the claim, stored as
 `work_verify_effect.expires_at`. A run worker does not begin a check past it. Null, from an older orchestrator, means that the time of the message counts (`VerifyWait`).
+That report counts only for the send that was read: a check that was given back and sent again has another `expires_at`, and stays.
+
+**The images of its checks.** `VerifyWork.images` has one `CheckImage` for each command, as the preparation bound them, and is empty when no check has tools. Null, from an older
+orchestrator, means the same. `VerifyWork.registry` is a `SealedImageRegistry(id, revision, connection)`: the selected registry, encrypted with the AAD `run-registry:<runId>`. It is there only when a
+check has tools, and null when none is selected or its saved login cannot be read. Every wither keeps both. The run worker saves the command with `withRegistry(null)`.
+An older run worker ignores these fields and would run the check in the agent image. Two things prevent that. First, a check with tools is sent with `timeoutSeconds` = 9223372036854775807
+(the largest `long`), and its real limit is in `toolsTimeoutSeconds` (`forImageMakers()`, the last change before the send). Every version of the run worker refuses a limit over its
+`spire.run.max-wall-clock-seconds` before it makes a container, so an older one that gets the check answers `verify_could_not_run`. Everything reads the limit with `limitSeconds()`, never `timeoutSeconds`.
+A newer worker refuses the large number too when the other field is not there. A check without tools has none of the three fields in its JSON, as before. Second, the slot of a check with tools is one of a worker whose `run_worker.tool_images` is set (`SlotNeeds`). While those are
+full the check waits, and the rows behind it go on. When workers at work can read its build and none of them can make an image, or when no worker ever reported, nothing is sent, and the result is stored as `UNVERIFIED` with the reason `check_image_unavailable`. That reason also means
+that an image could not be made or pulled. An administrator may accept it. An orchestrator from before it cannot read it.
+An answer that the orchestrator makes itself, this one and `no_checks_declared`, is stored only while the check is still `pending`. When another orchestrator has sent the check meanwhile, that answer is dropped, and the run worker's answer counts.
 
 **Where a finished build is kept** (artyomsv/code-spire#674, ADR-053). Null in each field means the disk of the run worker's arm, so an
 older command, an older stored spec and an older result keep their meaning. `ExecuteWorkRun.store` is the store that the
@@ -308,7 +320,7 @@ A found item whose newest event cannot be read, or lacks something that the row 
 `events` and no policy, gate or progress. The `GET` fails on a page with such an item. An older event that cannot be read changes neither; only the item's page needs it. Four searches run at the same time; one more waits up to 3 seconds and
 is then a 503 with `Retry-After` and a sentence. The list and the item have `queue: {position, waiting, reason}`. `position` counts from 1 over every kind and repository.
 `reason` is `no_run_worker` when workers are known and give no slot, `held_on_another_host` when workers give slots and none of them can read the build of
-the row (artyomsv/code-spire#680), else `waiting_for_slot`; it is derived at each read. A row that waits for its host takes no slot from the rows behind it. The wait has a limit, `SPIRE_FACTORY_HOST_WAIT`
+the row (artyomsv/code-spire#680), else `waiting_for_slot`; it is derived at each read. A row that waits for its host, or a check with tools that waits for a worker that can make its images, takes no slot from the rows behind it. The wait has a limit, `SPIRE_FACTORY_HOST_WAIT`
 (60 minutes from the pass that first found the host away; a time in which no worker gives a slot sets it back to zero). After it a check ends `UNVERIFIED` with `verify_could_not_run`. A plan step that needs the step before it becomes `refused` with `host_away`. With verify on, the verify gate opens
 with `step_run_failed`; with verify off there is no gate, and the build phase fails with `phase_failed`. Just before a wait ends it is looked at again under the lock of its item: a host that is back keeps its work. Any other build starts from the base, and a hold for the build that it leaves goes to the run workers. When no worker gives a slot, nothing ends. A delivery gets no permit while no
 worker at work can read its build (`build_host_away`); it waits without a limit, and slots do not count for it. `queue` is
@@ -509,8 +521,8 @@ text of the store is never in an answer. A run worker puts an encrypted copy of 
 selected place, reads it from there and frees the disk of the build. A build that could not be stored stays on its disk.
 
 **Image registries** (admin only, reads included; the page is `/settings/image-registries`; design
-docs/superpowers/specs/2026-12-30-verify-tool-blocks-design.md). Where the app is to save the images that it makes for
-checks. Nothing reads them yet. `GET /api/settings/image-registries` gives a list, by address and path. Each row has `id`,
+docs/superpowers/specs/2026-12-30-verify-tool-blocks-design.md). Where the app saves the images that it makes for
+checks. A save of the build setup and its options ask whether a selected registry has a usable login ("Tools of a check", below). `GET /api/settings/image-registries` gives a list, by address and path. Each row has `id`,
 `address` (the host, with its port), `path` (may be empty), `username`, `secretSet` (false when the saved secret cannot be read
 or the saved address is not usable: type the values again), `selected` and `revision`. No answer holds a secret. These calls answer the whole list:
 
@@ -520,9 +532,9 @@ or the saved address is not usable: type the values again), `selected` and `revi
 - `PUT …/{id}/selected` (no body) selects this one in place of the other. It does not raise `revision`.
 - `DELETE …/{id}?revision=<n>` deletes the login, with the `revision` that was read. Images stay in the registry. After a delete of the selected one, none is selected.
 
-`https://` in front, one slash at the end of the address and one at each end of the path are taken off. A refusal is
+`https://` in front, one slash at the end of the address and one at each end of the path are taken off, and so is the port 443 of Docker Hub. A refusal is
 `{"reason": …}`: 400 `registry_address_invalid`, `registry_not_https`, `registry_address_has_path`,
-`registry_path_invalid`, `registry_username_invalid` (empty, with a colon or a control character, or above 255 characters),
+`registry_path_invalid`, `registry_path_required` (Docker Hub with no path: it keeps each image under an account), `registry_username_invalid` (empty, with a colon or a control character, or above 255 characters),
 `registry_secret_required` or `registry_revision_required`; 404 `registry_unknown`; 409 `registry_changed` (an older
 revision in an edit or a delete) or `registry_exists` (another row has this address and path).
 
@@ -530,6 +542,42 @@ revision in an edit or a delete) or `registry_exists` (another row has this addr
 back and asks for its deletion. Only the deletion asks for the right to delete, and a refusal of it does not change the answer. With an empty `secret` it needs the `id` of a row, and uses the secret of that row by the rule of an edit. It answers
 `{"ok": …, "cause": …}`. `cause` is null, or `unreachable`, `refused_login`, `refused_write`, `forbidden_address`, `timed_out`
 (30 seconds for the write and the read) or `stopped`. The answer can come 3 seconds later, because the call waits that long for a deletion. The text of the registry is never in an answer.
+
+**Tools of a check** (`GET` and `PUT /api/repositories/{id}/factory/build`, same design). `verifyTools` has one list of tool ids for
+each of `verifyCommands`, in the same order. An empty list is the agent image of the build. A blank command is dropped with its tools. A
+save without the field (or with null) keeps the stored tools while the commands stay the same. A refusal is 400 with one of these reasons:
+
+- `verify_tools_mismatch`: another number of lists than of commands, blank ones counted.
+- `verify_tools_invalid`: a text that cannot be a tool id. It is not repeated.
+- `verify_tools:<number of the check>:<reason>`, with `tool_unknown:<id>`, `tool_kind_twice:<KIND>` or `tool_needs:<name>:<KIND>` (the short name of the tool).
+- `verify_tools_required`: other commands and no `verifyTools`, while a check has tools.
+- `image_registry_required`: tools, and `checkImages` below is `REGISTRY_REQUIRED`.
+
+Each answer, also that of a save, has `toolNames`: the short name of each of these tools by its id, for example `{"jdk21": "JDK 21"}`. An id that this
+release does not know is not in it, and a screen then shows the id.
+
+`GET …/factory/build/options` adds `tools` (`id`, `name`, the full version as `label`, `group`, `kind`, `needs`, `fault`; never an image) and `checkImages`:
+
+| `checkImages` | Means |
+|---|---|
+| `READY` | the images of checks can be made |
+| `REGISTRY_REQUIRED` | a run worker at work needs a registry, and none is selected or its saved login cannot be read |
+| `NO_WORKER` | no run worker that takes builds now can make one: none is up, or each is of an older version. A save is still possible |
+
+A preparation binds the images by digest (`WorkPreparation.checkImages`, one for each command, empty when no check has tools). They are part
+of its binding only when set, so an approval without tools keeps its hash. For a
+`generated` plan they are bound when the approval is registered, not when its gate opens: after an update between the two, the approved plan gets the
+digests of the new release. A setup with a tool that this release does not know prepares
+nothing: the reason is `verify_tools:<number>:tool_unknown:<id>`, in the sweep, a hand registration (400), the registration of an approved
+plan (`plan / awaiting_input`) and **Back to plan**. The check never runs in the agent image instead.
+
+`GET /api/work-items/{id}/draft` has `checks`, a list of `{command, tools}`: the check commands of the build setup now, each with its tool
+ids. The plan decision shows them, because nothing is bound before the approval. It has no digests, and it is not for display
+when `setupChanged` is true. `toolNames` has the names of these tools. `toolsRefusal` is null, or a `verify_tools:…` reason: this release
+cannot give these checks their tools, so an approval starts no build. An item with a bound preparation shows the ids in
+`preparation.checkImages` instead, and `GET /api/work-items/{id}` has their names in `toolNames` (null in lists). The names come from the catalog of the
+release that answers. They are in no event and in no hash: an id means one version line and is never removed, so its short name is
+true for an image that an older release bound too. The full version (`label`) is not, so it is shown only where a tool is picked.
 
 A key is added with `POST /api/llm-providers/{id}/keys` and changed with `PUT …/keys/{keyId}`: `label`, `apiKey`
 (write-only), `baseUrl`, `budgetMillicents`, `budgetResetDay`. `baseUrl` is the provider's address as the caller saw it,
@@ -2066,7 +2114,7 @@ GitHub only: another forge answers `UNSUPPORTED` and is left alone. A lost "reop
 | `cs.agent-reviews` | `GenerateAgentReview`, keyed by reviewId: the review worker's agent lane, read unordered on its own pool (`SPIRE_REVIEW_AGENT_CONCURRENCY`, default 4) and acked only once the record's work is done: its answer or failure announced, or a live claim of another delivery answering it. A failed read, call or announcement nacks it (`cs.dlq`), and the orchestrator's next replay or re-send asks again; a worker that dies leaves its record for Kafka to deliver again. AgentLaneBudget requires the ack threshold to exceed two calls (a thread's, then its own) plus 300 s. So one review's agents run side by side instead of holding its `cs.commands` partition in turn |
 | `cs.run-control` | CancelRun, SteerRun, PublishWorkRun and HoldWorkRun; each worker consumes control independently |
 | `cs.run-results` | RunStarted, RunWorkReady, RunPublicationClaimed, RunPublicationParked, RunCredentialObserved, RunWorkStoreUnavailable, RunWorkHeldElsewhere and terminal RunFinished/RunWorkArtifact/RunReviewArtifact/RunFailed facts |
-| `cs.run-worker-status` | `RunWorkerStatus(workerId, arm, buildSlots, sequence, at)`, keyed by worker ID: how many factory runs one run worker takes at a time. Sent after its startup checks, every 30 s, and with 0 slots when it stops; a worker whose build lane is off always says 0. The orchestrator stores the last one of each worker with its own database's time (V160 `run_worker`), and only when its `sequence` is higher than the stored one: the worker counts its statuses from 1 and has a new ID after each start, so a record read twice changes nothing. A worker not seen for 90 s has no slots; one not seen for 24 h is forgotten when another one reports. The consumer ignores a failure and never dead-letters: the next status is 30 s away |
+| `cs.run-worker-status` | `RunWorkerStatus(workerId, arm, buildSlots, sequence, at, partitions, holds, stopped, host, toolImages)`, keyed by worker ID: how many factory runs one run worker takes at a time. Sent after its startup checks, every 30 s, and with 0 slots when it stops; a worker whose build lane is off always says 0. `toolImages` says how it makes the image of a check with tools: `LOCAL` (Docker), `REGISTRY_REQUIRED` (Kubernetes), or null from an older worker, which cannot make one. The orchestrator stores the last one of each worker with its own database's time (V160 `run_worker`), and only when its `sequence` is higher than the stored one: the worker counts its statuses from 1 and has a new ID after each start, so a record read twice changes nothing. A worker not seen for 90 s has no slots; one not seen for 24 h is forgotten when another one reports. The consumer ignores a failure and never dead-letters: the next status is 30 s away |
 | `cs.build-stores` | `BuildStoresCurrent(stores, deleted)`, always with the key `build-stores`: every build store with its keys, the retired ones too, each encrypted with the AAD `build-store:<storeId>`, and the ids of the deleted ones. Sent after every change of the setting and again every 10 minutes, in as many records as it needs (at most 20 stores or 1000 deleted ids in one), so a run worker that was down during a key change has the new keys within one repeat. Every run worker instance reads every record, from now on. It keeps a store with a higher `revision` than its own, and removes the keys of one only when its id is in `deleted`: a store that is merely not named stays. A deleted id is remembered, so no late record or command brings the store back. A record that cannot be read is dropped |
 | `cs.run-events` | Bounded run transcript facts, independent of workflow decisions |
 | `cs.integration` | Retained legacy SCM ingress; new consumers dead-letter it with a provenance repair reason |

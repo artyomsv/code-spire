@@ -195,11 +195,12 @@ class WorkItemProjection {
                 ps.setObject(1,progress.attemptId());ps.setString(2,item.workItemId());ps.setLong(3,item.generation());ps.executeUpdate();
             }
         if("verify".equals(item.phase()) && "PHASE_STARTED".equals(item.milestone()) && progress.execution()!=null)
-            try(PreparedStatement ps=c.prepareStatement("INSERT INTO work_verify_effect(attempt_id,work_item_id,generation,run_id,head,needs_slot,state) VALUES (?,?,?,?,?,?,'pending') ON CONFLICT DO NOTHING")) {
+            try(PreparedStatement ps=c.prepareStatement("INSERT INTO work_verify_effect(attempt_id,work_item_id,generation,run_id,head,needs_slot,needs_images,state) VALUES (?,?,?,?,?,?,?,'pending') ON CONFLICT DO NOTHING")) {
                 ps.setObject(1,progress.attemptId());ps.setString(2,item.workItemId());ps.setLong(3,item.generation());
                 ps.setString(4,progress.execution().runId());ps.setString(5,progress.execution().head());
                 // A check with no commands is answered without a run worker, so it takes no slot.
-                ps.setBoolean(6,item.preparation()==null || !item.preparation().verifyCommands().isEmpty());ps.executeUpdate();
+                ps.setBoolean(6,item.preparation()==null || !item.preparation().verifyCommands().isEmpty());
+                ps.setBoolean(7,item.preparation()!=null && !item.preparation().checkImages().isEmpty());ps.executeUpdate();
             }
         // Only an approval of this execution's head starts a land: a PHASE_STARTED alone is not one (M4 land, spec §7.3).
         // Only the dashboard shows the thread list, so an approval from the ticket or from a pull request review covers none.

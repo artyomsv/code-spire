@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -20,7 +21,8 @@ class ToolCatalogTest {
     private static final String ENTRY = """
             tools:
               - id: jdk21
-                label: TEST JDK 21
+                name: TEST JDK 21
+                label: TEST JDK 21.0.0
                 group: Java
                 kind: JDK
                 image: %s
@@ -36,16 +38,30 @@ class ToolCatalogTest {
         for (String word : words) assertTrue(message.contains(word), message);
     }
 
-    /** Nothing is published yet. The change that adds the published digests names the tools here. */
+    /** The ids are written out, so that an empty file fails. A stored setup can name each of them, so none may go. */
     @Test
-    void theShippedCatalogHasNoToolYet() {
-        assertEquals(List.of(), ToolCatalog.shipped().tools());
+    void theShippedCatalogHasThePublishedTools() {
+        assertEquals(List.of("jdk17", "jdk21", "jdk25", "graalvm21", "maven39", "gradle8", "gradle9", "kotlin25",
+                "node22", "node24", "yarn4", "pnpm12"), ToolCatalog.shipped().tools().stream().map(Tool::id).toList());
     }
 
-    /** As above: the change that adds the digests names the base here. */
+    /** The form warns about these. The sentence is copied by hand into the catalog when nothing is published, so it can be forgotten. */
     @Test
-    void theShippedCatalogHasNoBaseYet() {
-        assertNull(ToolCatalog.shipped().base());
+    void theShippedToolsWithAKnownFaultSaySo() {
+        assertEquals(List.of("graalvm21", "node22", "node24"),
+                ToolCatalog.shipped().tools().stream().filter(tool -> tool.fault() != null).map(Tool::id).toList());
+    }
+
+    /** Reading the file proves the digests. A tool from another place would be one that our workflow did not sign. */
+    @Test
+    void theShippedImagesAreThePublishedOnes() {
+        ToolCatalog shipped = ToolCatalog.shipped();
+
+        assertNotNull(shipped.base());
+        assertTrue(shipped.base().startsWith("ghcr.io/artyomsv/spire-check-base@sha256:"), shipped.base());
+        List<String> images = shipped.tools().stream().map(tool -> tool.block().image()).toList();
+        for (String image : images) assertTrue(image.startsWith("ghcr.io/artyomsv/spire-tool-"), image);
+        assertEquals(images.size(), Set.copyOf(images).size(), "two tools have one image");
     }
 
     @Test
@@ -115,7 +131,8 @@ class ToolCatalogTest {
 
         Tool tool = catalog.find("jdk21").orElseThrow();
         assertEquals(PINNED, catalog.base());
-        assertEquals("TEST JDK 21", tool.label());
+        assertEquals("TEST JDK 21", tool.name());
+        assertEquals("TEST JDK 21.0.0", tool.label());
         assertEquals("Java", tool.group());
         assertEquals(ToolKind.JDK, tool.kind());
         assertEquals(Set.of(ToolKind.NODE), tool.needs());
@@ -169,6 +186,29 @@ class ToolCatalogTest {
         refused(BASE + ENTRY + "    colour: red\n", "tool 'jdk21'", "unknown property 'colour'");
     }
 
+    /** A save refuses such an id, so a tool that has one could be offered and never picked. */
+    @Test
+    void anIdThatNoListMayHoldIsRefused() {
+        for (String bad : List.of("JDK21", "jdk--21", "-jdk", "jdk.21", "jdk 21", "x".repeat(41))) {
+            refused(BASE + ENTRY.replace("id: jdk21", "id: '" + bad + "'"), "tool '" + bad + "'", "needs an id");
+        }
+        assertEquals("x-" + "1".repeat(38), parse(BASE + ENTRY.replace("id: jdk21", "id: x-" + "1".repeat(38))).tools().getFirst().id());
+    }
+
+    /** The reason {@code tool_needs:<name>:<KIND>} is read by its colons. */
+    @Test
+    void aNameThatNoSentenceCanHoldIsRefused() {
+        for (String bad : List.of("JDK: 21", "JDK  21", " JDK 21", "JDK 21 ", "JDK 21 (TEST)", "JDK`21", "x".repeat(25))) {
+            refused(BASE + ENTRY.replace("name: TEST JDK 21", "name: '" + bad + "'"), "tool 'jdk21'", "needs a 'name'");
+        }
+        assertEquals("x".repeat(24), parse(BASE + ENTRY.replace("name: TEST JDK 21", "name: " + "x".repeat(24))).tools().getFirst().name());
+    }
+
+    @Test
+    void twoToolsWithOneNameAreRefused() {
+        refused(BASE + ENTRY + ENTRY.substring("tools:\n".length()).replace("id: jdk21", "id: jdk25"), "tool 'jdk25'", "name of another tool");
+    }
+
     @Test
     void anIdListedTwiceIsRefused() {
         refused(BASE + ENTRY + ENTRY.substring("tools:\n".length()), "tool 'jdk21'", "twice");
@@ -181,13 +221,13 @@ class ToolCatalogTest {
 
     @Test
     void aMissingFieldIsRefused() {
-        for (String field : List.of("label", "group", "kind", "image", "path")) {
+        for (String field : List.of("name", "label", "group", "kind", "image", "path")) {
             String without = ENTRY.lines().filter(line -> !line.strip().startsWith(field + ":"))
                     .reduce("", (all, line) -> all + line + "\n");
 
             refused(BASE + without, "tool 'jdk21'", "no '" + field + "'");
         }
-        refused(BASE + ENTRY.replace("- id: jdk21\n    label", "- label"), "entry 1", "no 'id'");
+        refused(BASE + ENTRY.replace("- id: jdk21\n    name", "- name"), "entry 1", "no 'id'");
         refused(BASE, "no list 'tools'");
     }
 
@@ -205,7 +245,7 @@ class ToolCatalogTest {
 
     @Test
     void aValueOfTheWrongShapeIsRefused() {
-        refused(BASE + ENTRY.replace("label: TEST JDK 21", "label: 21"), "tool 'jdk21'", "text in 'label'");
+        refused(BASE + ENTRY.replace("label: TEST JDK 21.0.0", "label: 21"), "tool 'jdk21'", "text in 'label'");
         refused(BASE + ENTRY.replace("path: [/opt/spire/tools/jdk/21/bin]", "path: /opt/spire/tools"),
                 "tool 'jdk21'", "list in 'path'");
         refused(BASE + ENTRY + "    environment: [A]\n", "tool 'jdk21'", "map in 'environment'");

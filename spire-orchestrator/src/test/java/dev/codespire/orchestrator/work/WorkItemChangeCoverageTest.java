@@ -187,6 +187,8 @@ class WorkItemChangeCoverageTest {
         exempt.put("work_ticket_open_observation", ACTION_ONLY);
         exempt.put("work_ticket_close_observation", ACTION_ONLY);
         List.of("work_verify_effect", "run_worker", "run_worker_hold").forEach(table -> exempt.put(table, QUEUE));
+        exempt.put("image_registry", "not a work-item read: only a save of the build setup and the options of its form ask whether"
+                + " a registry can be used (CheckTools)");
         exempt.put("operator_seen", "accepted staleness: only the display name beside a past decision");
         exempt.put("llm_catalog_state", "not a work-item read: the model catalog is held in memory and swapped on"
                 + " llm_catalog_changed; no work-item screen shows the row");

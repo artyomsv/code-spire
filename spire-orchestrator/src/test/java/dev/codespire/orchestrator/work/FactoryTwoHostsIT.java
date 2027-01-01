@@ -149,8 +149,8 @@ class FactoryTwoHostsIT extends FactoryQueueFixture {
 
         runs.apply(ready(build, HOST_A));
 
-        assertEquals(0, factorySlots.usage().free(HOST_A));
-        assertEquals(1, factorySlots.usage().free(HOST_B));
+        assertEquals(0, factorySlots.usage().free(SlotNeeds.of(HOST_A)));
+        assertEquals(1, factorySlots.usage().free(SlotNeeds.of(HOST_B)));
         buildsWait(1);
         queue.pass();
         assertEquals(B, targets.get(heldCommands.getLast().runId()));

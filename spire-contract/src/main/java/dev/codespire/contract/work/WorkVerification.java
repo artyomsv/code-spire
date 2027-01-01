@@ -18,8 +18,10 @@ public record WorkVerification(UUID attemptId, String head, Outcome outcome, Str
     public static final String NO_CHECKS = "no_checks_declared";
     /** The runtime had no room for the checks: free some, or raise its quota, and retry. */
     public static final String QUOTA_FULL = "runtime_quota_full";
+    /** The image of a check could not be made or pulled. The check did not run, in the agent image neither. */
+    public static final String IMAGE_UNAVAILABLE = "check_image_unavailable";
     public static final Set<String> UNVERIFIED_REASONS = Set.of(NO_CHECKS, "tool_missing", "timed_out",
-            "checkpoint_missing", "verify_could_not_run", QUOTA_FULL,
+            "checkpoint_missing", "verify_could_not_run", QUOTA_FULL, IMAGE_UNAVAILABLE,
             // A later plan step's run failed before it was verified (M4 slice 3, decision 7): its start is kept unverified.
             "step_run_failed");
     /**
@@ -28,7 +30,7 @@ public record WorkVerification(UUID attemptId, String head, Outcome outcome, Str
      * result names the step before it.
      */
     public static final Set<String> ACCEPTABLE_REASONS = Set.of(NO_CHECKS, "tool_missing", "timed_out", "verify_could_not_run",
-            QUOTA_FULL);
+            QUOTA_FULL, IMAGE_UNAVAILABLE);
 
     /** @param exitCode null when the container never started */
     public record CheckResult(String command, Integer exitCode, long wallMillis, String outputTail) {

@@ -280,7 +280,8 @@ there ("A second Docker host", below).
 ### Builds that compile Java
 
 The harness's own agent image holds Node and git and no JDK. So by default an agent writes Java that it cannot compile, and a check
-command such as `./gradlew test` ends with `tool_missing` or a failure. The image `spire-agent-codex-java25` is the same agent with
+command such as `./gradlew test` ends with `tool_missing` or a failure. When only the checks need a JDK, give the check its tools under
+Repositories → Factory → How it builds ("Checks with tools and private images", below). When the agent must compile too, use another agent image. The image `spire-agent-codex-java25` is the same agent with
 JDK 25, `curl` and `unzip`. Gradle and Maven are not in it: the repository's own wrapper (`./gradlew`, `./mvnw`) downloads the version
 the repository names. This repository was built in it on Docker (docs/factory/JAVA-BUILDS-ACCEPTANCE.md); what was not tried is in
 docs/UNVERIFIED.md, "The Java agent image".
@@ -326,11 +327,21 @@ distribution without them.
 
 A JVM does not read `HTTPS_PROXY`. So an agent or a check that goes through the run's own egress or web proxy also gets `JAVA_TOOL_OPTIONS` with `http.proxyHost`,
 `https.proxyHost`, their ports and `http.nonProxyHosts`. Every JVM then prints "Picked up JAVA_TOOL_OPTIONS" on its error output; that line is
-not a fault. A build script that sets `JAVA_TOOL_OPTIONS` itself replaces it and downloads nothing. If Maven still cannot download, try
-`-Dmaven.resolver.transport=wagon`: some versions of its own HTTP client do not read these properties (not measured). A corporate CA
-bundle (`SPIRE_RUN_CA_BUNDLE_PATH`) does not reach a JVM either: put the CA in the trust store of your own image.
+not a fault. A build script that sets `JAVA_TOOL_OPTIONS` itself replaces it and downloads nothing. Maven 3.9 reads these properties only with
+`-Daether.connector.http.useSystemProperties=true`, and Maven 4 only with `-Daether.transport.apache.useSystemProperties=true`. Both are in the
+variable, each with an option that hides the warning about it. Maven 3.8 needs neither. A corporate CA bundle (`SPIRE_RUN_CA_BUNDLE_PATH`) does not reach a JVM either: put the CA in the
+trust store of your own image.
+Yarn 2 and later read no proxy variable, so the same agents and checks get `YARN_HTTP_PROXY` and `YARN_HTTPS_PROXY`. They replace `httpProxy`
+and `httpsProxy` of `.yarnrc.yml`. Yarn has no list of hosts that go direct, so it also asks a registry on `localhost` through the proxy, and fails.
+npm, pnpm, Gradle and the Gradle and Maven wrappers use the proxy as it is. These do not:
+
+| Tool | What to do |
+|---|---|
+| corepack 0.37 (in Node 22.24 and 24.24), and `fetch` of Node itself | Put `NODE_USE_ENV_PROXY=1` before the command (measured with Node 22.24.0). Every Node program of that command then uses the proxy, also for `http://[::1]`, which fails; `localhost` and `127.0.0.1` stay direct |
+| A Kotlin script with `@file:DependsOn` | It reads a proxy only from `~/.m2/settings.xml` (read in its source, not measured). The Kotlin compiler itself downloads nothing |
+
 A corporate proxy that an agent or a check uses directly, with no proxy of the run between (Docker, with `SPIRE_RUN_EGRESS_MODE` off, or a check
-of a repository with no choice under "What it may open"), is not translated for a JVM: only programs that read `HTTPS_PROXY` use it. Set the JVM's
+of a repository with no choice under "What it may open"), is not translated for a JVM or for Yarn: only programs that read `HTTPS_PROXY` use it. Set the JVM's
 proxy in your own image, or choose a list of hosts.
 
 **4. Give it room.** A run has 2 CPUs and 4 GiB. `/tmp` is in memory, up to 2 GiB, and counts against that. The checks have the same limits.
@@ -1234,7 +1245,17 @@ To see every build that waits, also those in the bucket:
 | `HANDOFF_LOST` | the build's disk is gone (its node on node-bound storage, or a deleted claim) | the item is built again; use network storage |
 | `CHECKPOINT_MISSING` | a plan step could not read the build before it; or a delivery found that the object is gone from the bucket | after a plan step, Retry build starts from the base. After a delivery nothing is built again by itself: the run fails with `PUBLISHER_FAILED`, with this word in its detail, and the item stops with `publication_failed` until you act. Readmit builds it again from the base |
 | `verify_could_not_run` | the checks could not start; only the run worker's log names why | read that log, then Retry build |
+| `check_image_unavailable` | the image of a check with its own tools could not be made, saved or pulled, or no run worker at work is new enough to make it. In the first case the run worker's log has the name of the fault. In the second the check was never sent, and only the orchestrator's log says so | test the registry under Settings → Image registries; update every run worker; then Retry build |
 | `publication_permit_expired` | the publisher pod did not push in time, or the run worker that made the delivery died | look at the branch first: the push may have landed. When it did not, raise `factory.publicationPermitSeconds`; see Slow storage |
+
+**Checks with tools and private images.** A person picks the tools of each check under Repositories → Factory → How it builds. The release names 12
+(deploy/tools/README.md), as images on `ghcr.io`. The run worker copies them from there with no login, so it must be able to reach `ghcr.io`. Update the orchestrator and every run worker before
+somebody picks a tool (docs/HISTORY.md, "Tools of each check in the build setup"). Checks ran with the published images on 2027-01-01, on amd64 only
+(docs/factory/CHECK-TOOLS-ACCEPTANCE.md).
+
+When the checks of a build have their own tools, their pod names a pull login of its own: that of the
+selected image registry. It is for the images with tools. On Kubernetes such a registry is necessary: select one under **Settings → Image registries**. The pod also names the `imagePullSecrets` of the run namespace's default service account, as every
+other pod of a run has them, so a private agent image or a private publisher image is pulled as before. On Docker those keep the login of `SPIRE_RUN_REGISTRY_*`.
 
 A claim of a build that can no longer be published is removed by the run worker after `heldRetention`. To free one
 sooner, delete its anchor, and the claim goes with it: `kubectl -n <run namespace> delete configmap unit-<id>`. Never

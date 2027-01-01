@@ -9,6 +9,8 @@ export interface WorkItemDetail extends WorkItemSummary {
   landRecoverable?: boolean;
   control?: WorkControl | null;
   preparation?: Preparation | null;
+  /** The short names of the tools that the preparation bound, by id. Null in lists, absent from an older server. */
+  toolNames?: Record<string, string> | null;
   /** The factory writes this item's specification and plan (M4 slice 3): readmit may regenerate them. */
   generated?: boolean;
   pushObservedAfterStop?: boolean;

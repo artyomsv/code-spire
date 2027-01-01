@@ -7,6 +7,7 @@ import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.orchestrator.factory.AgentInternetSettings;
 import dev.codespire.orchestrator.factory.BuildDefaults;
+import dev.codespire.orchestrator.factory.CheckTools;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.GET;
@@ -20,6 +21,7 @@ import jakarta.ws.rs.core.Response;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 /**
  * A generated item's draft for the dashboard (M4 slice 3, §6.10): the written specification and plan, decrypted, each
@@ -58,11 +60,19 @@ public class WorkDraftResource {
      * @param toolchain the toolchain image the build setup names now, or null for the harness's own image. As with the
      *     internet setting, a change of it changes the setup's revision, which refuses a draft made before
      * @param setupChanged whether that has happened: the setup was saved since the draft was made and no build is prepared
-     *     from it yet. Approving it then starts nothing, so the settings above must not be shown as what is approved
+     *     from it yet. Approving it then starts nothing, so neither the settings above nor the checks may be shown as what is approved
+     * @param checks the check commands of the build setup now, each with its tools, in order. The images of the tools are
+     *     bound when the approval is registered, so until then there is no digest to show
+     * @param toolNames the short names of those tools, by id ({@link CheckTools#names})
+     * @param toolsRefusal why those tools have no images in this release, or null. Approving the plan then starts no build
      */
     public record View(Written specification, Plan plan, Revisions revisions, String ticketLink, AgentInternet agentInternet,
-                       boolean checksDeclared, String toolchain, boolean setupChanged) {}
+                       boolean checksDeclared, String toolchain, boolean setupChanged, List<Check> checks,
+                       Map<String, String> toolNames, String toolsRefusal) {}
+    /** @param tools the ids of its tools; empty when it runs in the agent image */
+    public record Check(String command, List<String> tools) {}
     @Inject BuildDefaults buildDefaults;
+    @Inject CheckTools checkTools;
 
     @GET
     public View read(@PathParam("id") String id) {
@@ -76,7 +86,13 @@ public class WorkDraftResource {
         return new View(written(history, item, draft.specification()), plan(history, item, draft),
                 new Revisions(draft.specificationRevisions(), draft.planRevisions()), item.issue().link().toString(),
                 internet.get(item.repositoryId()).setting(), !setup.verifyCommands().isEmpty(), setup.toolchain(),
-                setupChanged(item, setup));
+                setupChanged(item, setup), checks(setup),
+                checkTools.names(setup.verifyTools().stream().flatMap(List::stream)), checkTools.refusal(setup).orElse(null));
+    }
+
+    private static List<Check> checks(BuildDefaults.Defaults setup) {
+        return IntStream.range(0, setup.verifyCommands().size())
+                .mapToObj(index -> new Check(setup.verifyCommands().get(index), setup.verifyTools().get(index))).toList();
     }
 
     /** The comparison the plan's dispatch and its registration make. A draft with nothing written names no revision yet. */

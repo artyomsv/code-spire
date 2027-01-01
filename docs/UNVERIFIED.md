@@ -2175,8 +2175,10 @@ at the verify gate, and a worker restart during a check ended as "could not run"
   cluster, a stand-in agent, `npm install` as the check; docs/factory/M5-K8S-VERIFY-ACCEPTANCE.md, part 2). In CI on kind a check reaches a listed
   site through its attempt's web proxy and nothing else (on Calico; on Cilium the site is a pod, which Cilium never
   matches by address, so that job shows only that nothing is reached); on Docker a check is closed, or reaches a listed host through
-  the attempt's proxy. Not proven: a real package manager, a Gradle or Maven download through `JAVA_TOOL_OPTIONS` (the
-  options are written from the JVM's documentation, not measured), a web proxy pod on another node than the checks pod,
+  the attempt's proxy. Plain `mvn -B test` (Maven 3.9.16) and `yarn install` (Yarn 4.19.0) downloaded through the proxy
+  on 2027-01-01, on local kind and on Docker, with a list of hosts (docs/factory/CHECK-TOOLS-ACCEPTANCE.md). Maven 3.9.16 ran with all four options, on both. Maven 3.8.9 and 4.0.0-rc-7 were measured by hand only,
+  beside the product's proxy image. Gradle 8 and 9 and pnpm 12 downloaded through the proxy once, on kind. Not proven: an agent that runs Maven or Yarn, Gradle and pnpm on Docker, a Kotlin script behind the proxy
+  (its source says that it does not use it), a web proxy pod on another node than the checks pod,
   Open on either arm against the internet, and an upgrade of a Docker install whose checks download. The sites a verify
   asked for are not stored. A refused verify shows as "could not run"; only the run worker's log names the reason.
 - **A late publisher's log over 16 MiB is refused, not read (2026-12-19, found by the review of
@@ -4765,9 +4767,14 @@ decision, each of which should open a separate decision under the new rules.
 ## Check tool images (2026-12-31)
 
 The pull request part of the workflow `tools` built the base and all 12 tools of `deploy/tools`, checked their layers and
-ran them, on amd64 (CI run 52950437057, 2026-12-31). The publish part never ran. Nothing is published and nothing uses the
-images. `tools.sh --self-test` proves the order and the refusals of a publish against stub `docker`,
+ran them, on amd64 (CI run 52950437057, 2026-12-31). `tools.sh --self-test` proves the order and the refusals of a publish against stub `docker`,
 `curl` and `cosign`.
+
+**Published on 2027-01-01** from master (run 53147551312), all 13 images. In that run each image was built and its tool ran, on amd64 and on arm64 runners. GHCR took the new packages. Each index was
+signed, and `cosign verify` accepted each one before the catalog was printed. Afterwards each index of the catalog was read from GHCR with no login: its bytes have the digest in the catalog,
+and it holds amd64 and arm64. The scan reports are in Code scanning. **All 12 published tools ran in real checks on that day**, on amd64 (docs/factory/CHECK-TOOLS-ACCEPTANCE.md, part 3).
+
+JDK 21, Maven 3.9, Node 22 and Yarn 4 did so on local kind and on Docker, on good and on broken code. The other eight ran once each, on kind, on good code.
 
 On 2026-12-31 the same recipes, built on a PC (amd64), ran on a local kind cluster (Kubernetes 1.37) in a namespace that enforces
 `restricted` pod security. Each of the 12 tools started in a pod of its own, on the base and with the tools it needs, as user
@@ -4776,48 +4783,99 @@ with Maven and with Gradle 9 on JDK 17 (84 tests each, 4 of them skipped in the 
 pnpm on Node 24 (1234 tests each). The pods were written by hand in the shape of `VerifyPods.checks`: no seal, no network policy
 and no proxy, so the downloads went straight to the internet. `check-block.sh` stacked the images, not the application.
 
-At the first run by hand from master, check these:
+Not tried or not settled:
 
-- The arm64 images build and every tool runs on the arm64 runner. Until now only the checksums of the arm64 files were read.
-- The push by digest writes the layers that were checked, and the index holds amd64 and arm64.
-- How GHCR answers for a package that does not exist yet, with a login. Without a login it is 403, so the plan takes 403 as
-  "new" and asks again before it writes a tag.
-- `cosign verify` accepts each index, a second run is refused for an existing tag, and each new package is public.
-- The Trivy scan of each image runs and its report reaches Code scanning. It has not run at all.
-- `ToolCatalog` reads the printed `check-tools.yaml`. `ToolsJsonTest` reads the rows of `tools.json` with made-up digests, not
-  the printed file.
+- A check on arm64.
+- On Docker, or on broken code: JDK 17 and 25, GraalVM, Gradle 8 and 9, Kotlin, Node 24 and pnpm.
+- A native image made with GraalVM. Only its JDK was used in a check.
+- A second publish: that it is refused for an existing tag, and that one tool alone can be published later.
+- A run that stops half way, and **Re-run failed jobs** after it.
+- The catalog in this version has the short names beside what the run printed. Master's `tools.sh` did not know `name` at that time. The names were put in by a script from
+  `tools.json`, and every other value was compared with that file. The next publish prints them itself.
+- **The scans report faults in Node.** On 2027-01-01 the copy of npm inside Node 22.24.0 had 1 critical and 34 high findings, and the one in Node 24.24.0 had 23 high ones, most of them in `tar`.
+  Both have a `fault` sentence, which the form shows. Nobody has looked yet whether a newer Node repairs them.
 
 ## Check images made from published layers (2026-12-31)
 
 `spire-image-store` puts the layers of tools on a base image and saves the result in a registry. Its tests use stand-in
-registries over HTTPS, one real `registry:2.8.3` with a password file, and the Docker daemon of the test machine. The
-orchestrator uses only its test of a login, and no container ran on an image that it made.
+registries over HTTPS, one real `registry:2.8.3` with a password file, and the Docker daemon of the test machine.
+Checks ran on its images on 2027-01-01 (docs/factory/CHECK-TOOLS-ACCEPTANCE.md), with a local `registry:3`, first with tool images made on the PC and then with the published ones.
 
-At the first use with the published tools, check these:
+Not tried, so check these at the first use:
 
 - A save in GHCR, Docker Hub, and each other registry that an operator names. They give tokens, name upload places and
   refuse a deletion in ways that only a stand-in showed. ECR and similar registries need a repository before the first save, and
   that is `REFUSED_WRITE`, with no word about the reason.
-- The test of a login in a real registry other than `registry:2.8.3`. It writes a tiny image with an index into `spire-check` itself,
+- The test of a login in a real registry other than `registry:2.8.3` and `registry:3`. It writes a tiny image with an index into `spire-check` itself,
   with a tag of its own, and has 3 seconds to delete it. Where deletion is refused or slow, each test leaves that image of a few bytes
   there, and its tag can keep it from the registry's own clean-up. Its config says `created` 1970-01-01 and it has one layer with one file,
   `test`, so a person can find and delete it. A registry that deletes no tag by its name must remove it with its index.
-- A tag in a registry that reports no `Docker-Content-Digest`. It is written again by each save, and a registry with fixed tags may
-  refuse that as `REFUSED_WRITE`.
+- A tag in a registry that reports no `Docker-Content-Digest`. It is written again by each save. A registry with fixed tags may
+  refuse that, and then the save reads the tag and accepts it when it holds this very image. Only a stand-in did so.
 - A registry with a certificate of a private authority. Only the authorities of the Java runtime are trusted, and there is
-  no setting.
+  no setting. It works when the authority is added to the trust store of both service images, as the live proof did.
 - A site that reaches registries only through an HTTP proxy. The client uses none.
 - A layer of some hundred megabytes: the limit for one copy is 30 minutes, and a token may end meanwhile.
 - An arm64 image that runs on an arm64 node, and an archive that a daemon with the containerd image store loads.
 
-**The saved registries** (V221, Settings API `/api/settings/image-registries`). No login was saved and tested against a real registry
-through this API: its tests put a stand-in in place of the call, and the real client was only refused there, at addresses of the
-machine itself. Not tried either:
+**The tools of a check in the build setup** (V222, V223). Every test uses a catalog with false
+digests, so that no test depends on a release. `ToolCatalogTest` reads the shipped one. The API ran on 2027-01-01 (docs/factory/CHECK-TOOLS-ACCEPTANCE.md): saves and two refusals with a catalog of four tools, then saves, the binding and the approval of a plan with the shipped one.
+
+- The screens (the checks of a build setup, the plan decision, the verify step) were never used with a real tool: the tests give them
+  tools with false names. Nobody listened to the tool picker with a screen reader.
+- The plan decision and the verify step show the short name of a tool (`JDK 21`), from the catalog of the release that runs now. Only the
+  digest in the preparation says which exact version was approved, and no screen shows it.
+- The form reads its options again when a person comes back from the tab with the image registries. A test sends the browser's event; nobody
+  did it with two real tabs.
+- The result `check_image_unavailable` does not say which check or which cause it was. The screen says what the causes can be.
+- No old orchestrator ran beside a new one on a setup with tools.
+
+**The images of checks in the run worker** (`CheckImages`, `WatchedWork`, `VerifyWork.images`). Its tests use a store, a daemon and a registry that are
+stand-ins, and false digests. A whole verify is live-proven on 2027-01-01 on Kubernetes with a registry, and on Docker with one and without one: the second verify uploaded nothing
+(docs/factory/CHECK-TOOLS-ACCEPTANCE.md; in part 3 the worker copied the published tools from GHCR, with no login). Not tried:
+
+- A run worker on Docker that saves a new image in a registry, and a registry that is off there.
+- That a loaded image is known again by its id, on both image stores of Docker. The live proof did it on one, `docker:29-dind`. Read in the source of Docker 29.4.2: the containerd image store, the
+  default of a new installation, gives the digest of the manifest that our archive lists, and the older store gives the digest of the configuration.
+  `ImageStoreRegistryIT` loads an image and finds it again, but only on the one store that the CI machine has. With another form each check with
+  tools is `check_image_unavailable`, and the log says `AnotherImageException`.
+- A stop of the worker and a cancel of the item while a large layer is copied. The worker leaves at once, and the copy is told to end.
+- Two workers that save the same new image at the same moment in a real registry. Both write the same bytes.
+- A fleet with one old and one new worker. The check goes to the new one only and waits for its slot, and it is `check_image_unavailable` when no worker at
+  work can make the image (`SlotNeeds`). Only tests with rows in place of workers did that. A restart of the one new worker beside an old one ends a waiting check
+  in this way too. With no worker at work at all the check waits, as all other work does.
+- Known limit: a broker that does not say how many partitions the topic has, while an older worker is at work beside the new one. The check waits with no time limit, and the
+  screen shows no reason when the new worker has a free slot (`KnownPartitions.target`). It goes on when the broker answers, or ends or goes on when one of the two workers is gone.
+- Known limit: an older and a new worker on one host. The slot that a finished build keeps for its check does not know of tools (`SlotCount`), so a new build can take the slot of the
+  new worker first. The check then waits for that build.
+- An old worker that gets a check with tools after all. Its code refuses the time limit before it makes a container; that was read at each release
+  with a verify (v0.1.0 to v0.9.4) and never tried with an old image. A test sends the number to the same rule in this version.
+- A database that is away for longer than about 5 questions in a row while images are made, or at the one question after that. The verify is then
+  `verify_could_not_run`. The images that are finished stay, so the next try is short.
+
+**The login for the images of a check** (`VerifyUnitSpec.pull`, `VerifyRun.imageUnavailable`, `LocalImages`). The Docker daemon of the test
+machine pulled from one real `registry` with a password, over HTTP on a loopback port. A kubelet of Kubernetes 1.37 on local kind pulled with the
+login, named by host and path (`PullSecret.nameFor`), on 2027-01-01 (docs/factory/CHECK-TOOLS-ACCEPTANCE.md). Not tried:
+
+- The same on another Kubernetes version. The rule was read in the source of 1.29 to 1.35, and a short copy of it is in a unit test.
+- A kubelet that refuses the login for an image beside it. The agent image of the live proof came from a registry with no login.
+- Known limit: the kubelet compares the start of the path. An image of the same pod whose repository begins with the same text, for example
+  `…/spire-check-old` beside `…/spire-check`, can get the login too. It was read in the source, and no test pulls such an image.
+- A private image on Docker Hub, on both arms. A daemon gets the login under the one address that it looks for (`https://index.docker.io/v1/`), and a kubelet
+  under `docker.io/<path>`. Only tests of that text say so.
+- A registry that accepts the call and never answers. Only stand-ins did that. On Kubernetes a node that stops to report looks the same for the
+  start timeout, and is then `imageUnavailable` too. On Docker a full disk during a pull also reads as an image that is not there.
+- An older run worker that removes an attempt of a newer one. It does not know the name of the pull Secret. The Secret has the claim of the attempt as its owner, so
+  it goes with the claim. A kind test deletes the claim by hand; no older worker ran.
+- A private agent image on a cluster whose service account has the login, beside checks with tools. A kind test reads the names in the pod; nothing was pulled with them.
+- A stop during a pull on Docker. The worker asks whether it may go on before the pull and after it, and the pull can take 10 minutes. Somebody
+  else who wants the build waits 3 minutes and then gives up. It was so before, but a large private image makes it more likely.
+- An archive of some gigabytes, and a daemon with the containerd image store.
+
+**The saved registries** (V221, Settings API `/api/settings/image-registries`). Its tests put a stand-in in place of the call. On 2027-01-01 a wrong and a right login were tested
+through this API against a local `registry:3`, and the run worker opened the login of a real command (docs/factory/CHECK-TOOLS-ACCEPTANCE.md). Not tried:
 
 - A slow registry that works but needs more than 30 seconds for the test. It is reported as `timed_out`, and the test image can stay
   there, with or without its tag.
-- A run worker that opens the sealed registry. No command carries one yet.
 - The page Settings → Image registries against the real API. Its tests use a stand-in for it, and so did the look at it in Chrome on
   2026-12-31, at 390 to 1280 px wide. Nobody listened to it with a screen reader.
-- The page says what the selected registry is for ("Saves images here"), and that no check uses the images yet. The second sentence, its
-  test and this line go with Task 10 of docs/superpowers/plans/2026-12-30-verify-tool-blocks.md.

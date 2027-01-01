@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.work.CheckImage;
 import dev.codespire.contract.work.WorkDraft;
 import dev.codespire.contract.work.WorkDraftLifecycle;
 import dev.codespire.contract.work.WorkItemEvent;
@@ -9,6 +10,7 @@ import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.contract.work.WorkStepLifecycle;
 import dev.codespire.orchestrator.factory.AgentInternetSettings;
 import dev.codespire.orchestrator.factory.BuildDefaults;
+import dev.codespire.orchestrator.factory.CheckTools;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.Connection;
@@ -38,6 +40,7 @@ public class WorkDraftRegistration {
     @Inject WorkItemArtifacts artifacts;
     @Inject BuildDefaults defaults;
     @Inject AgentInternetSettings internet;
+    @Inject CheckTools tools;
     @Inject WorkClock clock;
 
     /**
@@ -55,7 +58,7 @@ public class WorkDraftRegistration {
         String refused = refusal(c, approved, setup);
         if (refused != null) return WorkDraftLifecycle.registrationRefused(approved, refused);
         WorkItemEvent registered = WorkStepLifecycle.planRegistered(WorkDraftLifecycle.registered(approved,
-                preparation(draft, setup).withAgentInternet(internet.get(c, approved.repositoryId()).setting())), steps(c, approved));
+                preparation(draft, setup, tools.images(setup)).withAgentInternet(internet.get(c, approved.repositoryId()).setting())), steps(c, approved));
         store.appendDecision(c, history, registered, "draft-registered:" + draft.plan().storedId());
         return transitions.enterPrepared(c, store.history(approved.workItemId()), registered, false, clock.now(),
                 WorkItemLifecycle.EntryMode.ORDINARY, WorkArtifacts.Evidence.absent());
@@ -65,7 +68,7 @@ public class WorkDraftRegistration {
     private String refusal(Connection c, WorkItemEvent item, BuildDefaults.Defaults setup) throws SQLException {
         if (buildAttempts(c, item) > 0) return "explicit_readmission_required";
         if (setup.revision() != item.draft().setupRevision()) return "draft_setup_changed";
-        return null;
+        return tools.refusal(setup).orElse(null);
     }
 
     /** Attempts of this generation past the draft: a build, or anything after one. Spec and plan attempts do not count (A4). */
@@ -91,10 +94,15 @@ public class WorkDraftRegistration {
         return checked.steps().size();
     }
 
-    /** The draft's artifacts and base, under the build setup the plan was made for, which the caller proved current. */
-    static WorkPreparation preparation(WorkDraft draft, BuildDefaults.Defaults setup) {
+    /**
+     * The draft's artifacts and base, under the build setup the plan was made for, which the caller proved current.
+     *
+     * @param images what {@link CheckTools#images} gives for this setup
+     */
+    static WorkPreparation preparation(WorkDraft draft, BuildDefaults.Defaults setup, List<CheckImage> images) {
         return new WorkPreparation(draft.specification(), draft.plan(), setup.baseBranch(), draft.baseCommit(), setup.harness(), setup.model(),
                 "system:draft@" + draft.setupRevision(), WorkPreparation.STEPS_BINDING, setup.effort(), setup.payWith(),
-                setup.verifyCommands(), setup.verifyTimeoutSeconds()).withToolchain(setup.toolchain());
+                setup.verifyCommands(), setup.verifyTimeoutSeconds()).withToolchain(setup.toolchain())
+                .withCheckImages(images);
     }
 }

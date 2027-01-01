@@ -9,11 +9,15 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Pinned references and execution coordinates only; tracker artifact text never enters aggregate history. */
+/**
+ * Pinned references and execution coordinates only; tracker artifact text never enters aggregate history.
+ *
+ * @param checkImages the image of each verify command, in the same order; empty when every check runs in the agent image
+ */
 public record WorkPreparation(Artifact specification, Artifact plan, String baseBranch, String baseCommit,
                               String harness, String model, String registeredBy, int bindingVersion,
                               String effort, String payWith, List<String> verifyCommands, long verifyTimeoutSeconds,
-                              AgentInternet agentInternet, String toolchain) {
+                              AgentInternet agentInternet, String toolchain, List<CheckImage> checkImages) {
 
     /** Where an artifact's approved bytes live. Absent in stored history means {@link Origin#TRACKER}. */
     public enum Origin {
@@ -101,10 +105,18 @@ public record WorkPreparation(Artifact specification, Artifact plan, String base
                 verifyCommands, verifyTimeoutSeconds, null, null);
     }
 
+    /** For callers from before the tools. A rebuild uses the {@code with...} methods, or it loses the images. */
+    public WorkPreparation(Artifact specification, Artifact plan, String baseBranch, String baseCommit, String harness, String model,
+                           String registeredBy, int bindingVersion, String effort, String payWith,
+                           List<String> verifyCommands, long verifyTimeoutSeconds, AgentInternet agentInternet, String toolchain) {
+        this(specification, plan, baseBranch, baseCommit, harness, model, registeredBy, bindingVersion, effort, payWith,
+                verifyCommands, verifyTimeoutSeconds, agentInternet, toolchain, List.of());
+    }
+
     /** The same preparation under the repository's internet setting; null runs as installed. */
     public WorkPreparation withAgentInternet(AgentInternet setting) {
         return new WorkPreparation(specification, plan, baseBranch, baseCommit, harness, model, registeredBy, bindingVersion,
-                effort, payWith, verifyCommands, verifyTimeoutSeconds, setting, toolchain);
+                effort, payWith, verifyCommands, verifyTimeoutSeconds, setting, toolchain, checkImages);
     }
 
     /**
@@ -113,7 +125,16 @@ public record WorkPreparation(Artifact specification, Artifact plan, String base
      */
     public WorkPreparation withToolchain(String name) {
         return new WorkPreparation(specification, plan, baseBranch, baseCommit, harness, model, registeredBy, bindingVersion,
-                effort, payWith, verifyCommands, verifyTimeoutSeconds, agentInternet, name);
+                effort, payWith, verifyCommands, verifyTimeoutSeconds, agentInternet, name, checkImages);
+    }
+
+    /**
+     * The same preparation with an image for each verify command, by digest, so the approval covers the exact bytes the
+     * checks run in. None, or only {@link CheckImage#AGENT}, is the agent image of the build for every check.
+     */
+    public WorkPreparation withCheckImages(List<CheckImage> images) {
+        return new WorkPreparation(specification, plan, baseBranch, baseCommit, harness, model, registeredBy, bindingVersion,
+                effort, payWith, verifyCommands, verifyTimeoutSeconds, agentInternet, toolchain, images);
     }
 
     /** Every preparation written before M4 carries no verify commands. */
@@ -180,6 +201,11 @@ public record WorkPreparation(Artifact specification, Artifact plan, String base
         toolchain = toolchain == null || toolchain.isBlank() ? null : toolchain.strip();
         if (toolchain != null && bindingVersion < VERIFY_BINDING)
             throw new IllegalArgumentException("A toolchain image needs binding version " + VERIFY_BINDING);
+        // Absent in older stored JSON. Only agent images is what such a preparation means too, so it is the same value.
+        checkImages = checkImages == null || checkImages.stream().allMatch(CheckImage::isAgent) ? List.of() : List.copyOf(checkImages);
+        // One for each command, so an image under a version that hashes no commands is refused here too.
+        if (!checkImages.isEmpty() && checkImages.size() != verifyCommands.size())
+            throw new IllegalArgumentException("Check images need one image for each verify command");
     }
 
     /** Length-delimited fields keep distinct references and build coordinates distinct. */
@@ -220,6 +246,11 @@ public record WorkPreparation(Artifact specification, Artifact plan, String base
         }
         // Only when set, for the same reason. The word before it keeps it apart from a host of the setting above.
         if (toolchain != null) value.append("toolchain").append(toolchain.length()).append(':').append(toolchain);
+        // Only when set, for the same reason, and last.
+        if (!checkImages.isEmpty()) {
+            value.append("tools").append(checkImages.size()).append('#');
+            for (CheckImage image : checkImages) image.appendParts(value);
+        }
         return digest(value.toString());
     }
 

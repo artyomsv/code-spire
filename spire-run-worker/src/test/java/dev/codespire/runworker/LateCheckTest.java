@@ -61,6 +61,23 @@ class LateCheckTest extends VerifyWorkerCase {
         assertEquals(1, verifies);
     }
 
+    /** The time of the record counts only without an end, and then with the limit for new workers. */
+    @Test void aCheckWithToolsIsWaitedForAsLongAsItsRealLimitSays() {
+        deliver(waitedFor().plus(ROOM), command.withImages(List.of(CheckImagesCase.JDK)).forImageMakers());
+
+        assertEquals(Set.of(), claimed);
+        assertEquals(List.of("acked"), acked);
+    }
+
+    /** Its images and its real limit were lost, so only a refusal is right, and somebody must hear of it. */
+    @Test void aCheckWithNoRealLimitIsTakenAndNotDropped() {
+        deliver(waitedFor().plus(ROOM), new RunCommand.VerifyWork(command.runId(), command.work(), command.attemptId(), command.head(),
+                command.commands(), Long.MAX_VALUE));
+
+        assertEquals(1, claimed.size());
+        assertEquals(List.of("acked"), acked);
+    }
+
     /** The send can wait for a silent broker, so the record is younger than the claim that the orchestrator counts from. */
     @Test void theEndInTheCommandCountsAndNotTheTimeOfTheRecord() {
         deliver(Duration.ZERO, command.endingAt(Instant.now().minusSeconds(1)));

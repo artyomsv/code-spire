@@ -1,5 +1,6 @@
 package dev.codespire.runworker;
 
+import dev.codespire.contract.command.RunCommand;
 import dev.codespire.secrets.SecretScrub;
 import org.jboss.logging.Logger;
 
@@ -31,7 +32,15 @@ final class LiveSecrets {
     /** Keys a build's link and data key apart from its credentials, under the same run id. */
     static final String STORE = ":store";
 
+    /** Keys the login of a check's image registry apart from the credentials of its build. */
+    static final String REGISTRY = ":registry";
+
     private LiveSecrets() {
+    }
+
+    /** The key of one check's secrets, apart from those of its build, under the same run id. */
+    static String ofCheck(RunCommand.VerifyWork command) {
+        return command.runId() + WorkVerifyWorker.CHECK_SECRETS + command.attemptId();
     }
 
     /**
@@ -50,6 +59,7 @@ final class LiveSecrets {
     static void forget(String key) {
         HELD.remove(key);
         HELD.remove(key + STORE); // They end with the run they belong to.
+        HELD.remove(key + REGISTRY);
     }
 
     static void forgetBuild(String runId) {

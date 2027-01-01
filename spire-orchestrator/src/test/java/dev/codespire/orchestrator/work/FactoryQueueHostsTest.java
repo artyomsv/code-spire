@@ -50,9 +50,18 @@ class FactoryQueueHostsTest {
         return new Worker(id, slots, SlotCountTest.NOW.minusSeconds(1), false, List.of(partition), List.of(listings), host);
     }
 
+    /** One that can make the images of a check with tools. */
+    private static Worker maker(String id, int slots, int partition, Listing... listings) {
+        return new Worker(id, slots, SlotCountTest.NOW.minusSeconds(1), false, List.of(partition), List.of(listings), A, true);
+    }
+
     private UUID waits(Kind kind, String place, int minutes) {
+        return waits(kind, SlotNeeds.of(place), minutes);
+    }
+
+    private UUID waits(Kind kind, SlotNeeds needs, int minutes) {
         UUID attempt = new UUID(1, ++made);
-        pending.add(new Pending(kind, attempt, "TEST-item-" + made, REPOSITORY, SlotCountTest.NOW.minus(Duration.ofMinutes(minutes)), place));
+        pending.add(new Pending(kind, attempt, "TEST-item-" + made, REPOSITORY, SlotCountTest.NOW.minus(Duration.ofMinutes(minutes)), needs));
         return attempt;
     }
 
@@ -69,13 +78,13 @@ class FactoryQueueHostsTest {
         if (now.usage().free() == 0) {
             throw new NoFreeSlot();
         }
-        if (withoutRoom.contains(attempt) || now.usage().free(turn.place()) == 0) {
+        if (withoutRoom.contains(attempt) || now.usage().free(turn.needs()) == 0) {
             throw new NoRoomOnItsHost();
         }
         if (!turn.isStillFirst().test(now)) {
             throw new NoFreeSlot();
         }
-        RunTarget target = TOPIC.target(now.usage().besides(now.pending()), turn.place(), attempt.toString());
+        RunTarget target = TOPIC.target(now.usage().besides(now.pending()), turn.needs(), attempt.toString());
         open.add(new Holder(attempt.toString(), REPOSITORY, target.partition(), false, false));
         pending.removeIf(row -> attempt.equals(row.attemptId()));
         sent.add(attempt.getLeastSignificantBits() + " to " + target.workerId());
@@ -115,7 +124,7 @@ class FactoryQueueHostsTest {
     void aRowWithNoRoomOnItsHostDoesNotHoldBackTheNextOne() {
         aIsFullAndBIsFree();
         UUID waiting = waits(Kind.CONTINUATION, A, 9);
-        UUID next = waits(Kind.FIRST_BUILD, null, 1);
+        UUID next = waits(Kind.FIRST_BUILD, (String) null, 1);
 
         pass();
 
@@ -132,11 +141,11 @@ class FactoryQueueHostsTest {
     void theLineShowsThatOnlyTheRowWithoutRoomWaits() {
         aIsFullAndBIsFree();
         waits(Kind.CONTINUATION, A, 9);
-        waits(Kind.FIRST_BUILD, null, 5);
+        waits(Kind.FIRST_BUILD, (String) null, 5);
 
         assertEquals(Map.of("TEST-item-1", place(1, 2, "waiting_for_slot")), now().shown().places());
 
-        waits(Kind.FIRST_BUILD, null, 1);
+        waits(Kind.FIRST_BUILD, (String) null, 1);
         assertEquals(Map.of("TEST-item-1", place(1, 3, "waiting_for_slot"), "TEST-item-3", place(3, 3, "waiting_for_slot")),
                 now().shown().places(), "host B has one slot");
     }
@@ -155,7 +164,7 @@ class FactoryQueueHostsTest {
     void theLineSaysThatTheHostIsAwayAndNotFull() {
         workers = List.of(worker("TEST-1", A, 0, 0), worker("TEST-2", B, 1, 1));
         waits(Kind.CONTINUATION, A, 9);
-        waits(Kind.FIRST_BUILD, null, 1);
+        waits(Kind.FIRST_BUILD, (String) null, 1);
 
         assertEquals(Map.of("TEST-item-1", place(1, 2, "held_on_another_host")), now().shown().places());
 
@@ -197,7 +206,7 @@ class FactoryQueueHostsTest {
     void aRowThatWasPassedByGoesFirstWhenItsHostHasASlotAgain() {
         aIsFullAndBIsFree();
         waits(Kind.CHECK, A, 9);
-        waits(Kind.FIRST_BUILD, null, 1);
+        waits(Kind.FIRST_BUILD, (String) null, 1);
         duringTheClaim = () -> {
             workers = List.of(worker("TEST-1", A, 1, 0), worker("TEST-2", B, 1, 1));
             open.clear();
@@ -215,7 +224,7 @@ class FactoryQueueHostsTest {
     @Test
     void workForAnyHostLeavesTheSlotThatAWaitingRowNeeds() {
         workers = List.of(worker("TEST-1", A, 1, 0), worker("TEST-2", B, 1, 1));
-        waits(Kind.DRAFT, null, 121);
+        waits(Kind.DRAFT, (String) null, 121);
         waits(Kind.CHECK, A, 1);
 
         pass();
@@ -227,8 +236,8 @@ class FactoryQueueHostsTest {
     @Test
     void aRowThatDidNotSayItsHostDoesNotStopTheOtherOnesLikeIt() {
         workers = List.of(worker("TEST-1", A, 1, 0));
-        UUID first = waits(Kind.CONTINUATION, null, 9);
-        UUID second = waits(Kind.FIRST_BUILD, null, 1);
+        UUID first = waits(Kind.CONTINUATION, (String) null, 9);
+        UUID second = waits(Kind.FIRST_BUILD, (String) null, 1);
         withoutRoom.add(first);
 
         pass();
@@ -241,11 +250,62 @@ class FactoryQueueHostsTest {
     void aRowForAFullHostIsNotFirst() {
         aIsFullAndBIsFree();
         waits(Kind.CHECK, A, 9);
-        waits(Kind.FIRST_BUILD, null, 1);
+        waits(Kind.FIRST_BUILD, (String) null, 1);
         Pending build = pending.getLast();
         FactoryQueueView.Found found = now();
 
         assertTrue(new FactoryOrder(found.pending(), found.usage().byRepository(), found.usage().now()).isStillFirst(build, found));
+    }
+
+    private static final SlotNeeds TOOLS = new SlotNeeds(A, true);
+
+    @Test
+    void aCheckWithToolsGoesToTheWorkerThatMakesImagesAlsoWhenAnotherHasMoreRoom() {
+        workers = List.of(worker("TEST-older", A, 5, 0), maker("TEST-maker", 1, 1));
+        waits(Kind.CHECK, TOOLS, 1);
+
+        pass();
+
+        assertEquals(List.of("1 to TEST-maker"), sent);
+    }
+
+    /** The line on the screen says the same as the pass. */
+    @Test
+    void aCheckWithToolsWaitsForAFullMakerAndTheRowsBehindItGo() {
+        workers = List.of(worker("TEST-older", A, 2, 0), maker("TEST-maker", 1, 1, holds("TEST-x")));
+        open.add(new Holder("TEST-x", REPOSITORY, 1, false, false));
+        UUID waiting = waits(Kind.CHECK, TOOLS, 9);
+        waits(Kind.CHECK, A, 5);
+        waits(Kind.FIRST_BUILD, (String) null, 1);
+        assertEquals(Map.of("TEST-item-1", place(1, 3, "waiting_for_slot")), now().shown().places());
+
+        pass();
+
+        assertEquals(List.of("2 to TEST-older", "3 to TEST-older"), sent);
+        assertEquals(List.of(waiting), settled, "its answer is given there when the maker is gone");
+    }
+
+    /** The plain check goes first because it waited longer, and it can go to both. */
+    @Test
+    void aPlainCheckLeavesTheSlotOfTheMakerToTheCheckWithTools() {
+        workers = List.of(worker("TEST-older", A, 1, 0), maker("TEST-maker", 1, 1));
+        waits(Kind.CHECK, A, 9);
+        waits(Kind.CHECK, TOOLS, 1);
+
+        pass();
+
+        assertEquals(List.of("1 to TEST-older", "2 to TEST-maker"), sent);
+    }
+
+    @Test
+    void aPlainCheckGoesToAnyWorker() {
+        workers = List.of(worker("TEST-older", A, 1, 0), maker("TEST-maker", 1, 1));
+        waits(Kind.CHECK, A, 9);
+        waits(Kind.CHECK, A, 1);
+
+        pass();
+
+        assertEquals(2, sent.size());
     }
 
     private List<String> sentTo(List<Worker> to, String... places) {

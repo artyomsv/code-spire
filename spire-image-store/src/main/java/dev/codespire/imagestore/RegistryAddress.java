@@ -4,6 +4,7 @@ import dev.codespire.contract.work.ToolBlock;
 
 import java.net.URI;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * Where a registry keeps images: its host, with a port when it has one, and a path before the name of each image. It is
@@ -14,6 +15,12 @@ import java.util.Locale;
 public record RegistryAddress(String host, String pathPrefix) {
 
     private static final String ANY_DIGEST = "@sha256:" + "0".repeat(64);
+
+    private static final String DOCKER_HUB_API = "registry-1.docker.io";
+
+    private static final Set<String> DOCKER_HUB = Set.of("docker.io", "index.docker.io", DOCKER_HUB_API);
+
+    private static final String HTTPS_PORT = ":443";
 
     private static final int HIGHEST_PORT = 65_535;
 
@@ -26,11 +33,31 @@ public record RegistryAddress(String host, String pathPrefix) {
                 || host.indexOf('/') >= 0 || !canBeCalled(host)) {
             throw new IllegalArgumentException("A registry has a host name, and a path of lower-case names or none");
         }
-        host = host.toLowerCase(Locale.ROOT);
+        host = withoutThePortOfDockerHub(host.toLowerCase(Locale.ROOT));
     }
 
     public static RegistryAddress of(String host, String pathPrefix) {
         return new RegistryAddress(host, pathPrefix);
+    }
+
+    /** Docker Hub keeps each image under the name of an account, and refuses one at the top. */
+    public boolean lacksAnAccount() {
+        return pathPrefix.isEmpty() && DOCKER_HUB.contains(host);
+    }
+
+    /** The host that answers the registry API. For Docker Hub it is another one than the host in the name of an image. */
+    static String apiHost(String host) {
+        String registry = withoutThePortOfDockerHub(host);
+        return DOCKER_HUB.contains(registry) ? DOCKER_HUB_API : registry;
+    }
+
+    /** With a port a container runtime takes the host for another registry, and then it asks the wrong one. */
+    private static String withoutThePortOfDockerHub(String host) {
+        if (!host.endsWith(HTTPS_PORT)) {
+            return host;
+        }
+        String name = host.substring(0, host.length() - HTTPS_PORT.length());
+        return DOCKER_HUB.contains(name) ? name : host;
     }
 
     /** The repository of an image, as the registry's API names it. */
