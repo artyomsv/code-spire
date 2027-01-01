@@ -38,6 +38,7 @@ final class PullSecret {
     static Secret of(VerifyUnit unit, OwnerReference claim) {
         return new SecretBuilder()
                 .withMetadata(unit.metadata(VerifyNames.pullSecret(unit.runId(), unit.attemptId()), UnitSecrets.SECRET_ROLE))
+                .editMetadata().withOwnerReferences(claim).endMetadata()
                 .withType(TYPE)
                 .withImmutable(true)
                 .withData(Map.of(FILE, base64(file(unit.spec().pull()))))

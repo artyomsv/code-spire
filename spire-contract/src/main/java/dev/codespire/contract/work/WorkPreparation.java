@@ -247,7 +247,7 @@ public record WorkPreparation(Artifact specification, Artifact plan, String base
         // Only when set, for the same reason. The word before it keeps it apart from a host of the setting above.
         if (toolchain != null) value.append("toolchain").append(toolchain.length()).append(':').append(toolchain);
         // Only when set, for the same reason, and last.
-        if (checkImages.size() > 20) {
+        if (!checkImages.isEmpty()) {
             value.append("tools").append(checkImages.size()).append('#');
             for (CheckImage image : checkImages) image.appendParts(value);
         }

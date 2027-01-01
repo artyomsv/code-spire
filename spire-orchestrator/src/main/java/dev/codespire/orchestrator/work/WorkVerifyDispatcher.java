@@ -106,7 +106,7 @@ public class WorkVerifyDispatcher {
 
     /** From the command and not from the row: the command is what the worker gets. */
     private static SlotNeeds needsOf(Connection c, RunCommand.VerifyWork command) throws SQLException {
-        return SlotNeeds.of(WorkStarts.hostsOf(c, command.runId()));
+        return new SlotNeeds(WorkStarts.hostsOf(c, command.runId()), command.hasTools());
     }
 
     /** @return the reason of the result, or null when a run worker must find it */
@@ -139,7 +139,7 @@ public class WorkVerifyDispatcher {
             RunTarget target = slots.requireFree(c, turn.needing(needs), known);
             RunCommand.VerifyWork sent = withLogins(c, command.endingAt(markClaimed(c, command, target)));
             // Last: the row and the run worker count with the real limit, and only an older worker reads the other one.
-            return new Claimed(sent, target, WorkDispatch.stage(c, WorkDispatch.Kind.VERIFY, command.attemptId()), null);
+            return new Claimed(sent.forImageMakers(), target, WorkDispatch.stage(c, WorkDispatch.Kind.VERIFY, command.attemptId()), null);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 

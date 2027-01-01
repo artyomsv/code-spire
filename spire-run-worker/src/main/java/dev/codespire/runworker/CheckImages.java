@@ -59,6 +59,9 @@ public class CheckImages {
 
         /** Every check in the agent image of the build, which is right only when none has tools. */
         static Resolved agentOnly(RunCommand.VerifyWork command, String agentImage) {
+            if (command.hasTools()) {
+                throw new IllegalArgumentException("a check with tools never runs in the agent image");
+            }
             return new Resolved(Collections.nCopies(command.commands().size(), agentImage), null);
         }
 
@@ -130,7 +133,7 @@ public class CheckImages {
     private String loaded(ComposedImage image, LocalImages local, Duration limit) {
         CheckImageStore.DaemonPlatform platform = new CheckImageStore.DaemonPlatform(local.os(), local.arch());
         String name = image.localName();
-        Optional<String> here = local.find(name);
+        Optional<String> here = local.find(name).filter(id -> image.isLoadedAs(id, platform.os(), platform.arch()));
         if (here.isPresent()) {
             return here.orElseThrow();
         }

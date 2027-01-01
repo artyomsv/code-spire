@@ -33,7 +33,7 @@ public final class ToolChoice {
         }
         for (Tool tool : tools) {
             for (ToolKind need : tool.needs()) {
-                if (kinds.isEmpty()) return Optional.of("tool_needs:" + tool.name() + ":" + need);
+                if (!kinds.contains(need)) return Optional.of("tool_needs:" + tool.name() + ":" + need);
             }
         }
         return Optional.empty();

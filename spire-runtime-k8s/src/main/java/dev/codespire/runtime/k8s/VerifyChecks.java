@@ -82,7 +82,7 @@ final class VerifyChecks {
                 client.secrets().inNamespace(namespace).resource(PullSecret.of(unit, pull.claim())).create();
             }
             client.pods().inNamespace(namespace)
-                    .resource(checks).create();
+                    .resource(hasLogin ? VerifyPods.withPullSecretsOf(pull, checks) : checks).create();
             return true;
         } catch (KubernetesClientException notMade) {
             if (ApiServerFault.isQuota(notMade)) {

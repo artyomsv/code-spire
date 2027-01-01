@@ -19,6 +19,7 @@ const NO_TOOL_CODES = [126, 127];
 function resultOf(check: CheckResult | null, reason: string | null): VerifyRow['result'] {
   if (!check || check.exitCode === null) {
     // After a lost answer nobody knows what ran. A check that was lost with its pod, or in its first second, has no time.
+    if (reason === 'verify_could_not_run') return { tone: 'muted', words: 'No result' };
     // A check with a time did begin. Only the time limit says why it has no exit code.
     if (check && check.wallMillis > 0) return { tone: 'muted', words: reason === 'timed_out' ? 'Stopped' : 'No result' };
     return { tone: 'muted', words: 'Did not run' };

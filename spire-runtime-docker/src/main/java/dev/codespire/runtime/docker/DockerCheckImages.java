@@ -64,7 +64,7 @@ final class DockerCheckImages {
     }
 
     private DockerImages loginFor(String image) {
-        return imagesOfTheUnit.isEmpty() ? ofTheDeployment : ofTheUnit;
+        return imagesOfTheUnit.contains(image) ? ofTheUnit : ofTheDeployment;
     }
 
     private static Answer answerOf(Presence presence) {

@@ -74,7 +74,7 @@ public class WorkVerifyStore {
 
     /** The keys of a store and the login of a registry end with the message that brought them. */
     private static RunCommand.VerifyWork withoutLogins(RunCommand.VerifyWork command) {
-        return command.withStore(null);
+        return command.withStore(null).withRegistry(null);
     }
 
     private void insertRunning(Connection c, RunCommand.VerifyWork command) throws SQLException {

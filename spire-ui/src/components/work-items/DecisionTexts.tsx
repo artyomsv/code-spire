@@ -73,7 +73,7 @@ function WrittenTexts({ decision, item }: { decision: Decision; item: WorkItemDe
     noChecks: view.checksDeclared === false ? noChecksOutcome(item.effectiveModes) : undefined };
   return <>
     {view.setupChanged && <p className="prov-error" role="alert">The build setup of this repository was saved after the factory began to write this {draftName}. Approving it starts no build: answer this decision, then readmit the item to have it written again.</p>}
-    {view.setupChanged && view.toolsRefusal && <p className="prov-error" role="alert">{workReason(view.toolsRefusal)} Approving this {draftName} starts no build. After you save the build setup, readmit the item to have it written again.</p>}
+    {!view.setupChanged && view.toolsRefusal && <p className="prov-error" role="alert">{workReason(view.toolsRefusal)} Approving this {draftName} starts no build. After you save the build setup, readmit the item to have it written again.</p>}
     {decision.gate?.phase === 'plan' && view.plan
       ? <PlanView plan={view.plan} cost={<WritingCost item={item} kind="PLAN" />} {...setup} />
       : <SpecificationView specification={written} ticketLink={view.ticketLink ?? item.trackerUrl} isDecision cost={<WritingCost item={item} kind="SPEC" />} />}

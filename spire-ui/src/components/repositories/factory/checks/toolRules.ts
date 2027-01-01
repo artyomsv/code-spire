@@ -102,11 +102,11 @@ export function withLines(checks: CheckEntry[], index: number, { lines, kept, is
   const isEmpty = !kept.trim();
   const own = { ...checks[index], command: isEmpty ? lines[0] : kept };
   const added = (isEmpty ? lines.slice(1) : lines).map((command, at) => ({ key: next + at, command, tools: [] }));
-  return [...checks.slice(0, index), ...(!isBefore && !isEmpty ? [...added, own] : [own, ...added]), ...checks.slice(index + 1)];
+  return [...checks.slice(0, index), ...(isBefore && !isEmpty ? [...added, own] : [own, ...added]), ...checks.slice(index + 1)];
 }
 
 /** The server's limits for a list of check commands (VerifyCommands). */
-const MAX_CHECKS = 21, MAX_COMMAND_LENGTH = 1000;
+const MAX_CHECKS = 20, MAX_COMMAND_LENGTH = 1000;
 
 /** What a save would refuse because of these limits, each as what to do. */
 export function overLimits(checks: CheckEntry[]): string[] {
