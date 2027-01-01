@@ -218,6 +218,25 @@ class WorkReviewCheckTimeoutTest {
         assertTrue(evidence.retryable());
     }
 
+    private static List<CheckAnnotation> stalledAnnotations() {
+        try { Thread.sleep(Duration.ofMinutes(1)); }
+        catch (InterruptedException cancelled) { Thread.currentThread().interrupt(); }
+        return List.of();
+    }
+
+    @Test void aLogTimeoutCannotMaskAnAnnotationWaitAtTheSharedDeadline() {
+        Expiring source = new Expiring() {
+            @Override public List<CheckAnnotation> fetchCheckAnnotations(RepoRef repo, String ref) {
+                return stalledAnnotations();
+            }
+        };
+        source.held = List.of(annotated("build", "1", "11"));
+        Evidence evidence = assertTimeoutPreemptively(Duration.ofSeconds(3), () -> source.read(BUDGET));
+        assertEquals(READY, evidence.outcome());
+        assertEquals("EarlyTest FAILED\n" + TIME, evidence.targets().getFirst().message());
+        assertTrue(evidence.retryable());
+    }
+
     @Test void aTimeoutCannotProveAnExternalCauseOrRemoveAnAggregate() {
         Expiring source = new Expiring();
         source.prefix = "The job exceeded the maximum execution time limit of 60 minutes." + FAILED_STEP;
@@ -257,9 +276,7 @@ class WorkReviewCheckTimeoutTest {
     @Test void aStalledAnnotationCannotTurnACompleteLogIntoATimeout() {
         Fake source = new Fake() {
             @Override public List<CheckAnnotation> fetchCheckAnnotations(RepoRef repo, String ref) {
-                try { Thread.sleep(Duration.ofMinutes(1)); }
-                catch (InterruptedException cancelled) { Thread.currentThread().interrupt(); }
-                return List.of();
+                return stalledAnnotations();
             }
         };
         source.held = List.of(annotated("build", "1", "11"));

@@ -27,6 +27,9 @@ final class CheckRead<T> {
     private final Recovery<T> recovery;
     private final long started = System.nanoTime();
     private boolean isTold;
+    private volatile boolean timedOut;
+
+    boolean timedOut() { return timedOut; }
 
     CheckRead(Name name, Future<T> answer, Recovery<T> recovery) {
         this.name = name;
@@ -45,9 +48,11 @@ final class CheckRead<T> {
         } catch (ExecutionException failed) {
             tell(failed.getCause());
             if (!(failed.getCause() instanceof TimeoutException)) return null;
+            timedOut = true;
         } catch (CancellationException cancelled) {
             tell(cancelled);
         } catch (TimeoutException late) {
+            timedOut = true;
             tell(late);
             answer.cancel(true);
         }

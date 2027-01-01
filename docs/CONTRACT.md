@@ -1483,6 +1483,8 @@ scrubbed candidates.
 Each affected job gets a time warning in the repair prompt, even when only another job locates work.
 A timed-out log cannot establish an external cause, justify dropping a blocker, count as a size
 measurement or clear an earlier size notice. A successful retry leaves no timeout notice in the prompt.
+An annotation request that reaches the shared deadline still triggers a retry of the evidence read,
+even when a timed-out log supplied enough confirmed facts to locate work.
 
 **CI log limit** (Settings → General, admin only). Each repair reads `factory.check-log-limit-kib` afresh.
 `PUT /api/settings/check-log-limit` accepts a whole `limitKib` from 16 through 16384 or `null` to clear it (a blank field).

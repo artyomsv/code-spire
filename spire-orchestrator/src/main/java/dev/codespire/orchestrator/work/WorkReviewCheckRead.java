@@ -49,8 +49,9 @@ final class WorkReviewCheckRead {
             List<FailedCheck> failed = ask.failed().stream().sorted(Comparator.comparing(FailedCheck::name)).toList();
             if (!WorkReviewChecks.readable(failed)) return new Evidence(Outcome.INSUFFICIENT);
             Evidence result = read.targets(failed);
-            boolean retry = read.tasks.hasTransientFailure() || (read.logReads.timedOut()
-                    ? result.outcome() != Outcome.READY : read.deadline - System.nanoTime() <= 0);
+            boolean retry = read.tasks.hasTransientFailure() || read.annotations.values().stream().anyMatch(CheckRead::timedOut);
+            if (read.logReads.timedOut()) retry |= result.outcome() != Outcome.READY;
+            else retry |= read.deadline - System.nanoTime() <= 0;
             return retry ? result.retryLater() : result;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -68,7 +69,7 @@ final class WorkReviewCheckRead {
     private record Diagnostics(CheckRead<Log> log, CheckRead<List<String>> annotations) {}
 
     private final Map<String, CheckRead<CheckLogScan.Result>> logs = new HashMap<>();
-    private final Map<String, CheckRead<List<String>>> annotations = new HashMap<>();
+    private final Map<String, CheckRead<List<String>>> annotations = new ConcurrentHashMap<>();
     private final Set<Identity> jobs = new HashSet<>();
     private final View direct = new View();
     private final View related = new View();
