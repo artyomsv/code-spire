@@ -8,16 +8,10 @@ import * as approvalsApi from './approvalsApi';
 import * as draftApi from './workDraftApi';
 import * as preparationApi from './workPreparationApi';
 import { BINDING, SIGNED_IN, deferred, openGate, prepared, showDetail, waitingItem } from './workItemTestFixture';
+import { expectNoToolsNote, PREPARED_NOTE, SETUP_NOTE, WRITTEN_NOTE } from '../../test/approvalNotes';
 
 // The approved picture has the checks beside the answer that lets them run, and the plan below does not repeat them.
 const DIGEST = 'd'.repeat(64);
-const PREPARED_NOTE = 'Your approval covers the exact tools. A later app update does not change them for this ticket.';
-const SETUP_NOTE = 'These are the checks of the build setup now.';
-const WRITTEN_NOTE = 'Approval locks in the tools supplied by the app version running when your approval is registered. An app update while this page is open can change which versions you get.';
-function expectNoToolsNote() {
-  expect(screen.queryByText(/Your approval covers the exact tools/)).toBeNull();
-  expect(screen.queryByText(/Approval locks in the tools/)).toBeNull();
-}
 
 beforeEach(() => {
   vi.spyOn(auth, 'fetchMe').mockResolvedValue(SIGNED_IN);

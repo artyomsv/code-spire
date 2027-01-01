@@ -9,16 +9,9 @@ import * as draft from './workDraftApi';
 import DecisionDialog from './DecisionDialog';
 import { AllSteps, BARE_ITEM, step } from '../../test/workItemSteps';
 import { queryWrapper } from '../../test/queryWrapper';
+import { expectNoToolsNote, PREPARED_NOTE, SETUP_NOTE, WRITTEN_NOTE } from '../../test/approvalNotes';
 
 // A person approves the tools of each check with the plan, so the decision names them beside each command.
-const PREPARED_NOTE = 'Your approval covers the exact tools. A later app update does not change them for this ticket.';
-const SETUP_NOTE = 'These are the checks of the build setup now.';
-const WRITTEN_NOTE = 'Approval locks in the tools supplied by the app version running when your approval is registered. An app update while this page is open can change which versions you get.';
-function expectNoToolsNote() {
-  expect(screen.queryByText(/Your approval covers the exact tools/)).toBeNull();
-  expect(screen.queryByText(/Approval locks in the tools/)).toBeNull();
-}
-
 const digest = 'd'.repeat(64);
 const artifact = { sha256: digest, location: { ref: { type: 'GITHUB', origin: 'https://TEST.example', projectId: 'TEST-project', issueId: 'TEST-71' }, issueKey: '71', link: 'https://TEST.example/issues/71' } };
 const gate: api.Approval['gate'] = { id: 'TEST-gate', version: 7, state: 'OPEN', phase: 'plan', generation: 2, itemRevision: 11, policyRevision: 3,
