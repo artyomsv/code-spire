@@ -95,18 +95,6 @@ quarkus:
             value: spire-orchestrator
           env:
             value: ${quarkus.profile}
-    # Apache HttpClient prints each header and each byte here, so the login of an image registry too. A level of their
-    # own keeps them off when a parent category is set to DEBUG or TRACE. The quotes matter: YAML reads OFF as false.
-    # RegistryTransportLogTest.
-    category:
-      "org.apache.hc.client5.http.headers":
-        level: "OFF"
-      "org.apache.hc.client5.http.wire":
-        level: "OFF"
-      "org.apache.hc.client5.http2.frame":
-        level: "OFF"
-      "org.apache.hc.client5.http2.frame.payload":
-        level: "OFF"
 
 # cs.* topics (CONTRACT §9), all keyed by reviewId. Broker address from
 # KAFKA_BOOTSTRAP_SERVERS; Dev Services boots one in dev/test when unset.

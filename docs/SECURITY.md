@@ -237,11 +237,11 @@ A second Docker host (deploy/README.md, "A second Docker host") moves the bounda
   keep it; no command carries it yet. No address, no login and no text of a registry reaches a log line or an exception. A fault of the
   database is logged without its text too, because that text can quote the row.
   The HTTP client of the registry can print each header and each byte that it sends, and so the login, which Base64 does not hide.
-  In the orchestrator these log categories are off: `org.apache.hc.client5.http.headers`, `org.apache.hc.client5.http.wire`,
-  `org.apache.hc.client5.http2.frame` and `org.apache.hc.client5.http2.frame.payload`. DEBUG or TRACE on a category above them does not
-  turn them on. An operator who sets one of these exact names turns it on on purpose, and then logins are in the log. The other categories
-  of the client print no login, but at DEBUG they do print the address of a call, also of a signed link that a registry
-  redirects to.
+  It can also print the address of a call with its query, which is a credential in a signed link that a registry redirects to. All of
+  that is below INFO, so the orchestrator keeps every log category of the library (`org.apache.hc` and all below it) at INFO or above
+  from its start (`HttpClientLogFloor`). A lower level in the settings, for a category above, for one of these or for all, does not change that.
+  A build-time `min-level` of Quarkus is not used, because a setting at run time could go around it. To look into a registry problem, use
+  the named cause of the test and the log of the registry.
 - **A finished build in a build store** (ADR-053, artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683 and artyomsv/code-spire#675). The agent's container gets no link and no key, on both
   arms. On Kubernetes no network rule opens the store for it. After it ended, a container of the publisher image encrypts one bundle and sends it. That container gets a signed
   link to one object and the data key of one build, and never the store's keys: only the run worker holds those, signs the
