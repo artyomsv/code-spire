@@ -189,6 +189,19 @@ time. V225 moves existing unavailable rows' timestamps from `observed_at` to `fa
 a strictly newer request can supersede a timed row. A timed answer for the configured image
 can replace a legacy untimed row or a different reference. Untimed answers can only insert.
 
+Reviews, replies, builds, drafts and `/fix` check the model and thinking level against the same
+snapshot that supplies the run image. A retained list pins runs even without a requested level.
+Hidden models remain valid by name. The picker still uses vendor visibility and priority, enabled
+model resolution and API key pricing. An unknown model returns `model_not_run_by_harness` and
+an unsupported level returns `effort_not_offered`.
+
+Changing a harness or toolchain tag immediately hides that key's old list and pin. Until the
+new image supplies a list, an image-based check returns `effort_unverifiable` for a requested
+level. Without a level it can use the configured tag if there is no pin. Harnesses that take
+their offers from the model catalog can still verify levels without an image label. Their
+projected `OK` describes the offer. The pin and both timestamps come only from the matching
+image row, so an unread image has no observation time.
+
 V222 adds `repository_build_defaults.verify_tools` (JSON): the ids of the tools of each check, one list for each of `verify_commands`. `[]` means
 that no check has tools. The table refuses another number of lists. The row has ids only. The digests are in the preparation
 (`checkImages`), so a later release does not change what was approved.

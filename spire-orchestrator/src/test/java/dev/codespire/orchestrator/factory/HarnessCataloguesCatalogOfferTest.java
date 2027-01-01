@@ -13,10 +13,13 @@ import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -33,6 +36,10 @@ class HarnessCataloguesCatalogOfferTest {
     private static final String CLAUDE_IMAGE = "TEST-claude-code-image";
     private static final String CODEX_IMAGE = "TEST-codex-image";
 
+    private static final String TAG_A = "TEST-toolchain:a";
+    private static final String TAG_B = "TEST-toolchain:b";
+    private static final Instant ASKED = Instant.parse("2026-12-31T16:30:00Z");
+
     @Inject
     DataSource dataSource;
 
@@ -44,7 +51,7 @@ class HarnessCataloguesCatalogOfferTest {
 
     @AfterEach
     void removeTheRows() throws SQLException {
-        execute("DELETE FROM harness_catalogue WHERE image IN (?, ?)", CLAUDE_IMAGE, CODEX_IMAGE);
+        execute("DELETE FROM harness_catalogue WHERE image IN (?, ?, ?, ?)", CLAUDE_IMAGE, CODEX_IMAGE, TAG_A, TAG_B);
     }
 
     private HarnessCatalogues catalogues(String claudeImage, CatalogTestDoubles.FakeManualModels manual) {
@@ -107,19 +114,87 @@ class HarnessCataloguesCatalogOfferTest {
     }
 
     @Test
-    void claudeCodeWithAnUnlabelledImageIsNotNoCatalogue() throws SQLException {
-        execute("""
-                INSERT INTO harness_catalogue (harness, image, status, models, observed_at, pinned_image, asked_at)
-                VALUES (?, ?, 'NO_CATALOGUE', '[]'::jsonb, now(), 'TEST-pinned@sha256:0', now())
-                ON CONFLICT (harness) DO UPDATE SET image = excluded.image, status = excluded.status,
-                       models = excluded.models, pinned_image = excluded.pinned_image""", CLAUDE, CLAUDE_IMAGE);
+    void catalogLevelsRemainAvailableThroughAFailedReadAndAnUnlabelledImage() {
+        var catalogues = configured();
+        catalogues.record(new HarnessImageResult.Described("TEST-outage", CLAUDE, CLAUDE_IMAGE,
+                HarnessImageResult.Status.IMAGE_UNAVAILABLE, List.of(), null, ASKED));
 
-        HarnessCatalogues.Catalogue catalogue = configured().get(CLAUDE).orElseThrow();
+        var failed = catalogues.get(CLAUDE).orElseThrow();
+        assertEquals(HarnessImageResult.Status.OK, failed.status());
+        assertEquals(List.of("TEST-cat-a"), slugs(failed));
+        assertNull(failed.observedAt());
+        assertNull(failed.pinnedImage());
+        assertNotNull(failed.failedAt());
+        assertEquals(new HarnessCatalogues.Admission(null, CLAUDE_IMAGE),
+                catalogues.admit(CLAUDE, "TEST-cat-a", "high"));
+        assertEquals("effort_not_offered", catalogues.refusal(CLAUDE, "TEST-cat-a", "max").orElseThrow());
 
-        assertEquals(HarnessImageResult.Status.OK, catalogue.status());
-        assertEquals("TEST-pinned@sha256:0", catalogue.pinnedImage());
-        assertEquals("TEST-pinned@sha256:0", configured().imageFor(CLAUDE));
-        assertEquals(List.of("TEST-cat-a"), slugs(catalogue));
+        catalogues.record(new HarnessImageResult.Described("TEST-unlabelled", CLAUDE, CLAUDE_IMAGE,
+                HarnessImageResult.Status.NO_CATALOGUE, List.of(), "TEST-pinned@sha256:0", ASKED.plusSeconds(10)));
+        var read = catalogues.get(CLAUDE).orElseThrow();
+        assertEquals(HarnessImageResult.Status.OK, read.status());
+        assertNotNull(read.observedAt());
+        assertNull(read.failedAt());
+        assertEquals("TEST-pinned@sha256:0", read.pinnedImage());
+        assertEquals(read.pinnedImage(), catalogues.imageFor(CLAUDE));
+        assertEquals(failed.offered(), read.offered());
+    }
+
+    @Test
+    void catalogOffersUseTheRetainedImageTimesAndPinButIgnoreItsModelList() {
+        var catalogues = configured();
+        catalogues.record(new HarnessImageResult.Described("TEST-label", CLAUDE, CLAUDE_IMAGE,
+                HarnessImageResult.Status.OK, List.of(model("TEST-other", 1)), "TEST-pin", ASKED));
+        var observed = catalogues.get(CLAUDE).orElseThrow().observedAt();
+        assertNotNull(observed);
+        catalogues.record(new HarnessImageResult.Described("TEST-outage", CLAUDE, CLAUDE_IMAGE,
+                HarnessImageResult.Status.IMAGE_UNAVAILABLE, List.of(), null, ASKED.plusSeconds(10)));
+
+        var retained = catalogues.get(CLAUDE).orElseThrow();
+        assertEquals(observed, retained.observedAt());
+        assertNotNull(retained.failedAt());
+        assertEquals(List.of("TEST-cat-a"), slugs(retained));
+        assertEquals(new HarnessCatalogues.Admission(null, "TEST-pin"),
+                catalogues.admit(CLAUDE, "TEST-cat-a", "high"));
+    }
+
+    @Test
+    void switchingTheToolchainTagIsolatesItsFirstFailureFromTheHarness() {
+        var catalogues = configured();
+        var toolchain = new HarnessImage(CODEX, "java");
+        catalogues.toolchains.configured = Optional.of(toolchain.key() + "=" + TAG_A);
+        catalogues.record(new HarnessImageResult.Described("TEST-own", CODEX, CODEX_IMAGE,
+                HarnessImageResult.Status.OK, List.of(model("TEST-own", 1)), "TEST-pin-own", ASKED));
+        var own = catalogues.get(CODEX).orElseThrow();
+        var a = new HarnessImageResult.Described("TEST-a", CODEX, TAG_A,
+                HarnessImageResult.Status.OK, List.of(model("TEST-a", 1)), "TEST-pin-a", ASKED);
+        catalogues.record(a);
+        catalogues.record(new HarnessImageResult.Described("TEST-outage-a", CODEX, TAG_A,
+                HarnessImageResult.Status.IMAGE_UNAVAILABLE, List.of(), null, ASKED.plusSeconds(5)));
+        assertEquals(new HarnessCatalogues.Admission(null, "TEST-pin-a"),
+                catalogues.admit(toolchain, "TEST-a", "high"));
+
+        catalogues.toolchains.configured = Optional.of(toolchain.key() + "=" + TAG_B);
+        assertTrue(catalogues.get(toolchain).isEmpty());
+        assertOnlyTagB(catalogues, toolchain);
+        catalogues.record(new HarnessImageResult.Described("TEST-outage-b", CODEX, TAG_B,
+                HarnessImageResult.Status.IMAGE_UNAVAILABLE, List.of(), null, ASKED.plusSeconds(10)));
+        var failed = catalogues.get(toolchain).orElseThrow();
+        assertNotNull(failed.failedAt());
+        assertEquals(new HarnessCatalogues.Catalogue(CODEX, TAG_B, HarnessImageResult.Status.IMAGE_UNAVAILABLE,
+                List.of(), null, null, failed.failedAt()), failed);
+        assertOnlyTagB(catalogues, toolchain);
+
+        catalogues.record(a);
+        assertEquals(failed, catalogues.get(toolchain).orElseThrow());
+        assertEquals(own, catalogues.get(CODEX).orElseThrow());
+        assertEquals(new HarnessCatalogues.Admission(null, "TEST-pin-own"),
+                catalogues.admit(CODEX, "TEST-own", "high"));
+    }
+
+    private static void assertOnlyTagB(HarnessCatalogues catalogues, HarnessImage toolchain) {
+        assertEquals("effort_unverifiable", catalogues.refusal(toolchain, "TEST-a", "high").orElseThrow());
+        assertEquals(new HarnessCatalogues.Admission(null, TAG_B), catalogues.admit(toolchain, "TEST-a", null));
     }
 
     @Test
@@ -184,20 +259,34 @@ class HarnessCataloguesCatalogOfferTest {
     }
 
     /** Codex's image lists four models: one fully priced, one missing REASONING, one RETIRED, one nobody knows. */
-    private HarnessCatalogues.Catalogue codexWithFourModels() throws SQLException {
-        execute("""
-                INSERT INTO harness_catalogue (harness, image, status, models, observed_at, pinned_image, asked_at)
-                VALUES (?, ?, 'OK', CAST(? AS jsonb), now(), NULL, now())
-                ON CONFLICT (harness) DO UPDATE SET image = excluded.image, status = excluded.status,
-                       models = excluded.models, pinned_image = excluded.pinned_image""", CODEX, CODEX_IMAGE,
-                "[" + label("TEST-cat-o", 1) + "," + label("TEST-cat-a", 2) + "," + label("TEST-cat-retired", 3)
-                        + "," + label("TEST-not-in-any-catalog", 4) + "]");
-        return configured().get(CODEX).orElseThrow();
+    private HarnessCatalogues.Catalogue codexWithFourModels() {
+        var catalogues = configured();
+        catalogues.record(new HarnessImageResult.Described("TEST-label", CODEX, CODEX_IMAGE,
+                HarnessImageResult.Status.OK, List.of(model("TEST-cat-a", 2), model("TEST-cat-o", 1),
+                        model("TEST-cat-retired", 3), model("TEST-not-in-any-catalog", 4)), "TEST-pin", ASKED));
+        return catalogues.get(CODEX).orElseThrow();
     }
 
-    private static String label(String slug, int priority) {
-        return "{\"slug\":\"" + slug + "\",\"displayName\":\"" + slug + "\",\"defaultEffort\":\"\",\"efforts\":[],"
-                + "\"visible\":true,\"priority\":" + priority + "}";
+    private static HarnessImageResult.Model model(String slug, int priority) {
+        return new HarnessImageResult.Model(slug, slug, "high", List.of("high"), true, priority);
+    }
+
+    @Test
+    void retainedOffersStillApplyPriorityEnabledModelsAndKeyPricing() {
+        var catalogues = configured();
+        var original = codexWithFourModels();
+        catalogues.record(new HarnessImageResult.Described("TEST-outage", CODEX, CODEX_IMAGE,
+                HarnessImageResult.Status.IMAGE_UNAVAILABLE, List.of(), null, ASKED.plusSeconds(10)));
+
+        var retained = catalogues.get(CODEX).orElseThrow();
+        assertNotNull(retained.failedAt());
+        var offers = catalogues.offers(retained);
+        assertEquals(catalogues.offers(original), offers);
+        assertEquals(List.of("TEST-cat-o", "TEST-cat-a"), offered(offers));
+        assertEquals(List.of("TEST-cat-o"), keyPriced(offers));
+        var shadowed = catalogues(CLAUDE_IMAGE, new CatalogTestDoubles.FakeManualModels()
+                .with(CatalogTestDoubles.manual("TEST-cat-o", "openai", false)));
+        assertEquals(List.of("TEST-cat-a"), offered(shadowed.offers(retained)));
     }
 
     private static List<String> offered(List<HarnessCatalogues.Offer> offers) {
@@ -209,14 +298,14 @@ class HarnessCataloguesCatalogOfferTest {
     }
 
     @Test
-    void aModelMissingFromTheCatalogAndTheManualTablesIsNotOffered() throws SQLException {
+    void aModelMissingFromTheCatalogAndTheManualTablesIsNotOffered() {
         List<HarnessCatalogues.Offer> offers = configured().offers(codexWithFourModels());
 
         assertTrue(!offered(offers).contains("TEST-not-in-any-catalog"), offered(offers).toString());
     }
 
     @Test
-    void aRetiredModelIsNotOffered() throws SQLException {
+    void aRetiredModelIsNotOffered() {
         List<HarnessCatalogues.Offer> offers = configured().offers(codexWithFourModels());
 
         assertTrue(!offered(offers).contains("TEST-cat-retired"), offered(offers).toString());
@@ -224,7 +313,7 @@ class HarnessCataloguesCatalogOfferTest {
 
     /** Codex reports REASONING; TEST-cat-a has no reasoning rate, so a key cannot pay for it and a seat can. */
     @Test
-    void anUnpricedModelIsNotKeyPricedButStaysOfferedForASeat() throws SQLException {
+    void anUnpricedModelIsNotKeyPricedButStaysOfferedForASeat() {
         List<HarnessCatalogues.Offer> offers = configured().offers(codexWithFourModels());
 
         assertEquals(List.of("TEST-cat-o", "TEST-cat-a"), offered(offers), "a seat may choose either");
@@ -232,7 +321,7 @@ class HarnessCataloguesCatalogOfferTest {
     }
 
     @Test
-    void aSwitchedOffManualModelHidesTheCatalogEntry() throws SQLException {
+    void aSwitchedOffManualModelHidesTheCatalogEntry() {
         HarnessCatalogues.Catalogue codex = codexWithFourModels();
         HarnessCatalogues shadowed = catalogues(CLAUDE_IMAGE, new CatalogTestDoubles.FakeManualModels()
                 .with(CatalogTestDoubles.manual("TEST-cat-o", "openai", false)));
@@ -242,7 +331,7 @@ class HarnessCataloguesCatalogOfferTest {
 
     /** Offering is narrower than admitting: a saved model that left the offer keeps its own refusal. */
     @Test
-    void admitStillAnswersForAModelTheImageRunsButTheOfferLeftOut() throws SQLException {
+    void admitStillAnswersForAModelTheImageRunsButTheOfferLeftOut() {
         codexWithFourModels();
 
         assertNull(configured().admit(CODEX, "TEST-not-in-any-catalog", null).refusal(),

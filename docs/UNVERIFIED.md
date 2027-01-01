@@ -40,6 +40,9 @@ to the worker describing the image. Confirm that repeated failed reads advance t
 while the list, observation time and pin stay fixed. Check a run on a worker with the pin cached
 and a run where the pin cannot be obtained. The latter should still fail with `IMAGE_UNAVAILABLE`.
 Restore access and verify that a changed list and pin appear together and the failure clears.
+Also switch a toolchain tag while its registry is unreachable. Check that a build requesting a
+level gets `effort_unverifiable`, a build without one selects the new tag, and a review still
+selects the harness's own pin.
 
 ## Scheduled closure after a manual merge (2026-12-31)
 

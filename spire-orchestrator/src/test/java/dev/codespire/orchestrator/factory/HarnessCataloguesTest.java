@@ -240,6 +240,38 @@ class HarnessCataloguesTest {
                 HarnessImageResult.Status.IMAGE_UNAVAILABLE, List.of(), null, asked);
     }
 
+    @Test
+    void retainedModelsAndLevelsRunOnTheVerifiedPin() {
+        var verified = success("TEST-current", ASKED);
+        catalogues.record(verified);
+        catalogues.record(outage(ASKED.plusSeconds(10)));
+
+        var retained = catalogues.get(HARNESS).orElseThrow();
+        assertNotNull(retained.failedAt());
+        assertEquals(List.of(verified.models().getFirst()), retained.offered());
+        assertTrue(retained.find("TEST-current-hidden").isPresent());
+        var admitted = new HarnessCatalogues.Admission(null, verified.pinnedImage());
+        assertEquals(admitted, catalogues.admit(HARNESS, "TEST-current", "high"));
+        assertEquals(admitted, catalogues.admit(HARNESS, "TEST-current", null));
+        assertEquals(admitted, catalogues.admit(HARNESS, "TEST-current-hidden", "low"));
+        assertEquals(verified.pinnedImage(), catalogues.imageFor(HARNESS));
+        assertEquals("model_not_run_by_harness", catalogues.refusal(HARNESS, "TEST-other", "high").orElseThrow());
+        assertEquals("effort_not_offered", catalogues.refusal(HARNESS, "TEST-current", "max").orElseThrow());
+    }
+
+    @Test
+    void aFirstFailureLeavesOnlyTheConfiguredTagAndCannotVerifyALevel() {
+        catalogues.record(outage(ASKED));
+
+        var failed = catalogues.get(HARNESS).orElseThrow();
+        assertNotNull(failed.failedAt());
+        assertEquals(new HarnessCatalogues.Catalogue(HARNESS, image(), HarnessImageResult.Status.IMAGE_UNAVAILABLE,
+                List.of(), null, null, failed.failedAt()), failed);
+        assertEquals("effort_unverifiable", catalogues.refusal(HARNESS, "TEST-any", "high").orElseThrow());
+        assertEquals(new HarnessCatalogues.Admission(null, image()), catalogues.admit(HARNESS, "TEST-any", null));
+        assertEquals(image(), catalogues.imageFor(HARNESS));
+    }
+
     // Seed receipt times well apart from the database clock so even a fast replay is observable.
     private void seedTimes(Instant observed, Instant failed) throws SQLException {
         try (Connection c = dataSource.getConnection(); var ps = c.prepareStatement(

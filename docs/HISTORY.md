@@ -6700,6 +6700,11 @@ twelve replies were refused before the next read succeeded at 16:46. The orchest
 the verified list, thinking levels and pin together while the same configured image is unreachable.
 A new tag starts without that list. A readable image with a missing or invalid catalogue replaces it.
 
+Reviews, replies, builds, drafts and `/fix` use the retained pin with or without a thinking level.
+A build or `/fix` that selects a toolchain uses that toolchain's own catalogue. Switching its tag
+leaves the harness's catalogue intact, and a late answer for the old tag is ignored. The worker
+still reports `IMAGE_UNAVAILABLE` if it cannot obtain the selected image at execution time.
+
 V225 moves the timestamps of existing unavailable images to the failure column. An upgrade cannot
 restore a list already overwritten. Those images need a fresh read. Older orchestrators expect
 every row to have an observation time, so avoid running both versions together. Before rolling
