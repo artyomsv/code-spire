@@ -9,7 +9,7 @@ import java.util.Map;
  * do not get the same proxy in their own way ({@link #ofTools}), and an agent behind a proxy gets that part too.
  *
  * <p>Every JVM prints "Picked up JAVA_TOOL_OPTIONS" on its error output, so that line is in the tail of such a check,
- * and the variable replaces one the image set. Maven 3.9 also warns that its client uses system properties.
+ * and the variable replaces one the image set.
  */
 public final class CheckProxyEnvironment {
 
@@ -45,13 +45,18 @@ public final class CheckProxyEnvironment {
     }
 
     /**
-     * The proxy as system properties; {@code http.nonProxyHosts} is what the JDK reads for https too. The HTTP client of
-     * Maven 3.9 reads them only when the last option tells it to.
+     * The proxy as system properties; {@code http.nonProxyHosts} is what the JDK reads for https too. Maven reads them only
+     * when it is told to, and then warns twice for each of its clients, so each option has one that keeps that logger quiet:
+     * the first pair is for Maven 3.9,
+     * the second pair is for Maven 4.
      */
     private static String javaOptions(String host, int port, String direct) {
         return "-Dhttp.proxyHost=" + host + " -Dhttp.proxyPort=" + port
                 + " -Dhttps.proxyHost=" + host + " -Dhttps.proxyPort=" + port
                 + " -Dhttp.nonProxyHosts=" + direct
-                + " -Daether.connector.http.useSystemProperties=true";
+                + " -Daether.connector.http.useSystemProperties=true"
+                + " -Dorg.slf4j.simpleLogger.log.org.eclipse.aether.transport.http=error"
+                + " -Daether.transport.apache.useSystemProperties=true"
+                + " -Dmaven.logger.log.org.eclipse.aether.transport.apache=error";
     }
 }

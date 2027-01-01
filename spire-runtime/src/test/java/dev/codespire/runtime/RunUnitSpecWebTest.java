@@ -54,7 +54,7 @@ class RunUnitSpecWebTest {
 
         assertEquals("-Dhttp.proxyHost=spire-web -Dhttp.proxyPort=8891 -Dhttps.proxyHost=spire-web -Dhttps.proxyPort=8891"
                         + " -Dhttp.nonProxyHosts=spire-model|localhost|127.0.0.1"
-                        + " -Daether.connector.http.useSystemProperties=true",
+                        + CheckInternetTest.MAVEN_OPTIONS,
                 unit.environmentFor(unit.agent()).get("JAVA_TOOL_OPTIONS"));
         assertFalse(unit.environmentFor(unit.modelProxy()).containsKey("JAVA_TOOL_OPTIONS"),
                 "the model proxy is a JVM too, and it is not behind the web proxy");

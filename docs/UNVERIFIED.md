@@ -2175,9 +2175,10 @@ at the verify gate, and a worker restart during a check ended as "could not run"
   cluster, a stand-in agent, `npm install` as the check; docs/factory/M5-K8S-VERIFY-ACCEPTANCE.md, part 2). In CI on kind a check reaches a listed
   site through its attempt's web proxy and nothing else (on Calico; on Cilium the site is a pod, which Cilium never
   matches by address, so that job shows only that nothing is reached); on Docker a check is closed, or reaches a listed host through
-  the attempt's proxy. Not proven: the variables for Maven and Yarn as the run worker sets them (2027-01-01: on a local kind cluster, `mvn -B test`
-  with Maven 3.9 and `yarn install` with Yarn 4 used the proxy only after they were set by hand), an agent that runs one of the two,
-  a Gradle download, corepack and Kotlin scripts behind the proxy (their source says that they do not use it), a web proxy pod on another node than the checks pod,
+  the attempt's proxy. Plain `mvn -B test` (Maven 3.9.16) and `yarn install` (Yarn 4.19.0) downloaded through the proxy
+  on 2027-01-01, on local kind and on Docker, with a list of hosts. The Maven run had the first of the four options only. All four were measured by hand with 3.8.9, 3.9.16 and 4.0.0-rc-7,
+  beside the product's proxy image, not in a check. Not proven: an agent that runs one of the two, a Gradle download, a Kotlin script behind the proxy
+  (its source says that it does not use it), a web proxy pod on another node than the checks pod,
   Open on either arm against the internet, and an upgrade of a Docker install whose checks download. The sites a verify
   asked for are not stored. A refused verify shows as "could not run"; only the run worker's log names the reason.
 - **A late publisher's log over 16 MiB is refused, not read (2026-12-19, found by the review of

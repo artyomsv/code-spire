@@ -992,8 +992,8 @@ to pod P (measured with codex-cli 0.156.1: with an empty `NO_PROXY` it goes to t
 pod that holds the model credential. W's log joins `egressOf` as source `web`; a refused or unreached web host is never the run's
 failure cause. Off adds no pod. An agent that has a proxy, W or on an unproxied unit
 the egress proxy, also gets it as `JAVA_TOOL_OPTIONS` (since 2026-12-24), because a JVM reads no proxy variable; `spire-model` is in
-its `http.nonProxyHosts`. Maven 3.9 and Yarn 2 or later need more: `-Daether.connector.http.useSystemProperties=true` in that variable, and
-`YARN_HTTP_PROXY` and `YARN_HTTPS_PROXY`. Yarn has no list of direct hosts, and it never calls `spire-model`. All of them come from
+its `http.nonProxyHosts`. Maven 3.9 and later and Yarn 2 or later need more: in that variable an option for Maven 3.9 and one for Maven 4, each with one that
+keeps its logger quiet, and `YARN_HTTP_PROXY` and `YARN_HTTPS_PROXY`. Yarn has no list of direct hosts, and it never calls `spire-model`. All of them come from
 `CheckProxyEnvironment.ofTools`, for the checks too. The model proxy never gets these variables.
 
 **On Docker** the web proxy is one more container of the unit, label role `web`, from the egress proxy's image, with the same

@@ -20,7 +20,7 @@ class DockerCheckReachTest {
         assertEquals("http://spire-egress:8888", environment.get("HTTPS_PROXY"));
         assertEquals("http://spire-egress:8888", environment.get("YARN_HTTP_PROXY"));
         assertEquals("http://spire-egress:8888", environment.get("YARN_HTTPS_PROXY"));
-        assertTrue(environment.get("JAVA_TOOL_OPTIONS").endsWith(" -Daether.connector.http.useSystemProperties=true"),
+        assertTrue(environment.get("JAVA_TOOL_OPTIONS").contains(" -Daether.connector.http.useSystemProperties=true "),
                 environment.toString());
     }
 

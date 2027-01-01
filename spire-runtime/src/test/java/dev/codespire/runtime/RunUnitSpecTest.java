@@ -89,7 +89,7 @@ class RunUnitSpecTest {
         assertEquals(EgressPolicy.PROXY_ADDRESS, agent.get("HTTPS_PROXY"), "behind the egress proxy, as before");
         assertEquals("", agent.get("NO_PROXY"));
         assertEquals("-Dhttp.proxyHost=spire-egress -Dhttp.proxyPort=8888 -Dhttps.proxyHost=spire-egress -Dhttps.proxyPort=8888"
-                + " -Dhttp.nonProxyHosts=localhost|127.0.0.1 -Daether.connector.http.useSystemProperties=true",
+                + " -Dhttp.nonProxyHosts=localhost|127.0.0.1" + CheckInternetTest.MAVEN_OPTIONS,
                 agent.get("JAVA_TOOL_OPTIONS"), "a JVM reads no proxy variable");
         assertEquals(EgressPolicy.PROXY_ADDRESS, agent.get("YARN_HTTP_PROXY"));
         assertEquals(EgressPolicy.PROXY_ADDRESS, agent.get("YARN_HTTPS_PROXY"), "Yarn reads only its own settings");

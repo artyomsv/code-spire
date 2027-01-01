@@ -327,17 +327,17 @@ distribution without them.
 A JVM does not read `HTTPS_PROXY`. So an agent or a check that goes through the run's own egress or web proxy also gets `JAVA_TOOL_OPTIONS` with `http.proxyHost`,
 `https.proxyHost`, their ports and `http.nonProxyHosts`. Every JVM then prints "Picked up JAVA_TOOL_OPTIONS" on its error output; that line is
 not a fault. A build script that sets `JAVA_TOOL_OPTIONS` itself replaces it and downloads nothing. Maven 3.9 reads these properties only with
-`-Daether.connector.http.useSystemProperties=true`, so that is in the variable too. Maven then warns that its HTTP client "is instructed to use
-system properties"; that is not a fault. A corporate CA bundle (`SPIRE_RUN_CA_BUNDLE_PATH`) does not reach a JVM either: put the CA in the
+`-Daether.connector.http.useSystemProperties=true`, and Maven 4 only with `-Daether.transport.apache.useSystemProperties=true`. Both are in the
+variable, each with an option that hides the warning about it. Maven 3.8 needs neither. A corporate CA bundle (`SPIRE_RUN_CA_BUNDLE_PATH`) does not reach a JVM either: put the CA in the
 trust store of your own image.
 Yarn 2 and later read no proxy variable, so the same agents and checks get `YARN_HTTP_PROXY` and `YARN_HTTPS_PROXY`. They replace `httpProxy`
 and `httpsProxy` of `.yarnrc.yml`. Yarn has no list of hosts that go direct, so it also asks a registry on `localhost` through the proxy, and fails.
-npm, pnpm, Gradle and the Gradle and Maven wrappers use the proxy as it is. These do not (read in their source, not measured):
+npm, pnpm, Gradle and the Gradle and Maven wrappers use the proxy as it is. These do not:
 
 | Tool | What to do |
 |---|---|
-| corepack 0.37 (in Node 22.24 and 24.24), and `fetch` of Node itself | Put `NODE_USE_ENV_PROXY=1` before the command |
-| A Kotlin script with `@file:DependsOn` | It reads a proxy only from `~/.m2/settings.xml`. The Kotlin compiler itself downloads nothing |
+| corepack 0.37 (in Node 22.24 and 24.24), and `fetch` of Node itself | Put `NODE_USE_ENV_PROXY=1` before the command (measured with Node 22.24.0). Every Node program of that command then uses the proxy, also for `http://[::1]`, which fails; `localhost` and `127.0.0.1` stay direct |
+| A Kotlin script with `@file:DependsOn` | It reads a proxy only from `~/.m2/settings.xml` (read in its source, not measured). The Kotlin compiler itself downloads nothing |
 
 A corporate proxy that an agent or a check uses directly, with no proxy of the run between (Docker, with `SPIRE_RUN_EGRESS_MODE` off, or a check
 of a repository with no choice under "What it may open"), is not translated for a JVM or for Yarn: only programs that read `HTTPS_PROXY` use it. Set the JVM's
