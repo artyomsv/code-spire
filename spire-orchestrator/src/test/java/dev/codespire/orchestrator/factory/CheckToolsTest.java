@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.factory;
 
+import dev.codespire.checktools.Tool;
 import dev.codespire.checktools.ToolCatalog;
 import dev.codespire.checktools.ToolKind;
 import dev.codespire.contract.event.ToolImages;
@@ -82,7 +83,10 @@ class CheckToolsTest {
     /** Each tool that the app offers has the digest of a published image, so the shipped file offers what it lists. */
     @Test
     void theAppOffersTheShippedCatalog() {
-        assertEquals(ToolCatalog.shipped().tools().size(), new CheckTools().offers().size());
+        List<String> offered = new CheckTools().offers().stream().map(CheckTools.ToolOffer::id).toList();
+
+        assertFalse(offered.isEmpty());
+        assertEquals(ToolCatalog.shipped().tools().stream().map(Tool::id).toList(), offered);
     }
 
     @Test

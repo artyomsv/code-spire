@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -37,16 +38,23 @@ class ToolCatalogTest {
         for (String word : words) assertTrue(message.contains(word), message);
     }
 
-    /** Nothing is published yet. The change that adds the published digests names the tools here. */
+    /** The ids are written out, so that an empty file fails. A stored setup can name each of them, so none may go. */
     @Test
-    void theShippedCatalogHasNoToolYet() {
-        assertEquals(List.of(), ToolCatalog.shipped().tools());
+    void theShippedCatalogHasThePublishedTools() {
+        assertEquals(List.of("jdk17", "jdk21", "jdk25", "graalvm21", "maven39", "gradle8", "gradle9", "kotlin25",
+                "node22", "node24", "yarn4", "pnpm12"), ToolCatalog.shipped().tools().stream().map(Tool::id).toList());
     }
 
-    /** As above: the change that adds the digests names the base here. */
+    /** Reading the file proves the digests. A tool from another place would be one that our workflow did not sign. */
     @Test
-    void theShippedCatalogHasNoBaseYet() {
-        assertNull(ToolCatalog.shipped().base());
+    void theShippedImagesAreThePublishedOnes() {
+        ToolCatalog shipped = ToolCatalog.shipped();
+
+        assertNotNull(shipped.base());
+        assertTrue(shipped.base().startsWith("ghcr.io/artyomsv/spire-check-base@sha256:"), shipped.base());
+        List<String> images = shipped.tools().stream().map(tool -> tool.block().image()).toList();
+        for (String image : images) assertTrue(image.startsWith("ghcr.io/artyomsv/spire-tool-"), image);
+        assertEquals(images.size(), Set.copyOf(images).size(), "two tools have one image");
     }
 
     @Test

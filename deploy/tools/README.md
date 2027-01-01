@@ -2,7 +2,8 @@
 
 A person picks the tools of each check command. The application then makes the image for that command from the images in
 this folder: the **base**, and one **block** for each picked tool. It copies the layers and runs no build
-(`docs/superpowers/specs/2026-12-30-verify-tool-blocks-design.md`). No image is published yet, so nobody can pick a tool.
+(`docs/superpowers/specs/2026-12-30-verify-tool-blocks-design.md`). All of them are
+published since 2027-01-01, and `check-tools.yaml` names them by digest. No check of the application has run with a published one yet.
 
 | Image | Tag | Content |
 |---|---|---|
@@ -136,7 +137,7 @@ version. Then copy that `fault` into `check-tools.yaml`; the image does not chan
 ## Publish
 
 1. Merge to `master`.
-2. Actions → **tools** → Run workflow on `master`. Write `all` the first time. Later write only the ids that changed, for
+2. Actions → **tools** → Run workflow on `master`. `all` was for the first time (2027-01-01) and is refused now. Write only the ids that changed, for
    example `base jdk21`. The run stops before any build when one of their tags exists, or when a tool that you did not name
    is not published.
 3. Check that each new package is public: GitHub → Packages → the package → Package settings.

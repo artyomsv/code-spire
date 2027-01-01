@@ -280,7 +280,8 @@ there ("A second Docker host", below).
 ### Builds that compile Java
 
 The harness's own agent image holds Node and git and no JDK. So by default an agent writes Java that it cannot compile, and a check
-command such as `./gradlew test` ends with `tool_missing` or a failure. The image `spire-agent-codex-java25` is the same agent with
+command such as `./gradlew test` ends with `tool_missing` or a failure. When only the checks need a JDK, give the check its tools under
+Repositories → Factory → How it builds ("Checks with tools and private images", below). When the agent must compile too, use another agent image. The image `spire-agent-codex-java25` is the same agent with
 JDK 25, `curl` and `unzip`. Gradle and Maven are not in it: the repository's own wrapper (`./gradlew`, `./mvnw`) downloads the version
 the repository names. This repository was built in it on Docker (docs/factory/JAVA-BUILDS-ACCEPTANCE.md); what was not tried is in
 docs/UNVERIFIED.md, "The Java agent image".
@@ -1247,7 +1248,11 @@ To see every build that waits, also those in the bucket:
 | `check_image_unavailable` | the image of a check with its own tools could not be made, saved or pulled, or no run worker at work is new enough to make it. In the first case the run worker's log has the name of the fault. In the second the check was never sent, and only the orchestrator's log says so | test the registry under Settings → Image registries; update every run worker; then Retry build |
 | `publication_permit_expired` | the publisher pod did not push in time, or the run worker that made the delivery died | look at the branch first: the push may have landed. When it did not, raise `factory.publicationPermitSeconds`; see Slow storage |
 
-**Checks with tools and private images.** When the checks of a build have their own tools, their pod names a pull login of its own: that of the
+**Checks with tools and private images.** A person picks the tools of each check under Repositories → Factory → How it builds. The release names 12
+(deploy/tools/README.md), as images on `ghcr.io`. The run worker copies them from there with no login, so it must be able to reach `ghcr.io`. Update the orchestrator and every run worker before
+somebody picks a tool (docs/HISTORY.md, "Tools of each check in the build setup"). No check has run with the published images yet.
+
+When the checks of a build have their own tools, their pod names a pull login of its own: that of the
 selected image registry. It is for the images with tools. On Kubernetes such a registry is necessary: select one under **Settings → Image registries**. The pod also names the `imagePullSecrets` of the run namespace's default service account, as every
 other pod of a run has them, so a private agent image or a private publisher image is pulled as before. On Docker those keep the login of `SPIRE_RUN_REGISTRY_*`.
 

@@ -6634,9 +6634,10 @@ No saved login was tried against a real registry through the page.
 ## Tools of each check in the build setup (2027-01-01)
 
 A build setup keeps the tools of each check command (V222), and a preparation binds the images by digest (docs/CONTRACT.md,
-"Tools of a check", says when). A run worker says how it makes such an image (V223). An approval from before keeps its hash. The catalog of this release has no
-tools. The form keeps one command for each check and says that there are no tools to pick. With tools in the catalog, the same form offers
-them for each check, and the plan decision and the verify step name them beside each command.
+"Tools of a check", says when). A run worker says how it makes such an image (V223). An approval from before keeps its hash. The catalog of this release names
+12 tools, by the digest of their images on GHCR: JDK 17, 21 and 25, GraalVM 21, Maven 3.9, Gradle 8 and 9, the Kotlin compiler 2.5, Node 22 and 24, Yarn 4 and pnpm 12
+(deploy/tools/README.md has the full versions). The form offers them for each check, and the plan decision and the verify step name them beside each command.
+So with this release a person can really pick tools, and the order under "Upgrading" below counts.
 
 The run worker makes the image of a check with tools before the attempt has a container or a pod (docs/factory/RUN-TOPOLOGY.md, "The image of a check").
 It saves the image in the selected registry, or loads it into its Docker daemon when no registry is selected. On Kubernetes a registry is necessary.
@@ -6644,13 +6645,21 @@ A pull from that registry comes later, just before the check, so earlier checks 
 administrator may accept it. When the time limit of the verify ends first, the reason is `timed_out`. A run worker of an older version never runs a check with tools: it gets none, and it refuses one that reaches it after all.
 
 **Live-proven on 2027-01-01** with a stand-in agent on local kind and on Docker (docs/factory/CHECK-TOOLS-ACCEPTANCE.md): Maven on JDK 21 and Yarn 4 on Node 22 passed and failed for the right
-reason, a second repository with the same tools uploaded nothing, and a registry that was off gave `check_image_unavailable`. The tool images were made on the PC. None is
-published, so no proof used one from GHCR. The proof found that Maven 3.9 and Yarn 4 ignored the proxy of a check, and an agent had the same gap; both
+reason, a second repository with the same tools uploaded nothing, and a registry that was off gave `check_image_unavailable`. The tool images were made on the PC. The
+published ones came later that day (run 53147551312 of the workflow `tools`), and no check has run with them yet. The proof found that Maven 3.9 and Yarn 4 ignored the proxy of a check, and an agent had the same gap; both
 get it in their own way now (`CheckProxyEnvironment`).
 
-**Upgrading.** Without tools, the order of the services does not matter. Stop every old orchestrator before somebody saves tools. An old one does not know the column: when it changes the order of
-the commands, a tool can move to another command, and when it changes their number, the save fails. Update every run worker too, before
-somebody saves tools. An older one does not say that it can make the images, so it gets no check with tools. Beside a newer one the check waits for that one (V224);
+**Upgrading.** No setup has tools after the update, and without tools the order of the services does not matter. It matters from the first tool that somebody saves. So do this in this order:
+
+1. Stop every old orchestrator, then start the new one.
+2. Update every run worker, and wait until the old ones are gone. An old one that drains can need a long time.
+3. On Kubernetes, select a registry under **Settings → Image registries**. Without one the form refuses tools. The run worker must reach `ghcr.io`, where the tools are.
+4. Only then pick tools in a build setup.
+
+**An old orchestrator beside a new one** does not know the column. It prepares a ticket of such a setup without the images, and then **the checks run in the agent image** and nothing says so. When it changes the order of
+the commands, a tool can move to another command, and when it changes their number, the save fails.
+
+**An old run worker beside a new one** does not run a check with tools. It does not say that it can make the images, so it gets no check with tools. Beside a newer one the check waits for that one (V224);
 with older ones only, the result is `check_image_unavailable`. A partition can still go to an old worker after the check was sent, in a rolling update or after a rollback. That worker refuses the
 check before it makes a container, and the result is `verify_could_not_run`. Retry build is the way on for both.
 

@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** {@link CheckTools} with tools of its own, because the shipped catalog has none. Every address and digest is false. */
+/** {@link CheckTools} with tools of its own, so that no test depends on a release or can reach an image. Every address and digest is false. */
 public final class TestCheckTools {
 
     private static final String BASE = image("base", '0');
@@ -62,6 +62,10 @@ public final class TestCheckTools {
     public static final CheckImage JDK_21 = new CheckImage(BASE, List.of(new ToolBlock("jdk21", image("jdk21", '1'),
             List.of("/opt/spire/tools/jdk/21/bin"), Map.of("JAVA_HOME", "/opt/spire/tools/jdk/21"))));
 
+    /** The shipped catalog has a `jdk21` too, so it cannot stand for a release without one. */
+    private static final ToolCatalog NO_TOOLS =
+            ToolCatalog.parse(new ByteArrayInputStream("tools: []".getBytes(StandardCharsets.UTF_8)));
+
     private TestCheckTools() {
     }
 
@@ -94,7 +98,7 @@ public final class TestCheckTools {
     /** For the rest of one test: a release that knows none of them any more. */
     public static void installWithoutTools() {
         CheckTools tools = with(Set.of(ToolImages.LOCAL), false);
-        tools.catalog = ToolCatalog.shipped();
+        tools.catalog = NO_TOOLS;
         QuarkusMock.installMockForType(tools, CheckTools.class);
     }
 }

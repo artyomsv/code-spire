@@ -7,7 +7,7 @@ ready layers and runs the check there ([design](../superpowers/specs/2026-12-30-
 The checks ran on 2027-01-01, 07:08 to 09:35 UTC, on the operator's machine, on Kubernetes and on Docker. **They found one fault:** Maven 3.9 and
 Yarn 4 did not use the proxy of a check. It is repaired, and the plain commands then passed on both.
 
-**The tool images were made on that machine and were not pulled from GHCR.** No tool image is published yet, so the catalog of this version is
+**The tool images were made on that machine and were not pulled from GHCR.** None was published at that time, and the catalog of the tested commits was
 empty. The proof made the base and four tools with `deploy/tools/tools.sh` and the product's Dockerfiles, put them into a registry of its own, and put a
 `check-tools.yaml` with their digests into the images of the services.
 
@@ -84,7 +84,8 @@ every check, and deploy/README.md says when to use it. The tools of this catalog
 
 ## What this does not prove
 
-- **The published images.** None exists. So nobody pulled a tool from GHCR, and the workflow that publishes them never ran.
+- **The published images.** They were published after these parts, on the same day (run 53147551312 of the workflow `tools`), and the catalog of this version names them.
+  They are other bytes than the images of this proof. No check has run with them yet, so nobody has seen the run worker copy a tool from GHCR.
 - **arm64.** Every image and every check was amd64.
 - **`spired.dev`, the home cluster, or a cluster with more than one node.**
 - **A registry of a real vendor** (GHCR, Docker Hub, ECR and others), and a registry with a public certificate.

@@ -4767,8 +4767,12 @@ decision, each of which should open a separate decision under the new rules.
 ## Check tool images (2026-12-31)
 
 The pull request part of the workflow `tools` built the base and all 12 tools of `deploy/tools`, checked their layers and
-ran them, on amd64 (CI run 52950437057, 2026-12-31). The publish part never ran, and nothing is published. `tools.sh --self-test` proves the order and the refusals of a publish against stub `docker`,
+ran them, on amd64 (CI run 52950437057, 2026-12-31). `tools.sh --self-test` proves the order and the refusals of a publish against stub `docker`,
 `curl` and `cosign`.
+
+**Published on 2027-01-01** from master (run 53147551312), all 13 images. In that run each image was built and its tool ran, on amd64 and on arm64 runners. GHCR took the new packages. Each index was
+signed, and `cosign verify` accepted each one before the catalog was printed. Afterwards each index of the catalog was read from GHCR with no login: its bytes have the digest in the catalog,
+and it holds amd64 and arm64. The scan reports are in Code scanning. **No check of the application has run with a published image yet.**
 
 On 2027-01-01 four of the tools (JDK 21, Maven 3.9, Node 22, Yarn 4), made on a PC, ran in real checks on local kind and on Docker (docs/factory/CHECK-TOOLS-ACCEPTANCE.md). The other eight ran in no
 check of the application.
@@ -4780,16 +4784,15 @@ with Maven and with Gradle 9 on JDK 17 (84 tests each, 4 of them skipped in the 
 pnpm on Node 24 (1234 tests each). The pods were written by hand in the shape of `VerifyPods.checks`: no seal, no network policy
 and no proxy, so the downloads went straight to the internet. `check-block.sh` stacked the images, not the application.
 
-At the first run by hand from master, check these:
+Not tried or not settled:
 
-- The arm64 images build and every tool runs on the arm64 runner. Until now only the checksums of the arm64 files were read.
-- The push by digest writes the layers that were checked, and the index holds amd64 and arm64.
-- How GHCR answers for a package that does not exist yet, with a login. Without a login it is 403, so the plan takes 403 as
-  "new" and asks again before it writes a tag.
-- `cosign verify` accepts each index, a second run is refused for an existing tag, and each new package is public.
-- The Trivy scan of each image runs and its report reaches Code scanning. It has not run at all.
-- `ToolCatalog` reads the printed `check-tools.yaml`. `ToolsJsonTest` reads the rows of `tools.json` with made-up digests, not
-  the printed file.
+- A check with a published image, on amd64 and on arm64.
+- A second publish: that it is refused for an existing tag, and that one tool alone can be published later.
+- A run that stops half way, and **Re-run failed jobs** after it.
+- The catalog in this version has the short names beside what the run printed. Master's `tools.sh` did not know `name` at that time. The names were put in by a script from
+  `tools.json`, and every other value was compared with that file. The next publish prints them itself.
+- **The scans report faults in Node.** On 2027-01-01 the copy of npm inside Node 22.24.0 had 1 critical and 34 high findings, and the one in Node 24.24.0 had 23 high ones, most of them in `tar`.
+  Neither tool has a `fault` sentence. Nobody has looked yet whether a newer Node repairs them.
 
 ## Check images made from published layers (2026-12-31)
 
@@ -4815,7 +4818,7 @@ At the first use with the published tools, check these:
 - An arm64 image that runs on an arm64 node, and an archive that a daemon with the containerd image store loads.
 
 **The tools of a check in the build setup** (V222, V223). Every test uses a catalog with false
-digests, because the shipped one has no tools. The API ran with a real catalog of four tools on 2027-01-01 (docs/factory/CHECK-TOOLS-ACCEPTANCE.md): saves, two refusals and the binding.
+digests, so that no test depends on a release. `ToolCatalogTest` reads the shipped one. The API ran with a real catalog of four tools on 2027-01-01 (docs/factory/CHECK-TOOLS-ACCEPTANCE.md): saves, two refusals and the binding.
 
 - The screens (the checks of a build setup, the plan decision, the verify step) were never used with a real tool: the tests give them
   tools with false names. Nobody listened to the tool picker with a screen reader.
@@ -4830,6 +4833,7 @@ digests, because the shipped one has no tools. The API ran with a real catalog o
 stand-ins, and false digests. A whole verify is live-proven on 2027-01-01 on Kubernetes with a registry, and on Docker with one and without one: the second verify uploaded nothing
 (docs/factory/CHECK-TOOLS-ACCEPTANCE.md; the tool images were made on the PC, not pulled from GHCR). Not tried:
 
+- The copy of a published tool from GHCR, with no login, by the run worker.
 - A run worker on Docker that saves a new image in a registry, and a registry that is off there.
 - That a loaded image is known again by its id, on both image stores of Docker. The live proof did it on one, `docker:29-dind`. Read in the source of Docker 29.4.2: the containerd image store, the
   default of a new installation, gives the digest of the manifest that our archive lists, and the older store gives the digest of the configuration.
