@@ -71,7 +71,9 @@ const isScreen = (body: string) => /className="(card|content)\b/.test(body);
  * step forms, no non-legacy screen held a control and the rule checked nothing while passing.
  */
 // Select.tsx is the shared select itself: it renders the control, it is not a settings form.
-const FIELD_COMPONENTS = ['AutoTextarea.tsx', 'ActorPicker.tsx', 'PromptScopePicker.tsx', 'Select.tsx'];
+// CheckRow.tsx is one line of the "Checks" list: CheckList's heading and note are its label and explanation, once for
+// all lines, and each command input is named "Command <number>".
+const FIELD_COMPONENTS = ['AutoTextarea.tsx', 'ActorPicker.tsx', 'PromptScopePicker.tsx', 'Select.tsx', 'CheckRow.tsx'];
 const fieldComponent = (file: string) => FIELD_COMPONENTS.some(name => file.endsWith(name));
 
 /**

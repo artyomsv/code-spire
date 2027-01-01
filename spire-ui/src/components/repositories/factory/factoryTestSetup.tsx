@@ -1,4 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { MemoryRouter } from 'react-router';
 import { vi } from 'vitest';
 import * as sources from '../../work-items/workSourcesApi';
 import * as policies from '../../work-items/workPolicyApi';
@@ -13,8 +15,15 @@ import { queryWrapper } from '../../../test/queryWrapper';
 
 /** Test setup only: the Factory tab rendered over stubbed APIs, shared by the RepositoryFactory test files. */
 export const field = { selector: 'input,select,textarea' };
+/** The app's router and a fresh query cache: a wrapper, so both survive `rerender`. */
+function factoryWrapper() {
+  const Queries = queryWrapper();
+  return function FactoryWrapper({ children }: { children: ReactNode }) {
+    return <MemoryRouter><Queries>{children}</Queries></MemoryRouter>;
+  };
+}
 export const renderFactory = (repo = repository) => render(<RepositoryFactory repository={repo} accounts={[account()]}
-  webhooks={{ hooks: [], unavailable: false, changed: vi.fn() }} />, { wrapper: queryWrapper() });
+  webhooks={{ hooks: [], unavailable: false, changed: vi.fn() }} />, { wrapper: factoryWrapper() });
 export const step = (number: number) => screen.findByRole('listitem', { name: (accessible) => accessible.startsWith(`Step ${number}:`) });
 export const openBuildSetup = async () => { fireEvent.click(await screen.findByRole('button', { name: 'Set up the build' })); };
 export function stubFactoryApis() {
