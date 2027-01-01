@@ -5,7 +5,8 @@ import java.util.Set;
 
 /**
  * A login for some images of a verify's checks. It is for these images and for no other one, also when another one is on
- * the same host: two accounts of one registry can have different rights.
+ * the same host: two accounts of one registry can have different rights. Kubernetes cannot keep that completely: the kubelet
+ * compares the start of the path, so an image whose repository begins with the same text can get the login too.
  *
  * @param images the names that the checks run them by
  */

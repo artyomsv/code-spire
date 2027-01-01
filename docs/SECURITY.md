@@ -233,8 +233,8 @@ A second Docker host (deploy/README.md, "A second Docker host") moves the bounda
   used only for the address, the path and the user name it was saved for, in a save and in a test; for another one it must be typed again.
   A registry is called over HTTPS only, and its address is checked at each connect: loopback, link-local and unspecified addresses
   are refused, and private ones are allowed. The login goes to the registry and to the token server that this registry names, and
-  nowhere else. On Kubernetes the kubelet offers it only for the repository of the images that were made for the checks, not for other
-  images on that host. A run worker gets it encrypted in the command of a verify whose checks have tools, with the AAD `run-registry:<runId>`, and it
+  nowhere else. On Kubernetes the kubelet offers it only for images whose path begins with the repository of the images that were made for the checks,
+  not for other images on that host. A run worker gets it encrypted in the command of a verify whose checks have tools, with the AAD `run-registry:<runId>`, and it
   stores the command without it. It opens the login in memory, and its log filter knows the secret until the verify ends. The worker gives it to the runtime in `VerifyUnitSpec.pull`, for the pull of the images of that
   one verify and nothing else. A check never gets it in its environment, its files or its mounts. On Docker it goes into the
   pull command only. On Kubernetes it is one Secret for each attempt, `unit-<d>-verify-pull-<a>`, so it is in etcd while the attempt is there.

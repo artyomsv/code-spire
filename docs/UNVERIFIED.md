@@ -4852,6 +4852,8 @@ machine pulled from one real `registry` with a password, over HTTP on a loopback
   Secret are tested, and that a check does not see it.
 - A kubelet that uses a login which is named by host and path (`PullSecret.nameFor`). The rule was read in the source of Kubernetes 1.29 to 1.35, and a short copy of
   it is in a unit test. containerd 1.7 and 2.1 take what the kubelet gives; that was read too. No node pulled with such a name, or refused an image beside it.
+- Known limit: the kubelet compares the start of the path. An image of the same pod whose repository begins with the same text, for example
+  `…/spire-check-old` beside `…/spire-check`, can get the login too. It was read in the source, and no test pulls such an image.
 - A private image on Docker Hub, on both arms. A daemon gets the login under the one address that it looks for (`https://index.docker.io/v1/`), and a kubelet
   under `docker.io/<path>`. Only tests of that text say so.
 - A registry that accepts the call and never answers. Only stand-ins did that. On Kubernetes a node that stops to report looks the same for the
