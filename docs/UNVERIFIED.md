@@ -4892,3 +4892,6 @@ On a slow live run, check that a stalled direct or related job shows a time warn
 confirmed failures, pending output stays out and a previous size warning remains. Check that
 a successful retry shows only the successful attempt and that a stall without usable evidence
 follows the normal retry window and hand-off.
+On a live run with repeated failures and competing annotations, verify that each job lists
+up to 16 distinct tests in encounter order before up to four source diagnostics. Check that
+a test shared by two jobs appears in both and an annotated test file keeps its name.

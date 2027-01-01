@@ -33,7 +33,7 @@ class CheckLogProgressTest {
         failed("FirstTest").finish(Stop.TIME);
         Attempt<CheckLogScan.Result> second = failed("OtherTest");
         Result<CheckLogScan.Result> frozen = progress.timeout();
-        assertEquals(List.of("FirstTest FAILED"), frozen.value().direct().facts());
+        assertEquals(List.of("FirstTest FAILED"), frozen.value().direct().tests());
         byte[] late = ("LateTest FAILED" + FAILED_STEP).getBytes(StandardCharsets.UTF_8);
         second.accept(late, late.length);
         assertNull(second.finish(Stop.EOF));
@@ -47,7 +47,7 @@ class CheckLogProgressTest {
         CheckRead<CheckLogScan.Result> read = new CheckRead<>(new CheckRead.Name("log", "TEST-job"),
                 CompletableFuture.failedFuture(new TimeoutException()),
                 new CheckRead.Recovery<>(null, () -> progress.timeout().value()));
-        assertEquals(List.of("SecondTest FAILED"), read.await(deadline).direct().facts());
+        assertEquals(List.of("SecondTest FAILED"), read.await(deadline).direct().tests());
     }
 
     @Test void completedAnswerSurvivesCancellationOfAWaitingSearch() {

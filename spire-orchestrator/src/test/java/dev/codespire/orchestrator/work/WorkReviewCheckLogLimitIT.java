@@ -46,7 +46,7 @@ class WorkReviewCheckLogLimitIT extends WorkReviewChecksFixture {
         WorkReviewChecks.Evidence large = checks.read(item, red, CheckScope.ALL);
         assertEquals(new CheckLogNotice(HEAD, 32, 1, 0, null), large.logs());
         assertEquals(16, small.logs().limitKib());
-        assertEquals("src/Main.ts:7 error TS9999\nLateTest FAILED", large.targets().getFirst().message());
+        assertEquals("LateTest FAILED\nsrc/Main.ts:7 error TS9999", large.targets().getFirst().message());
     }
 
     private static final int KIB = 1024;

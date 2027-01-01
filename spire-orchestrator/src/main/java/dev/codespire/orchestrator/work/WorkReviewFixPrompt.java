@@ -149,8 +149,8 @@ public final class WorkReviewFixPrompt {
                 brief reason, for example LEFT T1: missing dependency. Name only one target per entry and list it once.
                 List these first. Always write the step summary,
                 also when you repaired every check: without it nothing is published. Do not copy diagnostics,
-                credentials or personal details into summaries or commit messages. A diagnostic names only the place
-                and the kind of an error: run the check or read the code to see the rest. A job name is given only as
+                credentials or personal details into summaries or commit messages. Failed tests appear before source errors.
+                Run the check or read the code to see the rest. A job name is given only as
                 far as the repository's CI files hold it, so a name can be missing and two targets can have one name.
                 Only numbered checks are targets. Same-run failures are clues and may be unrelated to the target.
 

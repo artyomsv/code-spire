@@ -6704,3 +6704,6 @@ before selection. The default and maximum remain 4096 KiB.
 When the body or shared deadline expires, the prompt identifies each affected job and keeps
 confirmed failures. A successful retry replaces the earlier attempt. A timed-out read without
 a location follows the existing retry and hand-off rules.
+Each job now lists its first 16 distinct failing tests before up to four source diagnostics.
+Repeated failures across steps count once per job. Annotations can add positions without
+replacing a failing test file or the log's detail at a matching position.

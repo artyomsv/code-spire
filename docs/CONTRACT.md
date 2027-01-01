@@ -1402,7 +1402,7 @@ annotations. Only a check without a concrete fact can request related jobs. If t
 dependencies, only those jobs contribute. Otherwise the prompt identifies same-run failures as possible
 clues. Each contributor's name is checked separately against the reviewed head. Related facts require a
 tracked path or a JVM class matching a source filename in the reviewed commit's tree. The reader verifies and
-deduplicates log facts and annotations before applying the four-fact limit per contributing job.
+deduplicates log facts and annotations before applying the separate limits of 16 tests and four source diagnostics per contributing job.
 An unavailable or truncated tree leaves verification incomplete. Safe facts stay inside
 the counted check's fence, even if its name is withheld. Discovery stops after one level. The all-checks
 scope, including fallback when the branch has no requirements, uses only the counted jobs' direct evidence.
@@ -1493,14 +1493,18 @@ opens a new step. The reader skips the command and environment but accepts tool 
 It commits the pending step only when a later `##[error]Process completed with exit code` confirms failure.
 At complete EOF without any failure markers it uses the whole eligible log. It drops malformed UTF-8
 and lines longer than 768 UTF-16 code units. Direct and related views share scrubbed structural candidates.
-Each view retains the last four distinct eligible facts in log order, including a source position
-with the tool's error code or a known phrase (`src/Main.ts:7 error TS2322`,
-`./main.go:10:2 error: undefined`), or the failing test (`PriceTest FAILED`, `PriceTest.roundsUp:12 FAILED`, `tests/test_a.py::test_b FAILED`). What
-Gradle prints after `PriceTest > ` is a display name and is dropped, even when it is one word.
+Each job lists the first 16 distinct scrubbed test identifiers in encounter order
+(`PriceTest FAILED`, `PriceTest.roundsUp:12 FAILED`, `TestLogin FAILED`, `tests/test_a.py::test_b FAILED`).
+A test repeated across failed steps appears once in that job and can appear again in another job.
+The job then lists up to four distinct source diagnostics. The last four distinct log diagnostics
+appear in log order with the tool's error code or a known phrase when available
+(`src/Main.ts:7 error TS2322`, `./main.go:10:2 error: undefined`). The scan continues after either limit fills.
+What Gradle prints after `PriceTest > ` is a display name and is dropped, even when it is one word.
 The rest of the line, an assertion's values among it, is dropped, since it can hold a credential no
 filter knows. A line without a position or a test, such as "Error: step failed", cannot locate a repair.
-An annotation adds only `file:line error`, never its message, and only when its path has the shape of a source file. Log
-facts come first, a place both name is told once, and `file FAILED` gives way to the lines annotated in that file.
+An annotation adds only `file:line error`, never its message, and only when its path has the shape of a source file.
+Annotations fill remaining diagnostic slots. A matching log position keeps its detail, and an annotated
+test file keeps its own `file FAILED` entry.
 A job is named in the prompt only by the parts of its name that stand word for word in the repository's CI files at that
 head (`DiffSource.fetchCiDefinitions`; on GitHub `.github/workflows`, one GraphQL request): `test (customer)` is
 `test`, and `integration - customer` from a computed name is withheld. The fixer finds the job by that name. Names over

@@ -32,7 +32,7 @@ class RelatedCheckFactsTest {
         source.calls.clear();
         evidence = source.read();
         assertEquals(CAUSE + "WorkGateChannelsIT FAILED", evidence.targets().getFirst().message());
-        assertEquals("OneTest FAILED\nTwoTest FAILED\nThreeTest FAILED\nFourTest FAILED",
+        assertEquals("WorkGateChannelsIT FAILED\nOneTest FAILED\nTwoTest FAILED\nThreeTest FAILED\nFourTest FAILED",
                 evidence.targets().getLast().message());
         assertEquals(4, source.calls.size());
     }
@@ -53,7 +53,7 @@ class RelatedCheckFactsTest {
         assertEquals(CAUSE + "Example.java:5 error\nExample.java:6 error\nExample.java:7 error\nExample.java:8 error",
                 source.read().targets().getFirst().message());
         source.logBody = new Body("WorkGateChannelsIT FAILED\na.WorkGateChannelsIT FAILED");
-        assertEquals(CAUSE + "WorkGateChannelsIT FAILED\nExample.java:5 error\nExample.java:6 error\nExample.java:7 error",
+        assertEquals(CAUSE + "WorkGateChannelsIT FAILED\nExample.java:5 error\nExample.java:6 error\nExample.java:7 error\nExample.java:8 error",
                 source.read().targets().getFirst().message());
     }
 }

@@ -270,7 +270,7 @@ final class WorkReviewCheckRead {
             places = files == null ? null : files.verified(places);
         }
         if (log == null || places == null) incomplete();
-        return CheckDiagnostics.message(log == null ? List.of() : log.facts(), places == null ? List.of() : places);
+        return CheckDiagnostics.message(log, places);
     }
 
     private record Related(List<String> entries, boolean located) {}

@@ -3,14 +3,13 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.scm.CheckLogStream;
 import dev.codespire.contract.scm.CheckLogStream.Stop;
+import dev.codespire.orchestrator.work.CheckDiagnostics.Facts;
 import dev.codespire.orchestrator.work.CheckDiagnostics.Log;
 import dev.codespire.secrets.SecretScrub;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -165,45 +164,41 @@ final class CheckLogScan implements CheckLogStream.Attempt<CheckLogScan.Result> 
 
     /** Required checks can discover a shared handle after EOF. Keep only scrubbed structural
      * candidates for that case, one per input line at most, bounded by the port's byte budget.
-     * A packed sequence avoids a retained object per hit. Verify before taking the last four. */
-    record Result(Log direct, String candidates, List<String> verified) {
-        Result withVerified(List<String> facts) {
-            return new Result(direct, candidates, List.copyOf(facts));
+     * A packed sequence avoids a retained object per hit. Verify before applying either limit. */
+    record Result(Log direct, String candidates, Log verified) {
+        Result withVerified(Log facts) {
+            return new Result(direct, candidates, facts);
         }
 
         /** Cancellation leaves time for one bounded chunk of structural facts, never another full search. */
         Log verifiedSnapshot(RelatedCheckFacts files) {
-            Log recent = related(files, Math.max(0, candidates.length() - CheckLogStream.CHUNK_BYTES));
-            if (recent == null || verified.isEmpty()) return recent;
-            List<String> kept = new ArrayList<>(recent.facts());
-            for (String fact : verified.reversed()) {
-                if (kept.size() == CheckDiagnostics.MAX_LINES) break;
-                if (!kept.contains(fact)) kept.addFirst(fact);
-            }
-            return new Log(List.copyOf(kept), Set.of());
+            int floor = Math.max(0, candidates.length() - CheckLogStream.CHUNK_BYTES);
+            int start = floor == 0 ? 0 : candidates.indexOf('\n', floor - 1) + 1;
+            return related(files, start, verified);
         }
 
         Log related(RelatedCheckFacts files) {
-            return related(files, 0);
+            return related(files, 0, Log.EMPTY);
         }
 
-        private Log related(RelatedCheckFacts files, int floor) {
-            if (files == null) return direct.facts().isEmpty() ? Log.EMPTY : null;
-            List<String> kept = new ArrayList<>();
-            int end = candidates.length();
-            while (end > floor && kept.size() < CheckDiagnostics.MAX_LINES && !Thread.currentThread().isInterrupted()) {
-                int start = candidates.lastIndexOf('\n', end - 2) + 1;
-                String fact = files.verify(candidates.substring(start, end - 1));
-                if (!fact.isEmpty() && !kept.contains(fact)) kept.addFirst(fact);
-                end = start;
+        private Log related(RelatedCheckFacts files, int start, Log prefix) {
+            if (files == null) return direct.empty() ? Log.EMPTY : null;
+            Facts kept = new Facts();
+            kept.include(prefix);
+            while (start < candidates.length() && !Thread.currentThread().isInterrupted()) {
+                int end = candidates.indexOf('\n', start);
+                String fact = files.verify(candidates.substring(start, end));
+                if (!fact.isEmpty()) kept.keep(fact);
+                start = end + 1;
             }
-            return new Log(List.copyOf(kept), Set.of());
+            return kept.snapshot(Set.of());
         }
     }
 
     private static final class Summary {
         private final CheckSignals signals = new CheckSignals();
-        private final List<String> last = new ArrayList<>();
+        private final Facts facts = new Facts();
+        private String previous;
         private final StringBuilder candidates;
 
         Summary(CheckScope scope) {
@@ -214,31 +209,28 @@ final class CheckLogScan implements CheckLogStream.Attempt<CheckLogScan.Result> 
             signals.line(scrub, raw);
             String fact = CheckDiagnostics.scrubbedFact(scrub, raw);
             if (fact == null || fact.length() > CheckDiagnostics.MAX_LINE) return;
-            if (!last.isEmpty() && last.getLast().equals(fact)) return;
-            keep(fact);
+            if (fact.equals(previous)) return;
+            previous = fact;
+            facts.keep(fact);
             if (candidates != null) candidates.append(fact).append('\n');
-        }
-
-        private void keep(String fact) {
-            last.remove(fact);
-            if (last.size() == CheckDiagnostics.MAX_LINES) last.removeFirst();
-            last.add(fact);
         }
 
         void include(Summary other) {
             signals.include(other.signals);
-            other.last.forEach(this::keep);
+            facts.include(other.facts.snapshot(Set.of()));
+            previous = null;
             if (candidates != null) candidates.append(other.candidates);
         }
 
         void clear() {
             signals.clear();
-            last.clear();
+            facts.clear();
+            previous = null;
             if (candidates != null) candidates.setLength(0);
         }
 
         Result result() {
-            return new Result(new Log(List.copyOf(last), signals.result()), candidates == null ? "" : candidates.toString(), List.of());
+            return new Result(facts.snapshot(signals.result()), candidates == null ? "" : candidates.toString(), Log.EMPTY);
         }
     }
 }

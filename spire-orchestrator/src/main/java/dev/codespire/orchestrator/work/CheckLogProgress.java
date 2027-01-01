@@ -6,6 +6,7 @@ import dev.codespire.contract.scm.CheckLogStream.Stop;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeUnit;
 
@@ -79,19 +80,15 @@ final class CheckLogProgress {
         private final CheckLogScan scan = new CheckLogScan(ask.scrub(), ask.scope());
         private int bytes;
         private int offset;
-        private final List<String> verified = new ArrayList<>();
+        private final CheckDiagnostics.Facts verified = new CheckDiagnostics.Facts();
 
         private void verified(int length, List<String> facts) {
             offset += length;
-            for (String fact : facts) {
-                verified.remove(fact);
-                if (verified.size() == CheckDiagnostics.MAX_LINES) verified.removeFirst();
-                verified.add(fact);
-            }
+            facts.forEach(verified::keep);
         }
 
         private CheckLogScan.Result snapshot() {
-            return scan.finish(Stop.TIME).withVerified(verified);
+            return scan.finish(Stop.TIME).withVerified(verified.snapshot(Set.of()));
         }
 
         @Override public void accept(byte[] buffer, int length) {
