@@ -4228,8 +4228,10 @@ Live recovery and DNS timing remain unverified. The historical cause is unknown 
 is unproven. Slow headers and redirects can still consume the shared 20 seconds.
 
 On a live forge, verify that a stalled body ends within five seconds of successful headers and that
-the same logical read retries once if time remains and the caller has not cancelled. Check that only
-the successful response supplies the facts and size. Expect one warning per expired body, even on
+the same logical read retries once if time remains and the caller has not cancelled. If the retry succeeds, check that it alone
+supplies the facts and size. If the forward read times out, check that only confirmed failures from
+the longest delivered prefix survive (first on a tie). Expect no facts before the first byte and no
+size measurement for a timed-out log, even with a declared length. Expect one warning per expired body, even on
 recovery, with numeric job ID, HTTP version, actual status, bytes consumed and declared length or `unknown`. Check the
 separate `CheckRead` warning for an unanswered read. Record only timings and sanitized metadata,
 without log text, tokens or signed URLs.

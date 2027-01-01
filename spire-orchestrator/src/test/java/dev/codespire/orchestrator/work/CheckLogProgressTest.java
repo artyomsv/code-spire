@@ -29,6 +29,12 @@ class CheckLogProgressTest {
         return attempt;
     }
 
+    @Test void zeroByteAttemptsCannotSupplyTimeoutEvidence() {
+        assertNull(progress.start().finish(Stop.TIME));
+        progress.start();
+        assertNull(progress.timeout().value());
+    }
+
     @Test void cancelledRetryKeepsFirstOnTieAndRejectsLateCallbacks() {
         failed("FirstTest").finish(Stop.TIME);
         Attempt<CheckLogScan.Result> second = failed("OtherTest");

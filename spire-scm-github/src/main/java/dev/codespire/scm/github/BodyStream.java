@@ -62,6 +62,7 @@ final class BodyStream<T> {
 
     private synchronized Result<T> finish(Stop stop, OptionalLong length) {
         OptionalLong total = stop == Stop.EOF ? OptionalLong.of(delivered) : length;
-        return new Result<>(stop, total, consumer.finish(stop));
+        T value = consumer.finish(stop);
+        return new Result<>(stop, total, stop == Stop.TIME && delivered == 0 ? null : value);
     }
 }

@@ -78,6 +78,15 @@ class BodyStreamTest {
     }
 
     @Test
+    void timeoutBeforeDeliveryHasNoConsumerValue() {
+        Generated body = new Generated(10);
+        Result<Integer> result = new BodyStream<>(new Ordered()).read(response(body, OptionalLong.of(10)),
+                ask(10, Duration.ZERO));
+        assertEquals(new Result<>(Stop.TIME, OptionalLong.of(10), null), result);
+        assertTrue(body.closed);
+    }
+
+    @Test
     void stalledProbeIsCancelledAndNeverDelivered() throws Exception {
         Blocked body = new Blocked();
         Result<Integer> result = new BodyStream<>(new Ordered()).read(response(body, OptionalLong.empty()),

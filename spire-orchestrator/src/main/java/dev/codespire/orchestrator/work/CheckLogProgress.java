@@ -15,7 +15,7 @@ final class CheckLogProgress {
     private final long deadline;
     private Prefix current;
     private CheckLogScan.Result best;
-    private int longest = -1;
+    private int longest;
     private Result<CheckLogScan.Result> frozen;
 
     CheckLogProgress(WorkReviewCheckRead.Ask ask, long deadline) {
@@ -102,6 +102,10 @@ final class CheckLogProgress {
         @Override public CheckLogScan.Result finish(Stop stop) {
             synchronized (CheckLogProgress.this) {
                 if (current != this) return null;
+                if (bytes == 0 && stop == Stop.TIME) {
+                    current = null;
+                    return null;
+                }
                 // EOF can enable whole-log fallback. Never use that fallback for a cancelled call.
                 CheckLogScan.Result confirmed = snapshot();
                 if (bytes > longest) {
