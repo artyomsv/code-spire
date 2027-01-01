@@ -199,6 +199,6 @@ export default function StepEvidence({ item, phase, decision }: Props) {
   if (phase === 'verify') return <><DecisionTexts decision={decision} /><AcceptedUnverified item={item} /></>;
   if (phase !== 'spec' && phase !== 'plan') return <><DecisionTexts decision={decision} /><StepProof item={item} phase={phase} /></>;
   // Only an administrator is given the texts, so for others the step says why they are missing.
-  return <><DecisionTexts decision={decision} />{!decision.isAdmin && <DraftArtifact item={item} part={phase} />}
+  return <><DecisionTexts decision={decision} hasChecksInBox={phase === 'plan'} />{!decision.isAdmin && <DraftArtifact item={item} part={phase} />}
     {phase === 'plan' && <Decisions item={item} phase="plan" isAsked />}</>;
 }

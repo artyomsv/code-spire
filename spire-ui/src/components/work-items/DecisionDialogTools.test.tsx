@@ -48,7 +48,8 @@ it('names the bound tools of a prepared task beside each command', async () => {
 it('names the tools of the build setup for a written plan, and says that the approval fixes them', async () => {
   show(null, view({ toolchain: 'test-java' }));
   expect(cells(await screen.findByRole('table', { name: 'Checks' }))).toEqual([['TEST-now', 'TEST Node']]);
-  expect(screen.getByText(/These are the checks of the build setup now\. Your approval fixes the exact tools\./)).toBeInTheDocument();
+  expect(screen.getByText(/These are the checks of the build setup now\. Your approval covers the exact tools\./)).toBeInTheDocument();
+  expect(screen.getAllByRole('table', { name: 'Checks' })).toHaveLength(1);
   expect(screen.getByText(/run in the agent image/)).toHaveTextContent('Its builds, and the checks without tools, run in the agent image test-java.');
 });
 
@@ -56,7 +57,7 @@ it('says before the approval that a tool is gone, so no build would start', asyn
   show(null, view({ toolNames: {}, toolsRefusal: 'verify_tools:1:tool_unknown:test-node' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Check 1 of the build setup uses the tool test-node, which this version does not have.');
   expect(screen.getByRole('alert')).toHaveTextContent('Remove it from the check. Approving this plan starts no build.');
-  expect(screen.queryByText(/Your approval fixes the exact tools/)).toBeNull();
+  expect(screen.queryByText(/Your approval covers the exact tools/)).toBeNull();
   expect(screen.getByRole('region', { name: 'If you approve' })).toHaveTextContent('Approving starts no build, because the tools of a check are refused.');
   expect(cells(screen.getByRole('table', { name: 'Checks' }))).toEqual([['TEST-now', 'test-node']]);
 });
