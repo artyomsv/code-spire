@@ -21,9 +21,13 @@ final class VerifySecrets {
         this.namespace = namespace;
     }
 
-    /** Both Secrets that one attempt can have, by the attempt's label. */
+    /**
+     * Every Secret that one attempt can have, by the attempt's label. Each removal reads this list, and the arm may not
+     * list a Secret: one that is not named here stays until the build is released.
+     */
     static List<String> of(String runId, String attempt) {
-        return List.of(VerifyNames.secretOf(runId, attempt), VerifyNames.webSecretOf(runId, attempt));
+        return List.of(VerifyNames.secretOf(runId, attempt), VerifyNames.webSecretOf(runId, attempt),
+                VerifyNames.pullSecretOf(runId, attempt));
     }
 
     /** As {@link #of}, with the two names that all attempts shared up to 0.3.6: the attempt may be from that time. */

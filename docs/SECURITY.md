@@ -234,7 +234,11 @@ A second Docker host (deploy/README.md, "A second Docker host") moves the bounda
   A registry is called over HTTPS only, and its address is checked at each connect: loopback, link-local and unspecified addresses
   are refused, and private ones are allowed. The login goes to the registry and to the token server that this registry names, and
   nowhere else. A run worker is to get it encrypted in one command, with the AAD `run-registry:<runId>`, and no stored command may
-  keep it; no command carries it yet. No address, no login and no text of a registry reaches a log line or an exception. A fault of the
+  keep it; no command carries it yet. The worker gives it to the runtime in `VerifyUnitSpec.pull`, for the pull of the images of that
+  one verify and nothing else. A check never gets it in its environment, its files or its mounts. On Docker it goes into the
+  pull command only. On Kubernetes it is one Secret for each attempt, `unit-<d>-verify-pull-<a>`, so it is in etcd while the attempt is there.
+  The checks pod names that Secret for the kubelet, no container mounts it, and each removal of the attempt deletes it. It is made after the
+  forge credential is gone. Who may read Secrets in the run namespace can read it; the run worker's own Role may not. No address, no login and no text of a registry reaches a log line or an exception. A fault of the
   database is logged without its text too, because that text can quote the row.
   The HTTP client of the registry can print each header and each byte that it sends, and so the login, which Base64 does not hide.
   It can also print the address of a call with its query, which is a credential in a signed link that a registry redirects to. All of

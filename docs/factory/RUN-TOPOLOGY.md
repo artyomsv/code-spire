@@ -1126,7 +1126,7 @@ label, the label `dev.codespire/verify-attempt` and the anchor as its owner.
 | Pod | Role label | What it runs | What it holds | Its policy |
 |---|---|---|---|---|
 | `…-prepare` | `verify-prepare` | a seal, then `spire-verify-prepare` (publisher image) | the Secret `unit-<d>-env-verify-<a>` (the forge's read credential, which can push), the handoff claim read-only, the verify claim | DNS, public addresses, the forge's blocks; no ingress |
-| `…-checks` | `verify` | a seal, then each command as an init container and the last as the pod's container (agent image, `/bin/sh -c`, in `/workspace`) | the verify claim and a memory `/tmp`; no Secret, no token, no handoff | DNS only; no ingress |
+| `…-checks` | `verify` | a seal, then each command as an init container and the last as the pod's container (agent image, `/bin/sh -c`, in `/workspace`) | the verify claim and a memory `/tmp`; no token, no handoff, and no Secret in a container. With a login for its images it names the Secret `unit-<d>-verify-pull-<a>` for the kubelet | DNS only; no ingress |
 
 The order is the guard: the prepare pod ends, its exit code and its `prepared` line are read, the Secret is deleted by
 name (a delete that the API server accepts is the proof, because the Role may not read one), the pod and its policy are
@@ -1191,6 +1191,16 @@ removal owed.
 
 The wait gives up after 3 minutes, a permit's at its expiry if that is sooner, and nothing starts after that. A removal
 that has already begun is not interrupted: on Kubernetes one can take a minute, so the answer can come that much later.
+
+**The image of a check.** Each check can have an image of its own, and `VerifyUnitSpec.pull` is the login for it. No command sets one yet.
+Docker pulls an image with that login when it is on the login's registry, and with `SPIRE_RUN_REGISTRY_*` otherwise. An image that
+was loaded into the daemon (`LocalImages`, Docker only) has no digest in a registry: its id names it, and it is never pulled. On Kubernetes
+every image comes from a registry. A pod that names a pull Secret does not get the `imagePullSecrets` of the run namespace's default service
+account. So an agent image that needs those cannot run in the same checks pod as an image with its own login.
+`VerifyRun.imageUnavailable` says that a check did not run because its image did not come; the checks before it keep their results.
+That is a missing image, a refused login, or a registry that does not answer. Docker waits for 10 minutes. Kubernetes waits for 2
+minutes after a refusal, and for `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` when the kubelet says nothing. The time limit of the verify can
+end each wait earlier, and then the verify timed out.
 
 **What the checks may open** follows the repository's internet setting (`VerifyUnitSpec.internet`, read from the held
 build's own command). With no setting, and with Off, the checks pod's policy opens DNS only. With a list or with Open

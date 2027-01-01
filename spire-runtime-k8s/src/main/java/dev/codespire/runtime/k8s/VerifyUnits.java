@@ -25,7 +25,7 @@ import org.slf4j.LoggerFactory;
  * checkpoint on the claim; then that pod, its Secret and its policy are removed; then the checks pod runs the
  * operator's commands on the claim, with no credential and a network that opens DNS only. When the repository's
  * internet setting opens hosts, a web proxy pod of the attempt is started before the checks pod, and the checks may
- * open that pod too ({@link VerifyWeb}).
+ * open that pod too ({@link VerifyWeb}). The checks pod itself is {@link VerifyChecks}' work.
  *
  * <p>No check pod is made while the prepare credential may still be in the namespace: the checks run the agent's code,
  * and that credential can push.
@@ -38,7 +38,6 @@ final class VerifyUnits {
     /** {@code spire-verify-prepare}: the kept run's bundles do not hold the asked head. */
     static final int CHECKPOINT_MISSING = 3;
     private static final Logger LOG = LoggerFactory.getLogger(VerifyUnits.class);
-    private static final VerifyRun.Check NEVER_RAN = new VerifyRun.Check(null, 0, List.of());
 
     private final KubernetesClient client;
     private final KubernetesRuntimeConfig config;
@@ -46,7 +45,7 @@ final class VerifyUnits {
     private final VerifyObjects objects;
     private final VerifyWait waits;
     private final VerifyReport report;
-    private final VerifyWeb webs;
+    private final VerifyChecks checks;
 
     VerifyUnits(KubernetesClient client, KubernetesRuntimeConfig config, VerifyPods pods) {
         this.client = client;
@@ -55,7 +54,7 @@ final class VerifyUnits {
         this.objects = new VerifyObjects(client, config.namespace());
         this.waits = new VerifyWait(client, config);
         this.report = new VerifyReport(client, config.namespace());
-        this.webs = new VerifyWeb(client, waits);
+        this.checks = new VerifyChecks(client, pods, waits);
     }
 
     /**
@@ -194,10 +193,10 @@ final class VerifyUnits {
             return checked(head, new VerifyReport.Checks(List.of(), false));
         }
         if (bounds.isOver()) {
-            return checked(head, new VerifyReport.Checks(List.of(NEVER_RAN), true));
+            return checked(head, new VerifyReport.Checks(List.of(VerifyChecks.NEVER_RAN), true));
         }
         try {
-            return checked(head, checks(unit, bounds));
+            return checked(head, checks.run(unit, bounds));
         } catch (RuntimeCallFailedException failed) {
             LOG.warn("the checks of run {} could not run: {}", unit.runId(), failed.getMessage());
             return failed.isQuotaFull() ? new VerifyRun(head, VerifyRun.Prepare.NO_ROOM, List.of(), false)
@@ -205,73 +204,8 @@ final class VerifyUnits {
         }
     }
 
-    /** With the attempt's web proxy first, for checks that may open hosts: a check's first download must find it. */
-    private VerifyReport.Checks checks(VerifyUnit unit, VerifyWait.Bounds bounds) {
-        String webIp = null;
-        if (unit.spec().internet().throughAProxy()) {
-            VerifyWeb.Started web = webs.start(unit, bounds);
-            if (web.ip() == null) {
-                return withoutAWeb(web.end());
-            }
-            webIp = web.ip();
-        }
-        if (!createChecks(unit, bounds, webIp)) {
-            return new VerifyReport.Checks(List.of(NEVER_RAN), false);
-        }
-        VerifyWait.Awaited awaited = waits.await(new VerifyWait.Target(unit.checksPod(), VerifyNames.check(0)), bounds);
-        // Read before the pod is stopped: a deleted pod has no log.
-        VerifyReport.Checks read = report.checks(awaited, unit.spec().checks().size());
-        if (awaited.end() != VerifyWait.End.ENDED) {
-            LOG.warn("the checks of run {} did not end by themselves: {} {}", unit.runId(), awaited.end(),
-                    awaited.detail());
-            stop(unit.checksPod());
-        }
-        return read;
-    }
-
-    /** No check ran: after a stop none is reported, and a time limit that passed is a timeout. */
-    private static VerifyReport.Checks withoutAWeb(VerifyWait.End end) {
-        if (end == VerifyWait.End.STOPPED) {
-            return new VerifyReport.Checks(List.of(), false);
-        }
-        return new VerifyReport.Checks(List.of(NEVER_RAN), end == VerifyWait.End.TIMED_OUT);
-    }
-
-    /**
-     * @param webIp the attempt's web proxy, or null for checks that have none
-     * @throws RuntimeCallFailedException when the quota is full, so that the gate can say so
-     */
-    private boolean createChecks(VerifyUnit unit, VerifyWait.Bounds bounds, String webIp) {
-        String namespace = config.namespace();
-        Pod checks = pods.checks(unit, bounds.secondsLeft());
-        try {
-            client.network().v1().networkPolicies().inNamespace(namespace)
-                    .resource(VerifyPolicies.checks(unit)).create();
-            client.pods().inNamespace(namespace)
-                    .resource(webIp == null ? checks : VerifyPods.withWeb(checks, webIp)).create();
-            return true;
-        } catch (KubernetesClientException notMade) {
-            if (ApiServerFault.isQuota(notMade)) {
-                throw ApiServerFault.failed("the checks pod of run " + unit.runId() + " could not be created", notMade);
-            }
-            LOG.warn("the checks pod of run {} could not be created: {}", unit.runId(),
-                    ApiServerFault.describe(notMade));
-            return false;
-        }
-    }
-
     private static VerifyRun checked(String head, VerifyReport.Checks read) {
-        return new VerifyRun(head, VerifyRun.Prepare.PREPARED, read.checks(), read.timedOut());
-    }
-
-    /** Best effort: the caller removes the whole attempt next, and that removal is the one that must succeed. */
-    private void stop(String pod) {
-        try {
-            client.pods().inNamespace(config.namespace()).withName(pod)
-                    .withGracePeriod(UnitTeardown.STOP_GRACE.toSeconds()).delete();
-        } catch (KubernetesClientException kept) {
-            LOG.warn("the pod {} could not be stopped: {}", pod, ApiServerFault.describe(kept));
-        }
+        return new VerifyRun(head, VerifyRun.Prepare.PREPARED, read.checks(), read.timedOut(), read.imageUnavailable());
     }
 
     /**

@@ -40,7 +40,8 @@ final class ImagePullWait {
         return false;
     }
 
-    private boolean isOver(ContainerStatus status, long nowNanos) {
+    /** As above, for one container. */
+    boolean isOver(ContainerStatus status, long nowNanos) {
         ContainerState state = status.getState();
         if (state == null) {
             return false;

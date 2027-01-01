@@ -20,6 +20,7 @@ import com.github.dockerjava.transport.DockerHttpClient;
 import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.HeldPublish;
+import dev.codespire.runtime.LocalImages;
 import dev.codespire.runtime.LogChannel;
 import dev.codespire.runtime.HostMount;
 import dev.codespire.runtime.Mount;
@@ -413,13 +414,11 @@ public final class DockerRunRuntime implements PublicationRuntime, PublisherImag
         return images.fetchPublisherImage(image);
     }
 
-    void ensureImage(String image) {
-        images.ensureImage(image);
-    }
+    @Override public Optional<LocalImages> localImages() { return Optional.of(new DockerLocalImages(client)); }
 
-    PullImageCmd pullCommandFor(String image) {
-        return images.pullCommandFor(image);
-    }
+    void ensureImage(String image) { images.ensureImage(image); }
+
+    PullImageCmd pullCommandFor(String image) { return images.pullCommandFor(image); }
 
     /** The image this runtime starts egress proxies from. Exposed so the worker wiring is assertable. */
     public String egressImage() {

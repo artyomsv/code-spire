@@ -775,6 +775,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   digests (`WorkPreparation.checkImages`, hashed last and only when set). Whatever makes a preparation must call `CheckTools.refusal` and then `CheckTools.images`: an unknown id is refused by name, never run in
   the agent image. Never remove an id from the catalog; `ToolCatalog.isId` is the one rule for an id. Do not change `CheckImage.appendParts`: open approvals hash it. A run worker with no `toolImages` cannot make an image, and a registry counts only
   with a readable login (`ImageRegistries.hasUsable`, never `hasSelected`). Publish no catalog with tools before the run worker uses the images (docs/CONTRACT.md, "Tools of a check"; docs/UNVERIFIED.md).
+  The login for the images of a verify is `VerifyUnitSpec.pull`, for the pull alone: never put it in a container. A new Secret of an attempt needs its name in `VerifySecrets.of`, or nothing removes it. Name a login for Docker Hub
+  with `RegistryCredential.DOCKER_HUB_LOGIN`, because a kubelet and some daemons do not use it under `docker.io`. `VerifyRun.imageUnavailable` is only for a check that did not run (docs/factory/RUN-TOPOLOGY.md, "The image of a check").
 
 - **Agent images with a toolchain** (artyomsv/code-spire#634, V171, ADR-032 amended 2026-12-24; live-proven the same day on Docker with this repository, in docs/factory/JAVA-BUILDS-ACCEPTANCE.md). An operator lists
   images as `harness/name=image` (`SPIRE_FACTORY_TOOLCHAIN_IMAGES`, chart `factory.toolchainImages`); a build setup picks the name, never an image

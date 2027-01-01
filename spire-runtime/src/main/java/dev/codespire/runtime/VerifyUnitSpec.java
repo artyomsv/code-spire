@@ -16,10 +16,12 @@ import java.util.regex.Pattern;
  *
  * @param timeout the limit for prepare and every check together
  * @param internet what the checks may reach, from the repository's internet setting
+ * @param pull the login that the runtime pulls the images of the checks with, or null for the login of the deployment.
+ *     It is for the pull alone: a check never gets it in its environment, its files or its mounts
  */
 public record VerifyUnitSpec(String runId, UUID attemptId, ContainerSpec prepare, List<ContainerSpec> checks,
                              EnterpriseEnvironment enterprise, long memoryBytes, long nanoCpus, long diskBytes,
-                             Duration timeout, CheckInternet internet) {
+                             Duration timeout, CheckInternet internet, RegistryCredential pull) {
     /** The verify volume's logical name is this prefix plus the attempt id. */
     public static final String VOLUME_PREFIX = "verify-";
     public static final String HANDOFF = "handoff";
@@ -35,6 +37,13 @@ public record VerifyUnitSpec(String runId, UUID attemptId, ContainerSpec prepare
                           Duration timeout) {
         this(runId, attemptId, prepare, checks, enterprise, memoryBytes, nanoCpus, diskBytes, timeout,
                 CheckInternet.AS_INSTALLED);
+    }
+
+    /** A verify whose images the login of the deployment can pull. */
+    public VerifyUnitSpec(String runId, UUID attemptId, ContainerSpec prepare, List<ContainerSpec> checks,
+                          EnterpriseEnvironment enterprise, long memoryBytes, long nanoCpus, long diskBytes,
+                          Duration timeout, CheckInternet internet) {
+        this(runId, attemptId, prepare, checks, enterprise, memoryBytes, nanoCpus, diskBytes, timeout, internet, null);
     }
 
     public VerifyUnitSpec {
@@ -57,7 +66,20 @@ public record VerifyUnitSpec(String runId, UUID attemptId, ContainerSpec prepare
     /** The same attempt with another answer to what its checks may reach. */
     public VerifyUnitSpec withInternet(CheckInternet reach) {
         return new VerifyUnitSpec(runId, attemptId, prepare, checks, enterprise, memoryBytes, nanoCpus, diskBytes,
-                timeout, reach);
+                timeout, reach, pull);
+    }
+
+    /** The same attempt, whose check images are pulled with this login. */
+    public VerifyUnitSpec withPull(RegistryCredential login) {
+        return new VerifyUnitSpec(runId, attemptId, prepare, checks, enterprise, memoryBytes, nanoCpus, diskBytes,
+                timeout, internet, login);
+    }
+
+    /** Who it is and how large, never the login, nor an image: its name has the address of the registry. */
+    @Override
+    public String toString() {
+        return "VerifyUnitSpec[runId=" + runId + ", attemptId=" + attemptId + ", checks=" + checks.size()
+                + ", timeout=" + timeout + "]";
     }
 
     /** The verify volume's logical name, which the runtime scopes to this run. */

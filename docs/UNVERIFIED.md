@@ -4819,6 +4819,19 @@ digests, because the shipped one has no tools.
 - The dashboard does not show the tools, and it shows the new refusals as raw names, until Task 10.
 - No old orchestrator ran beside a new one on a setup with tools.
 
+**The login for the images of a check** (`VerifyUnitSpec.pull`, `VerifyRun.imageUnavailable`, `LocalImages`). Nothing uses them yet. The Docker daemon of the test
+machine pulled from one real `registry` with a password, over HTTP on a loopback port. Not tried:
+
+- A pull with a login on a real cluster. The kind tests have no registry with a password, so only the content and the name of the pull
+  Secret are tested, and that a check does not see it.
+- A private image on Docker Hub, on both arms. The login has the one address that a daemon and a kubelet look for
+  (`https://index.docker.io/v1/`), and only tests of that text say so.
+- A registry that accepts the call and never answers. Only stand-ins did that. On Kubernetes a node that stops to report looks the same for the
+  start timeout, and is then `imageUnavailable` too. On Docker a full disk during a pull also reads as an image that is not there.
+- An older run worker that removes an attempt of a newer one. It does not know the name of the pull Secret, so that Secret stays
+  until the build is released.
+- An archive of some gigabytes, and a daemon with the containerd image store.
+
 **The saved registries** (V221, Settings API `/api/settings/image-registries`). No login was saved and tested against a real registry
 through this API: its tests put a stand-in in place of the call, and the real client was only refused there, at addresses of the
 machine itself. Not tried either:

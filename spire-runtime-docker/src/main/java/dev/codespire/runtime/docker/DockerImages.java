@@ -73,12 +73,17 @@ final class DockerImages implements PublisherImages {
 
     @Override
     public Fetch fetchPublisherImage(String image) {
+        return fetch(image, PULL_TIMEOUT);
+    }
+
+    /** Nothing that the registry or the daemon said is carried or logged. */
+    Fetch fetch(String image, Duration limit) {
         Presence local = inspectPublisherImage(image);
         if (local == Presence.PRESENT) return Fetch.READY;
         if (local == Presence.INSPECTION_FAILED) return Fetch.INSPECTION_FAILED;
         SafePull callback = new SafePull();
         try {
-            if (!pull(image, callback)) return Fetch.TIMED_OUT;
+            if (!pull(image, callback, limit)) return Fetch.TIMED_OUT;
             if (callback.failed) return Fetch.PULL_FAILED;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -120,7 +125,7 @@ final class DockerImages implements PublisherImages {
     void ensureImage(String image) {
         if (present(image)) return;
         try {
-            if (!pull(image, new PullImageResultCallback())) {
+            if (!pull(image, new PullImageResultCallback(), PULL_TIMEOUT)) {
                 throw new IllegalStateException("Pulling image " + image + " did not complete within " + PULL_TIMEOUT);
             }
         } catch (InterruptedException e) {
@@ -129,9 +134,10 @@ final class DockerImages implements PublisherImages {
         }
     }
 
-    private boolean pull(String image, ResultCallbackTemplate<?, PullResponseItem> callback)
+    private boolean pull(String image, ResultCallbackTemplate<?, PullResponseItem> callback, Duration limit)
             throws InterruptedException {
-        return pullCommandFor(image).exec(callback).awaitCompletion(PULL_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+        // At least a second: a shorter wait would end before the daemon can answer at all.
+        return pullCommandFor(image).exec(callback).awaitCompletion(Math.max(1, limit.toSeconds()), TimeUnit.SECONDS);
     }
 
     /**
@@ -176,7 +182,8 @@ final class DockerImages implements PublisherImages {
             return Optional.empty();
         }
         return Optional.of(new AuthConfig()
-                .withRegistryAddress(registry.registry())
+                // The daemon compares this with the host of the image, and knows Docker Hub by one old address only.
+                .withRegistryAddress(registry.isForDockerHub() ? RegistryCredential.DOCKER_HUB_LOGIN : registry.registry())
                 .withUsername(registry.username())
                 .withPassword(registry.secret()));
     }

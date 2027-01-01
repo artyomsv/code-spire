@@ -1,6 +1,8 @@
 package dev.codespire.runtime;
 
+import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * How the runtime authenticates a PULL from a private registry (FR-F14).
@@ -19,6 +21,18 @@ import java.util.Objects;
  */
 public record RegistryCredential(String registry, String username, String secret) {
 
+    /**
+     * How a login for Docker Hub must be named for a Docker daemon and for a kubelet. Both know Docker Hub by its old
+     * address: a kubelet, and a daemon with the containerd image store, do not use a login that is named for
+     * {@code docker.io}, and the pull is anonymous.
+     */
+    public static final String DOCKER_HUB_LOGIN = "https://index.docker.io/v1/";
+
+    /** The one host that answers the registry API of Docker Hub. */
+    public static final String DOCKER_HUB_API = "registry-1.docker.io";
+
+    private static final Set<String> DOCKER_HUB = Set.of("docker.io", "index.docker.io", DOCKER_HUB_API);
+
     public RegistryCredential {
         Objects.requireNonNull(registry, "registry");
         Objects.requireNonNull(username, "username");
@@ -27,8 +41,13 @@ public record RegistryCredential(String registry, String username, String secret
             throw new IllegalArgumentException("a registry credential must name the registry it is for");
         }
         if (secret.isBlank()) {
-            throw new IllegalArgumentException("a registry credential for " + registry + " has no secret");
+            throw new IllegalArgumentException("a registry credential has no secret");
         }
+    }
+
+    /** Whether the login is for Docker Hub, whichever of its names an operator typed. */
+    public boolean isForDockerHub() {
+        return DOCKER_HUB.contains(registry.toLowerCase(Locale.ROOT));
     }
 
     /**

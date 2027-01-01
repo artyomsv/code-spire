@@ -11,6 +11,7 @@ import io.fabric8.kubernetes.api.model.Container;
 import io.fabric8.kubernetes.api.model.ContainerBuilder;
 import io.fabric8.kubernetes.api.model.EnvVar;
 import io.fabric8.kubernetes.api.model.EnvVarBuilder;
+import io.fabric8.kubernetes.api.model.LocalObjectReference;
 import io.fabric8.kubernetes.api.model.PersistentVolumeClaim;
 import io.fabric8.kubernetes.api.model.PersistentVolumeClaimBuilder;
 import io.fabric8.kubernetes.api.model.Pod;
@@ -29,7 +30,8 @@ import java.util.Map;
 /**
  * The two pods of a verify attempt, its claim and its one Secret. The prepare pod holds the forge credential and runs
  * nothing the agent wrote; the checks pod runs the agent's code and holds nothing: no Secret, no token, no handoff. They
- * share the claim, one after the other, never at once.
+ * share the claim, one after the other, never at once. A login for the images of the checks is named by the checks pod
+ * for the kubelet ({@link PullSecret}) and is in none of its containers.
  *
  * <p>The checks are init containers and the last check is the pod's container: the kubelet runs init containers in
  * order and stops at the first that fails, which is what a verify asks for.
@@ -155,12 +157,22 @@ final class VerifyPods {
         return new PodBuilder()
                 .withMetadata(unit.metadata(unit.checksPod(), VerifyNames.CHECKS_ROLE))
                 .withSpec(hardened(deadlineSeconds)
+                        .withImagePullSecrets(pullSecrets(unit))
                         .withInitContainers(inits)
                         .withContainers(check(unit, last))
                         .withVolumes(workspace(unit),
                                 PodSupport.memoryEmptyDir(VerifyNames.TMP_VOLUME, sizeOf(unit)))
                         .build())
                 .build();
+    }
+
+    /**
+     * The name of the login, for the kubelet. None without a login of its own: a pod that names one no longer gets the
+     * pull Secrets of its service account.
+     */
+    private static List<LocalObjectReference> pullSecrets(VerifyUnit unit) {
+        return unit.spec().pull() == null ? List.of()
+                : List.of(new LocalObjectReference(VerifyNames.pullSecret(unit.runId(), unit.attemptId())));
     }
 
     /** The command as the operator typed it, in the checked-out tree, with the claim and a memory /tmp and nothing else. */

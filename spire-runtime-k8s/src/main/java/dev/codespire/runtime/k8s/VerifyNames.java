@@ -58,6 +58,16 @@ final class VerifyNames {
         return UnitNames.environmentSecret(runId, UnitNames.VERIFY_WEB_SECRET) + "-" + attempt;
     }
 
+    /** The login for the images of the checks. The kubelet uses it; no container reads it. */
+    static String pullSecret(String runId, UUID attemptId) {
+        return pullSecretOf(runId, attempt(attemptId));
+    }
+
+    /** @param attempt as in {@link #webSecretOf} */
+    static String pullSecretOf(String runId, String attempt) {
+        return UnitNames.anchor(runId) + "-verify-pull-" + attempt;
+    }
+
     static String policyOf(String podName) {
         return podName + "-policy";
     }
