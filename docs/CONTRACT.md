@@ -1474,8 +1474,9 @@ that selected result when the adapter answers. HTTP refusals still propagate as 
 At the shared deadline the caller interrupts unfinished downloads and freezes progress per handle.
 The same longest-prefix rule applies to interrupted retries. A late chunk or EOF cannot add evidence.
 Only confirmed failed steps survive either timeout. A completed log keeps its result when another
-operation expires. Related evidence still needs repository verification. If the search runs out of
-time, the final verification pass covers at most one chunk of recent scrubbed candidates.
+operation expires. Related jobs verify confirmed facts against the repository while the download
+continues. At the deadline the reader keeps verified facts and checks one bounded chunk of recent
+scrubbed candidates.
 Each affected job gets a time warning in the repair prompt, even when only another job locates work.
 A timed-out log cannot establish an external cause, justify dropping a blocker, count as a size
 measurement or clear an earlier size notice. A successful retry leaves no timeout notice in the prompt.

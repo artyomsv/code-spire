@@ -143,6 +143,14 @@ final class CheckLogScan implements CheckLogStream.Attempt<CheckLogScan.Result> 
         command = runner = false;
     }
 
+    /** Called under the handle lock. Confirmed candidates only grow, and each ends in a newline. */
+    String confirmedSince(int offset) {
+        StringBuilder packed = confirmed.candidates;
+        if (packed == null || offset == packed.length()) return "";
+        int end = Math.min(packed.length(), offset + CheckLogStream.CHUNK_BYTES);
+        return packed.substring(offset, packed.lastIndexOf("\n", end - 1) + 1);
+    }
+
     @Override public Result finish(Stop stop) {
         if (stop == Stop.EOF) {
             if (line.position() > 0) endLine();
@@ -158,10 +166,21 @@ final class CheckLogScan implements CheckLogStream.Attempt<CheckLogScan.Result> 
     /** Required checks can discover a shared handle after EOF. Keep only scrubbed structural
      * candidates for that case, one per input line at most, bounded by the port's byte budget.
      * A packed sequence avoids a retained object per hit. Verify before taking the last four. */
-    record Result(Log direct, String candidates) {
+    record Result(Log direct, String candidates, List<String> verified) {
+        Result withVerified(List<String> facts) {
+            return new Result(direct, candidates, List.copyOf(facts));
+        }
+
         /** Cancellation leaves time for one bounded chunk of structural facts, never another full search. */
         Log verifiedSnapshot(RelatedCheckFacts files) {
-            return related(files, Math.max(0, candidates.length() - CheckLogStream.CHUNK_BYTES));
+            Log recent = related(files, Math.max(0, candidates.length() - CheckLogStream.CHUNK_BYTES));
+            if (recent == null || verified.isEmpty()) return recent;
+            List<String> kept = new ArrayList<>(recent.facts());
+            for (String fact : verified.reversed()) {
+                if (kept.size() == CheckDiagnostics.MAX_LINES) break;
+                if (!kept.contains(fact)) kept.addFirst(fact);
+            }
+            return new Log(List.copyOf(kept), Set.of());
         }
 
         Log related(RelatedCheckFacts files) {
@@ -219,7 +238,7 @@ final class CheckLogScan implements CheckLogStream.Attempt<CheckLogScan.Result> 
         }
 
         Result result() {
-            return new Result(new Log(List.copyOf(last), signals.result()), candidates == null ? "" : candidates.toString());
+            return new Result(new Log(List.copyOf(last), signals.result()), candidates == null ? "" : candidates.toString(), List.of());
         }
     }
 }

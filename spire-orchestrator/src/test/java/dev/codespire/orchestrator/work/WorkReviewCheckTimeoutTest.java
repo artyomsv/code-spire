@@ -4,6 +4,7 @@ import dev.codespire.contract.port.DiffSource.RelatedFailures;
 import dev.codespire.contract.port.DiffSource.RelatedJob;
 import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.scm.CheckAnnotation;
+import dev.codespire.contract.scm.CheckLogStream;
 import dev.codespire.contract.scm.CheckLogStream.Attempt;
 import dev.codespire.contract.scm.CheckLogStream.Request;
 import dev.codespire.contract.scm.CheckLogStream.Result;
@@ -13,6 +14,7 @@ import dev.codespire.orchestrator.work.WorkReviewChecks.Evidence;
 import dev.codespire.orchestrator.work.WorkReviewRelatedTest.Required;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.OptionalLong;
 import java.util.concurrent.CountDownLatch;
@@ -30,8 +32,11 @@ class WorkReviewCheckTimeoutTest {
     private static final Duration BUDGET = Duration.ofMillis(500);
 
     private static void send(Attempt<?> attempt, String text) {
-        byte[] chunk = text.getBytes(StandardCharsets.UTF_8);
-        attempt.accept(chunk, chunk.length);
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        for (int i = 0; i < bytes.length; i += CheckLogStream.CHUNK_BYTES) {
+            byte[] chunk = Arrays.copyOfRange(bytes, i, Math.min(bytes.length, i + CheckLogStream.CHUNK_BYTES));
+            attempt.accept(chunk, chunk.length);
+        }
     }
 
     private static class Expiring extends Required {
@@ -116,6 +121,27 @@ class WorkReviewCheckTimeoutTest {
         return new WorkReviewCheckRepair("review", evidence, false, null, WorkReviewCheckRepair.Cause.CHECKS_FAILED);
     }
 
+    @Test void aStallBeforeConfirmationCannotEnableWholeLogFallback() throws InterruptedException {
+        Stalled source = new Stalled();
+        source.prefix = "UnconfirmedTest FAILED\n";
+        Evidence evidence = source.boundedRead();
+        assertInsufficient(evidence);
+        assertEquals(CheckDiagnostics.UNAVAILABLE + "\n" + TIME, evidence.targets().getFirst().message());
+    }
+
+    @Test void expiryBeforeAnyBodyWarnsBesideAnAnnotation() {
+        Fake source = new Fake() {
+            @Override public <T> Result<T> streamCheckLog(Request request, Supplier<Attempt<T>> attempts) {
+                return new Result<>(Stop.TIME, OptionalLong.empty(), null);
+            }
+        };
+        source.held = List.of(annotated("build", "1", "11"));
+        source.annotations = List.of(new CheckAnnotation("Example.java", 7));
+        Evidence evidence = source.read();
+        assertReady(evidence);
+        assertEquals("Example.java:7 error\n" + TIME, evidence.targets().getFirst().message());
+    }
+
     @Test void stalledBeforeFactsWarnsOnlyUnderItsOwnJob() throws InterruptedException {
         Stalled source = new Stalled();
         source.prefix = "";
@@ -130,7 +156,8 @@ class WorkReviewCheckTimeoutTest {
     @Test void relatedStallVerifiesConfirmedFactsAndDoesNotPublishPendingOnes() throws InterruptedException {
         Stalled source = new Stalled();
         related(source);
-        source.prefix = "WorkGateChannelsIT FAILED" + "\nUnknownTest FAILED\nMissingTest FAILED".repeat(3) + FAILED_STEP + "Example.java:3 error\n";
+        String noise = ("\nUnknownTest FAILED\n" + "a".repeat(96) + "MissingTest FAILED").repeat(80);
+        source.prefix = "WorkGateChannelsIT FAILED" + noise + FAILED_STEP + "Example.java:3 error\n";
         Evidence evidence = source.boundedRead();
         assertReady(evidence);
         String prompt = WorkReviewFixPrompt.checks(evidence.targets());

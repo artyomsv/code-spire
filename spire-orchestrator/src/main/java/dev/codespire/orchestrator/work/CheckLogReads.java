@@ -14,6 +14,7 @@ final class CheckLogReads {
     private final DiffSource source;
     private final WorkReviewCheckRead.Ask ask;
     private final Map<String, CheckLogNotice.Size> sizes = new ConcurrentHashMap<>();
+    private final Map<String, CheckLogProgress> progressByRef = new ConcurrentHashMap<>();
     private final Set<String> timeouts = ConcurrentHashMap.newKeySet();
 
     CheckLogReads(DiffSource source, WorkReviewCheckRead.Ask ask) {
@@ -45,10 +46,15 @@ final class CheckLogReads {
     CheckRead<CheckLogScan.Result> submit(CheckRun job, CheckReadTasks tasks, long deadline) {
         String ref = job.logRef();
         CheckLogProgress progress = new CheckLogProgress(ask, deadline);
+        progressByRef.put(ref, progress);
         CheckLogStream.Request request = new CheckLogStream.Request(ask.repo(), job, ask.logKib() * 1024);
         return tasks.submit(new CheckRead.Name("log", ref),
                 () -> capture(ref, progress.publish(source.streamCheckLog(request, progress::start))),
                 new CheckRead.Recovery<>(null, () -> capture(ref, progress.timeout())));
+    }
+
+    void verify(String ref, RelatedCheckFacts files) throws InterruptedException {
+        progressByRef.get(ref).verify(files);
     }
 
     private CheckLogScan.Result capture(String ref, CheckLogStream.Result<CheckLogScan.Result> result) {

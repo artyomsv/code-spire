@@ -182,6 +182,10 @@ final class WorkReviewCheckRead {
     private CheckRead<Log> scan(CheckRun job, View view) {
         CheckRead<CheckLogScan.Result> stream = logs.computeIfAbsent(job.logRef(),
                 ref -> logReads.submit(job, tasks, deadline));
+        if (view == related) tasks.submit(new CheckRead.Name("related progress", job.logRef()), () -> {
+            logReads.verify(job.logRef(), checkout.await(deadline));
+            return null;
+        });
         Callable<Log> select = () -> {
             CheckLogScan.Result result = stream.await(deadline);
             if (result == null) return null;
