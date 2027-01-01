@@ -68,7 +68,7 @@ final class HeldChecks {
         if (left.compareTo(LEAST_TIME) < 0) {
             return OUT_OF_TIME;
         }
-        return verify(kept, successors.verifyUnit(kept.build(), command, resolved), mayGoOn);
+        return verify(kept, successors.verifyUnit(kept.build(), command, resolved).withTimeout(left), mayGoOn);
     }
 
     private static VerifyRun verify(Kept kept, VerifyUnitSpec unit, BooleanSupplier mayGoOn) {

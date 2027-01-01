@@ -33,7 +33,7 @@ public class HttpClientLogFloor {
         ConfigProvider.getConfig().unwrap(SmallRyeConfig.class).getConfigMapping(LogRuntimeConfig.class)
                 .categories().keySet().stream()
                 .filter(category -> category.startsWith(LIBRARY + "."))
-                .forEach(category -> loggers.getLogger(category));
+                .forEach(category -> raise(loggers.getLogger(category)));
     }
 
     private static void raise(Logger logger) {
