@@ -20,16 +20,14 @@ class RelatedCheckFactsTest {
         source.related = new RelatedFailures(List.of(new RelatedJob("test-1", "2", "22", true)), true);
     }
 
-    @Test void trackedPytestNodesCountSeparatelyWithinOneFile() {
+    @Test void relatedPytestNodesExposeOnlyTheVerifiedFileOnce() {
         source.paths = List.of("tests/a.py");
         StringBuilder log = new StringBuilder("FAILED missing.py::test_secret\n");
         for (int i = 1; i <= 19; i++) log.append("FAILED tests/a.py::test_").append(i).append(" - private\n");
         source.logBody = new Body(log + "FAILED tests/a.py::test_1\nFAILED tests/a.py::test_19");
-        String message = source.read().targets().getFirst().message();
-        assertTrue(message.startsWith(CAUSE + "tests/a.py::test_1 FAILED\n"));
-        assertTrue(message.endsWith("tests/a.py::test_16 FAILED\n" + CheckLogOmissionsTest.OMITTED));
-        assertFalse(message.contains("missing.py"));
-        assertFalse(message.contains("private"));
+        var targets = source.read().targets();
+        assertEquals(CAUSE + "tests/a.py FAILED", targets.getFirst().message());
+        assertFalse(WorkReviewFixPrompt.checks(targets).contains("::test_"));
     }
 
     @Test void untrackedLogLinesCannotHideTheOnlyTrackedTest() {

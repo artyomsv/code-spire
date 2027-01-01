@@ -1402,7 +1402,8 @@ annotations. Only a check without a concrete fact can request related jobs. If t
 dependencies, only those jobs contribute. Otherwise the prompt identifies same-run failures as possible
 clues. Each contributor's name is checked separately against the reviewed head. Related facts require a
 tracked path or a JVM class matching a source filename in the reviewed commit's tree.
-For pytest, the tracked path verifies the file and the scrubbed node identifier distinguishes its tests. The reader verifies and
+For related pytest failures, only the tracked file is verified. All nodes in that file count once and their suffixes stay private.
+The reader verifies and
 deduplicates log facts and annotations before applying the separate limits of 16 tests and four source diagnostics per contributing job.
 An unavailable or truncated tree leaves verification incomplete. Safe facts stay inside
 the counted check's fence, even if its name is withheld. Discovery stops after one level. The all-checks

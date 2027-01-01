@@ -31,7 +31,7 @@ final class RelatedCheckFacts {
     String verify(String line) {
         if (line.endsWith(" FAILED")) {
             String test = line.substring(0, line.length() - " FAILED".length()).split("::", 2)[0];
-            if (paths.contains(test)) return line;
+            if (paths.contains(test)) return test + " FAILED";
             Matcher match = JVM.matcher(test);
             return match.matches() && classes.contains(match.group(1)) ? match.group(1) + " FAILED" : "";
         }

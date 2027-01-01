@@ -4205,6 +4205,9 @@ file is protected. A protected file that both sides changed always needs a perso
 
 ### Check repair evidence and fallback (unverified live)
 
+Confirm that multiple pytest nodes from one related job appear only as a single tracked file
+in the target and prompt, with no node suffixes.
+
 Use an authorized factory pull request with Review `auto`
 and “After checks finish”. Record the pull request, heads and round outcomes. Confirm the
 bound reviewer can read the job logs. Check that two failed jobs retain their distinct test
