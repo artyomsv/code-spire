@@ -1195,7 +1195,9 @@ The wait gives up after 3 minutes, a permit's at its expiry if that is sooner, a
 that has already begun is not interrupted: on Kubernetes one can take a minute, so the answer can come that much later.
 
 **The image of a check.** Each check can have an image of its own, and `VerifyUnitSpec.pull` is the login for it.
-The run worker makes the images of checks with tools before anything of the verify exists (`CheckImages`), one image for equal tools:
+The run worker makes the images of checks with tools before this attempt has a container or a pod (`CheckImages`), one image for equal tools.
+The claim row is there already, and what older attempts left is removed first. A pull from a registry comes later, just before its check: the prepare step
+has run then, and so have the checks before it. So `check_image_unavailable` does not always mean that nothing ran.
 
 | The command has | Docker | Kubernetes |
 |---|---|---|
