@@ -4883,6 +4883,8 @@ through this API against a local `registry:3`, and the run worker opened the log
 ## Forward reads of failed job logs (2027-01-01)
 
 The adapter tests use generated bodies and a local HTTP server. Live verification is outstanding.
-Once repairs use the stream, check a real failed GitHub run with an early failure outside the last
-4 MiB and a late failure. Verify both reach the repair, check the reported size against the log,
-and confirm that a stalled download leaves only safe progress from one attempt.
+On a real failed GitHub run, set a small limit and check that an early confirmed failure survives
+a cutoff, the job shows the size warning and unconfirmed output stays out of the prompt.
+Compare measured and unknown sizes on the item. Raise the limit within 4096 KiB so the log fits,
+then verify the next repair includes a late failure and clears the warning. Live checks of stalled
+downloads and logs larger than the current maximum remain outstanding.

@@ -6698,4 +6698,6 @@ have no images, so this also holds after the next upgrade. Prepare such a ticket
 The SCM port can now stream a GitHub job log from byte zero. The adapter shares the tail reader's
 redirect checks, clocks and expiry warnings. It bounds each chunk and gives each download attempt
 its own consumer so a retry cannot duplicate earlier output. The review worker still reads tails.
-Repair scanning and the settings change remain separate steps.
+Check repairs now stream each shared handle once from the start. They keep confirmed failures
+at the size limit and warn beside each affected job. Related jobs use repository verification
+before selection. The default and maximum remain 4096 KiB.

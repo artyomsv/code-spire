@@ -1473,13 +1473,17 @@ that selected result. Interruption cancels the read. HTTP refusals still propaga
 
 **CI log limit** (Settings → General, admin only). Each repair reads `factory.check-log-limit-kib` afresh.
 `PUT /api/settings/check-log-limit` accepts a whole `limitKib` from 16 through 4096 or `null` to clear it.
-The default is the last 4096 KiB per failed job. Saved limits, including 256, stay in effect until changed or cleared.
+The default is 4096 KiB per failed job, counting from byte zero. Saved limits, including 256, stay in effect until changed or cleared.
 An invalid or unreadable setting also uses 4096 KiB and logs a warning. `GET` returns `limitKib: null` for an absent,
 unreadable or invalid setting and sets `invalidStoredValue` only for an invalid row. Changing the setting leaves
 earlier log notices at the limit used for that read.
 
-Of the log only the steps that failed count: from `##[group]Run ` to `##[error]Process completed with exit code`; a log
-without that mark is read whole. From the end the reader keeps up to four facts per job, and only their structure: a source position
+A repair streams each log once per handle through its configured budget. A runner command or action
+opens a new step. The reader skips the command and environment but accepts tool groups and their titles.
+It commits the pending step only when a later `##[error]Process completed with exit code` confirms failure.
+At complete EOF without any failure markers it uses the whole eligible log. It drops malformed UTF-8
+and lines longer than 768 UTF-16 code units. Direct and related views share scrubbed structural candidates.
+Each view retains the last four distinct eligible facts in log order, including a source position
 with the tool's error code or a known phrase (`src/Main.ts:7 error TS2322`,
 `./main.go:10:2 error: undefined`), or the failing test (`PriceTest FAILED`, `PriceTest.roundsUp:12 FAILED`, `tests/test_a.py::test_b FAILED`). What
 Gradle prints after `PriceTest > ` is a display name and is dropped, even when it is one word.
@@ -1493,9 +1497,12 @@ head (`DiffSource.fetchCiDefinitions`; on GitHub `.github/workflows`, one GraphQ
 160 characters, and every name when the files cannot be read, are withheld too. An unrepresentable failure set or a check section
 over 18,000 characters including instructions and fences returns `INSUFFICIENT` without targets.
 A log longer than the limit is reported on the item, whatever the outcome: `logNotice` of `GET …/review-fixes` holds the
-head, the limit, how many logs were read and how many are longer, and the largest one's real size. The size is null when
-the log is over the 16 MiB one read takes and its host sends no `Content-Length`; such a log is not used at all. The
-notice is the latest read's (V157, `work_check_log_notice`), and a read that fetched every log and found that they fit removes it.
+head, the limit, how many logs were read and how many are longer, and the largest one's real size. If any oversized log has
+no trusted size, the largest size is null. The reader never estimates the total from a partial read.
+A size cutoff keeps facts from confirmed failed steps and adds a warning with the read limit to that
+job in the prompt, even if another job supplied the only location. A warning cannot establish a cause,
+locate a repair or justify removing a blocker. EOF exactly at the limit carries no warning.
+The latest notice (V157, `work_check_log_notice`) clears on the same head only after all applicable logs fit.
 Annotations that do not answer with a list, or that fill the one page without a failed place, count as not read.
 The reader strips terminal sequences and timestamps and masks known credentials, sensitive
 assignments and common personal identifiers. This filtering is best effort. Only sanitized
@@ -1598,7 +1605,7 @@ and return to `review / awaiting_input` on the delivered execution. Stop ends th
 
 **Recheck after an unresolved check.** With Review set to auto, a person can use **Recheck and resume**
 on a completed `review_fix_checks_left` build. See the unresolved check numbers under **Review**.
-If a log was cut short, raise **CI log limit** in Settings → General first.
+If a size cutoff hid an error, open the job. Below 4096 KiB an administrator can raise **CI log limit** in Settings → General.
 The command needs the current item revision, unchanged authority, the open
 pull request on the reviewed head and enough remaining item allowance. A completed review on that
 head can proceed even with no repairs left. A replacement requires a skipped review and remaining

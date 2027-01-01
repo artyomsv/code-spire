@@ -42,6 +42,13 @@ it('shows the default as an empty field and saves a typed limit', async () => {
   expect(input.value).toBe('');
   expect(input.placeholder).toBe('4096');
   expect(screen.getByText(/Empty means 4096 KiB/)).toBeInTheDocument();
+  expect(screen.getByText(/Scan each failed job’s log from the start/)).toHaveTextContent('partial results');
+  fireEvent.focus(screen.getByRole('button', { name: /About ci log limit/i }));
+  const hint = await screen.findByRole('tooltip');
+  expect(hint).toHaveTextContent('from the start');
+  expect(hint).toHaveTextContent('16 to 4096 KiB');
+  expect(hint).toHaveTextContent('next repair');
+  expect(hint).not.toHaveTextContent(/tail|from the end/i);
   save('4096');
   await waitFor(() => expect(put).toHaveBeenCalledWith({ limitKib: 4096 }));
 });
