@@ -2176,8 +2176,8 @@ at the verify gate, and a worker restart during a check ended as "could not run"
   site through its attempt's web proxy and nothing else (on Calico; on Cilium the site is a pod, which Cilium never
   matches by address, so that job shows only that nothing is reached); on Docker a check is closed, or reaches a listed host through
   the attempt's proxy. Plain `mvn -B test` (Maven 3.9.16) and `yarn install` (Yarn 4.19.0) downloaded through the proxy
-  on 2027-01-01, on local kind and on Docker, with a list of hosts (docs/factory/CHECK-TOOLS-ACCEPTANCE.md). The Maven run had the first of the four options only. All four were measured by hand with 3.8.9, 3.9.16 and 4.0.0-rc-7,
-  beside the product's proxy image, not in a check. Not proven: an agent that runs one of the two, a Gradle download, a Kotlin script behind the proxy
+  on 2027-01-01, on local kind and on Docker, with a list of hosts (docs/factory/CHECK-TOOLS-ACCEPTANCE.md). Maven 3.9.16 ran with all four options, on both. Maven 3.8.9 and 4.0.0-rc-7 were measured by hand only,
+  beside the product's proxy image. Gradle 8 and 9 and pnpm 12 downloaded through the proxy once, on kind. Not proven: an agent that runs Maven or Yarn, Gradle and pnpm on Docker, a Kotlin script behind the proxy
   (its source says that it does not use it), a web proxy pod on another node than the checks pod,
   Open on either arm against the internet, and an upgrade of a Docker install whose checks download. The sites a verify
   asked for are not stored. A refused verify shows as "could not run"; only the run worker's log names the reason.
@@ -4772,10 +4772,9 @@ ran them, on amd64 (CI run 52950437057, 2026-12-31). `tools.sh --self-test` prov
 
 **Published on 2027-01-01** from master (run 53147551312), all 13 images. In that run each image was built and its tool ran, on amd64 and on arm64 runners. GHCR took the new packages. Each index was
 signed, and `cosign verify` accepted each one before the catalog was printed. Afterwards each index of the catalog was read from GHCR with no login: its bytes have the digest in the catalog,
-and it holds amd64 and arm64. The scan reports are in Code scanning. **No check of the application has run with a published image yet.**
+and it holds amd64 and arm64. The scan reports are in Code scanning. **All 12 published tools ran in real checks on that day**, on amd64 (docs/factory/CHECK-TOOLS-ACCEPTANCE.md, part 3).
 
-On 2027-01-01 four of the tools (JDK 21, Maven 3.9, Node 22, Yarn 4), made on a PC, ran in real checks on local kind and on Docker (docs/factory/CHECK-TOOLS-ACCEPTANCE.md). The other eight ran in no
-check of the application.
+JDK 21, Maven 3.9, Node 22 and Yarn 4 did so on local kind and on Docker, on good and on broken code. The other eight ran once each, on kind, on good code.
 
 On 2026-12-31 the same recipes, built on a PC (amd64), ran on a local kind cluster (Kubernetes 1.37) in a namespace that enforces
 `restricted` pod security. Each of the 12 tools started in a pod of its own, on the base and with the tools it needs, as user
@@ -4786,7 +4785,9 @@ and no proxy, so the downloads went straight to the internet. `check-block.sh` s
 
 Not tried or not settled:
 
-- A check with a published image, on amd64 and on arm64.
+- A check on arm64.
+- On Docker, or on broken code: JDK 17 and 25, GraalVM, Gradle 8 and 9, Kotlin, Node 24 and pnpm.
+- A native image made with GraalVM. Only its JDK was used in a check.
 - A second publish: that it is refused for an existing tag, and that one tool alone can be published later.
 - A run that stops half way, and **Re-run failed jobs** after it.
 - The catalog in this version has the short names beside what the run printed. Master's `tools.sh` did not know `name` at that time. The names were put in by a script from
@@ -4798,9 +4799,9 @@ Not tried or not settled:
 
 `spire-image-store` puts the layers of tools on a base image and saves the result in a registry. Its tests use stand-in
 registries over HTTPS, one real `registry:2.8.3` with a password file, and the Docker daemon of the test machine.
-Checks ran on its images on 2027-01-01 (docs/factory/CHECK-TOOLS-ACCEPTANCE.md), with a local `registry:3` and tool images made on the PC.
+Checks ran on its images on 2027-01-01 (docs/factory/CHECK-TOOLS-ACCEPTANCE.md), with a local `registry:3`, first with tool images made on the PC and then with the published ones.
 
-At the first use with the published tools, check these:
+Not tried, so check these at the first use:
 
 - A save in GHCR, Docker Hub, and each other registry that an operator names. They give tokens, name upload places and
   refuse a deletion in ways that only a stand-in showed. ECR and similar registries need a repository before the first save, and
@@ -4818,7 +4819,7 @@ At the first use with the published tools, check these:
 - An arm64 image that runs on an arm64 node, and an archive that a daemon with the containerd image store loads.
 
 **The tools of a check in the build setup** (V222, V223). Every test uses a catalog with false
-digests, so that no test depends on a release. `ToolCatalogTest` reads the shipped one. The API ran with a real catalog of four tools on 2027-01-01 (docs/factory/CHECK-TOOLS-ACCEPTANCE.md): saves, two refusals and the binding.
+digests, so that no test depends on a release. `ToolCatalogTest` reads the shipped one. The API ran on 2027-01-01 (docs/factory/CHECK-TOOLS-ACCEPTANCE.md): saves and two refusals with a catalog of four tools, then saves, the binding and the approval of a plan with the shipped one.
 
 - The screens (the checks of a build setup, the plan decision, the verify step) were never used with a real tool: the tests give them
   tools with false names. Nobody listened to the tool picker with a screen reader.
@@ -4831,9 +4832,8 @@ digests, so that no test depends on a release. `ToolCatalogTest` reads the shipp
 
 **The images of checks in the run worker** (`CheckImages`, `WatchedWork`, `VerifyWork.images`). Its tests use a store, a daemon and a registry that are
 stand-ins, and false digests. A whole verify is live-proven on 2027-01-01 on Kubernetes with a registry, and on Docker with one and without one: the second verify uploaded nothing
-(docs/factory/CHECK-TOOLS-ACCEPTANCE.md; the tool images were made on the PC, not pulled from GHCR). Not tried:
+(docs/factory/CHECK-TOOLS-ACCEPTANCE.md; in part 3 the worker copied the published tools from GHCR, with no login). Not tried:
 
-- The copy of a published tool from GHCR, with no login, by the run worker.
 - A run worker on Docker that saves a new image in a registry, and a registry that is off there.
 - That a loaded image is known again by its id, on both image stores of Docker. The live proof did it on one, `docker:29-dind`. Read in the source of Docker 29.4.2: the containerd image store, the
   default of a new installation, gives the digest of the manifest that our archive lists, and the older store gives the digest of the configuration.

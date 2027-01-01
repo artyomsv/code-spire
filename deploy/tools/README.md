@@ -3,7 +3,8 @@
 A person picks the tools of each check command. The application then makes the image for that command from the images in
 this folder: the **base**, and one **block** for each picked tool. It copies the layers and runs no build
 (`docs/superpowers/specs/2026-12-30-verify-tool-blocks-design.md`). All of them are
-published since 2027-01-01, and `check-tools.yaml` names them by digest. No check of the application has run with a published one yet.
+published since 2027-01-01, and `check-tools.yaml` names them by digest. Each of the 12 tools ran in a check of the application
+on that day, on amd64 (`docs/factory/CHECK-TOOLS-ACCEPTANCE.md`).
 
 | Image | Tag | Content |
 |---|---|---|

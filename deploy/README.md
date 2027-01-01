@@ -1250,7 +1250,8 @@ To see every build that waits, also those in the bucket:
 
 **Checks with tools and private images.** A person picks the tools of each check under Repositories → Factory → How it builds. The release names 12
 (deploy/tools/README.md), as images on `ghcr.io`. The run worker copies them from there with no login, so it must be able to reach `ghcr.io`. Update the orchestrator and every run worker before
-somebody picks a tool (docs/HISTORY.md, "Tools of each check in the build setup"). No check has run with the published images yet.
+somebody picks a tool (docs/HISTORY.md, "Tools of each check in the build setup"). Checks ran with the published images on 2027-01-01, on amd64 only
+(docs/factory/CHECK-TOOLS-ACCEPTANCE.md).
 
 When the checks of a build have their own tools, their pod names a pull login of its own: that of the
 selected image registry. It is for the images with tools. On Kubernetes such a registry is necessary: select one under **Settings → Image registries**. The pod also names the `imagePullSecrets` of the run namespace's default service account, as every
