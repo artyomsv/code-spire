@@ -1521,6 +1521,8 @@ no trusted size, the largest size is null. The reader never estimates the total 
 A size cutoff keeps facts from confirmed failed steps and adds a warning with the read limit to that
 job in the prompt, even if another job supplied the only location. A warning cannot establish a cause,
 locate a repair or justify removing a blocker. EOF exactly at the limit carries no warning.
+Saved notices and unlocated outcomes do not record scan direction. The dashboard describes forward
+scanning only for new repairs.
 The latest notice (V157, `work_check_log_notice`) clears on the same head only after all applicable logs fit.
 Annotations that do not answer with a list, or that fill the one page without a failed place, count as not read.
 The reader strips terminal sequences and timestamps and masks known credentials, sensitive

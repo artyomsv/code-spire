@@ -23,7 +23,7 @@ export default function CheckLogWarning({ notice }: { notice: CheckLogNotice }) 
     <TriangleAlert size={14} aria-hidden="true" />{' '}
     {notice.oversized} of {notice.logs} CI job logs on <code>{notice.head.slice(0, 7)}</code>{' '}
     reached the CI log limit of {notice.limitKib} KiB.
-    {' '}{size(notice.largestBytes)} The scan started at the beginning of each log.
-    For logs cut short, only confirmed failed steps contributed to partial results. {advice(notice)}
+    {' '}{size(notice.largestBytes)} Partial results may omit failures.
+    New repairs scan from the start and keep only confirmed failed steps if the scan stops early. {advice(notice)}
   </p>;
 }

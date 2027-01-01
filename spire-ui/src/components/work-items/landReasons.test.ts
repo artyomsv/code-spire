@@ -53,7 +53,8 @@ describe('every land reason (M4 land)', () => {
     expect(contract.length).toBeGreaterThan(0);
     expect(workReason('review_fix_checks_insufficient')).toContain('could not read');
     expect(workReason('review_fix_checks_external')).toContain('Only CI infrastructure failures remain');
-    expect(workReason('review_fix_checks_unlocated')).toContain('from the start');
+    expect(workReason('review_fix_checks_unlocated')).toContain('available logs and annotations');
+    expect(workReason('review_fix_checks_unlocated')).not.toMatch(/from the start|beginning/i);
     expect(workReason('review_fix_checks_rerun_refused')).toContain('Actions: Read and write');
     expect(workReason('review_fix_checks_not_restarted')).toContain('Automatic restart');
     expect(workReason('review_checks_run_again')).toContain('at most one automatic rerun per pull request head');
