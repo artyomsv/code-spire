@@ -69,7 +69,9 @@ function useResume({ item, started, changed, active, setAction, setError, onComp
       const outcome = readmit && regenerate ? await resumeWorkItem(item, true, undefined, true) : await resumeWorkItem(item, readmit);
       if (active.current) changed(outcome.detail ? workRefusal(outcome.reason, outcome.detail) : undefined, number);
     }
-    catch (failure) { if (active.current) setError(String(failure)); } finally { if (active.current) setAction(null); }
+    catch (failure) {
+      if (active.current) setError(!readmit && failure instanceof Error ? failure.message : String(failure));
+    } finally { if (active.current) setAction(null); }
   }
   async function compose() {
     const number = started(); setAction('compose'); onComposing?.(true); setError('');

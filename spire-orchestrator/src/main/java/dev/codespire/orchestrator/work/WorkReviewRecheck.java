@@ -1,19 +1,12 @@
 package dev.codespire.orchestrator.work;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.event.ReviewIds;
-import dev.codespire.contract.event.RunResult;
-import dev.codespire.contract.work.WorkControl;
 import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkPreparation;
-import dev.codespire.contract.work.WorkProgress;
-import dev.codespire.contract.work.WorkReviewFixLifecycle;
 import dev.codespire.contract.work.WorkStepLifecycle;
-import dev.codespire.encryption.EncryptionService;
 import dev.codespire.orchestrator.work.WorkItemTransitions.Outcome;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -30,9 +23,7 @@ import java.util.UUID;
 @ApplicationScoped
 class WorkReviewRecheck {
     @Inject WorkReviewStatusReader statuses;
-    @Inject WorkReviewFixRows rows;
-    @Inject EncryptionService encryption;
-    @Inject ObjectMapper mapper;
+    @Inject WorkReviewRecheckProof proof;
     @Inject WorkItemTransitions transitions;
     @Inject WorkClock clock;
 
@@ -109,7 +100,7 @@ class WorkReviewRecheck {
             return new Authorized("review-resume:" + next.progress().attemptId(), status.reason() != null);
         if (!"review_skipped".equals(status.reason())
                 || status.runToken() == null || status.round() < 1 || WorkReviewFixRows.manualFixHolds(c, review)
-                || proof(c, history, review) == null) return null;
+                || proof.verify(c, history, review) == null) return null;
         return new Authorized(correlation(facts.size(), status), true);
     }
 
@@ -117,34 +108,60 @@ class WorkReviewRecheck {
         return "checks-recheck:" + revision + ":" + status.round() + ":" + WorkPreparation.digest(status.runToken());
     }
 
+    record Placement(WorkReviewCheckRepair.Place place, UUID prior) {}
+
+    /** A proven Recheck owns the sole occupied slot (V162). Keep it locked until the build can begin. */
+    Placement place(Connection c, List<EventEnvelope> history, WorkReviewCheckRepair repair) throws SQLException {
+        WorkItemEvent item = WorkReviewRecheckHistory.last(history);
+        String head = item.progress().execution().head();
+        if (repair.externalOnly()) return new Placement(WorkReviewCheckRepair.Place.HELD, null);
+        if (!repair.conflicts() && WorkReviewRecheckHistory.start(history) >= 0) {
+            UUID prior = replacement(c, history, repair);
+            if (prior == null) return new Placement(WorkReviewCheckRepair.Place.HELD, null);
+            if (WorkReviewFixHeads.replacedByConflict(c, item, head)) return new Placement(WorkReviewCheckRepair.Place.MADE, null);
+            return new Placement(WorkReviewCheckRepair.Place.FREE, prior);
+        }
+        WorkReviewFixHeads.release(c, item, head);
+        if (!WorkReviewFixHeads.usedFor(c, item, head, repair.base())) return new Placement(WorkReviewCheckRepair.Place.FREE, null);
+        return new Placement(repair.conflicts() && WorkReviewFixHeads.merged(c, item, head, repair.base().tip())
+                ? WorkReviewCheckRepair.Place.TRIED : WorkReviewCheckRepair.Place.MADE, null);
+    }
+
     /**
      * Called under the item, review round and manual-fix locks, after the ordinary fresh gate decision. Asked only for a
      * repair without a conflict: it proves that a second build may repair the same checks, and a conflict is another cause.
      */
-    boolean replace(Connection c, List<EventEnvelope> history, WorkReviewCheckRepair repair) throws SQLException {
+    private UUID replacement(Connection c, List<EventEnvelope> history, WorkReviewCheckRepair repair) throws SQLException {
         int start = WorkReviewRecheckHistory.start(history);
-        if (start < 0) return true;
+        if (start < 1) return null;
         List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
         WorkItemEvent current = facts.getLast();
         EventEnvelope event = history.get(start);
         // The start counted a policy save and a raise after the hand-off, so its correlation is compared before they are dropped.
         int revision = WorkReviewRecheckHistory.revisionBefore(history, start);
-        if (revision == 0) return false;
+        if (revision == 0) return null;
         List<EventEnvelope> place = WorkReviewRecheckHistory.handed(history.subList(0, revision));
         WorkItemEvent handed = WorkReviewRecheckHistory.last(place);
         WorkReviewStatusReader.Observation status = statuses.locked(c, current);
         if (!WorkReviewRecheckHistory.candidate(handed) || !WorkReview.sameAttempt(facts.get(start), current) || !activeReview(c, current)
-                || !handed.progress().execution().equals(current.progress().execution())
-                || !handed.authority().sameDecisionAuthority(current.authority())
+                || !sameBinding(handed, current)
                 || status.runToken() == null || !event.correlationId().equals(correlation(revision, status))
                 || !repair.reviewId().equals(status.review()) || !"review_skipped".equals(status.reason()) || !status.open()
                 || !repair.checksLocated()
-                || current.repairLimitReached() != null) return false;
-        UUID fix = proof(c, place, repair.reviewId());
-        return fix != null && supersede(c, fix);
+                || current.repairLimitReached() != null) return null;
+        return proof.verify(c, place, repair.reviewId());
     }
 
-    private static boolean supersede(Connection c, UUID fix) throws SQLException {
+    private static boolean sameBinding(WorkItemEvent handed, WorkItemEvent current) {
+        return handed.generation() == current.generation() && handed.repositoryId().equals(current.repositoryId())
+                && handed.sourceId().equals(current.sourceId()) && handed.authority().sameDecisionAuthority(current.authority())
+                && handed.preparation() != null && handed.preparation().equals(current.preparation())
+                && handed.control() != null && current.control() != null && handed.control().branch() != null
+                && handed.control().branch().equals(current.control().branch())
+                && handed.progress().execution().equals(current.progress().execution());
+    }
+
+    static boolean supersede(Connection c, UUID fix) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
                 UPDATE work_review_fix SET superseded=true,updated_at=now()
                  WHERE fix_id=? AND state='handed' AND reason='review_fix_checks_left' AND NOT superseded
@@ -164,112 +181,5 @@ class WorkReviewRecheck {
             ps.setLong(3, item.generation());
             try (ResultSet rs = ps.executeQuery()) { return rs.next(); }
         }
-    }
-
-    private UUID proof(Connection c, List<EventEnvelope> history, String review) throws SQLException {
-        List<WorkItemEvent> facts = WorkReviewRecheckHistory.original(history);
-        if (facts.isEmpty()) return null;
-        WorkItemEvent item = facts.getLast();
-        WorkItemEvent request = WorkReviewFixLifecycle.request(facts);
-        WorkProgress progress = item.progress();
-        if (request == null || progress.attemptId() == null || !"review".equals(request.progress().attemptPhase())
-                || !"completed".equals(request.progress().attemptState())
-                || !"build".equals(progress.attemptPhase()) || !"completed".equals(progress.attemptState())
-                || !WorkReview.reviewAuto(item) || !progress.execution().equals(request.progress().execution())
-                || !request.authority().sameDecisionAuthority(item.authority()) || request.control() == null
-                || item.preparation() == null || !item.preparation().equals(request.preparation())) return null;
-        List<WorkItemEvent> span = facts.reversed().stream().skip(1).takeWhile(e -> e != request).toList();
-        if (span.stream().anyMatch(e -> !"build".equals(e.phase()) || WorkReviewFixLifecycle.ends(e))) return null;
-        List<WorkItemEvent> claims = span.stream().filter(e -> "BUILD_DISPATCH_CLAIMED".equals(e.milestone())).toList();
-        if (claims.size() != 1) return null;
-        WorkItemEvent claim = claims.getFirst();
-        WorkControl dispatch = claim.control();
-        if (dispatch == null || dispatch.branch() == null || dispatch.build() == null || !dispatch.equals(item.control())
-                || !progress.execution().equals(claim.progress().execution()) || !item.preparation().equals(claim.preparation())
-                || !progress.attemptId().equals(claim.progress().attemptId())
-                || !progress.attemptId().equals(dispatch.build().buildAttemptId())
-                || !item.workItemId().equals(dispatch.build().workItemId()) || item.generation() != dispatch.build().generation()
-                || !item.preparation().binding().equals(dispatch.build().preparationBinding())
-                || !dispatch.branch().equals(request.control().branch())) return null;
-        UUID fix = request.progress().attemptId();
-        return held(c, new Batch(item, review, fix, dispatch)) ? fix : null;
-    }
-
-    private record Batch(WorkItemEvent item, String review, UUID fix, WorkControl dispatch) {}
-
-    private static final String HELD = """
-                SELECT f.left_targets,f.target_count,e.ready_payload,e.result_payload,r.checkpoint_head,r.status
-                  FROM work_review_fix f
-                  JOIN work_run_effect e USING (work_item_id,generation)
-                  JOIN work_phase_attempt a ON a.id=e.attempt_id AND a.work_item_id=e.work_item_id AND a.generation=e.generation
-                  JOIN work_phase_attempt original ON original.id=f.fix_id AND original.work_item_id=f.work_item_id
-                       AND original.generation=f.generation AND original.phase='review' AND original.state='completed'
-                  JOIN factory_run r ON r.run_id=e.run_id AND r.work_phase_attempt_id=a.id AND r.work_item_id=e.work_item_id
-                  JOIN work_run_hold_outbox h ON h.run_id=e.run_id AND h.build_attempt_id=a.id
-                       AND h.work_item_id=e.work_item_id AND h.generation=e.generation AND h.preparation_binding=e.preparation_binding
-                 WHERE f.fix_id=? AND f.work_item_id=? AND f.generation=? AND f.review_id=? AND f.pr_number=? AND f.reviewed_head=?
-                   AND f.state='handed' AND NOT f.superseded AND f.reason='review_fix_checks_left' AND f.left_targets IS NOT NULL
-                   AND f.fixed_head IS NULL AND f.target_kind='checks' AND NOT f.repairs_conflict
-                   AND NOT EXISTS (SELECT FROM factory_run other WHERE other.run_id<>r.run_id AND other.started_at>=f.created_at
-                       AND (other.work_item_id=f.work_item_id OR other.review_id=f.review_id AND other.kind='FIX')
-                       AND (other.pushed_ref IS NOT NULL OR other.status IN ('queued','running','dispatch_uncertain','awaiting_delivery'))
-                       AND NOT (other.kind='FIX' AND (""" + StaleManualFixes.STALE + """
-                       )))
-                   AND a.id=? AND a.phase='build' AND a.state='completed'
-                   AND e.run_id=? AND e.preparation_binding=? AND e.state='sent' AND e.ready_processed AND e.ready_payload IS NOT NULL
-                   AND r.branch=? AND r.repository_id=? AND r.base_commit=f.reviewed_head AND r.pushed_ref IS NULL
-                   AND EXISTS (SELECT FROM review_status s WHERE s.review_id=f.review_id AND s.source_branch=r.branch
-                       AND s.pr_id=f.pr_number AND s.repository_id=r.repository_id AND s.commit_sha=f.reviewed_head)
-                   AND r.work_ready_at IS NOT NULL AND r.checkpoint_head IS NOT NULL
-                   AND ((r.status='awaiting_delivery' AND e.result_payload IS NULL AND r.failure_cause IS NULL)
-                     OR (r.status='cancelled' AND r.failure_cause='CANCELLED' AND e.result_processed AND e.result_payload IS NOT NULL))
-                   AND NOT EXISTS (SELECT FROM work_delivery_effect d WHERE d.run_id=e.run_id
-                       OR (d.work_item_id=e.work_item_id AND d.state NOT IN ('delivered','refused')))
-                   AND NOT EXISTS (SELECT FROM work_review_fix other WHERE other.review_id=f.review_id AND other.state='fixing')
-                   AND NOT EXISTS (SELECT FROM work_run_effect other WHERE other.work_item_id=e.work_item_id
-                       AND other.generation=e.generation AND other.attempt_id<>a.id AND other.created_at>=f.created_at)
-                 FOR UPDATE OF f,e,a,original,r,h
-                """;
-
-    private boolean held(Connection c, Batch batch) throws SQLException {
-        WorkItemEvent item = batch.item();
-        WorkControl dispatch = batch.dispatch();
-        try (PreparedStatement ps = c.prepareStatement(HELD)) {
-            ps.setObject(1, batch.fix());
-            ps.setString(2, item.workItemId());
-            ps.setLong(3, item.generation());
-            ps.setString(4, batch.review());
-            ps.setLong(5, item.progress().execution().pullRequest().number());
-            ps.setString(6, item.progress().execution().head());
-            ps.setObject(7, dispatch.build().buildAttemptId());
-            ps.setString(8, dispatch.runId());
-            ps.setString(9, dispatch.build().preparationBinding());
-            ps.setString(10, dispatch.branch());
-            ps.setObject(11, item.repositoryId());
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() && matches(rs, batch, rows.stored(c, batch.fix(), false));
-            } catch (IOException | RuntimeException unreadable) {
-                return false;
-            }
-        }
-    }
-
-    private boolean matches(ResultSet rs, Batch batch, WorkReviewFixRows.Stored stored) throws SQLException, IOException {
-        UUID fix = batch.fix();
-        WorkControl dispatch = batch.dispatch();
-        List<WorkReviewFixPrompt.Left> left = mapper.readValue(encryption.decrypt(rs.getBytes(1), "work-review-fix-left:" + fix),
-                new TypeReference<List<WorkReviewFixPrompt.Left>>() {});
-        String run = dispatch.runId();
-        if ("cancelled".equals(rs.getString(6))
-                && (!(result(rs.getBytes(4), "work-run-result:" + run) instanceof RunResult.RunFailed failed)
-                || !run.equals(failed.runId()) || !"CANCELLED".equals(failed.cause()))) return false;
-        return result(rs.getBytes(3), "work-run-ready:" + run) instanceof RunResult.RunWorkReady ready
-                && run.equals(ready.runId()) && dispatch.build().equals(ready.work()) && ready.head().equals(rs.getString(5))
-                && stored.targets().size() == rs.getInt(2) && !left.isEmpty()
-                && left.equals(WorkReviewFixPrompt.checksLeft(ready.stepSummary(), stored.targets().size()));
-    }
-
-    private RunResult result(byte[] payload, String binding) throws IOException {
-        return mapper.readValue(encryption.decrypt(payload, binding), RunResult.class);
     }
 }

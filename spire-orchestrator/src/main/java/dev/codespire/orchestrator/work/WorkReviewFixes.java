@@ -78,13 +78,13 @@ public class WorkReviewFixes {
             ReviewFixFindings.Snapshot open = findings.read(c, request.reviewId(), request.rule());
             if (!open.postedAt(head, request.runToken())) return new WorkItemTransitions.Outcome(409, "review_changed", item);
             if (open.blocking().isEmpty()) return new WorkItemTransitions.Outcome(409, "review_unblocked", item);
-            return start(c, history, new Batch(request.reviewId(), WorkReviewFixPrompt.targetsOf(open), sameModel, "findings", null));
+            return start(c, history, new Batch(request.reviewId(), WorkReviewFixPrompt.targetsOf(open), sameModel, "findings", null, null));
         });
     }
 
     /** What one batch is asked to fix. @param kind {@code findings}, {@code checks} (V156) or {@code conflict} (V158) */
     private record Batch(String reviewId, List<WorkReviewFixPrompt.Target> targets, boolean sameModel, String kind,
-                         WorkReviewFixRows.Base base) {}
+                         WorkReviewFixRows.Base base, UUID prior) {}
 
     /**
      * Caller revalidated the skip or conflict wait and asked {@link WorkReviewFixRows#manualFixHolds} under both locks.
@@ -93,7 +93,8 @@ public class WorkReviewFixes {
     WorkItemTransitions.Outcome checks(Connection c, List<EventEnvelope> history, WorkReviewCheckRepair repair) throws SQLException, IOException {
         List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
         WorkItemEvent item = facts.getLast();
-        WorkReviewCheckRepair.Place place = place(c, history, repair);
+        WorkReviewRecheck.Placement placement = recheck.place(c, history, repair);
+        WorkReviewCheckRepair.Place place = placement.place();
         if (repair.cause() == WorkReviewCheckRepair.Cause.CONFLICT_WAIT) WorkReviewFixPush.conflicted(c, facts, repair.reviewId());
         else WorkReviewFixPush.ciFailed(c, facts, repair.reviewId());
         CheckLogNotices.record(c, item, repair.evidence().logs());
@@ -101,7 +102,7 @@ public class WorkReviewFixes {
         List<WorkReviewFixPrompt.Target> targets = new ArrayList<>(repair.checksLocated() ? repair.evidence().targets() : List.of());
         if (repair.conflicts()) targets.add(WorkReviewFixPrompt.conflict(targets.size() + 1, repair.base().branch()));
         return start(c, history, new Batch(repair.reviewId(), List.copyOf(targets), repair.sameModel(),
-                repair.checksLocated() ? "checks" : "conflict", repair.base()));
+                repair.checksLocated() ? "checks" : "conflict", repair.base(), placement.prior()));
     }
 
     /** A conflict's repair that no review asked for: the review, what to merge, and whether the fix shares the review's model. */
@@ -117,20 +118,7 @@ public class WorkReviewFixes {
         WorkReviewFixHeads.release(c, item, head);
         if (WorkReviewFixHeads.usedFor(c, item, head, start.base())) return new WorkItemTransitions.Outcome(409, "review_fix_already_made", item);
         return start(c, history, new Batch(start.reviewId(), List.of(WorkReviewFixPrompt.conflict(1, start.base().branch())),
-                start.sameModel(), "conflict", start.base()));
-    }
-
-    /** Only a repair of the same checks asks {@code replace}: it protects against a second build for them, not for a conflict. */
-    private WorkReviewCheckRepair.Place place(Connection c, List<EventEnvelope> history, WorkReviewCheckRepair repair) throws SQLException {
-        // An infrastructure failure alone must never release or replace a held build.
-        if (repair.externalOnly()) return WorkReviewCheckRepair.Place.HELD;
-        if (!repair.conflicts() && !recheck.replace(c, history, repair)) return WorkReviewCheckRepair.Place.HELD;
-        WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
-        String head = item.progress().execution().head();
-        WorkReviewFixHeads.release(c, item, head);
-        if (!WorkReviewFixHeads.usedFor(c, item, head, repair.base())) return WorkReviewCheckRepair.Place.FREE;
-        return repair.conflicts() && WorkReviewFixHeads.merged(c, item, head, repair.base().tip())
-                ? WorkReviewCheckRepair.Place.TRIED : WorkReviewCheckRepair.Place.MADE;
+                start.sameModel(), "conflict", start.base(), null));
     }
 
     private WorkItemTransitions.Outcome start(Connection c, List<EventEnvelope> history, Batch batch) throws SQLException, IOException {
@@ -142,8 +130,10 @@ public class WorkReviewFixes {
         String overLimit = WorkReviewFixRows.conflicts(batch.base()) ? "review_fix_conflict_limit_reached" : "review_fix_item_limit_reached";
         WorkItemEvent requested = WorkReviewFixLifecycle.requested(item);
         // In the batch's transaction, and only when its build begins: a /fix that no batch replaces keeps its place.
-        if (limit == null && transitions.begins(requested, history.size() + 1, clock.now(), WorkItemLifecycle.EntryMode.REVIEW_FIX))
-            StaleManualFixes.withdraw(c, batch.reviewId());
+        boolean begins = limit == null && transitions.begins(requested, history.size() + 1, clock.now(), WorkItemLifecycle.EntryMode.REVIEW_FIX);
+        if (batch.prior() != null && (!begins || !WorkReviewRecheck.supersede(c, batch.prior())))
+            return new WorkItemTransitions.Outcome(409, "review_fix_stopped", item);
+        if (begins) StaleManualFixes.withdraw(c, batch.reviewId());
         if (limit == null && WorkReviewFixRows.conflicts(batch.base())) WorkReviewFixHeads.supersede(c, item, head);
         // A limit stops a conflict's repair on a head that has its round: that round stays, and the item names the limit.
         if (limit == null || !WorkReviewFixHeads.occupied(c, item, head))
@@ -158,9 +148,17 @@ public class WorkReviewFixes {
             LOG.warnf("work item %s: the review fix builds on the repository's review model; the review is not independent of the fix",
                     item.workItemId());
         store.appendDecision(c, history, requested, "review-fix:" + fixId);
-        WorkItemEvent next = transitions.enterPrepared(c, store.history(item.workItemId()), requested, false, clock.now(),
+        return begin(c, requested, batch);
+    }
+
+    private WorkItemTransitions.Outcome begin(Connection c, WorkItemEvent requested, Batch batch) throws SQLException, IOException {
+        UUID fixId = requested.progress().attemptId();
+        WorkItemEvent next = transitions.enterPrepared(c, store.history(requested.workItemId()), requested, false, clock.now(),
                 WorkItemLifecycle.EntryMode.REVIEW_FIX, WorkArtifacts.Evidence.absent());
-        next = transitions.decide(c, new WorkItemTransitions.Decision(store.history(item.workItemId()), next, "review-fix-transition:" + fixId));
+        // Capability can change after begins. Roll back the request, both round writes and any manual withdrawal.
+        if (batch.prior() != null && (!"build".equals(next.phase()) || !"PHASE_STARTED".equals(next.milestone())))
+            throw new IllegalStateException("Replacement build did not start for " + fixId);
+        next = transitions.decide(c, new WorkItemTransitions.Decision(store.history(requested.workItemId()), next, "review-fix-transition:" + fixId));
         return new WorkItemTransitions.Outcome(200, next.reason(), next);
     }
 

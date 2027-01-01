@@ -58,7 +58,11 @@ describe('every land reason (M4 land)', () => {
     expect(workReason('review_fix_checks_not_restarted')).toContain('Automatic restart');
     expect(workReason('review_checks_run_again')).toContain('at most one automatic rerun per pull request head');
     expect(workReason('review_fix_checks_rerun_refused')).not.toContain('no failed check');
-    expect(workReason('review_fix_checks_left')).toContain('Nothing was pushed');
+    const checksLeft = workReason('review_fix_checks_left');
+    expect(checksLeft).toContain('Nothing was pushed');
+    expect(checksLeft).toContain('If a log was cut short, raise the CI log limit');
+    expect(checksLeft).toContain('With automatic review');
+    expect(checksLeft).toContain('pull request is still open on this commit and item limits allow it');
     expect(workReason('review_fix_checks_unreported')).toContain('Nothing was pushed');
     expect([...REVIEW_FIX_HANDOFF_REASONS].sort()).toEqual([...contract].sort());
     for (const reason of [...contract, 'review_fix_requested', 'review_fix_waits_for_manual_fix', 'review_fix_stopped_by_operator', 'readmission_review_fix_pending']) expect(workReason(reason), reason).not.toBe(reason);

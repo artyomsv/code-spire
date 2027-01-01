@@ -6550,6 +6550,28 @@ The dashboard moves the item to **Finished** as **Completed** without **Resume**
 After reload, the detail page distinguishes earlier external merges from deliveries
 closed without merging. Older completions keep their original explanation.
 
+## Recheck after a checks-only repair made no checkpoint (2026-12-31)
+
+A repair could report unresolved checks and complete its build attempt even though the worker
+observed no checkpoint. Recheck required a ready result and refused that hand-off. The hand-off
+now skips the redundant hold for that ended run. Admission and replacement verify the processed
+failure and encrypted report against the original dispatch, check targets and unresolved entries.
+Historical holds stay intact. A run with a hold still needs the matching ready checkpoint.
+
+On the unchanged open head, an explicit Recheck resumes automatic review in the same generation
+and execution. For a skipped review it uses any remaining rerun round first, waits for settlement
+and reads fresh results. Passing checks follow ordinary review. External failures alone or missing
+diagnostics leave the decision with the operator. Even identical actionable failures can justify
+one replacement within the item limits. The locked decision supersedes the prior round only when
+the replacement starts, preserving the reason, LEFT entries and charges.
+
+The dashboard points to unresolved checks under **Review** and explains both the held checkpoint
+and the repair that finished without one. Live verification remains in `docs/UNVERIFIED.md`.
+
+The dashboard now explains ordinary **Recheck and resume** refusals with the shared work-item
+wording. If the response has no recognized reason code, the alert gives the HTTP status and
+keeps the response body private. Readmission and suspended resume keep their existing handling.
+
 ## Unchanged repository policies keep open decisions (2026-12-30)
 
 Saving identical ceiling and label pins used to advance the revision and make an

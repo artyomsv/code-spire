@@ -172,6 +172,35 @@ The claims of the review worker have the round since 2026-12-29, and an older ro
 older round are not used by the new one. No real worker ran two rounds at the same time. The older review itself can still reach the forge
 when its post was already on its way: then the pull request shows both, and the new round posts its own.
 
+## Recheck after a repair made no checkpoint (2026-12-31)
+
+`WorkReviewRecheckFailureIT` supplies a worker result to the saga. A live worker and forge still need
+verification. On an automatic review, let a checks-only repair report an unresolved check without
+committing. Confirm the run ended without a checkpoint, hold or delivery. Verify that the worker
+result and the stored run both explicitly report no push. Use **Recheck and
+resume** on the unchanged skipped head and confirm one new review attempt in the same generation,
+with the original execution, repair history and charges intact.
+For this case and the held checkpoint below, confirm **Review** shows the unresolved numbers,
+both eligible outcomes and the CI log limit advice. Check that neither original run pushes.
+
+On separate items with the same head throughout each test, try an available rerun round and
+one already spent. Confirm eligible jobs rerun only in the first case and diagnosis waits for
+settlement. Verify that passing checks return to normal review and that external failures alone
+or unreadable diagnostics leave the old round current without starting a repair.
+
+With actionable failures and no pending rerun, repeat the command at the original revision and
+confirm only one replacement starts and consumes a repair. Check that the old round retains its
+reason and LEFT entries. On another item, start a manual `/fix` during diagnosis and verify the
+prior round remains current while the manual fix runs. If the manual fix reports a push and then
+fails, verify that Recheck still refuses a replacement even before the review records the new head.
+
+On a checks-left item with no repairs remaining, click **Recheck and resume**. Confirm the
+alert explains the item limit and points to **Raise limits** without showing JSON, a reason
+code or an `Error:` prefix. Repeat with a completed review and confirm it can proceed without
+another repair. Separately move the head or revoke authority after admission and check that
+no replacement starts. For an unrelated failed run, verify the dashboard explains the refusal
+and that no review attempt or repair starts.
+
 ## Limits of the automatic repair of failed checks (2026-12-31)
 
 Read in the code, not seen live. A failed commit status with a description counts as located work, so a coverage or licence status starts a
