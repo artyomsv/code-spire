@@ -129,7 +129,11 @@ export function useRegistryForm({ initial, isBusy, onTask, onSaved }: RegistryFo
     inputs,
     change: (changed: Partial<RegistryPlace>) =>
       setState(current => ({ ...current, ...NOTHING_SAID, typed: { ...current.typed, ...changed } })),
-    typeSecret: (secret: string) => setState(current => ({ ...current, ...NOTHING_SAID, isSecretTyped: !isBlank(secret) })),
+    typeSecret: (secret: string) => {
+      // Before the update: React keeps an updater for a while, and one that needs the text would keep the secret with it.
+      const isSecretTyped = !isBlank(secret);
+      setState(current => ({ ...current, ...NOTHING_SAID, isSecretTyped }));
+    },
     save: (pressed: HTMLElement) => void run('save', pressed, save),
     test: (pressed: HTMLElement) => void run('test', pressed, async () => ({ tested: await testImageRegistry(saved?.id ?? null, values()) })),
   };
