@@ -9,11 +9,13 @@ FROM debian:trixie-20261218-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a
 # The upgrade takes the fixes Debian has released since the base image was tagged. Its layer must not be cached for
 # ever, so the RUN echoes a value that differs per build (ApkUpgradeIsNotCachedTest); a build by hand sends none.
 #
+# libatomic1 is no tool: pnpm 11 does not start without it, and pnpm downloads that version when a repository pins it.
+#
 # Checks run as user 1001 and cannot gain a right, so nothing here needs setuid or setgid: the last line removes both.
 ARG APK_UPGRADE_BUST=local
 RUN echo "package refresh: ${APK_UPGRADE_BUST}" \
     && apt-get update -qq && apt-get upgrade -y -qq && apt-get install -y -qq --no-install-recommends \
-        ca-certificates curl git unzip \
+        ca-certificates curl git libatomic1 unzip \
     && rm -rf /var/lib/apt/lists/* /var/log/apt /var/log/dpkg.log \
     && useradd --uid 1001 --user-group --create-home --shell /bin/sh check \
     && install -d -m 755 /opt/spire /opt/spire/tools \

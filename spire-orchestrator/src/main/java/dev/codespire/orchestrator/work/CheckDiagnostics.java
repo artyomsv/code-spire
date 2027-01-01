@@ -1,14 +1,14 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.scm.CheckAnnotation;
-import dev.codespire.contract.scm.LogTail;
 import dev.codespire.secrets.SecretScrub;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -23,8 +23,8 @@ final class CheckDiagnostics {
     static final String UNAVAILABLE = "Diagnostics unavailable for this job.";
     static final String UNNAMED = "Job name withheld: it is not in the repository's CI files.";
     private static final int MAX_NAME = 160;
-    /** The most facts told of one job. */
-    static final int MAX_LINES = 4;
+    private static final int MAX_TESTS = 16;
+    private static final int MAX_DIAGNOSTICS = 4;
     static final int MAX_LINE = 240;
     static final int MAX_LINE_NUMBER = 999_999;
     private static final String TEST_FAILED = " FAILED";
@@ -56,8 +56,56 @@ final class CheckDiagnostics {
 
     private CheckDiagnostics() {}
 
-    record Log(List<String> facts, Set<CheckCause> signals) {
-        static final Log EMPTY = new Log(List.of(), Set.of());
+    /** Each summary owns its names so discarded steps and groups release their identifiers. */
+    static final class Facts {
+        private Set<String> seen = new HashSet<>();
+        private final List<String> tests = new ArrayList<>();
+        private final List<String> diagnostics = new ArrayList<>();
+
+        int distinctIdentifiers() { return seen.size(); }
+
+        void keep(String fact) {
+            if (fact.endsWith(TEST_FAILED)) {
+                if (seen.add(fact) && tests.size() < MAX_TESTS) tests.add(fact);
+            } else {
+                diagnostics.remove(fact);
+                if (diagnostics.size() == MAX_DIAGNOSTICS) diagnostics.removeFirst();
+                diagnostics.add(fact);
+            }
+        }
+
+        void include(Facts other) {
+            // The first 16 of each set suffice for display. Union all names for the count.
+            other.tests.forEach(this::keep);
+            seen.addAll(other.seen);
+            other.diagnostics.forEach(this::keep);
+        }
+
+        void clear() {
+            seen = new HashSet<>();
+            tests.clear();
+            diagnostics.clear();
+        }
+
+        Log snapshot(Set<CheckCause> signals) {
+            return new Log(List.copyOf(tests), List.copyOf(diagnostics), signals, seen.size() - tests.size());
+        }
+
+        /** The verifier owns its dictionary exclusively. Once detached under the handle
+         * lock it has no writer. Keep membership for the bounded cancellation overlap. */
+        Verified detach() {
+            return new Verified(snapshot(Set.of()), Collections.unmodifiableSet(seen));
+        }
+    }
+
+    record Verified(Log log, Set<String> names) {
+        static final Verified EMPTY = new Verified(Log.EMPTY, Set.of());
+    }
+
+    record Log(List<String> tests, List<String> diagnostics, Set<CheckCause> signals, int omitted) {
+        static final Log EMPTY = new Log(List.of(), List.of(), Set.of(), 0);
+
+        boolean empty() { return tests.isEmpty() && diagnostics.isEmpty(); }
 
         CheckCause external(String conclusion) {
             if ("timed_out".equals(conclusion))
@@ -73,7 +121,7 @@ final class CheckDiagnostics {
     }
 
     static Diagnosis diagnose(Log log, List<String> places, String conclusion) {
-        String message = message(log == null ? List.of() : log.facts(), places == null ? List.of() : places);
+        String message = message(log, places);
         if (!UNAVAILABLE.equals(message)) return new Diagnosis(CheckCause.CODE, message);
         if (log == null || places == null || conclusion == null) return Diagnosis.UNKNOWN;
         CheckCause cause = log.external(conclusion);
@@ -121,20 +169,12 @@ final class CheckDiagnostics {
         return (open < 0 ? kept : kept.substring(0, open)).strip();
     }
 
-    /** Whether the text is the end of the log: a cut from its middle says nothing about how the job ended. */
-    static boolean readable(LogTail tail) {
-        return tail != null && tail.reachedEnd() && tail.text() != null;
-    }
-
-    /** The last facts of a {@link #readable} log's whole lines, oldest first. */
-    static List<String> logFacts(SecretScrub scrub, String text) {
-        return new CheckLogScan(scrub, text).facts();
-    }
-
-    /** The scrub costs most of the scan, so it runs only on a line that has a fact; the fact comes from its result. */
+    /** Skip plain progress lines without running the diagnostic patterns. A control can
+     * split any of these tokens, so always normalize those lines before matching. */
     static String scrubbedFact(SecretScrub scrub, String line) {
-        String plain = plain(line);
-        return fact(plain.strip()) == null ? null : fact(scrub.cleanDiagnosticLine(plain).strip());
+        if (!line.contains("FAIL") && !line.contains("ERROR") && !line.contains(".")
+                && line.chars().noneMatch(c -> c < 32 || c > 126)) return null;
+        return fact(clean(scrub, line));
     }
 
     /** The annotated places that are source files, each once, under the same rules as a log line. */
@@ -153,26 +193,24 @@ final class CheckDiagnostics {
         return place.length() <= MAX_LINE ? place : null;
     }
 
-    /** One job's facts: the log's first, for their error codes, then the places only the annotations name. */
-    static String message(List<String> logFacts, List<String> places) {
-        Set<String> logFiles = logFacts.stream().map(fact -> parts(fact)[0]).collect(Collectors.toSet());
-        Set<String> told = logFacts.stream().flatMap(fact -> placesOf(parts(fact)[0], places, logFiles).stream()
+    /** Test identifiers stand alone. Log positions take precedence over matching annotations. */
+    static String message(Log log, List<String> annotations) {
+        if (log == null) log = Log.EMPTY;
+        List<String> places = annotations == null ? List.of() : annotations;
+        List<String> diagnostics = log.diagnostics();
+        Set<String> logFiles = diagnostics.stream().map(fact -> parts(fact)[0]).collect(Collectors.toSet());
+        Set<String> told = diagnostics.stream().flatMap(fact -> placesOf(parts(fact)[0], places, logFiles).stream()
                 .filter(place -> parts(fact)[1].equals(parts(place)[1]))).collect(Collectors.toSet());
-        List<String> kept = new ArrayList<>();
-        for (String fact : logFacts) {
-            List<String> inFile = fact.endsWith(TEST_FAILED)
-                    ? placesOf(fact.substring(0, fact.length() - TEST_FAILED.length()), places, logFiles) : List.of();
-            if (inFile.isEmpty() || !told.containsAll(inFile)) kept.add(refined(fact, inFile, place -> !kept.contains(place) && !told.contains(place)));
-        }
+        List<String> kept = new ArrayList<>(log.tests());
+        kept.addAll(diagnostics);
         for (String place : places) {
-            if (kept.size() < MAX_LINES && !kept.contains(place) && !told.contains(place)) kept.add(place);
+            if (kept.size() == log.tests().size() + MAX_DIAGNOSTICS) break;
+            if (!told.contains(place) && !kept.contains(place)) kept.add(place);
         }
-        return kept.isEmpty() ? UNAVAILABLE : String.join("\n", kept);
-    }
-
-    /** "file FAILED" gives its own slot to a line annotated in that file, or stays when another failure has them all. */
-    private static String refined(String fact, List<String> inFile, Predicate<String> free) {
-        return inFile.stream().filter(free).findFirst().orElse(fact);
+        if (kept.isEmpty()) return UNAVAILABLE;
+        if (log.omitted() > 0) kept.add(log.omitted() + " additional distinct failed test "
+                + (log.omitted() == 1 ? "name" : "names") + " omitted.");
+        return String.join("\n", kept);
     }
 
     /**
@@ -197,7 +235,7 @@ final class CheckDiagnostics {
     }
 
     /** The structured part of one cleaned line, or null when it has none. */
-    static String fact(String line) {
+    private static String fact(String line) {
         for (Pattern test : List.of(GO_TEST, TEST_FILE, JVM_TEST, SUREFIRE)) {
             Matcher failed = test.matcher(line);
             if (failed.find()) return failed.group("test") + TEST_FAILED;

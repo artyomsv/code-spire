@@ -5,7 +5,7 @@ import dev.codespire.contract.port.DiffSource.RelatedJob;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.scm.CheckAnnotation;
 import dev.codespire.contract.scm.CheckRun;
-import dev.codespire.contract.scm.LogTail;
+import dev.codespire.orchestrator.work.WorkReviewChecksTest.Body;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.work.StepSummary;
 import java.util.List;
@@ -22,7 +22,7 @@ class WorkReviewCheckCauseTest {
 
     private static CheckCause cause(String text) {
         Fake source = new Fake();
-        source.tail = new LogTail(text, true);
+        source.logBody = new Body(text);
         WorkReviewChecks.Evidence evidence = source.read();
         assertEquals(UNLOCATED, evidence.outcome());
         assertFalse(new WorkReviewCheckRepair("review", evidence, false, null, WorkReviewCheckRepair.Cause.CHECKS_FAILED)
@@ -40,9 +40,9 @@ class WorkReviewCheckCauseTest {
         assertEquals(TIME_LIMIT, cause(LIMIT));
         Fake source = new Fake();
         source.held = List.of(new FailedCheck("build", "timed_out", "", "", List.of(), "1", null));
-        source.tail = new LogTail("exit code 1", true);
+        source.logBody = new Body("exit code 1");
         assertEquals(TIME_LIMIT, source.read().targets().getFirst().cause());
-        source.tail = null;
+        source.logBody = null;
         assertEquals(UNKNOWN, source.read().targets().getFirst().cause());
     }
 
@@ -65,9 +65,9 @@ class WorkReviewCheckCauseTest {
     @Test void codeAndAnnotationsOverrideAnExternalSignal() {
         Fake source = new Fake();
         source.held = List.of(annotated("build", "1", "2"));
-        source.tail = new LogTail("ServiceTest > example FAILED\n" + RUNNER, true);
+        source.logBody = new Body("ServiceTest > example FAILED\n" + RUNNER);
         assertEquals(CODE, source.read().targets().getFirst().cause());
-        source.tail = new LogTail(DOWNLOAD, true);
+        source.logBody = new Body(DOWNLOAD);
         source.annotations = List.of(new CheckAnnotation("Service.java", 4));
         WorkReviewChecks.Evidence result = source.read();
         assertEquals(READY, result.outcome());
@@ -78,14 +78,14 @@ class WorkReviewCheckCauseTest {
     @Test void incompleteAndAmbiguousReadsStayUnknown() {
         Fake source = new Fake();
         source.held = List.of(annotated(RUNNER, "1", "denied"));
-        source.tail = new LogTail(DOWNLOAD, true);
+        source.logBody = new Body(DOWNLOAD);
         assertEquals(UNKNOWN, source.read().targets().getFirst().cause());
         source.held = List.of(annotated(RUNNER, "1", "11"), annotated("build", "1", "12"));
         assertTrue(source.read().targets().stream().allMatch(target -> target.cause() == UNKNOWN));
         source.held = List.of(annotated(RUNNER, "1", "11"));
-        for (LogTail tail : List.of(new LogTail("exit 1", true), new LogTail(DOWNLOAD, false),
-                new LogTail("cut\n" + DOWNLOAD, true, 811_008L))) {
-            source.tail = tail;
+        for (Body logBody : List.of(new Body("exit 1"), Body.cut(DOWNLOAD + FAILED_STEP),
+                new Body("cut\n" + DOWNLOAD, 811_008L))) {
+            source.logBody = logBody;
             WorkReviewFixPrompt.Target target = source.read().targets().getFirst();
             assertEquals(UNKNOWN, target.cause());
             assertEquals("Check 1", target.checkName());
@@ -95,9 +95,9 @@ class WorkReviewCheckCauseTest {
     @Test void requiredDiscoveryDoesNotTransferASiblingsCause() {
         WorkReviewRelatedTest.Required source = new WorkReviewRelatedTest.Required();
         source.related = new RelatedFailures(List.of(new RelatedJob("other", "2", "22", false)), true);
-        source.tail = new LogTail(DOWNLOAD, true);
+        source.logBody = new Body(DOWNLOAD);
         assertEquals(UNKNOWN, source.read().targets().getFirst().cause());
-        source.tail = new LogTail("Example.java:7 error", true);
+        source.logBody = new Body("Example.java:7 error");
         WorkReviewChecks.Evidence evidence = source.read();
         assertEquals(READY, evidence.outcome());
         assertEquals(UNKNOWN, evidence.targets().getFirst().cause());
@@ -105,12 +105,12 @@ class WorkReviewCheckCauseTest {
 
     private static Fake mixed() {
         Fake source = new Fake() {
-            @Override public LogTail fetchCheckLogTail(RepoRef repo, CheckRun job, int bytes) {
-                return new LogTail(switch (job.logRef()) {
+            @Override public Body body(RepoRef repo, CheckRun job, int bytes) {
+                return new Body(switch (job.logRef()) {
                     case "1" -> "exit code 1";
                     case "2" -> DOWNLOAD;
                     default -> "ServiceTest > request FAILED";
-                }, true);
+                });
             }
         };
         source.held = List.of(annotated("test-1", "3", "33"), annotated("build", "1", "11"), annotated("other", "2", "22"));
@@ -140,5 +140,14 @@ class WorkReviewCheckCauseTest {
         assertEquals(3, unproven.size());
         assertEquals(UNKNOWN, unproven.getFirst().cause());
         assertTrue(unproven.getFirst().blocking());
+    }
+
+    @Test void adjacencyEndsAtBlankLinesGroupsAndStepBoundaries() {
+        String transfer = "Failed to transfer artifact";
+        for (String separator : List.of("\n\n", "\n##[group]tests\n", FAILED_STEP))
+            assertEquals(UNKNOWN, cause(transfer + separator + "Connection reset" + FAILED_STEP));
+        assertEquals(UNKNOWN, cause(DOWNLOAD + "\n##[group]Run tests\n> Task :lint FAILED\n##[endgroup]"));
+        assertEquals(RUNNER_LOST, cause(DOWNLOAD + "\n##[group]Run build\nshell: bash\n##[endgroup]\n"
+                + RUNNER + FAILED_STEP));
     }
 }

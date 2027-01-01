@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** What one job's log and annotations say, as structure only. */
 class CheckDiagnosticsTest {
     private static String said(String log, CheckAnnotation... annotations) {
-        return CheckDiagnostics.message(CheckDiagnostics.logFacts(SecretScrub.none(), log),
+        return CheckDiagnostics.message(CheckLogScanTest.scan(log).direct(),
                 CheckDiagnostics.places(SecretScrub.none(), List.of(annotations)));
     }
 
@@ -67,7 +67,7 @@ class CheckDiagnosticsTest {
                 .flatMap(lines -> lines));
         assertTrue(log.length() > 16_384 && log.lines().count() > 400);
         assertEquals("src/items/TEST.filters.test.tsx FAILED", said(log));
-        assertEquals("TEST-ui/src/items/TEST.filters.test.tsx:52 error\nTEST-ui/src/items/TEST.filters.test.tsx:61 error",
+        assertEquals("src/items/TEST.filters.test.tsx FAILED\nTEST-ui/src/items/TEST.filters.test.tsx:52 error\nTEST-ui/src/items/TEST.filters.test.tsx:61 error",
                 said(log, new CheckAnnotation(".github", 1791), new CheckAnnotation("TEST-ui/src/items/TEST.filters.test.tsx", 52),
                         new CheckAnnotation("TEST-ui/src/items/TEST.filters.test.tsx", 61)));
     }
@@ -88,7 +88,7 @@ class CheckDiagnosticsTest {
                 Stream.of("src/failing.ts:2 error TS2000: TEST", "##[error]Process completed with exit code 2."), step("TEST-after"),
                 Stream.of("src/after.ts:3 error TS3000: TEST")).flatMap(lines -> lines));
         assertEquals("src/failing.ts:2 error TS2000", said(log));
-        assertEquals(3, said(log.replace("##[error]Process", "Process")).lines().count(), "no step is marked: the whole tail is read");
+        assertEquals(3, said(log.replace("##[error]Process", "Process")).lines().count(), "no step is marked: the whole log is read");
     }
 
     @Test void anAnnotationIsOnlyItsPlaceAndIsToldOnce() {
@@ -105,22 +105,23 @@ class CheckDiagnosticsTest {
         return Stream.of("##[group]Run " + command, command, "shell: /usr/bin/bash -e {0}", "##[endgroup]");
     }
 
-    /** The tail starts inside the step that failed: what a later, successful step prints is not why. */
+    /** The log starts inside the step that failed: what a later, successful step prints is not why. */
     @Test void aFailedStepWithoutALineIsStillAFailedStep() {
         assertEquals(CheckDiagnostics.UNAVAILABLE, said(actionsLog(Stream.of("##[error]Process completed with exit code 1.",
                 "##[group]Run TEST-report", "src/demo.ts:3 error TS1000: TEST sample"))));
     }
 
     @Test void aWindowsLogHasTheSameLines() {
-        assertEquals("src/a.ts:1 error TS1000\nLoginTest FAILED",
+        assertEquals("LoginTest FAILED\nsrc/a.ts:1 error TS1000",
                 said("src/a.ts:1 error TS1000: TEST\r\nLoginTest > TEST FAILED\r\n"));
     }
 
-    /** Four slots: the annotated line takes the slot of its own test file, not one another place can win. */
-    @Test void anAnnotatedTestKeepsItsSlot() {
-        String log = "src/x.ts:1 error TS1\nsrc/y.ts:2 error TS2\nsrc/z.ts:3 error TS3\nFAIL src/a.test.ts";
-        assertEquals("src/x.ts:1 error\nsrc/y.ts:2 error\nsrc/z.ts:3 error\nsrc/a.test.ts:52 error",
-                said(log, new CheckAnnotation("src/b.ts", 8), new CheckAnnotation("src/a.test.ts", 52)));
+    @Test void anAnnotatedTestKeepsItsNameEvenWhenTheLogGivesItsPosition() {
+        CheckAnnotation annotation = new CheckAnnotation("src/a.test.ts", 52);
+        assertEquals("src/a.test.ts FAILED\nsrc/a.test.ts:52 error",
+                said("FAIL src/a.test.ts", annotation));
+        assertEquals("src/a.test.ts FAILED\nsrc/a.test.ts:52:3 error TS1234",
+                said("FAIL src/a.test.ts\nsrc/a.test.ts:52:3 error TS1234", annotation));
     }
 
     /** The runner repeats the command and its environment in the step's first group; a tool's own group is output. */
@@ -134,14 +135,12 @@ class CheckDiagnosticsTest {
         Stream<String> grouped = Stream.concat(step("TEST-build src/demo.ts:9 error"), Stream.of("src/a.ts:1 error TS1000: TEST",
                 "##[group]TEST-compile", "src/b.ts:2 error TS2000: TEST", "##[endgroup]", failed));
         assertEquals("src/a.ts:1 error TS1000\nsrc/b.ts:2 error TS2000", said(actionsLog(grouped)));
-        assertEquals(CheckDiagnostics.UNAVAILABLE, said("  TEST_A: src/a.ts:1 error\n##[endgroup]\n" + failed),
-                "the group's first line was cut off");
     }
 
     /** A tool may call its group "Run tests", and may put the failed test in a group's title only. */
     @Test void aToolsGroupIsOutputWhateverItsTitle() {
         String failed = "##[error]Process completed with exit code 1.";
-        assertEquals("src/a.ts:1 error TS1000\nsrc/a.test.ts FAILED", said(actionsLog(Stream.concat(step("TEST-all"), Stream.of(
+        assertEquals("src/a.test.ts FAILED\nsrc/a.ts:1 error TS1000", said(actionsLog(Stream.concat(step("TEST-all"), Stream.of(
                 "src/a.ts:1 error TS1000: TEST", "##[group]Run tests", "FAIL src/a.test.ts", "##[endgroup]", failed)))));
         assertEquals("src/b.test.ts FAILED", said(actionsLog(Stream.concat(step("TEST-all"), Stream.of(
                 "##[group]FAIL src/b.test.ts", "TEST dump", "##[endgroup]", failed)))));
@@ -158,21 +157,17 @@ class CheckDiagnosticsTest {
                 said(group + "src/b.ts:7 error\nsrc/b.ts:8 error"));
     }
 
-    /** One annotation stands for one failed file, in either order of the log. */
-    @Test void anAnnotationOfOneFailedFileDoesNotHideAnother() {
+    @Test void similarTestPathsStayDistinctInEncounterOrder() {
         CheckAnnotation app = new CheckAnnotation("app/src/a.test.ts", 8);
-        assertEquals("app/src/a.test.ts:8 error\nsrc/a.test.ts FAILED", said("FAIL app/src/a.test.ts\nFAIL src/a.test.ts", app));
-        assertEquals("src/a.test.ts FAILED\napp/src/a.test.ts:8 error", said("FAIL src/a.test.ts\nFAIL app/src/a.test.ts", app));
-        assertEquals("app/src/a.test.ts:8 error\nsrc/a.test.ts FAILED", said("FAIL app/src/a.test.ts\nFAIL src/a.test.ts",
-                new CheckAnnotation("TEST-root/app/src/a.test.ts", 8)).replace("TEST-root/", ""), "neither is the exact path");
+        assertEquals("app/src/a.test.ts FAILED\nsrc/a.test.ts FAILED\napp/src/a.test.ts:8 error",
+                said("FAIL app/src/a.test.ts\nFAIL src/a.test.ts", app));
+        assertEquals("src/a.test.ts FAILED\napp/src/a.test.ts FAILED\napp/src/a.test.ts:8 error",
+                said("FAIL src/a.test.ts\nFAIL app/src/a.test.ts", app));
     }
 
-    @Test void anExactPathWinsAndAnEndThatFitsTwoFilesNamesNeither() {
-        String full = "src/x.ts:1 error TS1\nsrc/y.ts:2 error TS2\nsrc/z.ts:3 error TS3\nFAIL src/a.test.ts";
-        String errors = "src/x.ts:1 error\nsrc/y.ts:2 error\nsrc/z.ts:3 error\n";
-        CheckAnnotation app = new CheckAnnotation("app/src/a.test.ts", 8);
-        assertEquals(errors + "src/a.test.ts:52 error", said(full, app, new CheckAnnotation("src/a.test.ts", 52)));
-        assertEquals(errors + "src/a.test.ts FAILED", said(full, app, new CheckAnnotation("web/src/a.test.ts", 9)));
+    @Test void anExactPositionWinsAndAnAmbiguousSuffixNamesNeitherFile() {
+        assertEquals("src/a.ts:7 error\napp/src/a.ts:7 error\nweb/src/a.ts:7 error", said("src/a.ts:7 error",
+                new CheckAnnotation("app/src/a.ts", 7), new CheckAnnotation("web/src/a.ts", 7)));
         assertEquals("src/a.ts:7 error\napp/src/a.ts:7 error", said("src/a.ts:7 error",
                 new CheckAnnotation("app/src/a.ts", 7), new CheckAnnotation("src/a.ts", 7)));
     }

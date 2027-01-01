@@ -16,40 +16,52 @@ final class CheckRead<T> {
     /** @param id the forge's handle of the log or the job, or the commit for a read that belongs to no single check */
     record Name(String kind, String id) {}
 
+    interface Snapshot<T> {
+        T frozen() throws InterruptedException;
+    }
+
+    record Recovery<T>(CheckRead<?> input, Snapshot<T> snapshot) {}
+
     private final Name name;
     private final Future<T> answer;
-    private final CheckRead<?> input;
+    private final Recovery<T> recovery;
     private final long started = System.nanoTime();
     private boolean isTold;
+    private volatile boolean timedOut;
 
-    /** @param input the read that this one waits for, or null: while it has no answer, it is the one to name */
-    CheckRead(Name name, Future<T> answer, CheckRead<?> input) {
+    boolean timedOut() { return timedOut; }
+
+    CheckRead(Name name, Future<T> answer, Recovery<T> recovery) {
         this.name = name;
         this.answer = answer;
-        this.input = input;
+        this.recovery = recovery;
     }
 
     static <T> CheckRead<T> answered(T answer) {
         return new CheckRead<>(new Name("none", "none"), CompletableFuture.completedFuture(answer), null);
     }
 
-    /** The answer, or null when the read failed or its time ran out. */
+    /** A timeout can still yield confirmed progress, including when the post-call clock check failed. */
     T await(long deadline) throws InterruptedException {
         try {
             return answer.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
         } catch (ExecutionException failed) {
             tell(failed.getCause());
+            if (!(failed.getCause() instanceof TimeoutException)) return null;
+            timedOut = true;
         } catch (CancellationException cancelled) {
             tell(cancelled);
         } catch (TimeoutException late) {
+            timedOut = true;
             tell(late);
             answer.cancel(true);
         }
-        return null;
+        return recovery == null ? null : recovery.snapshot().frozen();
     }
 
     /** Several callers wait for one read. The type only: a forge error can quote its response, and that can be log text. */
     private synchronized void tell(Throwable ended) {
+        CheckRead<?> input = recovery == null ? null : recovery.input();
         if (input != null && input.answer.state() != Future.State.SUCCESS) {
             input.tell(ended);
             return;

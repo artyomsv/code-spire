@@ -1423,13 +1423,17 @@ When the gate actually counted required checks only, each failed check first use
 annotations. Only a check without a concrete fact can request related jobs. If the provider verifies
 dependencies, only those jobs contribute. Otherwise the prompt identifies same-run failures as possible
 clues. Each contributor's name is checked separately against the reviewed head. Related facts require a
-tracked path or a JVM class matching a source filename in the reviewed commit's tree. The reader verifies and
-deduplicates log facts and annotations before applying the four-fact limit per contributing job.
+tracked path or a JVM class matching a source filename in the reviewed commit's tree.
+For related pytest failures, only the tracked file is verified. All nodes in that file count once and their suffixes stay private.
+The reader verifies and
+deduplicates log facts and annotations before applying the separate limits of 16 tests and four source diagnostics per contributing job.
 An unavailable or truncated tree leaves verification incomplete. Safe facts stay inside
 the counted check's fence, even if its name is withheld. Discovery stops after one level. The all-checks
 scope, including fallback when the branch has no requirements, uses only the counted jobs' direct evidence.
 A complete, untruncated read with no fact can prompt a metadata lookup. The repair omits a proven summary
-only when every failed dependency matches a counted failure by both handles and has direct code evidence or a confirmed external cause.
+only when every failed dependency matches a counted failure by both handles, has a complete log and
+has direct code evidence or a confirmed external cause. An annotation can locate a repair even when
+the dependency log is unavailable, but the summary then remains blocking.
 The gate still counts the summary. The remaining repair targets get contiguous numbers before storage and
 rendering. Leaving any of them blocks publication, as does an out-of-range report.
 
@@ -1463,10 +1467,10 @@ the wait for redirect DNS validation. The configured host is trusted. For other 
 refuses unspecified, loopback, link-local, IPv4 private, IPv6 site-local and IPv6 unique-local
 addresses. Other special-use ranges may still be reachable. Successful headers start a fixed
 five-second body limit. More bytes do not extend it. An earlier download deadline or cancellation by
-the shared check read takes precedence. On body expiry the adapter discards the partial log.
+the shared check read takes precedence. On body expiry the tail reader discards the partial log.
 If time remains and the caller has not cancelled, it retries the original authenticated GET once
 within the same logical read and deadline. It validates redirects afresh and sends credentials only
-to the API origin. Only the successful response determines the tail and size. A second expiry or
+to the API origin. Only the successful response determines the tail and size. For tail reads, a second expiry or
 exhausted deadline returns 408. Header failures, HTTP refusals (including 408), other I/O failures
 and ordinary truncation never trigger this retry.
 
@@ -1475,31 +1479,77 @@ response status, bytes consumed (including bytes outside the retained tail) and 
 The warning omits log text, credentials, URLs and exception details. Caller interruption alone produces
 no body warning. The orchestrator still reports an unanswered logical read separately.
 
+**Forward log reads.** The optional `DiffSource.streamCheckLog` takes a `CheckLogStream.Request`
+(repository, check and positive byte budget) and a factory for a fresh consumer per response.
+Unsupported sources and invalid job handles return `UNAVAILABLE` without starting a consumer.
+The review worker's `RepoCiInputs` continues to use `fetchCheckLogTail`.
+
+GitHub delivers ordered chunks of at most 8192 bytes from byte zero through the smaller of the
+request budget and 16 MiB. Consumers process the borrowed buffer synchronously and retain only
+safe derived state. At the boundary a known length decides completion. With unknown length,
+one extra byte may be read to detect overflow and is never delivered. `EOF` carries the measured
+size. `SIZE` and `TIME` carry a declared length when available. Only `EOF` confirms a final
+unterminated line.
+
+The same redirect rules, header limits, five-second body clock and 30-second download deadline
+apply. Only local body expiry permits one fresh GET. A completed retry, including a size cutoff,
+supersedes the first attempt. On terminal timeout the result carries the consumer value from the
+longest delivered prefix (first on a tie), or no value if no body started. Callers publish only
+that selected result when the adapter answers. HTTP refusals still propagate as errors.
+
+At the shared deadline the caller interrupts unfinished downloads and freezes progress per handle.
+The same longest-prefix rule applies to interrupted retries. A late chunk or EOF cannot add evidence.
+Only confirmed failed steps survive either timeout. A completed log keeps its result when another
+operation expires. Related jobs verify confirmed facts against the repository while the download
+continues. At the deadline the reader keeps verified facts and checks one bounded chunk of recent
+scrubbed candidates.
+Each affected job gets a time warning in the repair prompt, even when only another job locates work.
+A timed-out log cannot establish an external cause, justify dropping a blocker, count as a size
+measurement or clear an earlier size notice. A successful retry leaves no timeout notice in the prompt.
+If an annotation request, related-job lookup or repository tree read reaches the shared deadline,
+the evidence read retries even when a timed-out log supplied enough confirmed facts to locate work.
+
 **CI log limit** (Settings → General, admin only). Each repair reads `factory.check-log-limit-kib` afresh.
-`PUT /api/settings/check-log-limit` accepts a whole `limitKib` from 16 through 4096 or `null` to clear it.
-The default is the last 4096 KiB per failed job. Saved limits, including 256, stay in effect until changed or cleared.
-An invalid or unreadable setting also uses 4096 KiB and logs a warning. `GET` returns `limitKib: null` for an absent,
+`PUT /api/settings/check-log-limit` accepts a whole `limitKib` from 16 through 16384 or `null` to clear it (a blank field).
+The default is 16384 KiB per failed job, counting from byte zero. Saved limits, including 256 and 4096 KiB, stay in effect until changed or cleared.
+An invalid or unreadable setting also uses 16384 KiB and logs a warning. `GET` returns `limitKib: null` for an absent,
 unreadable or invalid setting and sets `invalidStoredValue` only for an invalid row. Changing the setting leaves
 earlier log notices at the limit used for that read.
 
-Of the log only the steps that failed count: from `##[group]Run ` to `##[error]Process completed with exit code`; a log
-without that mark is read whole. From the end the reader keeps up to four facts per job, and only their structure: a source position
-with the tool's error code or a known phrase (`src/Main.ts:7 error TS2322`,
-`./main.go:10:2 error: undefined`), or the failing test (`PriceTest FAILED`, `PriceTest.roundsUp:12 FAILED`, `tests/test_a.py::test_b FAILED`). What
-Gradle prints after `PriceTest > ` is a display name and is dropped, even when it is one word.
+A repair streams each log once per handle through its configured budget. A runner command or action
+opens a new step. The reader skips the command and environment but accepts tool groups and their titles.
+It commits the pending step only when a later `##[error]Process completed with exit code` confirms failure.
+At complete EOF without any failure markers it uses the whole eligible log. It drops malformed UTF-8
+and lines longer than 768 UTF-16 code units. Direct and related views share scrubbed structural candidates.
+Each job lists the first 16 distinct scrubbed test identifiers in encounter order
+(`PriceTest FAILED`, `PriceTest.roundsUp:12 FAILED`, `TestLogin FAILED`, `tests/test_a.py::test_b FAILED`).
+A test repeated across failed steps appears once in that job and can appear again in another job.
+When more than 16 qualify, the prompt reports the exact number of additional distinct names omitted for that job.
+Related jobs count identities after repository verification, so aliases of the same verified test count once.
+On a partial read, only confirmed failures count. The size or time warning appears independently.
+The job then lists up to four distinct source diagnostics. The last four distinct log diagnostics
+appear in log order with the tool's error code or a known phrase when available
+(`src/Main.ts:7 error TS2322`, `./main.go:10:2 error: undefined`). The scan continues after either limit fills.
+What Gradle prints after `PriceTest > ` is a display name and is dropped, even when it is one word.
 The rest of the line, an assertion's values among it, is dropped, since it can hold a credential no
 filter knows. A line without a position or a test, such as "Error: step failed", cannot locate a repair.
-An annotation adds only `file:line error`, never its message, and only when its path has the shape of a source file. Log
-facts come first, a place both name is told once, and `file FAILED` gives way to the lines annotated in that file.
+An annotation adds only `file:line error`, never its message, and only when its path has the shape of a source file.
+Annotations fill remaining diagnostic slots. A matching log position keeps its detail, and an annotated
+test file keeps its own `file FAILED` entry.
 A job is named in the prompt only by the parts of its name that stand word for word in the repository's CI files at that
 head (`DiffSource.fetchCiDefinitions`; on GitHub `.github/workflows`, one GraphQL request): `test (customer)` is
 `test`, and `integration - customer` from a computed name is withheld. The fixer finds the job by that name. Names over
 160 characters, and every name when the files cannot be read, are withheld too. An unrepresentable failure set or a check section
 over 18,000 characters including instructions and fences returns `INSUFFICIENT` without targets.
 A log longer than the limit is reported on the item, whatever the outcome: `logNotice` of `GET …/review-fixes` holds the
-head, the limit, how many logs were read and how many are longer, and the largest one's real size. The size is null when
-the log is over the 16 MiB one read takes and its host sends no `Content-Length`; such a log is not used at all. The
-notice is the latest read's (V157, `work_check_log_notice`), and a read that fetched every log and found that they fit removes it.
+head, the limit, how many logs were read and how many are longer, and the largest one's real size. If any oversized log has
+no trusted size, the largest size is null. The reader never estimates the total from a partial read.
+A size cutoff keeps facts from confirmed failed steps and adds a warning with the read limit to that
+job in the prompt, even if another job supplied the only location. A warning cannot establish a cause,
+locate a repair or justify removing a blocker. EOF exactly at the limit carries no warning.
+Saved notices and unlocated outcomes do not record scan direction. The dashboard describes forward
+scanning only for new repairs.
+The latest notice (V157, `work_check_log_notice`) clears on the same head only after all applicable logs fit.
 Annotations that do not answer with a list, or that fill the one page without a failed place, count as not read.
 The reader strips terminal sequences and timestamps and masks known credentials, sensitive
 assignments and common personal identifiers. This filtering is best effort. Only sanitized
@@ -1547,6 +1597,8 @@ green gate waits for those runs to finish. For older claims the factory can chec
 identified by its current failures. A failed job from an older workflow attempt, a pending gate or a transient
 gate read failure defers the decision. A workflow waiting for approval does not defer it.
 Transient diagnostic errors defer the decision only during the first five minutes after the claim.
+A log timeout with usable evidence can start a repair immediately. Without a location it yields
+retryable `INSUFFICIENT` and follows the same retry window and hand-off rules.
 After that, the available evidence determines whether a repair can start. A red gate supplies fresh job handles and the effective scope for diagnostics.
 Before acting, the factory compares the gate and workflow status again, then checks the item, claim and skipped
 round under the locks. Only failures still in scope enter the existing repair decision.
@@ -1602,7 +1654,7 @@ and return to `review / awaiting_input` on the delivered execution. Stop ends th
 
 **Recheck after an unresolved check.** With Review set to auto, a person can use **Recheck and resume**
 on a completed `review_fix_checks_left` build. See the unresolved check numbers under **Review**.
-If a log was cut short, raise **CI log limit** in Settings → General first.
+If the size or time limit cut a scan short, open the job. Below 16384 KiB an administrator can raise **CI log limit** in Settings → General.
 The command needs the current item revision, unchanged authority, the open
 pull request on the reviewed head and enough remaining item allowance. A completed review on that
 head can proceed even with no repairs left. A replacement requires a skipped review and remaining
