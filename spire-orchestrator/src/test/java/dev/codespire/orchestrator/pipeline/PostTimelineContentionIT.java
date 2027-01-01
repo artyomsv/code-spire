@@ -26,6 +26,7 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -33,6 +34,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Force the real completion transaction to lose a timeline sequence to a committed writer. */
@@ -67,6 +69,32 @@ class PostTimelineContentionIT extends PostStoreFixture {
         verifyDeliveryAndReplay(result, List.of("1:domain:ReviewRequested", "2:result:CommentsPosted",
                 "3:TEST:Competitor", "4:result:" + type, "5:domain:ReviewCompleted"),
                 List.of(detail + ":TEST-prior:" + resolved));
+    }
+
+    @Test
+    void rollsBackAfterThreadRetryAndReplaysTheSamePostOnce() throws Exception {
+        CommentsPosted result = pendingPost(List.of(new CommentsPosted.ThreadOutcome(
+                "TEST-prior", FindingVerdict.Status.RESOLVED, "TEST-reply", true)));
+        threads.markFindingThread(fixtureId, new ThreadRef("TEST-prior"), "src/Old.java", 8);
+        await().atMost(LIMIT).until(() -> timeline().equals(List.of("1:domain:ReviewRequested")));
+        PostCompletionFault fault = new PostCompletionFault(dataSource, fixtureId);
+        String before = fault.snapshot();
+        try (fault) {
+            fault.install();
+            ExecutionException failure = assertThrows(ExecutionException.class,
+                    () -> deliverAgainstCompetitor(result, 2));
+            fault.assertTriggered(failure);
+        }
+
+        assertEquals(List.of("1:domain:ReviewRequested", "3:TEST:Competitor"), timeline());
+        assertEquals(before, fault.snapshot());
+        assertEquals(ReviewState.Status.REVIEWING, lifecycle.currentState(fixtureId).status());
+        assertTrue(store.revision(new PostRun(fixtureId, COMMIT, result.runToken()), result.dispatchRevision()));
+
+        saga.on(result);
+        verifyDeliveryAndReplay(result, List.of("1:domain:ReviewRequested", "3:TEST:Competitor",
+                "4:result:CommentsPosted", "5:result:ThreadResolved", "6:domain:ReviewCompleted"),
+                List.of("resolved:TEST-prior:true"));
     }
 
     private void verifyDeliveryAndReplay(CommentsPosted result, List<String> expected,
