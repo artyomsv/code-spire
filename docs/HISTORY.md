@@ -6736,3 +6736,14 @@ Repeated failures across steps count once per job. Annotations can add positions
 replacing a failing test file or the log's detail at a matching position.
 Above 16 tests the prompt reports how many additional distinct names it omitted for each job.
 Related jobs count verified identities. A cutoff warning can appear alongside the count.
+
+## A second build of the base of check images (2027-01-01)
+
+Build 2 of the base (`debian13-2`) holds Debian's `libatomic1`. A repository can pin pnpm 11 in its `package.json`. The tool pnpm 12 then
+downloads that version, and it stopped with `libatomic.so.1: cannot open shared object file`, because build 1 has no such library. The `smoke` command of the base
+looks for the file, so a base without it is not published.
+
+The base counts only in a release whose `check-tools.yaml` names its digest. The images of the 12 tools did not change.
+
+**Upgrading.** There is nothing to do. The run worker makes each image of a check once more on the new base, so the first check with the same tools takes longer. A ticket that was prepared with
+build 1 keeps it, and that image stays on GHCR. When such a ticket needs the library, prepare it again (deploy/tools/README.md, "A fresh base").

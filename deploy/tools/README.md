@@ -138,8 +138,13 @@ a fixed version exists, change the row. When there is none, write one sentence i
 version. Then copy that `fault` into `check-tools.yaml`; the image does not change, so nothing is published.
 
 **A fresh base.** The base takes Debian's fixes when it is built. To take newer ones, raise its `build` and publish `base`.
-A new base changes nothing until the printed catalog is in a release. Then it counts for each ticket that gets its images after that. A ticket
-that has them already keeps the old base.
+A new base changes nothing until the printed catalog is in a release. Then each new preparation of a ticket takes it.
+A ticket that is already prepared keeps the base that it has, also for Retry build, for a fix and after **Re-admit under current policy**, which
+keeps the preparation. These make a new preparation, where the page offers them:
+
+- **Prepare again from the ticket**, before the first build;
+- **Keep the plan, build it again** and **Write a new plan from the ticket**, in the dialog of **Recheck and resume**;
+- **Re-admit under current policy** with **Regenerate specification and plan**. Without that choice it does so only when the plan does not fit the limits any more.
 
 ## Publish
 
