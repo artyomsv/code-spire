@@ -91,7 +91,8 @@ final class CheckLogScan implements CheckLogStream.Attempt<CheckLogScan.Result> 
         Matcher start = GROUP.matcher(prefix);
         if (start.find() && start.group("command") != null) {
             closeGroup();
-            command = runner = true;
+            command = true;
+            runner = false;
         } else if (command && SHELL.matcher(prefix).find()) {
             runner = true;
         }

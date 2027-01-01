@@ -50,6 +50,39 @@ class CheckLogProgressTest {
         assertEquals(List.of("SecondTest FAILED"), read.await(deadline).direct().tests());
     }
 
+    @Test void completedDownloadKeepsVerifiedFactsOutsideTheRecoveryChunk() throws Exception {
+        var required = new WorkReviewCheckRead.Ask(REPO, HEAD, List.of(FAIL), SecretScrub.none(),
+                ask.budget(), LOG_KIB, CheckScope.REQUIRED);
+        CheckLogProgress log = new CheckLogProgress(required, deadline);
+        var attempt = log.start();
+        var paths = RelatedCheckFacts.from(List.of("EarlyTest.java"));
+        byte[] first = ("EarlyTest FAILED" + FAILED_STEP).getBytes(StandardCharsets.UTF_8);
+        attempt.accept(first, first.length);
+        Thread verifier = Thread.ofVirtual().start(() -> {
+            try {
+                log.verify(paths);
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        try {
+            // The verifier waits for the next chunk only after committing the first.
+            assertTimeoutPreemptively(Duration.ofSeconds(3), () -> {
+                while (verifier.getState() != Thread.State.TIMED_WAITING) Thread.sleep(1);
+            });
+            byte[] noise = ("UnknownTest FAILED\nOtherTest FAILED\n".repeat(150) + FAILED_STEP)
+                    .getBytes(StandardCharsets.UTF_8);
+            attempt.accept(noise, noise.length);
+            attempt.accept(noise, noise.length);
+            var done = attempt.finish(Stop.EOF);
+            log.publish(new Result<>(Stop.EOF, OptionalLong.of(first.length + 2L * noise.length), done));
+            assertEquals(List.of("EarlyTest FAILED"), log.timeout().value().verifiedSnapshot(paths).tests());
+        } finally {
+            verifier.interrupt();
+            verifier.join();
+        }
+    }
+
     @Test void completedAnswerSurvivesCancellationOfAWaitingSearch() {
         Result<CheckLogScan.Result> done = new Result<>(Stop.EOF, OptionalLong.of(80),
                 failed("EarlyTest").finish(Stop.EOF));

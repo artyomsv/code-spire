@@ -58,6 +58,18 @@ class CheckLogScanTest {
         assertEquals(List.of("SafeTest FAILED"), scan.finish(Stop.EOF).direct().tests());
     }
 
+    @Test void damagedRunHeadersWithoutRunnerEvidenceKeepTheStepAndGroup() {
+        for (byte[] title : List.of("x".repeat(4096).getBytes(StandardCharsets.UTF_8), new byte[]{(byte) 0xc3})) {
+            CheckLogScan scan = new CheckLogScan(SecretScrub.none(), CheckScope.ALL);
+            byte[] start = "BeforeTest FAILED\n##[group]Run ".getBytes(StandardCharsets.UTF_8);
+            byte[] end = ("\nGroupedTest FAILED\n##[endgroup]" + FAILED_STEP).getBytes(StandardCharsets.UTF_8);
+            scan.accept(start, start.length);
+            scan.accept(title, title.length);
+            scan.accept(end, end.length);
+            assertEquals(List.of("BeforeTest FAILED", "GroupedTest FAILED"), scan.finish(Stop.EOF).direct().tests());
+        }
+    }
+
     @Test void anOverlongRunnerTitleStillExcludesTheCommandAndEnvironment() {
         String log = "BeforeTest FAILED\n##[group]Run " + "x".repeat(4096)
                 + "\nEchoTest FAILED\nshell: bash\nenv:\n  KEY: src/fake.ts:3 error\n##[endgroup]\n"

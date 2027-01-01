@@ -109,7 +109,7 @@ final class CheckLogProgress {
                     longest = bytes;
                 }
                 current = null;
-                return stop == Stop.EOF ? scan.finish(stop) : confirmed;
+                return stop == Stop.EOF ? scan.finish(stop).withVerified(confirmed.verified()) : confirmed;
             }
         }
     }
