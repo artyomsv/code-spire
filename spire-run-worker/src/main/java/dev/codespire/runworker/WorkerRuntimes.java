@@ -1,5 +1,6 @@
 package dev.codespire.runworker;
 
+import dev.codespire.contract.event.ToolImages;
 import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.RuntimeType;
 import dev.codespire.runtime.docker.DockerRunRuntime;
@@ -104,6 +105,14 @@ public class WorkerRuntimes {
             case DockerRunRuntime docker -> docker.daemonId();
             case KubernetesRunRuntime cluster -> Optional.of(cluster.config().namespace());
             default -> Optional.empty();
+        };
+    }
+
+    /** How a worker of this arm makes the image of a check that has tools: a cluster pulls it on any node, one daemon loads it. */
+    static ToolImages toolImages(RuntimeType arm) {
+        return switch (arm) {
+            case DOCKER -> ToolImages.LOCAL;
+            case KUBERNETES -> ToolImages.REGISTRY_REQUIRED;
         };
     }
 

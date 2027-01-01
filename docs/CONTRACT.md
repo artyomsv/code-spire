@@ -510,7 +510,7 @@ selected place, reads it from there and frees the disk of the build. A build tha
 
 **Image registries** (admin only, reads included; the page is `/settings/image-registries`; design
 docs/superpowers/specs/2026-12-30-verify-tool-blocks-design.md). Where the app is to save the images that it makes for
-checks. Nothing reads them yet. `GET /api/settings/image-registries` gives a list, by address and path. Each row has `id`,
+checks. Nothing saves there yet. A save of the build setup and its options ask whether a selected registry has a usable login ("Tools of a check", below). `GET /api/settings/image-registries` gives a list, by address and path. Each row has `id`,
 `address` (the host, with its port), `path` (may be empty), `username`, `secretSet` (false when the saved secret cannot be read
 or the saved address is not usable: type the values again), `selected` and `revision`. No answer holds a secret. These calls answer the whole list:
 
@@ -530,6 +530,29 @@ revision in an edit or a delete) or `registry_exists` (another row has this addr
 back and asks for its deletion. Only the deletion asks for the right to delete, and a refusal of it does not change the answer. With an empty `secret` it needs the `id` of a row, and uses the secret of that row by the rule of an edit. It answers
 `{"ok": …, "cause": …}`. `cause` is null, or `unreachable`, `refused_login`, `refused_write`, `forbidden_address`, `timed_out`
 (30 seconds for the write and the read) or `stopped`. The answer can come 3 seconds later, because the call waits that long for a deletion. The text of the registry is never in an answer.
+
+**Tools of a check** (`GET` and `PUT /api/repositories/{id}/factory/build`, same design). `verifyTools` has one list of tool ids for
+each of `verifyCommands`, in the same order. An empty list is the agent image of the build. A blank command is dropped with its tools. A
+save without the field (or with null) keeps the stored tools while the commands stay the same. A refusal is 400 with one of these reasons:
+
+- `verify_tools_mismatch`: another number of lists than of commands, blank ones counted.
+- `verify_tools_invalid`: a text that cannot be a tool id. It is not repeated.
+- `verify_tools:<number of the check>:<reason>`, with `tool_unknown:<id>`, `tool_kind_twice:<KIND>` or `tool_needs:<id>:<KIND>`.
+- `verify_tools_required`: other commands and no `verifyTools`, while a check has tools.
+- `image_registry_required`: tools, and `checkImages` below is `REGISTRY_REQUIRED`.
+
+`GET …/factory/build/options` adds `tools` (`id`, `label`, `group`, `kind`, `needs`, `fault`; never an image) and `checkImages`:
+
+| `checkImages` | Means |
+|---|---|
+| `READY` | the images of checks can be made |
+| `REGISTRY_REQUIRED` | a run worker at work needs a registry, and none is selected or its saved login cannot be read |
+| `NO_WORKER` | no run worker that takes builds now can make one: none is up, or each is of an older version. A save is still possible |
+
+A preparation binds the images by digest (`WorkPreparation.checkImages`, one for each command, empty when no check has tools). They are part
+of its binding only when set, so an approval without tools keeps its hash. A setup with a tool that this release does not know prepares
+nothing: the reason is `verify_tools:<number>:tool_unknown:<id>`, in the sweep, a hand registration (400), the registration of an approved
+plan (`plan / awaiting_input`) and **Back to plan**. The check never runs in the agent image instead.
 
 A key is added with `POST /api/llm-providers/{id}/keys` and changed with `PUT …/keys/{keyId}`: `label`, `apiKey`
 (write-only), `baseUrl`, `budgetMillicents`, `budgetResetDay`. `baseUrl` is the provider's address as the caller saw it,
@@ -2066,7 +2089,7 @@ GitHub only: another forge answers `UNSUPPORTED` and is left alone. A lost "reop
 | `cs.agent-reviews` | `GenerateAgentReview`, keyed by reviewId: the review worker's agent lane, read unordered on its own pool (`SPIRE_REVIEW_AGENT_CONCURRENCY`, default 4) and acked only once the record's work is done: its answer or failure announced, or a live claim of another delivery answering it. A failed read, call or announcement nacks it (`cs.dlq`), and the orchestrator's next replay or re-send asks again; a worker that dies leaves its record for Kafka to deliver again. AgentLaneBudget requires the ack threshold to exceed two calls (a thread's, then its own) plus 300 s. So one review's agents run side by side instead of holding its `cs.commands` partition in turn |
 | `cs.run-control` | CancelRun, SteerRun, PublishWorkRun and HoldWorkRun; each worker consumes control independently |
 | `cs.run-results` | RunStarted, RunWorkReady, RunPublicationClaimed, RunPublicationParked, RunCredentialObserved, RunWorkStoreUnavailable, RunWorkHeldElsewhere and terminal RunFinished/RunWorkArtifact/RunReviewArtifact/RunFailed facts |
-| `cs.run-worker-status` | `RunWorkerStatus(workerId, arm, buildSlots, sequence, at)`, keyed by worker ID: how many factory runs one run worker takes at a time. Sent after its startup checks, every 30 s, and with 0 slots when it stops; a worker whose build lane is off always says 0. The orchestrator stores the last one of each worker with its own database's time (V160 `run_worker`), and only when its `sequence` is higher than the stored one: the worker counts its statuses from 1 and has a new ID after each start, so a record read twice changes nothing. A worker not seen for 90 s has no slots; one not seen for 24 h is forgotten when another one reports. The consumer ignores a failure and never dead-letters: the next status is 30 s away |
+| `cs.run-worker-status` | `RunWorkerStatus(workerId, arm, buildSlots, sequence, at, partitions, holds, stopped, host, toolImages)`, keyed by worker ID: how many factory runs one run worker takes at a time. Sent after its startup checks, every 30 s, and with 0 slots when it stops; a worker whose build lane is off always says 0. `toolImages` says how it makes the image of a check with tools: `LOCAL` (Docker), `REGISTRY_REQUIRED` (Kubernetes), or null from an older worker, which cannot make one. The orchestrator stores the last one of each worker with its own database's time (V160 `run_worker`), and only when its `sequence` is higher than the stored one: the worker counts its statuses from 1 and has a new ID after each start, so a record read twice changes nothing. A worker not seen for 90 s has no slots; one not seen for 24 h is forgotten when another one reports. The consumer ignores a failure and never dead-letters: the next status is 30 s away |
 | `cs.build-stores` | `BuildStoresCurrent(stores, deleted)`, always with the key `build-stores`: every build store with its keys, the retired ones too, each encrypted with the AAD `build-store:<storeId>`, and the ids of the deleted ones. Sent after every change of the setting and again every 10 minutes, in as many records as it needs (at most 20 stores or 1000 deleted ids in one), so a run worker that was down during a key change has the new keys within one repeat. Every run worker instance reads every record, from now on. It keeps a store with a higher `revision` than its own, and removes the keys of one only when its id is in `deleted`: a store that is merely not named stays. A deleted id is remembered, so no late record or command brings the store back. A record that cannot be read is dropped |
 | `cs.run-events` | Bounded run transcript facts, independent of workflow decisions |
 | `cs.integration` | Retained legacy SCM ingress; new consumers dead-letter it with a provenance repair reason |

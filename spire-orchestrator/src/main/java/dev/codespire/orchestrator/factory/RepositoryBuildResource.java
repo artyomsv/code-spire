@@ -54,12 +54,15 @@ public class RepositoryBuildResource {
      * @param buildHarnesses the listed harnesses that may build; the others only review (harness reviews 3b)
      * @param toolchains per build harness, the names of the toolchain images a setup may choose; never an image reference
      * @param toolchainModels the same names, each with the models ITS image runs: another image may hold another CLI
+     * @param tools the tools a check command may have, in the order of the catalog
+     * @param checkImages whether the images of checks with tools can be made now
      */
     public record Options(List<String> harnesses, Map<String, List<String>> reportedTypes,
                           Map<String, HarnessModels> models, long verifyMaxSeconds, List<String> preparations,
                           List<String> subscriptionHarnesses, List<String> buildHarnesses,
                           Map<String, List<String>> toolchains,
-                          Map<String, Map<String, HarnessModels>> toolchainModels) {}
+                          Map<String, Map<String, HarnessModels>> toolchainModels,
+                          List<CheckTools.ToolOffer> tools, CheckTools.Readiness checkImages) {}
 
     /**
      * The models a harness can run, as its image declares them, and why there are none when there are none.
@@ -78,6 +81,7 @@ public class RepositoryBuildResource {
                                 List<String> keyPriced) {}
 
     @Inject HarnessCatalogues catalogues;
+    @Inject CheckTools checkTools;
     @Inject ToolchainImages toolchains = new ToolchainImages();
     /** @param account the role whose account answered, so a reviewer-confirmed head is not read as factory push access */
     public record Head(String branch, String commit, String account) {}
@@ -101,7 +105,8 @@ public class RepositoryBuildResource {
                 harnesses.stream().filter(HarnessPolicy::allowsBuilds)
                         .collect(java.util.stream.Collectors.toMap(harness -> harness, toolchains::namesFor)),
                 harnesses.stream().filter(HarnessPolicy::allowsBuilds)
-                        .collect(java.util.stream.Collectors.toMap(harness -> harness, this::toolchainModelsOf)));
+                        .collect(java.util.stream.Collectors.toMap(harness -> harness, this::toolchainModelsOf)),
+                checkTools.offers(), checkTools.readiness());
     }
 
     private Map<String, HarnessModels> toolchainModelsOf(String harness) {

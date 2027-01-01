@@ -4810,6 +4810,15 @@ At the first use with the published tools, check these:
 - A layer of some hundred megabytes: the limit for one copy is 30 minutes, and a token may end meanwhile.
 - An arm64 image that runs on an arm64 node, and an archive that a daemon with the containerd image store loads.
 
+**The tools of a check in the build setup** (V222, V223). They are saved and bound, and nothing runs with them. Every test uses a catalog with false
+digests, because the shipped one has no tools.
+
+- A run worker already says `LOCAL` or `REGISTRY_REQUIRED`, and it does not read the images of a preparation yet. It would run such a check in the
+  agent image. Only the empty catalog prevents that now: do not publish a catalog with tools before the run worker uses the images (Task 9 of
+  docs/superpowers/plans/2026-12-30-verify-tool-blocks.md).
+- The dashboard does not show the tools, and it shows the new refusals as raw names, until Task 10.
+- No old orchestrator ran beside a new one on a setup with tools.
+
 **The saved registries** (V221, Settings API `/api/settings/image-registries`). No login was saved and tested against a real registry
 through this API: its tests put a stand-in in place of the call, and the real client was only refused there, at addresses of the
 machine itself. Not tried either:

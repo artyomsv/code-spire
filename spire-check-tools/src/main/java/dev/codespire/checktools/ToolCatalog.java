@@ -63,7 +63,8 @@ public final class ToolCatalog {
         }
     }
 
-    static ToolCatalog parse(InputStream file) {
+    /** A catalog in the form of the shipped file. The app uses {@link #shipped}; a test brings its own tools. */
+    public static ToolCatalog parse(InputStream file) {
         JsonNode root = tree(file);
         if (!root.isObject()) throw invalid("the file", "is not a map with 'base' and 'tools'");
         refuseUnknownFields(root, FILE_FIELDS, "the file");

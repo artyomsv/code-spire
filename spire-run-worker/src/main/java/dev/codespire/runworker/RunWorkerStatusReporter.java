@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.event.RunWorkerStatus;
+import dev.codespire.runtime.RuntimeType;
 import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.runtime.StartupEvent;
 import io.quarkus.scheduler.Scheduled;
@@ -131,11 +132,11 @@ public class RunWorkerStatusReporter {
     /** Logs nothing: the caller knows whether another status follows. */
     private CompletableFuture<Void> send(int buildSlots) {
         try {
-            String arm = WorkerRuntimes.selected(runtimeName.orElse(null)).name();
+            RuntimeType arm = WorkerRuntimes.selected(runtimeName.orElse(null));
             // A worker that takes nothing new reads nothing, whatever the broker still says.
             List<Integer> read = isStopping || hand.isDraining() ? List.of() : partitions.now();
-            RunWorkerStatus status = new RunWorkerStatus(leases.ownerId(), arm, buildSlots, ++sequence, Instant.now(),
-                    read, laneWork.ids(), isStopping, host.id());
+            RunWorkerStatus status = new RunWorkerStatus(leases.ownerId(), arm.name(), buildSlots, ++sequence, Instant.now(),
+                    read, laneWork.ids(), isStopping, host.id(), WorkerRuntimes.toolImages(arm));
             return statuses.send(Record.of(status.workerId(), status)).toCompletableFuture();
         } catch (RuntimeException refused) {
             return CompletableFuture.failedFuture(refused);

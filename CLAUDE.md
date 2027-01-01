@@ -771,6 +771,11 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   that strangers cannot read. `needsSecret` must compare a login as `TypedRegistry` and `ImageRegistries.login` do: change them together, and clean text with `javaText.ts`, because `trim` of JavaScript knows other white space than Java. A row is green only when it is selected and
   `secretSet`. An edit and a delete (`?revision=`) send the revision that was shown. `HttpClientLogFloor` keeps Apache HttpClient at INFO or above, because below that it prints logins and signed links: never replace it with a `min-level`. After a change the page reads the list again. Never write the answer of the change into the cache: it can come late and hide a newer one (docs/CONTRACT.md, "Image registries"; docs/UNVERIFIED.md, "The saved registries").
 
+- **Tools of each check** (V222, V223, `CheckTools`; built, not live-proven; the shipped catalog is empty). A build setup keeps tool ids, one list for each command; only a preparation has
+  digests (`WorkPreparation.checkImages`, hashed last and only when set). Whatever makes a preparation must call `CheckTools.refusal` and then `CheckTools.images`: an unknown id is refused by name, never run in
+  the agent image. Never remove an id from the catalog. Do not change `CheckImage.appendParts`: open approvals hash it. A run worker with no `toolImages` cannot make an image, and a registry counts only
+  with a readable login (`ImageRegistries.hasUsable`, never `hasSelected`). Publish no catalog with tools before the run worker uses the images (docs/CONTRACT.md, "Tools of a check"; docs/UNVERIFIED.md).
+
 - **Agent images with a toolchain** (artyomsv/code-spire#634, V171, ADR-032 amended 2026-12-24; live-proven the same day on Docker with this repository, in docs/factory/JAVA-BUILDS-ACCEPTANCE.md). An operator lists
   images as `harness/name=image` (`SPIRE_FACTORY_TOOLCHAIN_IMAGES`, chart `factory.toolchainImages`); a build setup picks the name, never an image
   reference. `WorkPreparation.toolchain` binds it, hashed only when set, and every build and check of the item runs in it; a `/fix` takes the

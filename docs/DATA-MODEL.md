@@ -179,6 +179,10 @@ V171 adds `repository_build_defaults.toolchain` (null, or 1 to 40 characters): t
 the harness's own image. A save that leaves the field out keeps the stored name while the harness stays the same; a blank one clears it. `harness_catalogue.harness` holds `harness/name` for the answer of such an image. A preparation has the name in
 its own `toolchain` field, which is part of its binding only when it is set.
 
+V222 adds `repository_build_defaults.verify_tools` (JSON): the ids of the tools of each check, one list for each of `verify_commands`. `[]` means
+that no check has tools. The table refuses another number of lists. The row has ids only. The digests are in the preparation
+(`checkImages`), so a later release does not change what was approved.
+
 V149 adds `repository_agent_internet`: `revision`, `mode` (`installed`, `off`, `hosts`, `open`), `hosts`, `updated_by` and
 `updated_at`. No row is `installed`. `run_egress` gains `source` (`model`, `web`; part of its key) and `unreached`.
 V169 adds `repository_fix_settings`: `revision`, `enabled`, `updated_by` and `updated_at`, one row for each repository whose `/fix` switch
@@ -535,6 +539,9 @@ this one starts from, `start_run_id`, and `start_known`. The queue writes them b
 starts from the base or from the branch of its pull request. The claim makes the same choice again and decides.
 `factory_run.held_host_order` is the number of the look that found `held_host` (`RunWorkHeldElsewhere.placeOrder`). A place with a lower number, or with none, does not replace one that has a number.
 Null: the end of the build said it, an older run worker, or a worker of another arm after the disk was dropped.
+
+V223 adds `tool_images` to `run_worker`: how the worker makes the image of a check with tools, `LOCAL` or `REGISTRY_REQUIRED`. Null is an older worker, which
+cannot make one.
 
 V185 adds these two columns to `work_run_effect` and to `work_verify_effect`. `waits_for_host_since` says since when the waiting row's host takes no work while
 another one does; null when it does not wait for a host. `given_back_at` says when a run worker gave the work back last: while no worker reports its status, the

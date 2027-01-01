@@ -26,6 +26,7 @@ public class BuildDefaults {
     @Inject dev.codespire.orchestrator.llm.LlmModelPricer pricer;
     @Inject HarnessCatalogues catalogues;
     @Inject HarnessCredentialPool pool;
+    @Inject CheckTools tools;
 
     /** The verify time limit a setup gets when none is typed; capped by the deployment's wall clock. */
     public static final long DEFAULT_VERIFY_SECONDS = 1800, MIN_VERIFY_SECONDS = 60;
@@ -43,11 +44,15 @@ public class BuildDefaults {
      * @param preparation {@link #COMPOSED} or {@link #GENERATED} (M4 slice 3); composed when no row exists
      * @param toolchain the toolchain image builds and their checks run in ({@link ToolchainImages}), or null for the
      *     harness's own image
+     * @param verifyTools the tools of each check, one list for each command in the same order; an empty one is the agent image
      */
     public record Defaults(long revision, String baseBranch, String harness, String model, String effort,
                            String payWith, List<String> verifyCommands, long verifyTimeoutSeconds,
-                           String updatedBy, Instant updatedAt, String preparation, String toolchain) {
-        public static Defaults none() { return new Defaults(0, null, null, null, null, null, List.of(), DEFAULT_VERIFY_SECONDS, null, null, COMPOSED, null); }
+                           String updatedBy, Instant updatedAt, String preparation, String toolchain, List<List<String>> verifyTools) {
+        public Defaults {
+            verifyTools = verifyTools == null || verifyTools.isEmpty() ? CheckTools.noTools(verifyCommands) : List.copyOf(verifyTools);
+        }
+        public static Defaults none() { return new Defaults(0, null, null, null, null, null, List.of(), DEFAULT_VERIFY_SECONDS, null, null, COMPOSED, null, null); }
         public boolean set() { return revision > 0; }
         /** The image a build of this setup runs in. */
         public HarnessImage image() { return new HarnessImage(harness, toolchain); }
@@ -59,9 +64,16 @@ public class BuildDefaults {
      * @param preparation null keeps the stored value: a form that does not offer the choice must not reset it
      * @param toolchain a name listed for the harness, or blank for the harness's own image. Null is a caller that does not
      *     know the choice: it keeps the stored name while the harness stays the same, because names belong to one harness
+     * @param verifyTools one list for each command. Null, from a caller that does not know them, keeps the stored ones ({@link CheckTools#toStore})
      */
     public record Input(long expectedRevision, String baseBranch, String harness, String model, String effort,
-                        String payWith, List<String> verifyCommands, Long verifyTimeoutSeconds, String preparation, String toolchain) {
+                        String payWith, List<String> verifyCommands, Long verifyTimeoutSeconds, String preparation, String toolchain, List<List<String>> verifyTools) {
+        /** Every caller written before the tools of a check keeps what is stored. */
+        public Input(long expectedRevision, String baseBranch, String harness, String model, String effort, String payWith,
+                     List<String> verifyCommands, Long verifyTimeoutSeconds, String preparation, String toolchain) {
+            this(expectedRevision, baseBranch, harness, model, effort, payWith, verifyCommands, verifyTimeoutSeconds, preparation, toolchain, null);
+        }
+
         /** Every caller written before the toolchain images keeps what is stored. */
         public Input(long expectedRevision, String baseBranch, String harness, String model, String effort, String payWith,
                      List<String> verifyCommands, Long verifyTimeoutSeconds, String preparation) {
@@ -115,7 +127,7 @@ public class BuildDefaults {
      * against the saved one INSIDE the transaction that registers the result (M3.5 part C).
      */
     public Defaults get(Connection c, UUID repository, boolean lock) throws SQLException {
-        String sql = "SELECT revision,base_branch,harness,model,effort,pay_with,updated_by,updated_at,verify_commands,verify_timeout_seconds,preparation,toolchain"
+        String sql = "SELECT revision,base_branch,harness,model,effort,pay_with,updated_by,updated_at,verify_commands,verify_timeout_seconds,preparation,toolchain,verify_tools"
                 + " FROM repository_build_defaults WHERE repository_id=?" + (lock ? " FOR UPDATE" : "");
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setObject(1, repository);
@@ -131,7 +143,7 @@ public class BuildDefaults {
         return new Defaults(rs.getLong("revision"), rs.getString("base_branch"), rs.getString("harness"), rs.getString("model"),
                 rs.getString("effort"), rs.getString("pay_with"), List.of((String[]) rs.getArray("verify_commands").getArray()),
                 rs.getLong("verify_timeout_seconds"), rs.getString("updated_by"), rs.getTimestamp("updated_at").toInstant(),
-                rs.getString("preparation"), rs.getString("toolchain"));
+                rs.getString("preparation"), rs.getString("toolchain"), CheckTools.ofColumn(rs.getString("verify_tools")));
     }
 
     /**
@@ -175,7 +187,7 @@ public class BuildDefaults {
             if (!unpriced.isEmpty()) throw new Refused("model_pricing_incomplete:"
                     + unpriced.stream().map(Enum::name).collect(java.util.stream.Collectors.joining(",")));
         }
-        List<String> commands = verifyCommands(input.verifyCommands());
+        CheckTools.Checks checks = tools.toStore(input, before);
         String preparation = preparation(input.preparation());
         // A specification and a plan run in the harness's own image, whatever image the builds run in.
         if (image.toolchain() != null && GENERATED.equals(preparation == null ? before.preparation() : preparation))
@@ -194,21 +206,21 @@ public class BuildDefaults {
                 throw new Refused("build_defaults_changed");
             try (PreparedStatement ps = c.prepareStatement("""
                     INSERT INTO repository_build_defaults(repository_id,base_branch,harness,model,effort,updated_by,pay_with,
-                        verify_commands,verify_timeout_seconds,toolchain,preparation)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,COALESCE(?::text,'composed'))
+                        verify_commands,verify_timeout_seconds,toolchain,verify_tools,preparation)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?::jsonb,COALESCE(?::text,'composed'))
                     ON CONFLICT (repository_id) DO UPDATE SET base_branch=excluded.base_branch,harness=excluded.harness,
                         model=excluded.model,effort=excluded.effort,updated_by=excluded.updated_by,updated_at=now(),
                         pay_with=excluded.pay_with,verify_commands=excluded.verify_commands,
-                        verify_timeout_seconds=excluded.verify_timeout_seconds,toolchain=excluded.toolchain,
+                        verify_timeout_seconds=excluded.verify_timeout_seconds,toolchain=excluded.toolchain,verify_tools=excluded.verify_tools,
                         preparation=CASE WHEN ?::text IS NULL THEN repository_build_defaults.preparation ELSE excluded.preparation END,
                         revision=repository_build_defaults.revision+1
                     """)) {
                 ps.setObject(1, repository); ps.setString(2, branch); ps.setString(3, harness);
                 ps.setString(4, model); ps.setString(5, effort); ps.setString(6, actor); ps.setString(7, payWith);
-                ps.setArray(8, c.createArrayOf("text", commands.toArray())); ps.setLong(9, timeout);
-                ps.setString(10, image.toolchain());
+                ps.setArray(8, c.createArrayOf("text", checks.commands().toArray())); ps.setLong(9, timeout);
+                ps.setString(10, image.toolchain()); ps.setString(11, CheckTools.column(checks.tools()));
                 // Twice: null keeps what is stored, and a first save with none takes the column default.
-                ps.setString(11, preparation); ps.setString(12, preparation);
+                ps.setString(12, preparation); ps.setString(13, preparation);
                 ps.executeUpdate();
             }
             // Saving a setup is the repair for "this repository has no build setup", so the items that
@@ -255,17 +267,8 @@ public class BuildDefaults {
         return new HarnessImage(harness, harness.equals(stored.harness()) ? stored.toolchain() : null);
     }
 
-    /**
-     * The checks, as the operator typed them one per line (M4). Blank lines are dropped rather than saved: a
-     * blank command would run {@code sh -c ''}, exit 0 and pass. The bounds are the ones the preparation and
-     * the run worker refuse, so a setup that saves is one a verify can run.
-     */
-    private static List<String> verifyCommands(List<String> typed) {
-        List<String> commands = typed == null ? List.of()
-                : typed.stream().filter(command -> command != null && !command.isBlank()).map(String::strip).toList();
-        if (!dev.codespire.contract.work.VerifyCommands.valid(commands)) throw new Refused("verify_command_invalid");
-        return commands;
-    }
+    /** What a preparation of this setup binds for its checks ({@link CheckTools#images}). */
+    public List<dev.codespire.contract.work.CheckImage> checkImages(Defaults setup) { return tools.images(setup); }
 
     /**
      * The preparation a save stores (M4 slice 3), or null to keep the stored one: a form that does not show

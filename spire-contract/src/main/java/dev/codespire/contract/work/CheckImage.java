@@ -41,7 +41,16 @@ public record CheckImage(String base, List<ToolBlock> blocks) {
         if (isAgent()) throw new IllegalStateException("The agent image is not made from parts and has no key");
         StringBuilder value = new StringBuilder();
         part(value, "v1");
-        part(value, base);
+        appendParts(value);
+        return WorkPreparation.digest(value.toString());
+    }
+
+    /**
+     * Everything that decides what this image holds, and nothing for a person, as the id of a tool is. The bindings of
+     * open approvals hash these parts too, so another order or another part here would end each approval with tools.
+     */
+    void appendParts(StringBuilder value) {
+        part(value, isAgent() ? "" : base);
         value.append(blocks.size()).append('#');
         for (ToolBlock block : blocks) {
             part(value, block.image());
@@ -53,7 +62,6 @@ public record CheckImage(String base, List<ToolBlock> blocks) {
                 part(value, set);
             });
         }
-        return WorkPreparation.digest(value.toString());
     }
 
     private static void part(StringBuilder value, String part) {

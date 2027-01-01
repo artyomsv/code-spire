@@ -67,7 +67,7 @@ export default {
       ['`spire-secrets`', '`SecretScrub`: the one place that removes credentials from text.'],
       ['`spire-workspace`', 'JGit code for the publisher: clone, bundles, the push gate, `ProtectedPaths`.'],
       ['`spire-llm-catalog`', 'Reads and checks the public model catalog file (`ai-catalog/v1/catalog.yaml`): models, limits, prices. It has no project dependency.'],
-      ['`spire-check-tools`', 'The catalog of check tools (`check-tools.yaml`): which tool versions exist, the image that holds each, and the rules for a list of tools. No module uses it yet.'],
+      ['`spire-check-tools`', 'The catalog of check tools (`check-tools.yaml`): which tool versions exist, the image that holds each, and the rules for a list of tools. The orchestrator uses it for the build setup.'],
       ['`spire-image-store`', 'Puts published tool layers on a base image without a build, saves the result in one image registry by its digest, or writes it as an archive for a Docker daemon. It speaks HTTPS only and refuses the same addresses as `spire-object-store`. The orchestrator uses it to test the login of a registry.'],
     ] },
     { h: 'Modules that stand alone', head: ['Module', 'What it is'], rows: [

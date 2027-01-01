@@ -19,7 +19,7 @@ final class FixSetupFixtures {
     /** @param toolchain the listed agent image the setup names, or null for the harness's own */
     static BuildDefaults.Defaults build(String harness, String effort, String payWith, String toolchain) {
         return new BuildDefaults.Defaults(3, "main", harness, "TEST-model", effort, payWith, List.of(),
-                BuildDefaults.DEFAULT_VERIFY_SECONDS, "TEST-operator", null, BuildDefaults.COMPOSED, toolchain);
+                BuildDefaults.DEFAULT_VERIFY_SECONDS, "TEST-operator", null, BuildDefaults.COMPOSED, toolchain, null);
     }
 
     static FixSetup.Repository repository(UUID id) {

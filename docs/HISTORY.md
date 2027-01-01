@@ -6630,3 +6630,13 @@ delete need the revision that was shown, so nobody overwrites or deletes a login
 No log level in the settings makes Apache HttpClient print a login, a token or a signed link in the orchestrator. In
 `quarkusDev` the dev console can lower a level after the start, and then it does. The packaged app has no such console.
 No check uses these images yet, and no saved login was tried against a real registry through the page.
+
+## Tools of each check in the build setup (2027-01-01)
+
+A build setup keeps the tools of each check command (V222), and a preparation binds the images by digest, so the approval of a plan
+covers them. A run worker says how it makes such an image (V223). An approval from before keeps its hash. The catalog of this release has no
+tools, the form does not show them, and the run worker does not use the images yet.
+
+**Upgrading.** Stop every old orchestrator before somebody saves tools. An old one does not know the column: when it changes the order of
+the commands, a tool can move to another command, and when it changes their number, the save fails. Roll the run workers too: an older
+one does not say that it can make the images. Before a rollback, clear the tools of every build setup.

@@ -52,6 +52,11 @@ public class ImageRegistries {
         return rows.hasSelected();
     }
 
+    /** Whether a run worker gets a registry to save images in: one is selected, and its saved login can be used. */
+    public boolean hasUsable() {
+        return rows.all().stream().anyMatch(row -> row.selected() && cipher.open(row).isPresent());
+    }
+
     List<Shown> shown() {
         return rows.all().stream().map(row -> new Shown(row.id(), row.host(), row.pathPrefix(), row.username(),
                 cipher.open(row).isPresent(), row.selected(), row.revision())).toList();

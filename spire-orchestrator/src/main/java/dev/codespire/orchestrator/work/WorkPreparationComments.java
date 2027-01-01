@@ -1,12 +1,15 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.work.CheckImage;
+import dev.codespire.contract.work.ToolBlock;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkPreparation;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.jboss.logging.Logger;
 
 /**
@@ -41,13 +44,21 @@ public class WorkPreparationComments {
         }
     }
 
-    private static String text(WorkPreparation winner) {
+    static String text(WorkPreparation winner) {
         return "Prepared by the factory from this ticket.\n\n"
                 + "- Specification digest: `" + winner.specification().sha256() + "`\n"
                 + "- Plan: one step, built from " + winner.harness() + " on " + winner.model()
                 + (winner.toolchain() == null ? "" : " in the agent image " + winner.toolchain()) + "\n"
+                + tools(winner.checkImages())
                 + "- Starts from `" + winner.baseBranch() + "` at `" + winner.baseCommit() + "`\n\n"
                 + "Editing this ticket does not change what was prepared; prepare it again to pick up an edit."
                 + WorkDraftComments.internet(winner.agentInternet());
+    }
+
+    /** The approval covers them, as it covers the agent image. */
+    private static String tools(List<CheckImage> images) {
+        String ids = images.stream().flatMap(image -> image.blocks().stream()).map(ToolBlock::id).distinct().sorted()
+                .collect(Collectors.joining("`, `"));
+        return ids.isEmpty() ? "" : "- Tools of the checks: `" + ids + "`\n";
     }
 }
