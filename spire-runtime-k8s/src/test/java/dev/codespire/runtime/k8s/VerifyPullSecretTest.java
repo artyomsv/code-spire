@@ -197,6 +197,7 @@ class VerifyPullSecretTest {
 
         assertEquals("kubernetes.io/dockerconfigjson", secret.getType());
         assertEquals(List.of(".dockerconfigjson"), List.copyOf(secret.getData().keySet()));
+        assertTrue(secret.getImmutable(), "nobody may change the login of an attempt that runs");
         assertEquals(List.of("registry.example.test:5000/team/spire-check"), namesIn(loginsIn(secret)));
         JsonNode login = loginsIn(secret).get("registry.example.test:5000/team/spire-check");
         assertEquals("TEST-user", login.get("username").asText());

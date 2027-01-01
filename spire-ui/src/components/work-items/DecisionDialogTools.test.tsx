@@ -61,6 +61,15 @@ it('says before the approval that a tool is gone, so no build would start', asyn
   expect(cells(screen.getByRole('table', { name: 'Checks' }))).toEqual([['TEST-now', 'test-node']]);
 });
 
+it('names only the saved build setup when a tool of it is gone too', async () => {
+  show(null, view({ setupChanged: true, toolNames: {}, toolsRefusal: 'verify_tools:1:tool_unknown:test-node' }));
+  await screen.findByRole('list', { name: 'Plan steps' });
+  const alerts = screen.getAllByRole('alert');
+  expect(alerts).toHaveLength(1);
+  expect(alerts[0]).toHaveTextContent('The build setup of this repository was saved after the factory began to write this plan.');
+  expect(screen.queryByText(/uses the tool test-node/)).toBeNull();
+});
+
 it('promises nothing about tools when no check has any', async () => {
   show(null, view({ checks: [{ command: 'TEST-now', tools: [] }] }));
   expect(cells(await screen.findByRole('table', { name: 'Checks' }))).toEqual([['TEST-now', 'agent image']]);
