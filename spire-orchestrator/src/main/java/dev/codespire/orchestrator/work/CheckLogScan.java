@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.scm.CheckLogStream;
 import dev.codespire.contract.scm.CheckLogStream.Stop;
 import dev.codespire.orchestrator.work.CheckDiagnostics.Log;
@@ -37,12 +38,12 @@ final class CheckLogScan implements CheckLogStream.Attempt<CheckLogScan.Result> 
     private boolean cr;
     private int highWater;
 
-    CheckLogScan(SecretScrub scrub, boolean mayNeedVerification) {
+    CheckLogScan(SecretScrub scrub, CheckScope scope) {
         this.scrub = scrub;
-        confirmed = new Summary(mayNeedVerification);
-        fallback = new Summary(mayNeedVerification);
-        step = new Summary(mayNeedVerification);
-        group = new Summary(mayNeedVerification);
+        confirmed = new Summary(scope);
+        fallback = new Summary(scope);
+        step = new Summary(scope);
+        group = new Summary(scope);
     }
 
     int highWaterBytes() { return highWater; }
@@ -177,8 +178,8 @@ final class CheckLogScan implements CheckLogStream.Attempt<CheckLogScan.Result> 
         private final List<String> last = new ArrayList<>();
         private final StringBuilder candidates;
 
-        Summary(boolean verify) {
-            candidates = verify ? new StringBuilder() : null;
+        Summary(CheckScope scope) {
+            candidates = scope == CheckScope.REQUIRED ? new StringBuilder() : null;
         }
 
         void read(SecretScrub scrub, String raw) {
@@ -188,6 +189,7 @@ final class CheckLogScan implements CheckLogStream.Attempt<CheckLogScan.Result> 
                     && raw.chars().noneMatch(c -> c < 32 || c > 126)) return;
             String fact = CheckDiagnostics.scrubbedFact(scrub, raw);
             if (fact == null || fact.length() > CheckDiagnostics.MAX_LINE) return;
+            if (!last.isEmpty() && last.getLast().equals(fact)) return;
             keep(fact);
             if (candidates != null) candidates.append(fact).append('\n');
         }

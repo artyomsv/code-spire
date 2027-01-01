@@ -173,8 +173,7 @@ it('warns about CI logs over the limit, also for a hand-off that made no round',
   show(item([{ ...requested, type: 'REVIEW_FIX_HANDED', reason: 'review_fix_checks_unlocated' }]));
   const warning = await screen.findByText(/longer than the CI log limit/);
   expect(warning).toHaveTextContent('1 of 7 CI job logs on bbbbbbb is longer than the CI log limit of 256 KiB. The largest is 1.8 MiB.');
-  expect(warning).toHaveTextContent('started at the beginning');
-  expect(warning).toHaveTextContent('partial results');
+  expect(warning).toHaveTextContent(/started at the beginning.*partial results/);
   expect(screen.queryByRole('table', { name: 'Review fix rounds' })).toBeNull();
 });
 

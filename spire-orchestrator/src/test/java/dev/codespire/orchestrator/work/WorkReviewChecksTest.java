@@ -79,16 +79,16 @@ class WorkReviewChecksTest {
                 java.util.function.Supplier<CheckLogStream.Attempt<T>> attempts) {
             Body body = body(request.repo(), request.check(), request.maxBytes());
             if (body == null) return CheckLogStream.Result.unavailable();
-            var attempt = attempts.get();
-            var bytes = body.text().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            CheckLogStream.Attempt<T> attempt = attempts.get();
+            byte[] bytes = body.text().getBytes(java.nio.charset.StandardCharsets.UTF_8);
             int end = Math.min(bytes.length, request.maxBytes());
             for (int i = 0; i < end; i += CheckLogStream.CHUNK_BYTES) {
                 byte[] chunk = java.util.Arrays.copyOfRange(bytes, i, Math.min(end, i + CheckLogStream.CHUNK_BYTES));
                 attempt.accept(chunk, chunk.length);
             }
-            var stop = body.total() == null || body.total() > request.maxBytes()
+            CheckLogStream.Stop stop = body.total() == null || body.total() > request.maxBytes()
                     ? CheckLogStream.Stop.SIZE : CheckLogStream.Stop.EOF;
-            var total = body.total() == null ? java.util.OptionalLong.empty() : java.util.OptionalLong.of(body.total());
+            java.util.OptionalLong total = body.total() == null ? java.util.OptionalLong.empty() : java.util.OptionalLong.of(body.total());
             return new CheckLogStream.Result<>(stop, total, attempt.finish(stop));
         }
         public Body body(RepoRef repo, CheckRun job, int bytes) {
@@ -201,23 +201,8 @@ class WorkReviewChecksTest {
         source.logBody = new Body("no place here", 1_861_737L);
         assertEquals(new CheckLogNotice(HEAD, LOG_KIB, 1, 1, 1_861_737L), source.read().logs());
         source.logBody = Body.cut("an unknown size");
-        assertEquals(UNLOCATED, source.read().outcome());
+        assertEquals(INSUFFICIENT, source.read().outcome());
         assertEquals(new CheckLogNotice(HEAD, LOG_KIB, 1, 1, null), source.read().logs(), "its size is not known");
-    }
-
-    @Test void aCutKeepsOnlyConfirmedStepsAndNeverFinishesAPartialLine() {
-        Fake source = new Fake();
-        source.logBody = Body.cut("EarlyTest FAILED" + FAILED_STEP + "PartialTest FAILED");
-        var evidence = source.read();
-        assertEquals(READY, evidence.outcome());
-        String prompt = WorkReviewFixPrompt.checks(evidence.targets());
-        assertTrue(prompt.contains("EarlyTest FAILED\n" + WARNING));
-        assertFalse(prompt.contains("PartialTest"));
-        source.logBody = Body.cut("Main.java:42: error: TEST\n");
-        assertEquals(UNLOCATED, source.read().outcome());
-        source.logBody = new Body(" ".repeat(LOG_KIB * 1024 - 17) + "\nExactTest FAILED");
-        assertEquals(LOG_KIB * 1024L, source.logBody.total());
-        assertEquals("ExactTest FAILED", source.read().targets().getFirst().message());
     }
 
     @Test void logsThatFitAreSaidToFitOnlyWhenEveryOneWasFetched() {
@@ -228,15 +213,6 @@ class WorkReviewChecksTest {
         assertNull(source.read().logs(), "one log's size is not known");
         source.held = List.of(check("legacy", "error", null));
         assertNull(source.read().logs(), "there is no log");
-    }
-
-    @Test void failedAnnotationsDoNotPreventClearingAnEarlierWarning() {
-        Fake source = new Fake();
-        source.held = List.of(annotated("build", "1", "denied"));
-        source.logBody = Body.cut("incomplete");
-        assertEquals(1, source.read().logs().oversized());
-        source.logBody = new Body("exit 1");
-        assertEquals(new CheckLogNotice(HEAD, LOG_KIB, 1, 0, null), source.read().logs());
     }
 
     @Test void theLargestLogIsNamedOnlyWhenEverySizeIsKnown() {

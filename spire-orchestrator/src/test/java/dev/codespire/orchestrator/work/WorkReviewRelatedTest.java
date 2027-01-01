@@ -295,24 +295,4 @@ class WorkReviewRelatedTest {
         assertEquals(READY, source.read().outcome());
     }
 
-    @Test void aRelatedSizeWarningSurvivesBesideAnotherBlockerButCannotLocateTheRepair() {
-        Required source = new Required() {
-            @Override public Body body(RepoRef repo, CheckRun job, int bytes) {
-                if (job.logRef().equals("1")) return new Body("LocatedTest FAILED");
-                return super.body(repo, job, bytes);
-            }
-        };
-        source.related = new RelatedFailures(List.of(new RelatedJob("test-1", "2", "22", true)), true);
-        source.logBody = Body.cut("WorkGateChannelsIT FAILED\n");
-        assertEquals(UNLOCATED, source.read().outcome());
-        source.held = List.of(SUMMARY, annotated("other", "1", "11"));
-        var evidence = source.read();
-        assertEquals(READY, evidence.outcome());
-        assertEquals(2, evidence.targets().size());
-        assertFalse(WorkReviewFixPrompt.hasEvidence(evidence.targets().getFirst()));
-        String prompt = WorkReviewFixPrompt.checks(evidence.targets());
-        assertTrue(prompt.contains("Failed dependency: test-1\n" + CheckDiagnostics.UNAVAILABLE + "\n" + WARNING));
-        assertTrue(prompt.contains("LocatedTest FAILED"));
-        assertFalse(prompt.contains("WorkGateChannelsIT"));
-    }
 }

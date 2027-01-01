@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.scm.CheckLogStream;
 import dev.codespire.contract.scm.CheckLogStream.Stop;
 import dev.codespire.secrets.SecretScrub;
@@ -18,7 +19,7 @@ class CheckLogScanTest {
     }
 
     private static CheckLogScan.Result scan(String text, Stop stop) {
-        var scan = new CheckLogScan(SecretScrub.none(), true);
+        CheckLogScan scan = new CheckLogScan(SecretScrub.none(), CheckScope.REQUIRED);
         for (byte b : text.getBytes(StandardCharsets.UTF_8)) scan.accept(new byte[]{b}, 1);
         return scan.finish(stop);
     }
@@ -29,7 +30,7 @@ class CheckLogScanTest {
                 + STEP + "##[group]LastTest FAILED\n##[endgroup]" + FAILED_STEP
                 + STEP + "AfterTest FAILED\n";
         for (Stop stop : List.of(Stop.EOF, Stop.SIZE)) {
-            var result = scan(log, stop);
+            CheckLogScan.Result result = scan(log, stop);
             assertEquals(List.of("FirstTest FAILED", "GroupedTest FAILED", "LastTest FAILED"), result.direct().facts());
             assertFalse(result.candidates().contains("SkipTest"));
             assertFalse(result.candidates().contains("AfterTest"));
@@ -46,7 +47,7 @@ class CheckLogScanTest {
     }
 
     @Test void malformedAndOverlongLinesCannotSupplyEitherEndAsAFact() {
-        var scan = new CheckLogScan(SecretScrub.none(), true);
+        CheckLogScan scan = new CheckLogScan(SecretScrub.none(), CheckScope.REQUIRED);
         byte[] prefix = "FakeTest FAILED".getBytes(StandardCharsets.UTF_8);
         scan.accept(prefix, prefix.length);
         scan.accept(new byte[]{(byte) 0xc3, 10}, 2);
@@ -67,12 +68,12 @@ class CheckLogScanTest {
         byte[] chunk = new byte[CheckLogStream.CHUNK_BYTES];
         Arrays.fill(chunk, (byte) 'x');
         for (int count : List.of(2, 128, 512)) {
-            var scan = new CheckLogScan(SecretScrub.none(), true);
+            CheckLogScan scan = new CheckLogScan(SecretScrub.none(), CheckScope.REQUIRED);
             byte[] prefix = "FakeTest FAILED ".getBytes(StandardCharsets.UTF_8);
             scan.accept(prefix, prefix.length);
             for (int i = 0; i < count; i++) scan.accept(chunk, chunk.length);
             assertEquals(2304, scan.highWaterBytes());
-            var result = scan.finish(Stop.EOF);
+            CheckLogScan.Result result = scan.finish(Stop.EOF);
             assertEquals("", result.candidates());
             assertTrue(result.direct().facts().isEmpty());
         }
