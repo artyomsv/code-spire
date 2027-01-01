@@ -7,6 +7,7 @@
   "tools": [
     {
       "id": "jdk17",
+      "name": "JDK 17",
       "label": "JDK 17.0.21.1 (Temurin)",
       "group": "Java",
       "kind": "JDK",
@@ -40,6 +41,7 @@
     },
     {
       "id": "jdk21",
+      "name": "JDK 21",
       "label": "JDK 21.0.13.1 (Temurin)",
       "group": "Java",
       "kind": "JDK",
@@ -73,6 +75,7 @@
     },
     {
       "id": "jdk25",
+      "name": "JDK 25",
       "label": "JDK 25.0.5.1 (Temurin)",
       "group": "Java",
       "kind": "JDK",
@@ -106,6 +109,7 @@
     },
     {
       "id": "graalvm21",
+      "name": "GraalVM 21",
       "label": "JDK 21.0.2 (GraalVM Community)",
       "group": "Java",
       "kind": "JDK",
@@ -140,6 +144,7 @@
     },
     {
       "id": "maven39",
+      "name": "Maven 3.9",
       "label": "Maven 3.9.16",
       "group": "Java",
       "kind": "MAVEN",
@@ -173,6 +178,7 @@
     },
     {
       "id": "gradle8",
+      "name": "Gradle 8",
       "label": "Gradle 8.14.9",
       "group": "Java",
       "kind": "GRADLE",
@@ -206,6 +212,7 @@
     },
     {
       "id": "gradle9",
+      "name": "Gradle 9",
       "label": "Gradle 9.9.4",
       "group": "Java",
       "kind": "GRADLE",
@@ -239,6 +246,7 @@
     },
     {
       "id": "kotlin25",
+      "name": "Kotlin 2.5",
       "label": "Kotlin compiler 2.5.0",
       "group": "Kotlin",
       "kind": "KOTLIN",
@@ -272,6 +280,7 @@
     },
     {
       "id": "node22",
+      "name": "Node 22",
       "label": "Node 22.24.0",
       "group": "Node",
       "kind": "NODE",
@@ -302,6 +311,7 @@
     },
     {
       "id": "node24",
+      "name": "Node 24",
       "label": "Node 24.24.0",
       "group": "Node",
       "kind": "NODE",
@@ -332,6 +342,7 @@
     },
     {
       "id": "yarn4",
+      "name": "Yarn 4",
       "label": "Yarn 4.19.0",
       "group": "Node",
       "kind": "YARN",
@@ -364,6 +375,7 @@
     },
     {
       "id": "pnpm12",
+      "name": "pnpm 12",
       "label": "pnpm 12.31.0",
       "group": "Node",
       "kind": "PNPM",

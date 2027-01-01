@@ -42,7 +42,7 @@ class ToolChoiceTest {
         assertEquals(Optional.of("tool_unknown:nope"), refusal("nope"));
         assertEquals(Optional.of("tool_kind_twice:JDK"), refusal("jdk21", "jdk25"));
         assertEquals(Optional.of("tool_kind_twice:JDK"), refusal("jdk21", "jdk21"));
-        assertEquals(Optional.of("tool_needs:maven39:JDK"), refusal("maven39"));
+        assertEquals(Optional.of("tool_needs:TEST Maven 3.9:JDK"), refusal("maven39"), "a person reads this name");
         assertEquals(Optional.empty(), refusal("jdk21", "maven39"));
         assertEquals(Optional.empty(), refusal("maven39", "jdk25"));
     }
@@ -56,8 +56,8 @@ class ToolChoiceTest {
     @Test
     void theFirstToolOfTheListIsNamed() {
         assertEquals(Optional.of("tool_unknown:b"), refusal("b", "a"));
-        assertEquals(Optional.of("tool_needs:yarn4:NODE"), refusal("yarn4", "maven39"));
-        assertEquals(Optional.of("tool_needs:maven39:JDK"), refusal("maven39", "yarn4"));
+        assertEquals(Optional.of("tool_needs:TEST Yarn 4:NODE"), refusal("yarn4", "maven39"));
+        assertEquals(Optional.of("tool_needs:TEST Maven 3.9:JDK"), refusal("maven39", "yarn4"));
     }
 
     @Test

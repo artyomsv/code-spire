@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Gate } from './approvalsApi';
@@ -137,12 +137,10 @@ it('an unverified result never shows a tick', () => {
   expect(step('Verify').queryByLabelText('Passed')).toBeNull();
   expect(step('Verify').getByText(/A tool was probably missing/)).toBeInTheDocument();
 });
-it('a failed result names the command, its exit code, and opens its output', () => {
+it('a failed result names the command, its exit code, and shows its output at once', () => {
   show(item({ phase: 'verify', workflowStatus: 'waiting_approval', reason: 'verify_failed', gate: null,
     progress: { execution: executionWith(verification('FAILED', 'check_failed', 2)) } }));
   expect(step('Verify').getByLabelText('Failed')).toBeInTheDocument();
-  expect(step('Verify').queryByText('TEST-tail')).toBeNull();
-  fireEvent.click(step('Verify').getByRole('button', { name: /TEST-check/ }));
   expect(step('Verify').getByText('TEST-tail')).toBeInTheDocument();
 });
 it('a passed result shows the tick', () => {

@@ -20,7 +20,8 @@ class ToolCatalogTest {
     private static final String ENTRY = """
             tools:
               - id: jdk21
-                label: TEST JDK 21
+                name: TEST JDK 21
+                label: TEST JDK 21.0.0
                 group: Java
                 kind: JDK
                 image: %s
@@ -115,7 +116,8 @@ class ToolCatalogTest {
 
         Tool tool = catalog.find("jdk21").orElseThrow();
         assertEquals(PINNED, catalog.base());
-        assertEquals("TEST JDK 21", tool.label());
+        assertEquals("TEST JDK 21", tool.name());
+        assertEquals("TEST JDK 21.0.0", tool.label());
         assertEquals("Java", tool.group());
         assertEquals(ToolKind.JDK, tool.kind());
         assertEquals(Set.of(ToolKind.NODE), tool.needs());
@@ -178,6 +180,20 @@ class ToolCatalogTest {
         assertEquals("x-" + "1".repeat(38), parse(BASE + ENTRY.replace("id: jdk21", "id: x-" + "1".repeat(38))).tools().getFirst().id());
     }
 
+    /** The reason {@code tool_needs:<name>:<KIND>} is read by its colons. */
+    @Test
+    void aNameThatNoSentenceCanHoldIsRefused() {
+        for (String bad : List.of("JDK: 21", "JDK  21", " JDK 21", "JDK 21 ", "JDK 21 (TEST)", "JDK`21", "x".repeat(25))) {
+            refused(BASE + ENTRY.replace("name: TEST JDK 21", "name: '" + bad + "'"), "tool 'jdk21'", "needs a 'name'");
+        }
+        assertEquals("x".repeat(24), parse(BASE + ENTRY.replace("name: TEST JDK 21", "name: " + "x".repeat(24))).tools().getFirst().name());
+    }
+
+    @Test
+    void twoToolsWithOneNameAreRefused() {
+        refused(BASE + ENTRY + ENTRY.substring("tools:\n".length()).replace("id: jdk21", "id: jdk25"), "tool 'jdk25'", "name of another tool");
+    }
+
     @Test
     void anIdListedTwiceIsRefused() {
         refused(BASE + ENTRY + ENTRY.substring("tools:\n".length()), "tool 'jdk21'", "twice");
@@ -190,13 +206,13 @@ class ToolCatalogTest {
 
     @Test
     void aMissingFieldIsRefused() {
-        for (String field : List.of("label", "group", "kind", "image", "path")) {
+        for (String field : List.of("name", "label", "group", "kind", "image", "path")) {
             String without = ENTRY.lines().filter(line -> !line.strip().startsWith(field + ":"))
                     .reduce("", (all, line) -> all + line + "\n");
 
             refused(BASE + without, "tool 'jdk21'", "no '" + field + "'");
         }
-        refused(BASE + ENTRY.replace("- id: jdk21\n    label", "- label"), "entry 1", "no 'id'");
+        refused(BASE + ENTRY.replace("- id: jdk21\n    name", "- name"), "entry 1", "no 'id'");
         refused(BASE, "no list 'tools'");
     }
 
@@ -214,7 +230,7 @@ class ToolCatalogTest {
 
     @Test
     void aValueOfTheWrongShapeIsRefused() {
-        refused(BASE + ENTRY.replace("label: TEST JDK 21", "label: 21"), "tool 'jdk21'", "text in 'label'");
+        refused(BASE + ENTRY.replace("label: TEST JDK 21.0.0", "label: 21"), "tool 'jdk21'", "text in 'label'");
         refused(BASE + ENTRY.replace("path: [/opt/spire/tools/jdk/21/bin]", "path: /opt/spire/tools"),
                 "tool 'jdk21'", "list in 'path'");
         refused(BASE + ENTRY + "    environment: [A]\n", "tool 'jdk21'", "map in 'environment'");

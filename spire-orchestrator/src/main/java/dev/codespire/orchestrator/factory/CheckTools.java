@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.factory;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.checktools.Tool;
 import dev.codespire.checktools.ToolCatalog;
 import dev.codespire.checktools.ToolChoice;
 import dev.codespire.checktools.ToolKind;
@@ -17,8 +18,11 @@ import jakarta.inject.Inject;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * The tools that a build setup picks for each check command: what a person can pick, what a save accepts, and the images
@@ -45,8 +49,13 @@ public class CheckTools {
         NO_WORKER
     }
 
-    /** One tool as the picker shows it. It has no image reference. {@code fault} is null, or a sentence about a security fault. */
-    public record ToolOffer(String id, String label, String group, ToolKind kind, Set<ToolKind> needs, String fault) {
+    /**
+     * One tool as the picker shows it. It has no image reference.
+     *
+     * @param name the short name, as every screen shows it; {@code label} has the full version
+     * @param fault null, or a sentence about a security fault
+     */
+    public record ToolOffer(String id, String name, String label, String group, ToolKind kind, Set<ToolKind> needs, String fault) {
     }
 
     /** The commands that a save stores, and the tools of each one in the same order. */
@@ -63,8 +72,16 @@ public class CheckTools {
     ImageRegistries registries;
 
     public List<ToolOffer> offers() {
-        return catalog.tools().stream().map(tool -> new ToolOffer(tool.id(), tool.label(), tool.group(), tool.kind(),
-                tool.needs(), tool.fault())).toList();
+        return catalog.tools().stream().map(tool -> new ToolOffer(tool.id(), tool.name(), tool.label(), tool.group(),
+                tool.kind(), tool.needs(), tool.fault())).toList();
+    }
+
+    /**
+     * The short names of these tools, by id. An id that this release does not know is not in it, and a screen shows the id.
+     * A name is true for an older build of the tool too, so it may stand beside an image that was bound before this release.
+     */
+    public Map<String, String> names(Stream<String> ids) {
+        return ids.distinct().flatMap(id -> catalog.find(id).stream()).collect(Collectors.toMap(Tool::id, Tool::name));
     }
 
     public Readiness readiness() {

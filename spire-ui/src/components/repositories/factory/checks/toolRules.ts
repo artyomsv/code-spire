@@ -1,6 +1,9 @@
 /** One tool that a check can have, as the server offers it. */
 export interface ToolOffer {
   id: string;
+  /** The short name, for example "JDK 21", which every screen shows. */
+  name: string;
+  /** The full version, for the title of the choice. */
   label: string;
   group: string;
   /** A check has at most one tool of a kind. */
@@ -19,9 +22,10 @@ export interface CheckEntry {
   tools: string[];
 }
 
-/** One check as it is saved or bound: the command, and the ids of its tools. */
+/** One check as a screen shows it. */
 export interface CheckWithTools {
   command: string;
+  /** What is shown of each tool ({@link shownTools}). None is the agent image. */
   tools: string[];
 }
 
@@ -29,8 +33,11 @@ const KIND_WORDS = new Map([['JDK', 'JDK'], ['MAVEN', 'Maven'], ['GRADLE', 'Grad
 const kindWord = (kind: string) => KIND_WORDS.get(kind) ?? kind;
 const oneOf = (kind: string) => kind === 'JDK' ? 'a JDK' : kindWord(kind);
 
-/** A tool by its label; by its id when this version does not have it, or when the offers are not read yet. */
-export const toolName = (id: string, offers: ToolOffer[] | undefined) => offers?.find(offer => offer.id === id)?.label ?? id;
+/** A tool by its name; by its id when this version does not have it, or when the offers are not read yet. */
+export const toolName = (id: string, offers: ToolOffer[] | undefined) => offers?.find(offer => offer.id === id)?.name ?? id;
+
+/** The same for an answer that gives the names by id. A tool that this version does not have is shown by its id. */
+export const shownTools = (ids: string[], names: Record<string, string> | null | undefined) => ids.map(id => names?.[id] ?? id);
 
 /** The tool of this check that keeps the offer out, because it is of the same kind. */
 export function takenBy(offer: ToolOffer, tools: string[], offers: ToolOffer[]): ToolOffer | undefined {
@@ -52,19 +59,19 @@ export function toolProblem(tools: string[], offers: ToolOffer[] | undefined): s
   if (twice) return `This check has more than one ${kindWord(twice.kind)}. Keep one.`;
   for (const offer of chosen) {
     const missing = offer.needs.find(kind => !chosen.some(other => other.kind === kind));
-    if (missing) return `${needs(offer.label, missing)}.`;
+    if (missing) return `${needs(offer.name, missing)}.`;
   }
   return null;
 }
 
-/** The server's refusal `verify_tools:<number>:<rule>:…` in words; null for a rule that has none here. */
+/** The server's refusal `verify_tools:<number>:<rule>:…` in words, also for a rule that is newer than this page; null for another text. */
 export function refusedTools(payload: string): string | null {
   const [number, rule, subject, kind] = payload.split(':');
   const where = `Check ${number} of the build setup`;
   if (rule === 'tool_unknown' && subject) return `${where} uses the tool ${subject}, which this version does not have. Remove it from the check.`;
   if (rule === 'tool_kind_twice' && subject) return `${where} has more than one ${kindWord(subject)}. Keep one.`;
   if (rule === 'tool_needs' && subject && kind) return `${where}: ${needs(subject, kind)}.`;
-  return null;
+  return number && rule ? `${where} has tools that are refused (${rule}). Change its tools.` : null;
 }
 
 /** The form's checks. An older server sends no tools, and a check without a list runs in the agent image. */
@@ -81,6 +88,24 @@ export function moveCheck(checks: CheckEntry[], index: number, by: -1 | 1): Chec
   const moved = [...checks];
   [moved[index], moved[index + by]] = [moved[index + by], moved[index]];
   return moved;
+}
+
+/** A paste of several lines: the first goes into this check, and each other one into a new check after it. */
+export function withLines(checks: CheckEntry[], index: number, [first, ...rest]: string[]): CheckEntry[] {
+  const next = withNewCheck(checks).key;
+  return [...checks.slice(0, index), { ...checks[index], command: first },
+    ...rest.map((command, at) => ({ key: next + at, command, tools: [] })), ...checks.slice(index + 1)];
+}
+
+/** The server's limits for a list of check commands (VerifyCommands). */
+const MAX_CHECKS = 20, MAX_COMMAND_LENGTH = 1000;
+
+/** What a save would refuse because of these limits, each as what to do. */
+export function overLimits(checks: CheckEntry[]): string[] {
+  const long = checks.flatMap((check, index) => check.command.trim().length > MAX_COMMAND_LENGTH ? [index + 1] : []);
+  return [checks.length > MAX_CHECKS && `remove ${checks.length - MAX_CHECKS} of the ${checks.length} checks. A setup has at most ${MAX_CHECKS}`,
+    long.length > 0 && `make the command of check ${long.join(', ')} shorter. A command has at most ${MAX_COMMAND_LENGTH} characters`]
+    .filter((todo): todo is string => !!todo);
 }
 
 /** The numbers of the checks with no command. Such a check would pass without checking anything. */

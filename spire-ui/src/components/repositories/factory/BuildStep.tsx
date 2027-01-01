@@ -8,7 +8,7 @@ import BuildModelFields, { modelChoices } from './BuildModelFields';
 import AgentImageField, { offersAgentImage } from './AgentImageField';
 import FactoryStep from './FactoryStep';
 import CheckList from './checks/CheckList';
-import { emptyChecks, entriesOf, toolProblem } from './checks/toolRules';
+import { emptyChecks, entriesOf, overLimits, shownTools, toolProblem } from './checks/toolRules';
 import { imageModels } from './imageModels';
 import { harnessLabel } from '../../harnessLabels';
 import { PAY_WITH_LABEL, STORED_SEAT_LABEL, buildDefaultsKey, buildOptions, buildOptionsKey, harnessOffersModel, mayPayWithSubscription, repositoryBranchHead, subscriptionRefused, saveBuildDefaults, type BuildDefaults, type PayWith, type Preparation } from './buildDefaultsApi';
@@ -45,9 +45,9 @@ const PREPARATION_LABEL: Record<Preparation, string> = { composed: 'Copy the tic
 const DEFAULT_VERIFY_SECONDS = 1800;
 
 /** The saved checks in one line, each with its tools. */
-function checksLine({ verifyCommands = [], verifyTools = [] }: BuildDefaults) {
+function checksLine({ verifyCommands = [], verifyTools = [], toolNames }: BuildDefaults) {
   if (verifyCommands.length === 0) return 'no checks';
-  return `checks: ${verifyCommands.map((command, index) => verifyTools[index]?.length ? `${command} (${verifyTools[index].join(', ')})` : command).join(', ')}`;
+  return `checks: ${verifyCommands.map((command, index) => verifyTools[index]?.length ? `${command} (${shownTools(verifyTools[index], toolNames).join(', ')})` : command).join(', ')}`;
 }
 
 export default function BuildStep({ repositoryId, defaults, open, setOpen, changed, reload }: Props) {
@@ -65,7 +65,9 @@ export default function BuildStep({ repositoryId, defaults, open, setOpen, chang
   const client = useQueryClient();
   // Read only while the form is open, and both or neither: the selects fall back to what is already saved, and the save
   // still refuses an unrunnable pair.
-  const optionsRead = useQuery({ queryKey: buildOptionsKey(repositoryId), queryFn: () => buildOptions(repositoryId), enabled: editing });
+  const optionsRead = useQuery({ queryKey: buildOptionsKey(repositoryId), queryFn: () => buildOptions(repositoryId), enabled: editing,
+    // The notice sends the person to another tab for a registry, so it must be right when they come back.
+    refetchOnWindowFocus: query => query.state.data?.checkImages === 'REGISTRY_REQUIRED' && 'always' });
   const modelsRead = useQuery({ queryKey: preparationKeys.llmModels(), queryFn: () => fetchLlmModels(), enabled: editing });
   const options = optionsRead.data, models = modelsRead.data;
   // A wire answer of the wrong shape offers nothing rather than blanking the step.
@@ -129,7 +131,8 @@ export default function BuildStep({ repositoryId, defaults, open, setOpen, chang
   const levelUnusable = !!form.effort && !levels.includes(form.effort);
   const complete = !!form.baseBranch.trim() && !!form.harness && !!picked && picked.blocked === null && !levelUnusable;
   const withoutCommand = emptyChecks(form.checks);
-  const checksReady = withoutCommand.length === 0 && form.checks.every(check => toolProblem(check.tools, options?.tools) === null);
+  const tooMuch = overLimits(form.checks);
+  const checksReady = withoutCommand.length === 0 && tooMuch.length === 0 && form.checks.every(check => toolProblem(check.tools, options?.tools) === null);
   // Save stays off until these are filled; saying which is what an operator needs (feedback, 2026-09-27).
   const missing = [!form.baseBranch.trim() && 'Base branch', !form.harness && 'Harness', form.harness && !form.model && 'Model']
     .filter((field): field is string => !!field);
@@ -210,6 +213,7 @@ export default function BuildStep({ repositoryId, defaults, open, setOpen, chang
       {busy === 'saving' && <p className="factory-note" role="status">Saving the build setup. The form unlocks when the server answers.</p>}
       {busy === null && missing.length > 0 && <p className="factory-note" role="status">To save, fill in: {missing.join(', ')}.</p>}
       {busy === null && withoutCommand.length > 0 && <p className="factory-note" role="status">To save, write a command for check {withoutCommand.join(', ')}, or remove it.</p>}
+      {busy === null && tooMuch.map(todo => <p key={todo} className="prov-error" role="alert">To save, {todo}.</p>)}
       <div className="prov-actions">
         <button className="btn" type="button" disabled={busy !== null || !complete || !checksReady} onClick={() => void submit()}>{busy === 'saving' ? 'Saving…' : 'Save build setup'}</button>
         <button className="btn-ghost" type="button" disabled={busy !== null} onClick={() => setOpen(null)}>Cancel</button></div>

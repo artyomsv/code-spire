@@ -20,6 +20,8 @@ export interface BuildDefaults {
   verifyCommands?: string[];
   /** The tool ids of each check, one list for each command; an empty one is the agent image. Absent from an older server. */
   verifyTools?: string[][];
+  /** The short names of those tools, by id; a tool that this version does not have is not in it. Absent from an older server. */
+  toolNames?: Record<string, string>;
   /** The limit for all checks together, in seconds. Absent from an older server. */
   verifyTimeoutSeconds?: number;
   /** How the specification and plan are made (M4 slice 3). Absent from an older server, which only copies. */

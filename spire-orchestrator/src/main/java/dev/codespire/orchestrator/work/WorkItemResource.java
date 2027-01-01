@@ -145,7 +145,9 @@ public class WorkItemResource {
                        /** Current generation only. Absent in lists and before the first draft start. */
                        List<WorkDraftHistory.Phase> draftRetries,
                        /** Outcomes verified at external completion. Empty for legacy events and absent from lists. */
-                       List<WorkItemEvent.ClosureDelivery> closureDeliveries, boolean landRecoverable) {
+                       List<WorkItemEvent.ClosureDelivery> closureDeliveries, boolean landRecoverable,
+                       /** The short names of the tools that the preparation bound, by id ({@link dev.codespire.orchestrator.factory.CheckTools#names}); null in lists. */
+                       Map<String, String> toolNames) {
         public View(String id, UUID sourceId, UUID repositoryId, String repository, String issueKey, String trackerUrl, long generation,
                  String phase, String workflowStatus, String reason, Profile profile, long revision, Instant updatedAt,
                  List<WorkPolicy.IgnoredLabel> ignoredLabels, List<Milestone> events, Map<WorkPolicy.Phase, String> effectiveModes,
@@ -162,7 +164,7 @@ public class WorkItemResource {
                  updatedAt, ignoredLabels, events, effectiveModes, admittedModes, policyReason, ceiling, appliedLabels, effectiveLimits,
                  admittedLimits, gate, progress, preparation, builds, control, people, preparationHealth, land, operators, generated,
                  pushObservedAfterStop, refusalDecision, queue, costs, preparing, pullRequest, title, limitStop, automaticRetry, maxRepairs,
-                 postNextAttemptAt, pullRequestState, pushes, draftRetries, null, false);
+                 postNextAttemptAt, pullRequestState, pushes, draftRetries, null, false, null);
         }
     }
 

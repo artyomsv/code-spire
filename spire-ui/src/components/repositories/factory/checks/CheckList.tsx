@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { Plus } from 'lucide-react';
 import CheckRow from './CheckRow';
-import { moveCheck, withNewCheck, type CheckEntry, type ToolOffer } from './toolRules';
+import { moveCheck, withLines, withNewCheck, type CheckEntry, type ToolOffer } from './toolRules';
 import { useFocusNext } from './useFocusNext';
 
 /** Whether the images of checks with tools can be made now, as the server says it. */
@@ -53,7 +53,7 @@ export default function CheckList({ checks, offers, images, onChange }: Props) {
     {checks.length > 0 && <ol className="check-rows">{checks.map((check, index) => <CheckRow key={check.key} check={check} number={index + 1}
       isLast={index === checks.length - 1} offers={offers} isPicking={picking === check.key}
       onChange={changed => onChange(checks.map(other => other.key === changed.key ? changed : other))}
-      onMove={by => onChange(moveCheck(checks, index, by))} onRemove={() => remove(index)}
+      onLines={lines => onChange(withLines(checks, index, lines))} onMove={by => onChange(moveCheck(checks, index, by))} onRemove={() => remove(index)}
       onPick={isOpen => setPicking(isOpen ? check.key : null)} focusNext={focusNext} />)}</ol>}
     {checks.some(check => check.tools.length > 0) && <ImagesNotice images={images} />}
     <div><button className="btn-ghost sm tool-add" type="button" data-focus="new-check" onClick={add}><Plus size={13} aria-hidden="true" />Add a check</button></div>

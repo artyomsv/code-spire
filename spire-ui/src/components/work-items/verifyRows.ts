@@ -19,7 +19,9 @@ const NO_TOOL_CODES = [126, 127];
 function resultOf(check: CheckResult | null, reason: string | null): VerifyRow['result'] {
   // After a lost answer nobody knows what ran.
   if (!check) return { tone: 'muted', words: reason === 'verify_could_not_run' ? 'No result' : 'Did not run' };
-  if (check.exitCode === null) return { tone: 'muted', words: reason === 'timed_out' && check.wallMillis > 0 ? 'Stopped' : 'Did not run' };
+  // A check with a time did begin. Only the time limit says why it has no exit code.
+  if (check.exitCode === null && check.wallMillis > 0) return { tone: 'muted', words: reason === 'timed_out' ? 'Stopped' : 'No result' };
+  if (check.exitCode === null) return { tone: 'muted', words: 'Did not run' };
   if (check.exitCode === 0) return { tone: 'good', words: 'Passed' };
   return reason === 'tool_missing' && NO_TOOL_CODES.includes(check.exitCode) ? { tone: 'warn', words: 'Tool missing' } : { tone: 'crit', words: 'Failed' };
 }

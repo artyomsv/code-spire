@@ -22,7 +22,7 @@ import { useItemReview } from './useItemReview';
 import { STEPS_BINDING } from './workPreparationApi';
 
 export type StepItem = Pick<WorkItemDetail, 'id' | 'generation' | 'phase' | 'workflowStatus' | 'reason' | 'effectiveModes' | 'profile' | 'appliedLabels' | 'ignoredLabels'
-  | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue' | 'preparing' | 'pullRequest' | 'pullRequestState' | 'closureDeliveries' | 'pushes' | 'limitStop' | 'pushObservedAfterStop' | 'costs'
+  | 'people' | 'operators' | 'preparation' | 'toolNames' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue' | 'preparing' | 'pullRequest' | 'pullRequestState' | 'closureDeliveries' | 'pushes' | 'limitStop' | 'pushObservedAfterStop' | 'costs'
   | 'issueKey' | 'trackerUrl' | 'repositoryId' | 'maxRepairs'>;
 
 /** Proof only from this attempt. An entry that does not say its attempt is history, never current proof. */
@@ -96,7 +96,7 @@ function Verification({ item }: { item: StepItem }) {
   if (isSkipped && execution.verification?.reason === 'no_checks_declared') return null;
   // The outcome decides the look: a recorded attempt is not a pass (M4).
   return execution.verification
-    ? <VerifyResult verification={execution.verification} reason={resultReason(item)} bound={boundChecks(item.preparation)} />
+    ? <VerifyResult verification={execution.verification} reason={resultReason(item)} bound={boundChecks(item)} />
     : <p className="factory-note">{execution.verificationAttempt ? 'Verification recorded without a result' : 'Verification not recorded'}</p>;
 }
 

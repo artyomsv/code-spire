@@ -8,8 +8,10 @@ import dev.codespire.orchestrator.factory.CheckTools.Readiness;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -65,9 +67,16 @@ class CheckToolsTest {
         assertEquals(List.of("jdk21", "jdk25", "maven39", "node22"), offers.stream().map(CheckTools.ToolOffer::id).toList());
         assertNull(offers.getFirst().fault());
         assertEquals("TEST fault sentence.", offers.get(1).fault());
-        assertEquals(new CheckTools.ToolOffer("maven39", "TEST Maven 3.9", "Java", ToolKind.MAVEN, Set.of(ToolKind.JDK), null),
+        assertEquals(new CheckTools.ToolOffer("maven39", "TEST Maven 3.9", "TEST Maven 3.9.0", "Java", ToolKind.MAVEN, Set.of(ToolKind.JDK), null),
                 offers.get(2));
         assertFalse(offers.toString().contains("registry.invalid"), offers.toString());
+    }
+
+    /** The screens show the id of a tool that is not in the map. */
+    @Test
+    void theShortNamesAreGivenForTheToolsThatAreKnown() {
+        assertEquals(Map.of("jdk21", "TEST JDK 21", "node22", "TEST Node 22"),
+                tools.names(Stream.of("jdk21", "TEST-gone", "node22", "jdk21")));
     }
 
     /** Each tool that the app offers has the digest of a published image, so the shipped file offers what it lists. */

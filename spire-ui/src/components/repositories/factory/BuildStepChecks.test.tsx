@@ -77,6 +77,33 @@ it('keeps Save off for an empty command, and says which check it is', async () =
   expect(await save()).toMatchObject({ verifyCommands: ['TEST-a', 'TEST-b'], verifyTools: [[], []] });
 });
 
+it('keeps Save off above the limits of the server, and says what to do', async () => {
+  offer({ tools: TEST_TOOLS, checkImages: 'READY' });
+  await change({ verifyCommands: Array.from({ length: 20 }, (_, index) => `TEST-${index}`) });
+  await waitFor(() => expect(saveButton()).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Add a check' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Command 21' }), { target: { value: 'TEST-20' } });
+  expect(saveButton()).toBeDisabled();
+  expect(screen.getByText('To save, remove 1 of the 21 checks. A setup has at most 20.')).toBeInTheDocument();
+});
+
+it('asks for the registry again when the person comes back to the page', async () => {
+  offer({ tools: TEST_TOOLS, checkImages: 'REGISTRY_REQUIRED' });
+  await change({ verifyCommands: ['TEST-a'], verifyTools: [['test-node']] });
+  expect(await screen.findByText(/needs an image registry/)).toBeInTheDocument();
+  offer({ tools: TEST_TOOLS, checkImages: 'READY' });
+  fireEvent(window, new Event('visibilitychange'));
+  await waitFor(() => expect(screen.queryByText(/needs an image registry/)).toBeNull());
+  expect(screen.getByDisplayValue('TEST-a')).toBeInTheDocument();
+});
+
+it('names the tools of the closed setup, and shows the id of one that is gone', async () => {
+  vi.mocked(build.buildDefaults).mockResolvedValue(buildSetup({ revision: 2, baseBranch: 'main', harness: 'codex', model: 'TEST-model',
+    verifyCommands: ['TEST-a'], verifyTools: [['test-node', 'test-gone']], toolNames: { 'test-node': 'TEST Node' } }));
+  renderFactory();
+  expect(within(await step(5)).getByText(/checks: TEST-a \(TEST Node, test-gone\)/)).toBeInTheDocument();
+});
+
 it('warns when no run worker can make the images now, and still saves', async () => {
   offer({ tools: TEST_TOOLS, checkImages: 'NO_WORKER' });
   await change({ verifyCommands: ['TEST-a'], verifyTools: [['test-node']] });

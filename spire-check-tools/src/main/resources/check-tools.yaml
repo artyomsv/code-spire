@@ -5,7 +5,7 @@
 #
 # base: repository@sha256:...      the image every tool fits on; required when tools are listed
 # tools:
-#   - id, label, group, kind (JDK, MAVEN, GRADLE, KOTLIN, NODE, YARN, PNPM)
+#   - id, name (short, without the full version: "JDK 21"), label (the full version), group, kind (JDK, MAVEN, GRADLE, KOTLIN, NODE, YARN, PNPM)
 #     needs (kinds, optional), image (repository@sha256:...), path (list),
 #     environment (map, optional), fault (one sentence, optional)
 tools: []

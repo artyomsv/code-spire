@@ -80,6 +80,7 @@ export default function VerifyResult({ verification, reason, bound }: Props) {
   return <div>
     <p className="factory-note"><span className={`pill ${look.tone}`} aria-label={look.label}>{look.icon} {look.label}</span>
       {reason && <> {workReason(reason)}</>}</p>
-    <VerifyChecks verification={verification} bound={bound} />
+    {/* A new result opens its own failed check. */}
+    <VerifyChecks key={verification.attemptId} verification={verification} bound={bound} />
   </div>;
 }

@@ -24,7 +24,8 @@ public final class TestCheckTools {
             base: %s
             tools:
               - id: jdk21
-                label: TEST JDK 21
+                name: TEST JDK 21
+                label: TEST JDK 21.0
                 group: Java
                 kind: JDK
                 image: %s
@@ -32,21 +33,24 @@ public final class TestCheckTools {
                 environment:
                   JAVA_HOME: /opt/spire/tools/jdk/21
               - id: jdk25
-                label: TEST JDK 25
+                name: TEST JDK 25
+                label: TEST JDK 25.0
                 group: Java
                 kind: JDK
                 image: %s
                 path: [/opt/spire/tools/jdk/25/bin]
                 fault: TEST fault sentence.
               - id: maven39
-                label: TEST Maven 3.9
+                name: TEST Maven 3.9
+                label: TEST Maven 3.9.0
                 group: Java
                 kind: MAVEN
                 needs: [JDK]
                 image: %s
                 path: [/opt/spire/tools/maven/3.9/bin]
               - id: node22
-                label: TEST Node 22
+                name: TEST Node 22
+                label: TEST Node 22.0
                 group: Node
                 kind: NODE
                 image: %s

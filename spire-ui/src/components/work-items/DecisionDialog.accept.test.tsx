@@ -69,6 +69,13 @@ it('offers both answers when the image of a check could not be made, and links t
   expect(screen.getByRole('region', { name: 'What the checks found' })).toHaveTextContent('This says nothing about the code');
   expect(screen.getByRole('link', { name: 'Open Image registries' })).toHaveAttribute('href', '/settings/image-registries');
 });
+it('gives the advice about the registry to administrators only', async () => {
+  vi.mocked(auth.fetchMe).mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-viewer', roles: ['spire-viewer'] });
+  show(unverified('check_image_unavailable'));
+  expect(await screen.findByText('Only an administrator can answer this decision.')).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'What the checks found' })).toHaveTextContent('This says nothing about the code');
+  expect(screen.queryByRole('link', { name: 'Open Image registries' })).toBeNull();
+});
 it('offers no Retry build when the item has no check commands, and says why', async () => {
   show(unverified('no_checks_declared'));
   expect(await screen.findByRole('button', { name: 'Accept unverified' })).toBeInTheDocument();

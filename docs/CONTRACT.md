@@ -547,11 +547,14 @@ save without the field (or with null) keeps the stored tools while the commands 
 
 - `verify_tools_mismatch`: another number of lists than of commands, blank ones counted.
 - `verify_tools_invalid`: a text that cannot be a tool id. It is not repeated.
-- `verify_tools:<number of the check>:<reason>`, with `tool_unknown:<id>`, `tool_kind_twice:<KIND>` or `tool_needs:<id>:<KIND>`.
+- `verify_tools:<number of the check>:<reason>`, with `tool_unknown:<id>`, `tool_kind_twice:<KIND>` or `tool_needs:<name>:<KIND>` (the short name of the tool).
 - `verify_tools_required`: other commands and no `verifyTools`, while a check has tools.
 - `image_registry_required`: tools, and `checkImages` below is `REGISTRY_REQUIRED`.
 
-`GET …/factory/build/options` adds `tools` (`id`, `label`, `group`, `kind`, `needs`, `fault`; never an image) and `checkImages`:
+Each answer, also that of a save, has `toolNames`: the short name of each of these tools by its id, for example `{"jdk21": "JDK 21"}`. An id that this
+release does not know is not in it, and a screen then shows the id.
+
+`GET …/factory/build/options` adds `tools` (`id`, `name`, the full version as `label`, `group`, `kind`, `needs`, `fault`; never an image) and `checkImages`:
 
 | `checkImages` | Means |
 |---|---|
@@ -568,7 +571,11 @@ plan (`plan / awaiting_input`) and **Back to plan**. The check never runs in the
 
 `GET /api/work-items/{id}/draft` has `checks`, a list of `{command, tools}`: the check commands of the build setup now, each with its tool
 ids. The plan decision shows them, because nothing is bound before the approval. It has no digests, and it is not for display
-when `setupChanged` is true. An item with a bound preparation shows the ids in `preparation.checkImages` instead.
+when `setupChanged` is true. `toolNames` has the names of these tools. `toolsRefusal` is null, or a `verify_tools:…` reason: this release
+cannot give these checks their tools, so an approval starts no build. An item with a bound preparation shows the ids in
+`preparation.checkImages` instead, and `GET /api/work-items/{id}` has their names in `toolNames` (null in lists). The names come from the catalog of the
+release that answers. They are in no event and in no hash: an id means one version line and is never removed, so its short name is
+true for an image that an older release bound too. The full version (`label`) is not, so it is shown only where a tool is picked.
 
 A key is added with `POST /api/llm-providers/{id}/keys` and changed with `PUT …/keys/{keyId}`: `label`, `apiKey`
 (write-only), `baseUrl`, `budgetMillicents`, `budgetResetDay`. `baseUrl` is the provider's address as the caller saw it,

@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.factory;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import dev.codespire.contract.llm.HarnessPolicy;
 import dev.codespire.contract.llm.HarnessTokenReport;
 import dev.codespire.contract.port.PullRequestLander;
@@ -86,10 +87,17 @@ public class RepositoryBuildResource {
     /** @param account the role whose account answered, so a reviewer-confirmed head is not read as factory push access */
     public record Head(String branch, String commit, String account) {}
 
+    /** @param toolNames the short names of the tools that the checks have, by id ({@link CheckTools#names}) */
+    public record Setup(@JsonUnwrapped BuildDefaults.Defaults defaults, Map<String, String> toolNames) {}
+
+    private Setup withNames(BuildDefaults.Defaults setup) {
+        return new Setup(setup, checkTools.names(setup.verifyTools().stream().flatMap(List::stream)));
+    }
+
     @GET @Path("/build")
-    public BuildDefaults.Defaults get(@PathParam("repository") UUID repository) {
+    public Setup get(@PathParam("repository") UUID repository) {
         repositories.get(repository).orElseThrow(NotFoundException::new);
-        return defaults.get(repository);
+        return withNames(defaults.get(repository));
     }
 
     @GET @Path("/build/options")
@@ -129,11 +137,11 @@ public class RepositoryBuildResource {
     }
 
     @PUT @Path("/build")
-    public BuildDefaults.Defaults save(@PathParam("repository") UUID repository, BuildDefaults.Input input) {
+    public Setup save(@PathParam("repository") UUID repository, BuildDefaults.Input input) {
         String actor = OidcSubjects.of(identity);
         if (actor.isBlank()) throw new ForbiddenException("A verified operator identity is required");
         try {
-            return defaults.save(repository, input, actor);
+            return withNames(defaults.save(repository, input, actor));
         } catch (BuildDefaults.Refused refused) {
             throw refused(switch (refused.reason()) {
                 case "repository_unknown" -> 404;

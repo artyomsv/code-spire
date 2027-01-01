@@ -50,7 +50,9 @@ it('picks a tool, and says why a second JDK cannot be picked', () => {
   expect(first).toHaveAttribute('aria-pressed', 'true');
   expect(first).not.toHaveAttribute('aria-disabled');
   expect(second).toHaveAttribute('aria-disabled', 'true');
-  expect(second).toHaveAccessibleDescription('This check has TEST JDK 21 already');
+  // The title has the full version, and the reason too when the choice is off.
+  expect(first).toHaveAccessibleDescription('TEST JDK 21.0.1');
+  expect(second).toHaveAccessibleDescription('TEST JDK 25.0.1. This check has TEST JDK 21 already');
   fireEvent.click(second);
   expect(last()).toEqual([['TEST-a', 'test-jdk21']]);
   fireEvent.click(first);
@@ -111,6 +113,40 @@ it('says what is wrong with a picked tool that has a security fault', () => {
   show(['TEST-a', 'TEST-b'], [['test-jdk25'], ['test-jdk21']]);
   expect(screen.getAllByText(/TEST fault sentence/)).toHaveLength(1);
   expect(screen.getByText(/TEST fault sentence/)).toHaveTextContent('TEST JDK 25: TEST fault sentence.');
+});
+
+it('says what is wrong with a tool before it is picked, and then once', () => {
+  show(['TEST-a'], [[]]);
+  press('Add a tool');
+  expect(within(screen.getByRole('group', { name: 'Tools for check 1' })).getByText(/TEST fault sentence/)).toHaveTextContent('TEST JDK 25: TEST fault sentence.');
+  press('TEST JDK 25');
+  expect(screen.getAllByText(/TEST fault sentence/)).toHaveLength(1);
+});
+
+it('keeps the tools of a check when its command changes', () => {
+  const { last } = show(['TEST-a'], [['test-jdk21']]);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Command 1' }), { target: { value: 'TEST-b' } });
+  expect(last()).toEqual([['TEST-b', 'test-jdk21']]);
+});
+
+const pasteInto = (number: number, text: string) => {
+  const input = screen.getByRole<HTMLInputElement>('textbox', { name: `Command ${number}` });
+  input.setSelectionRange(input.value.length, input.value.length);
+  // False when the page takes the paste from the browser.
+  return fireEvent.paste(input, { clipboardData: { getData: () => text } });
+};
+
+it('makes a check of each pasted line, and leaves a paste of one line to the browser', () => {
+  const { last } = show(['TEST-', 'TEST-last'], [['test-jdk21'], []]);
+  expect(pasteInto(1, 'a\r\n\r\n  TEST-b\n')).toBe(false);
+  expect(last()).toEqual([['TEST-a', 'test-jdk21'], ['TEST-b'], ['TEST-last']]);
+  expect(pasteInto(1, ' TEST-c\n')).toBe(true);
+  expect(last()).toHaveLength(3);
+});
+
+it.each(['REGISTRY_REQUIRED', 'NO_WORKER'] as const)('says nothing about %s when no check has tools', images => {
+  show(['TEST-a'], [[]], { images });
+  expect(screen.queryByText(/image registry|run worker/i)).toBeNull();
 });
 
 it('links Image registries when one is needed, and only for a check with tools', () => {

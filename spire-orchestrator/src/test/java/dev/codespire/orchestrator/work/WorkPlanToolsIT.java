@@ -10,6 +10,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -67,7 +68,22 @@ class WorkPlanToolsIT extends WorkPlanRunFixture {
         String id = planToApprove(187);
 
         assertNull(store.load(id).preparation());
-        assertEquals(List.of(new WorkDraftResource.Check("TEST-check", List.of("jdk21"))), draftResource.read(id).checks());
+        WorkDraftResource.View shown = draftResource.read(id);
+        assertEquals(List.of(new WorkDraftResource.Check("TEST-check", List.of("jdk21"))), shown.checks());
+        assertEquals(Map.of("jdk21", "TEST JDK 21"), shown.toolNames());
+        assertNull(shown.toolsRefusal());
+    }
+
+    /** An approval of it starts no build ({@link #aToolThatIsGoneAtTheApprovalStartsNoBuild}), so the decision says it before. */
+    @Test
+    void thePlanDecisionSaysThatAToolIsGone() throws Exception {
+        String id = planToApprove(188);
+        TestCheckTools.installWithoutTools();
+
+        WorkDraftResource.View shown = draftResource.read(id);
+
+        assertEquals(GONE, shown.toolsRefusal());
+        assertEquals(Map.of(), shown.toolNames());
     }
 
     /** The restart would bind the setup again, and the setup has no image any more. */

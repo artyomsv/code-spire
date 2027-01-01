@@ -42,6 +42,9 @@ class WorkPreparationToolsIT extends WorkPreparedFixture {
     @Inject
     WorkPreparationResource registration;
 
+    @Inject
+    WorkItemResource items;
+
     @BeforeEach
     void buildSetup() {
         TestCheckTools.install();
@@ -67,6 +70,18 @@ class WorkPreparationToolsIT extends WorkPreparedFixture {
         assertNotEquals(prepared.withCheckImages(null).binding(), prepared.binding());
         save(List.of(List.of(), List.of()));
         assertEquals(IMAGES, store.load(id).preparation().checkImages());
+    }
+
+    /** The event has the ids alone. The names come with the answer, and a tool that is gone has none. */
+    @Test
+    void theItemAnswerNamesTheBoundTools() throws Exception {
+        String id = admit("assisted", 99);
+        assertEquals(Map.of(), items.get(id).toolNames());
+        sweep.sweep();
+
+        assertEquals(Map.of("jdk21", "TEST JDK 21"), items.get(id).toolNames());
+        TestCheckTools.installWithoutTools();
+        assertEquals(Map.of(), items.get(id).toolNames());
     }
 
     /** The approval can be given on the ticket. */

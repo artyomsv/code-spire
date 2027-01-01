@@ -2,7 +2,8 @@
 base: registry.invalid/test/base@sha256:0000000000000000000000000000000000000000000000000000000000000000
 tools:
   - id: jdk21
-    label: TEST JDK 21
+    name: TEST JDK 21
+    label: TEST JDK 21.0
     group: Java
     kind: JDK
     image: registry.invalid/test/jdk21@sha256:1111111111111111111111111111111111111111111111111111111111111111
@@ -10,27 +11,31 @@ tools:
     environment:
       JAVA_HOME: /opt/spire/tools/jdk/21
   - id: jdk25
-    label: TEST JDK 25
+    name: TEST JDK 25
+    label: TEST JDK 25.0
     group: Java
     kind: JDK
     image: registry.invalid/test/jdk25@sha256:2222222222222222222222222222222222222222222222222222222222222222
     path: [/opt/spire/tools/jdk/25/bin]
     fault: TEST fault sentence.
   - id: maven39
-    label: TEST Maven 3.9
+    name: TEST Maven 3.9
+    label: TEST Maven 3.9.0
     group: Java
     kind: MAVEN
     needs: [JDK]
     image: registry.invalid/test/maven39@sha256:3333333333333333333333333333333333333333333333333333333333333333
     path: [/opt/spire/tools/maven/3.9/bin]
   - id: node22
-    label: TEST Node 22
+    name: TEST Node 22
+    label: TEST Node 22.0
     group: Node
     kind: NODE
     image: registry.invalid/test/node22@sha256:4444444444444444444444444444444444444444444444444444444444444444
     path: [/opt/spire/tools/node/22/bin]
   - id: yarn4
-    label: TEST Yarn 4
+    name: TEST Yarn 4
+    label: TEST Yarn 4.0
     group: Node
     kind: YARN
     needs: [NODE]

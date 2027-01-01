@@ -42,12 +42,14 @@ reason beside it. Never skip the check.
 
 ## A row of tools.json
 
-`id`, `label`, `group`, `kind`, `needs`, `path`, `environment` and `fault` go into `check-tools.yaml` with the same values
+`id`, `name`, `label`, `group`, `kind`, `needs`, `path`, `environment` and `fault` go into `check-tools.yaml` with the same values
 (`spire-check-tools`, `ToolCatalog`). The others are for the build:
 
 | Field | Meaning |
 |---|---|
 | `id` | Lower-case letters, digits and single hyphens, once in the file. `base` and `all` have a meaning in `tools.sh` and are refused |
+| `name` | The short name that every screen shows: the tool and its version line, as `JDK 21` or `Maven 3.9`. An id is never removed and means one line, so the name must stay true after a rebuild: no full version in it. Letters, digits, dots, hyphens and single spaces, at most 24, and another one for each tool |
+| `label` | The full version, which the title of the choice shows |
 | `tool`, `version` | The folder of the block, and the name and tag of its image. A tag cannot hold `+`, so JDK `21.0.13.1+2` is `21.0.13.1_2`, as in the vendor's file name |
 | `build` | Raise it to publish the same version again, for example after a change of the recipe |
 | `recipe` | The folder with the Dockerfile |

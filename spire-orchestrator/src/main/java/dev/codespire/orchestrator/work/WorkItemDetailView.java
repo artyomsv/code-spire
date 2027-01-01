@@ -19,6 +19,7 @@ class WorkItemDetailView {
 
     @Inject WorkReviewStatusReader reviewStatuses;
     @Inject WorkLandView land;
+    @Inject dev.codespire.orchestrator.factory.CheckTools checkTools;
 
     /** The names, the land row and the settings are read here, a moment after the snapshot. */
     View view(WorkItemSnapshot.Facts facts, Map<String, FactoryQueueView.Place> places, WorkAutomaticRetryView.AutomaticRetry retry) {
@@ -37,7 +38,13 @@ class WorkItemDetailView {
                 facts.preparationHealth(),land.of(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
                 item.draft()!=null,store.pushObservedAfterStop(item),refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title(),WorkLimitRaises.stopShown(events),retry,item.maxRepairs(),display.postNextAttemptAt(),facts.pullRequest(),WorkPushes.of(events),facts.draftRetries(),
                 item.closureDeliveries(),
-                source.enabled() && !WorkLandRecoveryHistory.waiting(events).isEmpty());
+                source.enabled() && !WorkLandRecoveryHistory.waiting(events).isEmpty(), toolNames(item.preparation()));
+    }
+
+    /** The preparation binds ids and digests. Its names come from the catalog of this release and are in no event. */
+    private Map<String, String> toolNames(WorkPreparation preparation) {
+        return preparation == null ? Map.of() : checkTools.names(preparation.checkImages().stream()
+                .flatMap(image -> image.blocks().stream()).map(ToolBlock::id));
     }
 
 }

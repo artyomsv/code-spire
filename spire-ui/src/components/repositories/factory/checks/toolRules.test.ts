@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { TEST_TOOLS } from './testTools';
-import { emptyChecks, entriesOf, moveCheck, refusedTools, takenBy, toolName, toolProblem, withNewCheck } from './toolRules';
+import { emptyChecks, entriesOf, moveCheck, overLimits, refusedTools, shownTools, takenBy, toolName, toolProblem, withLines, withNewCheck } from './toolRules';
 
 const problem = (...tools: string[]) => toolProblem(tools, TEST_TOOLS);
 
@@ -45,9 +45,28 @@ it('reads a setup with no tools, gives a new check a key of its own, and finds a
   expect(withNewCheck([]).key).toBe(0);
 });
 
-it('puts each refusal of the server into words, and leaves one that it does not know', () => {
+it('puts each refusal of the server into words, also a rule that it does not know', () => {
   expect(refusedTools('2:tool_unknown:test-gone')).toBe('Check 2 of the build setup uses the tool test-gone, which this version does not have. Remove it from the check.');
   expect(refusedTools('1:tool_kind_twice:NODE')).toBe('Check 1 of the build setup has more than one Node. Keep one.');
-  expect(refusedTools('1:tool_needs:test-yarn:NODE')).toBe('Check 1 of the build setup: test-yarn needs Node. Add Node to this check.');
-  expect(refusedTools('1:TEST-new-rule')).toBeNull();
+  expect(refusedTools('1:tool_needs:TEST Yarn:NODE')).toBe('Check 1 of the build setup: TEST Yarn needs Node. Add Node to this check.');
+  expect(refusedTools('1:TEST-new-rule')).toBe('Check 1 of the build setup has tools that are refused (TEST-new-rule). Change its tools.');
+  expect(refusedTools('')).toBeNull();
+});
+
+it('shows the name of a tool, and the id of one that has no name here', () => {
+  expect(shownTools(['test-jdk21', 'test-gone'], { 'test-jdk21': 'TEST JDK 21' })).toEqual(['TEST JDK 21', 'test-gone']);
+  expect(shownTools(['test-jdk21'], undefined)).toEqual(['test-jdk21']);
+});
+
+it('puts the lines of a paste after their check, without tools, and moves no other tools', () => {
+  const checks = entriesOf(['', 'TEST-last'], [['test-jdk21'], ['test-node']]);
+  expect(withLines(checks, 0, ['TEST-a', 'TEST-b', 'TEST-c'])).toEqual([{ key: 0, command: 'TEST-a', tools: ['test-jdk21'] },
+    { key: 2, command: 'TEST-b', tools: [] }, { key: 3, command: 'TEST-c', tools: [] }, { key: 1, command: 'TEST-last', tools: ['test-node'] }]);
+});
+
+it('knows the limits of the server for the number of checks and the length of a command', () => {
+  const many = (count: number) => entriesOf(Array.from({ length: count }, () => 'TEST'), undefined);
+  expect(overLimits(many(20))).toEqual([]);
+  expect(overLimits(many(22))).toEqual(['remove 2 of the 22 checks. A setup has at most 20']);
+  expect(overLimits(entriesOf([` ${'x'.repeat(1000)} `, 'x'.repeat(1001)], undefined))).toEqual(['make the command of check 2 shorter. A command has at most 1000 characters']);
 });

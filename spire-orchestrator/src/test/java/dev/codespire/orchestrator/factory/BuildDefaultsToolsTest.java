@@ -108,7 +108,7 @@ class BuildDefaultsToolsTest {
 
     @Test
     void aBadChoiceIsRefusedWithItsCheck() {
-        assertEquals("verify_tools:2:tool_needs:maven39:JDK", refusal(List.of("a", "b"), List.of(List.of(), List.of("maven39"))));
+        assertEquals("verify_tools:2:tool_needs:TEST Maven 3.9:JDK", refusal(List.of("a", "b"), List.of(List.of(), List.of("maven39"))));
         assertEquals("verify_tools:1:tool_unknown:no-such-tool", refusal(List.of("a"), List.of(List.of("no-such-tool"))));
     }
 
@@ -184,11 +184,15 @@ class BuildDefaultsToolsTest {
         given().contentType(ContentType.JSON)
                 .body(Map.of("expectedRevision", 0, "baseBranch", "main", "harness", "codex", "model", model,
                         "verifyCommands", List.of("a", "b"), "verifyTools", JDK_FOR_THE_FIRST))
-                .put(build).then().statusCode(200).body("verifyTools", is(JDK_FOR_THE_FIRST));
+                .put(build).then().statusCode(200).body("verifyTools", is(JDK_FOR_THE_FIRST))
+                .body("toolNames", is(Map.of("jdk21", "TEST JDK 21")));
+        given().get(build).then().statusCode(200).body("revision", is(1)).body("baseBranch", is("main"))
+                .body("verifyTools", is(JDK_FOR_THE_FIRST)).body("toolNames", is(Map.of("jdk21", "TEST JDK 21")));
 
         given().get(build + "/options").then().statusCode(200)
                 .body("checkImages", is("READY"))
                 .body("tools.id", is(List.of("jdk21", "jdk25", "maven39", "node22")))
+                .body("tools[2].name", is("TEST Maven 3.9")).body("tools[2].label", is("TEST Maven 3.9.0"))
                 .body("tools[2].needs", is(List.of("JDK")))
                 .body(not(containsString("registry.invalid")));
     }

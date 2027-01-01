@@ -4814,8 +4814,10 @@ digests, because the shipped one has no tools.
 
 - The screens (the checks of a build setup, the plan decision, the verify step) were never used with a real tool: the tests give them
   tools with false names. Nobody listened to the tool picker with a screen reader.
-- The plan decision and the verify step name a tool by its id (`jdk21`), and the picker by its label with the exact version. A preparation
-  binds the id and the digest and no label, and the label of a later release could name another version than the bound one.
+- The plan decision and the verify step show the short name of a tool (`JDK 21`), from the catalog of the release that runs now. Only the
+  digest in the preparation says which exact version was approved, and no screen shows it.
+- The form reads its options again when a person comes back from the tab with the image registries. A test sends the browser's event; nobody
+  did it with two real tabs.
 - The result `check_image_unavailable` does not say which check or which cause it was. The screen says what the causes can be.
 - No old orchestrator ran beside a new one on a setup with tools.
 
