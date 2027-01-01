@@ -6702,7 +6702,11 @@ by recomputing the next position on the same connection, up to 50 attempts. This
 outcomes and the transaction that clears an answering mark. Standalone writers still retry a unique
 violation on a fresh connection.
 
-`PostTimelineContentionIT` holds the next position until PostgreSQL identifies the blocked
-`CommentsPosted` insert. It checks the timeline, thread and finding links, verdict, lifecycle and
-pending post after delivery and redelivery. `StandaloneAppendEventTest` covers the separate
+`PostTimelineContentionIT` holds either the next position or the one after it until PostgreSQL
+identifies the blocked insert. The later collision leaves room for `CommentsPosted` and forces
+`ThreadResolved` or `ThreadReplied` to retry. The test checks the exact order, thread detail and
+resolution, finding links, verdict, lifecycle and pending post after delivery and redelivery.
+A separate case checks that a late post attaches its thread to the earlier round's finding on
+the same line and leaves the current post pending until its own result arrives.
+`StandaloneAppendEventTest` covers the separate
 auto-commit retry limit and error handling. Live impact remains unverified.

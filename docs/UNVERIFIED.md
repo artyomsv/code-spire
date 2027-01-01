@@ -36,8 +36,10 @@ evidence would settle it**.
 ## Concurrent timeline updates during review posting (2027-01-01)
 
 The sequence collision surfaced intermittently in CI in `EarlierRoundLeftoversIT`. The PostgreSQL
-test `PostTimelineContentionIT` forces contention during delivery of a posted result through the
-orchestrator. It starts with an already posted review. Whether this race has interrupted a live
+test `PostTimelineContentionIT` targets contention at `CommentsPosted` and at both later thread
+outcomes. It also checks how the saga routes a late result from an earlier run on the same commit.
+These cases start with a worker result and do not exercise live forge posting or delivery.
+Whether this race has interrupted a live
 review, how often it occurs and how a deployed orchestrator behaves under that load remain unknown.
 
 ## Scheduled closure after a manual merge (2026-12-31)
