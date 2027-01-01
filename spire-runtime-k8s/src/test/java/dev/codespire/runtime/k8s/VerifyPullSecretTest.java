@@ -213,7 +213,7 @@ class VerifyPullSecretTest {
             List<String> names = namesFor(host, host + "/team/spire-check" + DIGEST);
 
             assertTrue(isOfferedFor(host + "/team/spire-check", names), host);
-            assertFalse(isOfferedFor(host + "/team/spire-agent-codex", names), host);
+            assertFalse(isOfferedFor(host + "/team/spire-agent-test", names), host);
             assertFalse(isOfferedFor(host + "/other/spire-publisher", names), host);
         }
     }
@@ -229,7 +229,7 @@ class VerifyPullSecretTest {
         List<String> names = namesFor("registry.example.test", "registry.example.test/v1/team/spire-check" + DIGEST);
 
         assertTrue(isOfferedFor("registry.example.test/v1/team/spire-check", names), names.toString());
-        assertFalse(isOfferedFor("registry.example.test/v1/team/spire-agent-codex", names), names.toString());
+        assertFalse(isOfferedFor("registry.example.test/v1/team/spire-agent-test", names), names.toString());
     }
 
     @Test
