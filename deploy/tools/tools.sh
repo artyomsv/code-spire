@@ -349,6 +349,8 @@ STUB
   STUB_PUBLISHED='' STUB_ABSENT=403 run plan-new-packages ok plan all
   STUB_PUBLISHED="$(published jdk21)" run plan-one ok plan jdk21
   [ "$(tail -1 "$work/plan-one.out")" = '["jdk21"]' ] || fail "self-test plan-one: not only jdk21"
+  STUB_PUBLISHED="$(published base)" run plan-base ok plan base
+  [ "$(tail -1 "$work/plan-base.out")" = '["base"]' ] || fail "self-test plan-base: not only the base"
   STUB_PUBLISHED="$(published)" run plan-exists 'exists. A published image is never replaced' plan jdk21
   STUB_PUBLISHED="$(published jdk21 yarn4)" run plan-incomplete 'the catalog would be incomplete' plan jdk21
   STUB_PUBLISHED='' STUB_ABSENT=500 run plan-down 'the registry answered 500' plan all

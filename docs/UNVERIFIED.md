@@ -4807,6 +4807,10 @@ Not tried or not settled:
 - A run that stops half way, and **Re-run failed jobs** after it.
 - The catalog in this version has the short names beside what the run printed. Master's `tools.sh` did not know `name` at that time. The names were put in by a script from
   `tools.json`, and every other value was compared with that file. The next publish prints them itself.
+- **Known fault: a repository that pins pnpm 11 cannot be checked with the tool `pnpm12`.** With `"packageManager": "pnpm@11.23.0"` pnpm downloads that version, and it stops with
+  `libatomic.so.1: cannot open shared object file`. With Debian's `libatomic1` put beside it by hand, the install and 119 tests of one repository passed. A pin to 12.30.1 works without it. The recipe
+  of the base has the library since build 2 (`debian13-2`), and its `smoke` command looks for it. **The fault stays until that base is published, its digest is in `check-tools.yaml`, and a
+  release has both.** pnpm 11.23.0 never ran on the new base itself. A ticket that got its images before that keeps the old base and the fault.
 - **The scans report faults in Node.** On 2027-01-01 the copy of npm inside Node 22.24.0 had 1 critical and 34 high findings, and the one in Node 24.24.0 had 23 high ones, most of them in `tar`.
   Both have a `fault` sentence, which the form shows. Nobody has looked yet whether a newer Node repairs them.
 
