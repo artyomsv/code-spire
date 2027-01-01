@@ -6702,3 +6702,7 @@ tickets keep the exact-tools promise. The rules for binding images and detecting
 When image preparation times out or leaves too little time to start checks, the run worker now logs one
 warning with the run ID and the seconds spent preparing images. The verify still shares one deadline and
 returns `timed_out` with no checks.
+
+Docker check durations now run from the container start request through exit or timeout. Image fetches,
+container creation and timeout cleanup used to inflate those durations. The verify still has one deadline
+across preparation and all checks.

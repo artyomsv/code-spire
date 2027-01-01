@@ -1214,6 +1214,11 @@ the worker returns `timed_out` with no checks. It logs one warning with the run 
 excluding the final confirmation. For example, `verify for run example timed out due to image preparation (59.250 seconds)`.
 A later pull can also time out. Only an image failure before the deadline gives `check_image_unavailable`.
 
+On Docker, each check reports milliseconds from the container start request through exit or timeout.
+Fetching its image and creating its container use the shared verify budget before that measurement begins.
+The measurement ends before cleanup and log collection. A check skipped because its image could not be
+fetched reports zero milliseconds.
+
 The drain, record age and quota stay the same. Each second the worker asks whether the build is still wanted and the check is still its own. Five
 of these questions in a row may fail, for example while the database starts again. What was saved or loaded stays, so the next try does not make it again. No
 lock of the database is held meanwhile, and two workers that make the same image write the same bytes.

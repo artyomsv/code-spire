@@ -4891,3 +4891,8 @@ The worker tests use a simulated clock and fake images. On a live worker, check 
 during image preparation and one that finishes preparation with less than a second left. Confirm each
 reports `timed_out` with no checks and logs one warning naming the run and elapsed preparation seconds.
 Check that the warning contains no image, registry, credential or exception details.
+
+The Docker timing tests use fake operations and a controlled clock. On a live Docker worker, run a short
+check with a slow image pull followed by a check that times out. Compare each reported duration with
+the interval from the start request to exit or timeout. Confirm the pull reduces the time left for the
+second check and that cleanup and log collection add nothing to either duration.
