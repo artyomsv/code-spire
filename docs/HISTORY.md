@@ -6692,3 +6692,17 @@ check before it makes a container, and the result is `verify_could_not_run`. Ret
 **After the rollback** do not go on with a stopped or suspended one of these items: no Resume, Retry, Raise limits or Re-admit. The same is true for a completed item with
 images whose ticket is opened again. The first query does not list it, because it was finished. The events that the old version writes
 have no images, so this also holds after the next upgrade. Prepare such a ticket again.
+
+## Concurrent timeline updates during review posting (2027-01-01)
+
+A competing writer could take the next timeline position while the orchestrator recorded a posted
+review. PostgreSQL then aborted the completion transaction. Borrowing another connection rejoined
+that same transaction. The shared timeline insert now handles a conflict on `uq_review_event_seq`
+by recomputing the next position on the same connection, up to 50 attempts. This also covers thread
+outcomes and the transaction that clears an answering mark. Standalone writers still retry a unique
+violation on a fresh connection.
+
+`PostTimelineContentionIT` holds the next position until PostgreSQL identifies the blocked
+`CommentsPosted` insert. It checks the timeline, thread and finding links, verdict, lifecycle and
+pending post after delivery and redelivery. `StandaloneAppendEventTest` covers the separate
+auto-commit retry limit and error handling. Live impact remains unverified.
