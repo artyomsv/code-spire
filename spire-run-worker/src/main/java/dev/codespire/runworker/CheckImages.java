@@ -28,7 +28,8 @@ import java.util.function.BooleanSupplier;
  * Gives each check of a verify the image it runs in, before this attempt has a container or a pod. A check with tools gets an image
  * that is made from the parts its approval named, in the selected registry or in this worker's own Docker daemon. A check
  * never runs in the agent image in place of its own: when an image cannot be made, no check of the verify runs. A pull
- * from the registry comes later, just before its check, when earlier checks may have run.
+ * from the registry comes later, just before its check, when earlier checks may have run. When the time limit of the
+ * verify ends first, the verify timed out, and no image is called unavailable.
  *
  * <p>Two workers can make one image at the same time. Both write the same bytes, so neither waits for the other.
  *

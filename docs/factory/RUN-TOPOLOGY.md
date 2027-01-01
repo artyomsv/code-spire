@@ -1207,7 +1207,8 @@ has run then, and so have the checks before it. So `check_image_unavailable` doe
 An image that cannot be made is `check_image_unavailable`, also on Docker when a registry is selected and refuses: the operator chose it, so its fault
 is shown. An image that is already in the daemon is used only when its id is the one that this image must have: the digest of its
 configuration, or of its manifest when the daemon has the containerd image store. A check never runs in the agent image in place of its own. The
-time for the images is a part of the verify's time limit: the unit gets what is left, and with nothing left the verify timed out. So no
+time for the images is a part of the verify's time limit: the unit gets what is left, and with nothing left the verify is `timed_out`, also while an image is made or pulled. `check_image_unavailable` is only for an
+image that failed before that limit. So no
 other time grows, not the drain, the age of a record or the quota. Each second the worker asks whether the build is still wanted and the check is still its own. Five
 of these questions in a row may fail, for example while the database starts again. What was saved or loaded stays, so the next try does not make it again. No
 lock of the database is held meanwhile, and two workers that make the same image write the same bytes.
@@ -1226,7 +1227,7 @@ deletes the claim, and then the cluster deletes the Secret. With the anchor as a
 `VerifyRun.imageUnavailable` says that a check did not run because its image did not come; the checks before it keep their results.
 That is a missing image, a refused login, or a registry that does not answer. Docker waits for 10 minutes. Kubernetes waits for 2
 minutes after a refusal, and for `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` when the kubelet says nothing. The time limit of the verify can
-end each wait earlier, and then the verify timed out.
+end each wait earlier, and then the reason is `timed_out`.
 A pull that works but is slow looks the same on Kubernetes, because the kubelet says nothing while it pulls. Without another setting a pull of more
 than 5 minutes reads as a missing image, and the kubelet pulls one image at a time, so the time that it pulls for another pod counts too. An
 operator can raise `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` (with the numbers that must follow it, deploy/README.md, "Slow storage"), use a registry near the cluster, or run

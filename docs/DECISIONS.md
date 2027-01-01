@@ -1505,7 +1505,7 @@ accepts a result that is not passed" was written, and no answer accepted one.
 - **Amended 2027-01-01: a check can have its own image** (artyomsv/code-spire#854, ADR-032 amended the same day). "One container per check in the build's agent image" above is now
   the rule for a check with no tools. A check with tools runs in an image that the run worker makes, or finds ready, before this attempt has a container or a pod. A pull from a registry comes later, just before
   that check: the prepare step has run then, and earlier checks may have passed. They keep their results. When the image cannot be made or pulled, the check does not run: the result is `UNVERIFIED`, `check_image_unavailable`. It never falls back to the agent image, because a pass there would be a pass of something that nobody approved.
-  The time for the images is part of the verify's time limit. Live-proven with tool images made on the PC (docs/factory/CHECK-TOOLS-ACCEPTANCE.md).
+  The time for the images is part of the verify's time limit. When that limit ends while an image is made or pulled, the reason is `timed_out`. Live-proven with tool images made on the PC (docs/factory/CHECK-TOOLS-ACCEPTANCE.md).
 - **An expired gate is unchanged:** the item stops (`gate_expired`) and its held build is ended, so nothing is left to
   accept; before the expiry, Retry build gives a new gate at the price of one run.
 

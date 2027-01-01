@@ -6641,7 +6641,7 @@ them for each check, and the plan decision and the verify step name them beside 
 The run worker makes the image of a check with tools before the attempt has a container or a pod (docs/factory/RUN-TOPOLOGY.md, "The image of a check").
 It saves the image in the selected registry, or loads it into its Docker daemon when no registry is selected. On Kubernetes a registry is necessary.
 A pull from that registry comes later, just before the check, so earlier checks may have run. When an image cannot be made or pulled, the check does not run: the result is `UNVERIFIED` with the new reason `check_image_unavailable`, and an
-administrator may accept it. A run worker of an older version never runs a check with tools: it gets none, and it refuses one that reaches it after all.
+administrator may accept it. When the time limit of the verify ends first, the reason is `timed_out`. A run worker of an older version never runs a check with tools: it gets none, and it refuses one that reaches it after all.
 
 **Live-proven on 2027-01-01** with a stand-in agent on local kind and on Docker (docs/factory/CHECK-TOOLS-ACCEPTANCE.md): Maven on JDK 21 and Yarn 4 on Node 22 passed and failed for the right
 reason, a second repository with the same tools uploaded nothing, and a registry that was off gave `check_image_unavailable`. The tool images were made on the PC. None is
