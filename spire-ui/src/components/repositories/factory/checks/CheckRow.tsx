@@ -1,7 +1,7 @@
 import { useId, type ClipboardEvent } from 'react';
 import { ChevronDown, ChevronUp, Plus, TriangleAlert, X } from 'lucide-react';
 import ToolPicker from './ToolPicker';
-import { toolName, toolProblem, type CheckEntry, type ToolOffer } from './toolRules';
+import { toolName, toolProblem, type CheckEntry, type PastedLines, type ToolOffer } from './toolRules';
 
 interface Props {
   check: CheckEntry;
@@ -10,8 +10,8 @@ interface Props {
   offers: ToolOffer[] | undefined;
   isPicking: boolean;
   onChange: (check: CheckEntry) => void;
-  /** A paste of several commands, one on each line: the first is for this check. */
-  onLines: (lines: string[]) => void;
+  /** A paste of several commands, one on each line. */
+  onLines: (pasted: PastedLines) => void;
   onMove: (by: -1 | 1) => void;
   onRemove: () => void;
   onPick: (isOpen: boolean) => void;
@@ -31,11 +31,13 @@ export default function CheckRow({ check, number, isLast, offers, isPicking, onC
   };
   // An input drops the line breaks of a paste, which would make one wrong command of many.
   const paste = (event: ClipboardEvent<HTMLInputElement>) => {
-    const [first, ...rest] = event.clipboardData.getData('text').split(/[\r\n]+/).map(line => line.trim()).filter(Boolean);
-    if (rest.length === 0) return;
+    const lines = event.clipboardData.getData('text').split(/[\r\n]+/).map(line => line.trim()).filter(Boolean);
+    if (lines.length < 2) return;
     event.preventDefault();
     const { selectionStart, selectionEnd } = event.currentTarget;
-    onLines([command.slice(0, selectionStart ?? command.length) + first + command.slice(selectionEnd ?? command.length), ...rest]);
+    const start = selectionStart ?? command.length, end = selectionEnd ?? command.length;
+    // What was selected is replaced, as in every paste.
+    onLines({ lines, kept: command.slice(0, start) + command.slice(end), isBefore: start === 0 });
   };
   const toggle = (id: string) => onChange({ ...check, tools: tools.includes(id) ? tools.filter(tool => tool !== id) : [...tools, id] });
   const closePicker = () => { onPick(false); focusNext(`add-${key}`); };

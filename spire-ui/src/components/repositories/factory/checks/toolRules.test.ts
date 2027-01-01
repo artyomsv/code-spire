@@ -58,9 +58,9 @@ it('shows the name of a tool, and the id of one that has no name here', () => {
   expect(shownTools(['test-jdk21'], undefined)).toEqual(['test-jdk21']);
 });
 
-it('puts the lines of a paste after their check, without tools, and moves no other tools', () => {
+it('gives an empty check the first line of a paste, and each other line a check without tools', () => {
   const checks = entriesOf(['', 'TEST-last'], [['test-jdk21'], ['test-node']]);
-  expect(withLines(checks, 0, ['TEST-a', 'TEST-b', 'TEST-c'])).toEqual([{ key: 0, command: 'TEST-a', tools: ['test-jdk21'] },
+  expect(withLines(checks, 0, { lines: ['TEST-a', 'TEST-b', 'TEST-c'], kept: ' ', isBefore: true })).toEqual([{ key: 0, command: 'TEST-a', tools: ['test-jdk21'] },
     { key: 2, command: 'TEST-b', tools: [] }, { key: 3, command: 'TEST-c', tools: [] }, { key: 1, command: 'TEST-last', tools: ['test-node'] }]);
 });
 

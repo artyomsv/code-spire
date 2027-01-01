@@ -55,7 +55,8 @@ it('names the tools of the build setup for a written plan, and says that the app
 it('says before the approval that a tool is gone, so no build would start', async () => {
   show(null, view({ toolNames: {}, toolsRefusal: 'verify_tools:1:tool_unknown:test-node' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Check 1 of the build setup uses the tool test-node, which this version does not have.');
-  expect(screen.getByRole('alert')).toHaveTextContent('Until then, approving this plan starts no build.');
+  expect(screen.getByRole('alert')).toHaveTextContent('Remove it from the check. Approving this plan starts no build.');
+  expect(screen.queryByText(/Your approval fixes the exact tools/)).toBeNull();
   expect(screen.getByRole('region', { name: 'If you approve' })).toHaveTextContent('Approving starts no build, because the tools of a check are refused.');
   expect(cells(screen.getByRole('table', { name: 'Checks' }))).toEqual([['TEST-now', 'test-node']]);
 });

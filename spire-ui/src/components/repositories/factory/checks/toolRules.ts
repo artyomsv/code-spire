@@ -90,11 +90,19 @@ export function moveCheck(checks: CheckEntry[], index: number, by: -1 | 1): Chec
   return moved;
 }
 
-/** A paste of several lines: the first goes into this check, and each other one into a new check after it. */
-export function withLines(checks: CheckEntry[], index: number, [first, ...rest]: string[]): CheckEntry[] {
+/** Several pasted commands, and what they left of the command that the field had. */
+export interface PastedLines { lines: string[]; kept: string; isBefore: boolean }
+
+/**
+ * Each pasted line becomes a check of its own, so that it never joins or splits the command that is there: that one keeps its
+ * tools, and the lines go after it, or before it. With no command left, the first line takes the check.
+ */
+export function withLines(checks: CheckEntry[], index: number, { lines, kept, isBefore }: PastedLines): CheckEntry[] {
   const next = withNewCheck(checks).key;
-  return [...checks.slice(0, index), { ...checks[index], command: first },
-    ...rest.map((command, at) => ({ key: next + at, command, tools: [] })), ...checks.slice(index + 1)];
+  const isEmpty = !kept.trim();
+  const own = { ...checks[index], command: isEmpty ? lines[0] : kept };
+  const added = (isEmpty ? lines.slice(1) : lines).map((command, at) => ({ key: next + at, command, tools: [] }));
+  return [...checks.slice(0, index), ...(isBefore && !isEmpty ? [...added, own] : [own, ...added]), ...checks.slice(index + 1)];
 }
 
 /** The server's limits for a list of check commands (VerifyCommands). */

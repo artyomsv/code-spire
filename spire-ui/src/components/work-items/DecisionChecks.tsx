@@ -4,8 +4,8 @@ import ToolChips from '../repositories/factory/checks/ToolChips';
 interface Props {
   checks: CheckWithTools[];
   note?: string;
-  /** What the approval means for the tools; said only when a check has some. */
-  toolsNote: string;
+  /** What the approval means for the tools; said only when a check has some. Left out when they are refused. */
+  toolsNote?: string;
 }
 
 /** The checks that an approval lets run, each with what it runs in. */

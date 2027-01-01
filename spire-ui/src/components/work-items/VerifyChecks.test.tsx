@@ -46,6 +46,8 @@ it('does not say that a check did not run when nobody knows', () => {
 // A node that is drained ends a check that ran for minutes: it has a time and an output, and no exit code.
 it('never says "Did not run" of a check that ran and was lost', () => {
   expect(show('UNVERIFIED', 'verify_could_not_run', [exited('TEST-a', null)]).map(cells => cells[2])).toEqual(['No result1.2 s', 'No result', 'No result']);
+  // Its pod was gone, so there is no time either.
+  expect(show('UNVERIFIED', 'verify_could_not_run', [exited('TEST-a', null, 0)]).map(cells => cells[2])).toEqual(['No result', 'No result', 'No result']);
   expect(show('UNVERIFIED', 'TEST-other-reason', [exited('TEST-a', null)])[0][2]).toBe('No result1.2 s');
 });
 

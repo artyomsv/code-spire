@@ -129,19 +129,30 @@ it('keeps the tools of a check when its command changes', () => {
   expect(last()).toEqual([['TEST-b', 'test-jdk21']]);
 });
 
-const pasteInto = (number: number, text: string) => {
+const pasteInto = (number: number, text: string, start?: number, end = start) => {
   const input = screen.getByRole<HTMLInputElement>('textbox', { name: `Command ${number}` });
-  input.setSelectionRange(input.value.length, input.value.length);
+  input.setSelectionRange(start ?? input.value.length, end ?? input.value.length);
   // False when the page takes the paste from the browser.
   return fireEvent.paste(input, { clipboardData: { getData: () => text } });
 };
 
-it('makes a check of each pasted line, and leaves a paste of one line to the browser', () => {
-  const { last } = show(['TEST-', 'TEST-last'], [['test-jdk21'], []]);
-  expect(pasteInto(1, 'a\r\n\r\n  TEST-b\n')).toBe(false);
-  expect(last()).toEqual([['TEST-a', 'test-jdk21'], ['TEST-b'], ['TEST-last']]);
+const OLD = ['TEST old', 'test-jdk21'];
+it.each([
+  ['at the start', 0, 0, [['TEST-a'], ['TEST-b'], OLD]],
+  ['in the middle', 4, 4, [OLD, ['TEST-a'], ['TEST-b']]],
+  ['at the end', 8, 8, [OLD, ['TEST-a'], ['TEST-b']]],
+  ['over a part', 4, 8, [['TEST', 'test-jdk21'], ['TEST-a'], ['TEST-b']]],
+  ['over all of it', 0, 8, [['TEST-a', 'test-jdk21'], ['TEST-b']]],
+] as const)('makes a check of each line that is pasted %s, and joins no two commands', (_, start, end, expected) => {
+  const { last } = show(['TEST old', 'TEST-last'], [['test-jdk21'], []]);
+  expect(pasteInto(1, '\nTEST-a\r\n\r\n  TEST-b\n', start, end)).toBe(false);
+  expect(last()).toEqual([...expected, ['TEST-last']]);
+});
+
+it('leaves a paste of one line to the browser', () => {
+  show(['TEST-a'], [[]]);
   expect(pasteInto(1, ' TEST-c\n')).toBe(true);
-  expect(last()).toHaveLength(3);
+  expect(screen.getAllByRole('textbox')).toHaveLength(1);
 });
 
 it.each(['REGISTRY_REQUIRED', 'NO_WORKER'] as const)('says nothing about %s when no check has tools', images => {
