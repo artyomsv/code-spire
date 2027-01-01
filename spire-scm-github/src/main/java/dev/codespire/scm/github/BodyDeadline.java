@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.http.HttpResponse;
+import java.util.List;
 import java.util.OptionalLong;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -22,9 +23,11 @@ final class BodyDeadline {
     }
 
     static OptionalLong declaredLength(HttpResponse<?> response) {
+        if (response.headers().firstValue("Transfer-Encoding").isPresent()) return OptionalLong.empty();
+        List<String> values = response.headers().allValues("Content-Length");
+        if (values.size() != 1 || !values.getFirst().matches("[0-9]+")) return OptionalLong.empty();
         try {
-            OptionalLong length = response.headers().firstValueAsLong("Content-Length");
-            return length.orElse(-1) < 0 ? OptionalLong.empty() : length;
+            return OptionalLong.of(Long.parseLong(values.getFirst()));
         } catch (NumberFormatException invalid) {
             return OptionalLong.empty();
         }

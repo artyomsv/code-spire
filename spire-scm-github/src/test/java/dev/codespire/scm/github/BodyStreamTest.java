@@ -51,6 +51,19 @@ class BodyStreamTest {
     }
 
     @Test
+    void chunkedFramingOverridesAnUntrustedLengthAtTheBoundary() {
+        Generated body = new Generated(11);
+        HttpResponse<InputStream> response = response(body, OptionalLong.empty());
+        Map<String, List<String>> headers = Map.of("Content-Length", List.of("10"),
+                "Transfer-Encoding", List.of("chunked"));
+        when(response.headers()).thenReturn(HttpHeaders.of(headers, (name, value) -> true));
+        Result<Integer> result = new BodyStream<>(new Ordered()).read(response, ask(10, LIMIT));
+        assertEquals(new Result<>(Stop.SIZE, OptionalLong.empty(), 10), result);
+        assertEquals(1, body.probes);
+        assertTrue(body.closed);
+    }
+
+    @Test
     void consumerFailureClosesWithoutDraining() {
         Generated body = new Generated(1000000);
         Ordered failing = new Ordered() {
