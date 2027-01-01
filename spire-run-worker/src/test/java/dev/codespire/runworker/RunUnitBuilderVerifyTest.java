@@ -142,14 +142,18 @@ class RunUnitBuilderVerifyTest {
         assertThrows(IllegalArgumentException.class, () -> successors.verifyUnit(held(), verify(1801, "make")));
     }
 
-    /** As an older worker sees it: it has dropped the images and the real limit. The rule above is all that it has. */
-    @Test void aCheckWithToolsIsRefusedByAWorkerThatDoesNotKnowTools() {
+    /** An older worker drops the images and the real limit, so this rule and this number are all that it has. */
+    @Test void theRuleOfAnOlderWorkerRefusesTheNumberThatIsSent() {
         long sent = verify(60, "make").withImages(List.of(CheckImagesCase.JDK)).forImageMakers().timeoutSeconds();
 
-        successors.maxWallClockSeconds = Long.MAX_VALUE - 1;
-        assertThrows(IllegalArgumentException.class, () -> successors.verifyUnit(held(), verify(sent, "make")));
+        assertTrue(HeldUnitSuccessors.isOverMaximum(sent, Long.MAX_VALUE - 1));
+    }
+
+    /** As it is read back from a row that an older worker stored. This version has no maximum that allows it. */
+    @Test void aCheckWithNoRealLimitIsRefusedAtEveryMaximum() {
         successors.maxWallClockSeconds = Long.MAX_VALUE;
-        assertThrows(IllegalArgumentException.class, () -> successors.verifyUnit(held(), verify(sent, "make")), "this version has no maximum for it");
+
+        assertThrows(IllegalArgumentException.class, () -> successors.verifyUnit(held(), verify(Long.MAX_VALUE, "make")));
     }
 
     @Test void aCheckWithToolsHasItsRealLimit() throws Exception {

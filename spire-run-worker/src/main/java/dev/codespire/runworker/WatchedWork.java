@@ -1,5 +1,7 @@
 package dev.codespire.runworker;
 
+import org.jboss.logging.Logger;
+
 import java.time.Duration;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -13,6 +15,8 @@ import java.util.function.BooleanSupplier;
  * blocked read there and not in a pool's thread. The caller waits, looks at the clock, and asks whether anybody still wants it.
  */
 final class WatchedWork {
+
+    private static final Logger LOG = Logger.getLogger(WatchedWork.class);
 
     /** The question can be a read of the database, so it is not asked more often. */
     static final Duration ASK_EVERY = Duration.ofSeconds(1);
@@ -74,6 +78,7 @@ final class WatchedWork {
                 return answer;
             } catch (RuntimeException unanswered) {
                 failed++;
+                LOG.warnf("could not ask whether the images of a check are still wanted (%d in a row)", failed);
                 if (failed > FAILED_QUESTIONS) {
                     throw unanswered;
                 }

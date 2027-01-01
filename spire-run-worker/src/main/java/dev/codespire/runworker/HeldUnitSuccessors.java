@@ -72,10 +72,15 @@ public class HeldUnitSuccessors {
      * older version refuse a check with tools ({@link RunCommand.VerifyWork#forImageMakers()}), so it stays before any container.
      */
     void requireTimeLimit(RunCommand.VerifyWork command) {
-        if (command.hasNoLimit() || command.limitSeconds() > maxWallClockSeconds) {
+        if (command.hasNoLimit() || isOverMaximum(command.limitSeconds(), maxWallClockSeconds)) {
             throw new IllegalArgumentException("the verify time limit of " + command.limitSeconds()
                     + "s is over this worker's spire.run.max-wall-clock-seconds (" + maxWallClockSeconds + ")");
         }
+    }
+
+    /** The whole rule of the released versions, which know nothing of tools. */
+    static boolean isOverMaximum(long seconds, long maximum) {
+        return seconds > maximum;
     }
 
     /** The same unit, whose checks run in these images. */
