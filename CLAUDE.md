@@ -408,7 +408,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   default bridge on Docker. `OFF`: closed on both. `HOSTS`/`OPEN`: a web proxy pod of the attempt
   (`VerifyWeb`, role `verify-web`), made after the prepare credential is gone and before the checks pod; on Docker a
   network and an egress proxy named for the attempt. The arm sets the proxy variables and `JAVA_TOOL_OPTIONS`
-  (`CheckProxyEnvironment`). A refused verify is `verify_could_not_run`; only the run worker's log names why. A full quota is `runtime_quota_full`.
+  (`CheckProxyEnvironment`). Maven and Yarn read no proxy variable: what they need is in `ofTools`, for checks and agents. A refused verify is `verify_could_not_run`; only the run worker's log names why. A full quota is `runtime_quota_full`.
   A permit lasts `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30 on Docker, 300 from the chart).
   **Two run workers** (artyomsv/code-spire#677, run worker V10; built, not live-proven): on one run namespace, or on one Docker daemon, they do not harm
   each other's checks and publications. A second one gets work only when the topic has a partition for it ("Work goes to a free worker", below), and nobody ran two of them live. A check's row
@@ -765,13 +765,14 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   One that removes something, or records that it is gone, asks for the host with `HeldHosts.IS_HERE` or `MAY_BE_RECORDED_GONE` (`held_on`, run worker V12, artyomsv/code-spire#680): a worker on another host finds nothing, whether the build is there or not.
   A check and a permit name their own host (`ran_on`, `published_on`, V13), which is not always that of the build. A claim that lets a Docker host make a container for a stored build calls `GuestRows.expect` in its own transaction, or nobody removes that container. Never look for, or start, a publisher of another host: `LostPublication` only writes the end. Another name can be an older name of this same host: before you remove something of a build that names another host, ask for its disk (`checkpointReadable`), as `GuestUnits` does.
 
-- **Image registries** (V221, page `/settings/image-registries`, `components/image-registries/`; built, not live-proven). An admin saves the logins of
+- **Image registries** (V221, page `/settings/image-registries`, `components/image-registries/`; the API live-proven 2027-01-01 with a local `registry:3`, the page and a real vendor not). An admin saves the logins of
   registries and selects one as the place for images of checks. The words for each reason and cause are in
   `registryWords.ts` only, and an unknown one gets a general sentence, never a pass. A passed test proves that the app can save and read: never say
   that strangers cannot read. `needsSecret` must compare a login as `TypedRegistry` and `ImageRegistries.login` do: change them together, and clean text with `javaText.ts`, because `trim` of JavaScript knows other white space than Java. A row is green only when it is selected and
   `secretSet`. An edit and a delete (`?revision=`) send the revision that was shown. `HttpClientLogFloor` (a copy in the orchestrator and one in the run worker: change both) keeps Apache HttpClient at INFO or above, because below that it prints logins and signed links: never replace it with a `min-level`. After a change the page reads the list again. Never write the answer of the change into the cache: it can come late and hide a newer one (docs/CONTRACT.md, "Image registries"; docs/UNVERIFIED.md, "The saved registries").
 
-- **Tools of each check** (V222 to V224, `CheckTools`; built, not live-proven; the shipped catalog is empty). A build setup keeps tool ids, one list for each command; only a preparation has
+- **Tools of each check** (V222 to V224, `CheckTools`; live-proven 2027-01-01 on local kind and Docker with a stand-in agent and tool images made on the PC, in docs/factory/CHECK-TOOLS-ACCEPTANCE.md; not live-proven
+  with published images, because none is published and the shipped catalog is empty). A build setup keeps tool ids, one list for each command; only a preparation has
   digests (`WorkPreparation.checkImages`, hashed last and only when set). Whatever makes a preparation must call `CheckTools.refusal` and then `CheckTools.images`: an unknown id is refused by name, never run in
   the agent image. Never remove an id from the catalog; `ToolCatalog.isId` is the one rule for an id. Every screen shows the short `name` of a tool (`toolNames`), which must stay true after a rebuild: never put a full version in it, or the `label` beside a bound image. Do not change `CheckImage.appendParts`: open approvals hash it. A run worker with no `toolImages` cannot make an image, and a registry counts only
   with a readable login (`ImageRegistries.hasUsable`, never `hasSelected`). On the screens (`repositories/factory/checks/`),

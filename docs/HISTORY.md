@@ -6643,6 +6643,11 @@ It saves the image in the selected registry, or loads it into its Docker daemon 
 When an image cannot be made or pulled, the check does not run: the result is `UNVERIFIED` with the new reason `check_image_unavailable`, and an
 administrator may accept it. A run worker of an older version never runs a check with tools: it gets none, and it refuses one that reaches it after all.
 
+**Live-proven on 2027-01-01** with a stand-in agent on local kind and on Docker (docs/factory/CHECK-TOOLS-ACCEPTANCE.md): Maven on JDK 21 and Yarn 4 on Node 22 passed and failed for the right
+reason, a second repository with the same tools uploaded nothing, and a registry that was off gave `check_image_unavailable`. The tool images were made on the PC. None is
+published, so no proof used one from GHCR. The proof found that Maven 3.9 and Yarn 4 ignored the proxy of a check, and an agent had the same gap; both
+get it in their own way now (`CheckProxyEnvironment`).
+
 **Upgrading.** Without tools, the order of the services does not matter. Stop every old orchestrator before somebody saves tools. An old one does not know the column: when it changes the order of
 the commands, a tool can move to another command, and when it changes their number, the save fails. Update every run worker too, before
 somebody saves tools. An older one does not say that it can make the images, so it gets no check with tools. Beside a newer one the check waits for that one (V224);

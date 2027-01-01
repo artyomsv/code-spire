@@ -1248,7 +1248,7 @@ To see every build that waits, also those in the bucket:
 | `publication_permit_expired` | the publisher pod did not push in time, or the run worker that made the delivery died | look at the branch first: the push may have landed. When it did not, raise `factory.publicationPermitSeconds`; see Slow storage |
 
 **Checks with tools and private images.** When the checks of a build have their own tools, their pod names a pull login of its own: that of the
-selected image registry. It is for the images with tools. The pod also names the `imagePullSecrets` of the run namespace's default service account, as every
+selected image registry. It is for the images with tools. On Kubernetes such a registry is necessary: select one under **Settings → Image registries**. The pod also names the `imagePullSecrets` of the run namespace's default service account, as every
 other pod of a run has them, so a private agent image or a private publisher image is pulled as before. On Docker those keep the login of `SPIRE_RUN_REGISTRY_*`.
 
 A claim of a build that can no longer be published is removed by the run worker after `heldRetention`. To free one

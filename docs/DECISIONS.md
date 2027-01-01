@@ -1502,6 +1502,10 @@ accepts a result that is not passed" was written, and no answer accepted one.
   opens the gate. The fact is `VERIFY_SKIPPED` with a `WorkAcceptance` that names no gate, operator or note
   (`byPolicy`). With no command the orchestrator answers the verify itself, in every mode; no run worker is asked. This
   replaces "a profile never accepts by itself" above for this one reason. Mode `approve` still asks.
+- **Amended 2027-01-01: a check can have its own image** (artyomsv/code-spire#854, ADR-032 amended the same day). "One container per check in the build's agent image" above is now
+  the rule for a check with no tools. A check with tools runs in an image that the run worker makes before anything of the verify exists. When that image cannot be made or pulled,
+  the check does not run: the result is `UNVERIFIED`, `check_image_unavailable`. It never falls back to the agent image, because a pass there would be a pass of something that nobody approved.
+  The time for the images is part of the verify's time limit. Live-proven with tool images made on the PC (docs/factory/CHECK-TOOLS-ACCEPTANCE.md).
 - **An expired gate is unchanged:** the item stops (`gate_expired`) and its held build is ended, so nothing is left to
   accept; before the expiry, Retry build gives a new gate at the price of one run.
 
@@ -2544,6 +2548,16 @@ has no JDK, so on a Java repository a step could not compile what it wrote and n
 - **One pair of limits for all runs of a worker** (`SPIRE_RUN_AGENT_MEMORY_MIB`, `SPIRE_RUN_AGENT_CPU_MILLIS`; chart `runWorker.runs.limits`). A limit for
   each repository was rejected: the chart must check the quota before any repository is known.
 - **No shared package cache.** One would let the output of one repository's build reach another's. Every step and check downloads again.
+
+**Amended 2027-01-01 (artyomsv/code-spire#854, tools for each check; live-proven the same day on local kind and on Docker with tool images made on the PC, not with
+published ones, in [the acceptance record](factory/CHECK-TOOLS-ACCEPTANCE.md)).** One image for each toolchain does not scale to a check: a repository can need JDK 17 for one command
+and Node for another.
+
+- **A tool is one published layer, and the application puts layers together.** The run worker copies the base and the layers of the picked tools into one image. It runs no
+  build, so it needs no builder and no right to start one, and equal tools give the same image.
+- **The catalog ships with the release, by digest.** An operator picks names, never an image reference, for the reason above. The plan approval binds the digests.
+- **This is for checks only.** The agent still runs in an agent image, and a check with no tools runs in the agent image of its build.
+- **The images are saved in a registry that an administrator selects.** Docker can do without one. Kubernetes cannot: the kubelet only pulls.
 
 ---
 
