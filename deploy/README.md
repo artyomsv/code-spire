@@ -326,11 +326,21 @@ distribution without them.
 
 A JVM does not read `HTTPS_PROXY`. So an agent or a check that goes through the run's own egress or web proxy also gets `JAVA_TOOL_OPTIONS` with `http.proxyHost`,
 `https.proxyHost`, their ports and `http.nonProxyHosts`. Every JVM then prints "Picked up JAVA_TOOL_OPTIONS" on its error output; that line is
-not a fault. A build script that sets `JAVA_TOOL_OPTIONS` itself replaces it and downloads nothing. If Maven still cannot download, try
-`-Dmaven.resolver.transport=wagon`: some versions of its own HTTP client do not read these properties (not measured). A corporate CA
-bundle (`SPIRE_RUN_CA_BUNDLE_PATH`) does not reach a JVM either: put the CA in the trust store of your own image.
+not a fault. A build script that sets `JAVA_TOOL_OPTIONS` itself replaces it and downloads nothing. Maven 3.9 reads these properties only with
+`-Daether.connector.http.useSystemProperties=true`, so that is in the variable too. Maven then warns that its HTTP client "is instructed to use
+system properties"; that is not a fault. A corporate CA bundle (`SPIRE_RUN_CA_BUNDLE_PATH`) does not reach a JVM either: put the CA in the
+trust store of your own image.
+Yarn 2 and later read no proxy variable, so the same agents and checks get `YARN_HTTP_PROXY` and `YARN_HTTPS_PROXY`. They replace `httpProxy`
+and `httpsProxy` of `.yarnrc.yml`. Yarn has no list of hosts that go direct, so it also asks a registry on `localhost` through the proxy, and fails.
+npm, pnpm, Gradle and the Gradle and Maven wrappers use the proxy as it is. These do not (read in their source, not measured):
+
+| Tool | What to do |
+|---|---|
+| corepack 0.37 (in Node 22.24 and 24.24), and `fetch` of Node itself | Put `NODE_USE_ENV_PROXY=1` before the command |
+| A Kotlin script with `@file:DependsOn` | It reads a proxy only from `~/.m2/settings.xml`. The Kotlin compiler itself downloads nothing |
+
 A corporate proxy that an agent or a check uses directly, with no proxy of the run between (Docker, with `SPIRE_RUN_EGRESS_MODE` off, or a check
-of a repository with no choice under "What it may open"), is not translated for a JVM: only programs that read `HTTPS_PROXY` use it. Set the JVM's
+of a repository with no choice under "What it may open"), is not translated for a JVM or for Yarn: only programs that read `HTTPS_PROXY` use it. Set the JVM's
 proxy in your own image, or choose a list of hosts.
 
 **4. Give it room.** A run has 2 CPUs and 4 GiB. `/tmp` is in memory, up to 2 GiB, and counts against that. The checks have the same limits.

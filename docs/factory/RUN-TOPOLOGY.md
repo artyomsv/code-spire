@@ -992,7 +992,9 @@ to pod P (measured with codex-cli 0.156.1: with an empty `NO_PROXY` it goes to t
 pod that holds the model credential. W's log joins `egressOf` as source `web`; a refused or unreached web host is never the run's
 failure cause. Off adds no pod. An agent that has a proxy, W or on an unproxied unit
 the egress proxy, also gets it as `JAVA_TOOL_OPTIONS` (since 2026-12-24), because a JVM reads no proxy variable; `spire-model` is in
-its `http.nonProxyHosts`. The model proxy never gets that variable.
+its `http.nonProxyHosts`. Maven 3.9 and Yarn 2 or later need more: `-Daether.connector.http.useSystemProperties=true` in that variable, and
+`YARN_HTTP_PROXY` and `YARN_HTTPS_PROXY`. Yarn has no list of direct hosts, and it never calls `spire-model`. All of them come from
+`CheckProxyEnvironment.ofTools`, for the checks too. The model proxy never gets these variables.
 
 **On Docker** the web proxy is one more container of the unit, label role `web`, from the egress proxy's image, with the same
 address `http://spire-web:8891`. It is on the default bridge and the agent's network, never on the model proxy's second network,
@@ -1234,7 +1236,7 @@ the attempt has a third pod, `unit-<d>-verify-<a>-web` (role `verify-web`): the 
 Secret `unit-<d>-env-verify-web-<a>`, which is its configuration and no credential. It is made after the prepare Secret,
 pod and policy are gone, and the checks pod is made only once it listens. Its policy takes the checks pod of the same
 attempt on port 8891 and reaches DNS and public addresses, and for a list the blocks opened for agents. The checks
-policy adds that one port. The checks get the proxy variables, `JAVA_TOOL_OPTIONS` and a host alias `spire-web`. The two
+policy adds that one port. The checks get the proxy variables, `JAVA_TOOL_OPTIONS`, the two `YARN_` variables and a host alias `spire-web`. The two
 pods may be on two nodes. Behind a corporate proxy a list and Open are refused (`agent_internet_behind_corporate_proxy`).
 On Docker, with no setting the check containers keep the default bridge; Off is network `none`; a list or Open is one
 internal network and one egress proxy, both named for the attempt and removed with it.

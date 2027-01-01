@@ -89,7 +89,11 @@ class RunUnitSpecTest {
         assertEquals(EgressPolicy.PROXY_ADDRESS, agent.get("HTTPS_PROXY"), "behind the egress proxy, as before");
         assertEquals("", agent.get("NO_PROXY"));
         assertEquals("-Dhttp.proxyHost=spire-egress -Dhttp.proxyPort=8888 -Dhttps.proxyHost=spire-egress -Dhttps.proxyPort=8888"
-                + " -Dhttp.nonProxyHosts=localhost|127.0.0.1", agent.get("JAVA_TOOL_OPTIONS"), "a JVM reads no proxy variable");
+                + " -Dhttp.nonProxyHosts=localhost|127.0.0.1 -Daether.connector.http.useSystemProperties=true",
+                agent.get("JAVA_TOOL_OPTIONS"), "a JVM reads no proxy variable");
+        assertEquals(EgressPolicy.PROXY_ADDRESS, agent.get("YARN_HTTP_PROXY"));
+        assertEquals(EgressPolicy.PROXY_ADDRESS, agent.get("YARN_HTTPS_PROXY"), "Yarn reads only its own settings");
+        assertFalse(spec.environmentFor(spec.publisher()).containsKey("YARN_HTTPS_PROXY"));
         assertFalse(spec.environmentFor(spec.publisher()).containsKey("JAVA_TOOL_OPTIONS"));
         assertEquals("http://proxy.acme.example:3128", spec.environmentFor(spec.publisher()).get("HTTPS_PROXY"),
                 "the other containers still get the deployment's environment whole");

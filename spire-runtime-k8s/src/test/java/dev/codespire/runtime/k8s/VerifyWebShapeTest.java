@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.runtime.CheckInternet;
+import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.VerifyUnitSpec;
 import io.fabric8.kubernetes.api.model.Container;
@@ -138,6 +139,7 @@ class VerifyWebShapeTest {
             assertEquals("http://spire-web:8891", environment.get("HTTPS_PROXY"), container);
             assertEquals("http://spire-web:8891", environment.get("http_proxy"), container);
             assertTrue(environment.get("JAVA_TOOL_OPTIONS").contains("-Dhttps.proxyHost=spire-web"), container);
+            assertEquals("http://spire-web:8891", environment.get("YARN_HTTPS_PROXY"), container);
             assertEquals("/workspace", environment.get(GitSafeDirectories.VALUE_PREFIX + 0), "git's safe directory was lost");
         }
     }
@@ -150,5 +152,22 @@ class VerifyWebShapeTest {
 
         assertFalse(environment.containsKey("HTTPS_PROXY"));
         assertFalse(environment.containsKey("JAVA_TOOL_OPTIONS"));
+        assertFalse(environment.containsKey("YARN_HTTPS_PROXY"));
+    }
+
+    /** Else its downloads would go past the proxy, and nothing answers there. */
+    @Test
+    void theProxyReplacesWhatACheckSetsItself() {
+        Map<String, String> own = Map.of("JAVA_TOOL_OPTIONS", "-DTEST-own=1", "YARN_HTTPS_PROXY", "http://TEST-own:1", "TEST_NAME", "TEST-kept");
+        ContainerSpec check = new ContainerSpec("TEST-image", List.of("TEST-one"), own, List.of());
+
+        Map<String, String> environment = new LinkedHashMap<>();
+        for (EnvVar variable : VerifyPods.environmentOf(check, VerifyPods.proxyVariables(unit(LISTED)))) {
+            assertNull(environment.put(variable.getName(), variable.getValue()), variable.getName() + " is there twice");
+        }
+
+        assertFalse(environment.get("JAVA_TOOL_OPTIONS").contains("-DTEST-own"));
+        assertEquals("http://spire-web:8891", environment.get("YARN_HTTPS_PROXY"));
+        assertEquals("TEST-kept", environment.get("TEST_NAME"));
     }
 }

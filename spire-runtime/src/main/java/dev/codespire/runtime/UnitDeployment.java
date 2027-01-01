@@ -31,7 +31,7 @@ record UnitDeployment(EnterpriseEnvironment enterprise, EgressPolicy egress) {
             return through(RunUnitSpec.FETCH_PROXY_ADDRESS, "");
         }
         if (placement == Placement.BEHIND_WEB) {
-            return withJavaProxy(through(RunUnitSpec.WEB_PROXY_ADDRESS, NOT_THROUGH_WEB), CheckProxyEnvironment.javaOptions(
+            return withToolProxy(through(RunUnitSpec.WEB_PROXY_ADDRESS, NOT_THROUGH_WEB), CheckProxyEnvironment.ofTools(
                     RunUnitSpec.WEB_PROXY_ALIAS, RunUnitSpec.WEB_PROXY_PORT,
                     RunUnitSpec.MODEL_PROXY_ALIAS + "|localhost|127.0.0.1"));
         }
@@ -42,17 +42,17 @@ record UnitDeployment(EnterpriseEnvironment enterprise, EgressPolicy egress) {
             return enterprise.trustEnvironment();
         }
         Map<String, String> behindEgress = through(EgressPolicy.PROXY_ADDRESS, "");
-        return placement == Placement.AGENT_BEHIND_EGRESS ? withJavaProxy(behindEgress, CheckProxyEnvironment.javaOptions(
+        return placement == Placement.AGENT_BEHIND_EGRESS ? withToolProxy(behindEgress, CheckProxyEnvironment.ofTools(
                 EgressPolicy.PROXY_ALIAS, EgressPolicy.PROXY_PORT, "localhost|127.0.0.1")) : behindEgress;
     }
 
     /**
-     * An agent's build tools may run on a JVM, which reads no proxy variable: without this a {@code ./gradlew} in a plan
+     * Some of an agent's build tools read no proxy variable, those on a JVM and Yarn: without this a {@code ./gradlew} in a plan
      * step downloads nothing although the check after it can (artyomsv/code-spire#634). Never for the model proxy: it is
      * a JVM too, and it reads its egress proxy from its own variable.
      */
-    private static Map<String, String> withJavaProxy(Map<String, String> environment, String options) {
-        environment.put(CheckProxyEnvironment.JAVA_TOOL_OPTIONS, options);
+    private static Map<String, String> withToolProxy(Map<String, String> environment, Map<String, String> ofTools) {
+        environment.putAll(ofTools);
         return environment;
     }
 
