@@ -9,6 +9,7 @@ import * as auth from '../../auth';
 import * as preparation from './workPreparationApi';
 import * as recovery from './resumeApi';
 import { reviewPreview } from '../../test/resumeTestData';
+import { REVIEW_FIX_REASONS } from './reviewFixReasons';
 import WorkItemActions from './WorkItemActions';
 import { item } from '../../test/decisionPanelFixture';
 import { queryWrapper } from '../../test/queryWrapper';
@@ -130,4 +131,20 @@ it.each([true, false])('offers suspended fix review only with publication proof 
   await act(async () => { await read.mock.results[0].value; });
   await waitFor(() => expect(!!screen.queryByRole('button', { name: 'Recheck and resume' })).toBe(publishedReview));
   expect(screen.queryByRole('button', { name: 'Re-admit under current policy' })).toBeNull();
+});
+
+it.each([
+  ['review_fix_already_made', REVIEW_FIX_REASONS.review_fix_already_made],
+  ['review_fix_item_limit_reached', REVIEW_FIX_REASONS.review_fix_item_limit_reached],
+  ['unknown_refusal', 'Could not recheck this item (HTTP 409).'],
+])('shows only the operator message when Recheck refuses with %s', async (reason, message) => {
+  vi.spyOn(preparation, 'workReviewFixes').mockResolvedValue({ inProgress: false, handedOver: true, stoppable: true, rounds: [] });
+  const post = vi.spyOn(auth, 'apiFetch').mockResolvedValueOnce(new Response(JSON.stringify({ reason }), { status: 409 }));
+  const checksLeft = 'review_fix_checks_left';
+  show({ ...handed, reason: checksLeft, events: [{ ...requested, type: 'REVIEW_FIX_HANDED', reason: checksLeft }] });
+  fireEvent.click(await screen.findByRole('button', { name: 'Recheck and resume' }));
+  expect((await screen.findByRole('alert')).textContent).toBe(message);
+  expect(post).toHaveBeenCalledWith(`/api/work-items/${encodeURIComponent(handed.id)}/resume`, expect.objectContaining({
+    method: 'POST', body: JSON.stringify({ expectedRevision: handed.revision, readmit: false }),
+  }));
 });

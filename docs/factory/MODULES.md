@@ -310,14 +310,33 @@ ticket identity, item revision and generation before the tracker request. On a m
 `Fetch.Found` with state `CLOSED`, `reconcile` checks the binding under the authority and item
 locks. Only `awaiting_input`, `waiting_approval`, `suspended`, `stopped`, `failed` and
 `capability_unavailable` qualify. The closure check reads each distinct delivered pull request from
-history through `PullRequestSink.readProposal` outside the transaction. Only a matching
-number and URL with a closed, unmerged result qualify. Under the item lock,
+history outside the transaction. Conflicting URLs for one number block closure.
+For individual and batched reads, `WorkDeliveryVerifier` requires a matching number and
+URL and either explicit `MERGED` (even without a commit) or `CLOSED` with no commit.
+Re-admission uses individual reads and only accepts the latter.
+
+Discovery defers large histories so other tickets can advance. On recheck,
+`WorkProposalBatch` charges one request per group of up to 50 deliveries through
+`PullRequestSink.readEndedProposals` on GitHub, GitLab and Bitbucket Cloud. Each
+group must match the requested numbers exactly. A pause or invalid result discards
+the whole attempt. The next attempt reads the ticket again and starts batch
+verification from the first group.
+Histories too large for a fresh scan window remain unconfirmed.
+
+Under the item lock, the recorded identities must still match the full history and
 `WorkClosureSafety` checks the current generation's attempts, runs and effects, restart
 closures, review activity and merge observations. Stop can leave an attempt marked
 started after its worker has finished. The effect and run must establish that it has
 settled. A stopped review can retain its observer attempt once the pull request is closed.
 
 `TICKET_CLOSED_EXTERNALLY` records `completed` with reason `ticket_closed_externally`.
+The event's `closureDeliveries` list records each number, URL and merged flag. Older
+events replay with an empty list. These observations never establish a factory landing.
+The detail view returns the current event's `closureDeliveries` alongside the newest
+pull request. The dashboard uses the same detail query on reload and on change notices.
+It shows the saved outcomes in the status box and Deliver summary. The pull request
+card matches both number and URL before overriding a stale periodic read. Land identifies
+external merges without another forge read.
 The transaction releases the slot, supersedes open decisions and keeps the phase, attempts,
 draft and preparation. It schedules no execution or ticket writes. Label and policy
 observations leave the completion intact. This operation is separate from admission and land.

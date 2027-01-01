@@ -186,6 +186,8 @@ val dockerDrivingModules = listOf(
     "spire-e2e",
     // The conformance checker starts a container per probe against the reference image.
     "spire-agent-image",
+    // Loads the archive of a check image into the daemon.
+    "spire-image-store",
 )
 
 subprojects {
@@ -242,6 +244,7 @@ val fastTestModules = listOf(
     "spire-http",
     "spire-llm",
     "spire-llm-catalog",
+    "spire-check-tools",
     "spire-scm-bitbucket",
     "spire-scm-github",
     "spire-scm-gitlab",
@@ -270,6 +273,8 @@ val serviceTestModules = listOf(
     "spire-runtime-docker",
     // Its client is tested against a real S3-compatible server in a container.
     "spire-object-store",
+    // Its client is tested against a real registry in a container, and its archive is loaded into the real daemon.
+    "spire-image-store",
     "spire-run-worker",
     "spire-gateway",
     "spire-orchestrator",

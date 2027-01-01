@@ -36,6 +36,7 @@ class WorkItemDetailView {
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),WorkItemResource.labelAppliers(source.allowedPeople(),item.policy().applied()),
                 facts.preparationHealth(),land.of(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
                 item.draft()!=null,store.pushObservedAfterStop(item),refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title(),WorkLimitRaises.stopShown(events),retry,item.maxRepairs(),display.postNextAttemptAt(),facts.pullRequest(),WorkPushes.of(events),facts.draftRetries(),
+                item.closureDeliveries(),
                 source.enabled() && !WorkLandRecoveryHistory.waiting(events).isEmpty());
     }
 

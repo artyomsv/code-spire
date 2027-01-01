@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -96,6 +97,30 @@ class ApkUpgradeIsNotCachedTest {
                 "these workflows no longer pass " + BUST + " from github.run_id. A constant value, or "
                         + "none, keys the upgrade layer the same way on every build, which is the "
                         + "original defect. github.run_id is unique per run and already in scope.");
+    }
+
+    /**
+     * tools.yml has no matrix entry to read: its script builds the base of the check tool images. Every step that
+     * builds must send the value, because the push writes the layers of the build that was checked.
+     */
+    @Test
+    void theToolsBaseIsSentAValueThatDiffersPerBuild() throws IOException {
+        assertTrue(DockerBuildSources.dockerfilesThatUpgradeOsPackages().containsKey(
+                        RootBuild.repoRoot().resolve(DockerBuildSources.TOOLS_BASE_DOCKERFILE).normalize()),
+                "the base of the check tool images no longer upgrades its OS packages, or it moved");
+        assertTrue(RootBuild.read(DockerBuildSources.TOOLS_SCRIPT)
+                        .contains("--build-arg \"" + BUST + "=${" + BUST + ":-local}\""),
+                DockerBuildSources.TOOLS_SCRIPT + " no longer passes " + BUST + " to the base");
+
+        String workflow = RootBuild.read(DockerBuildSources.TOOLS_WORKFLOW);
+        int builds = occurrences(workflow, "tools.sh make ") + occurrences(workflow, "tools.sh push ");
+        assertTrue(builds > 0, DockerBuildSources.TOOLS_WORKFLOW + " no longer builds through the script");
+        assertEquals(builds, occurrences(workflow, BUST + ": ${{ github.run_id }}"),
+                "a step of " + DockerBuildSources.TOOLS_WORKFLOW + " builds without " + BUST + " from github.run_id");
+    }
+
+    private static int occurrences(String text, String part) {
+        return text.split(Pattern.quote(part), -1).length - 1;
     }
 
     /**

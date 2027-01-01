@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * beside a plan for one, and nothing failed when the plan did not ship — so the refusal that fires
  * exactly when an operator is already stuck sent them looking for a page that is not there.
  *
- * <p>The route list is <b>derived</b> from {@code App.tsx} rather than restated here, for the reason
+ * <p>The route list is <b>derived</b> from {@code SettingsNav.tsx} rather than restated here, for the reason
  * {@code ContextAccountCompatibilityTest} gives about the account picker: a second copy of the answer
  * is a second thing that can drift, and the copy is the one nobody updates.
  */
@@ -37,10 +37,10 @@ class SettingsLinksNameRealScreensTest {
     @Test
     void everySettingsLinkInAnOperatorMessageNamesARouteTheUiActuallyHas() throws IOException {
         Path root = repositoryRoot();
-        Set<String> screens = screensFrom(root.resolve("spire-ui/src/App.tsx"));
+        Set<String> screens = screensFrom(root.resolve("spire-ui/src/components/SettingsNav.tsx"));
         // Anti-vacuity: a parse that quietly matched nothing would let every link through.
         assertTrue(screens.contains("accounts") && screens.contains("ai-providers") && screens.size() >= 6,
-                "App.tsx route parse produced " + screens + "; the guard would pass over an empty list");
+                "SettingsNav.tsx route parse produced " + screens + "; the guard would pass over an empty list");
 
         List<String> dangling = new ArrayList<>();
         try (Stream<Path> sources = Files.walk(root.resolve("spire-orchestrator/src/main/java"))) {
@@ -61,9 +61,9 @@ class SettingsLinksNameRealScreensTest {
                         + "known routes are " + screens);
     }
 
-    /** The nav table in App.tsx: ['/settings/accounts', 'Accounts'], one entry per screen. */
-    private static Set<String> screensFrom(Path appTsx) throws IOException {
-        Matcher routes = Pattern.compile("'/settings/([a-z-]+)'").matcher(Files.readString(appTsx));
+    /** The nav table in SettingsNav.tsx: {@code path: '/settings/accounts'}, one entry per screen. */
+    private static Set<String> screensFrom(Path settingsNav) throws IOException {
+        Matcher routes = Pattern.compile("'/settings/([a-z-]+)'").matcher(Files.readString(settingsNav));
         Set<String> screens = new LinkedHashSet<>();
         while (routes.find()) {
             screens.add(routes.group(1));

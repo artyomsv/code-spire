@@ -1,0 +1,160 @@
+<div class="mockbar"><b>Mock</b><nav class="chips" id="tabs" aria-label="Screens"></nav><span>Example data. Nothing here is real or measured.</span></div>
+<div class="app">
+  <aside class="rail">
+    <div class="brand"><span class="word">spired</span></div>
+    <nav class="nav" id="rail" aria-label="App"></nav>
+  </aside>
+  <main class="main"><header class="topbar"><h1 id="title"></h1></header><section class="content" id="screen"></section></main>
+</div>
+<script>
+{
+const P = { x:'M18 6 6 18M6 6l12 12', check:'M20 6 9 17l-5-5', plus:'M5 12h14M12 5v14', up:'m18 15-6-6-6 6', down:'m6 9 6 6 6-6', right:'m9 18 6-6-6-6', minus:'M5 12h14',
+  user:'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8', dot:'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10' };
+const ic = (n, s = 14) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[n]}"/></svg>`;
+const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const $ = i => document.getElementById(i);
+
+const TOOLS = [
+  ['Java', [['jdk17','JDK 17','jdk'],['jdk21','JDK 21','jdk'],['jdk25','JDK 25','jdk'],['graal21','GraalVM 21','jdk'],['maven39','Maven 3.9','maven','jdk'],['gradle8','Gradle 8','gradle','jdk'],['gradle9','Gradle 9','gradle','jdk']]],
+  ['Kotlin', [['kotlin2','Kotlin compiler 2','kotlin','jdk']]],
+  ['Node', [['node22','Node 22','node'],['node24','Node 24','node'],['yarn4','Yarn 4','yarn','node'],['pnpm10','pnpm 10','pnpm','node']]]];
+const T = Object.fromEntries(TOOLS.flatMap(g => g[1]).map(([id, name, kind, needs]) => [id, { id, name, kind, needs }]));
+const NEED = { jdk: 'a JDK', node: 'Node' };
+
+const S = { screen: 'setup', picker: null, cache: 'filled', cacheOn: true, fill: false, verify: 'passed', openRow: 0, regForm: false, tested: false,
+  checks: [{ cmd: 'mvn -B test', tools: ['jdk21','maven39'] }, { cmd: 'yarn install && yarn test', tools: ['node22','yarn4'] }, { cmd: './scripts/lint.sh', tools: [] }] };
+
+const SCREENS = [['setup','1. Pick tools','Repositories'],['registry','2. Image registries','Image registries'],['plan','3. Approve the plan','Work items'],['verify','4. Verify result','Work items']];
+const chip = id => `<span class="tool">${T[id].name}</span>`;
+
+function problem(check) {
+  for (const id of check.tools) { const n = T[id].needs; if (n && !check.tools.some(o => T[o].kind === n)) return `${T[id].name} needs ${NEED[n]}. Add ${NEED[n]} to this check.`; }
+  return '';
+}
+function picker(i) {
+  const c = S.checks[i];
+  return `<div class="pick" role="dialog" aria-label="Tools for check ${i + 1}">${TOOLS.map(([g, list]) => `<div><h5>${g}</h5><div class="chips">${list.map(([id, name, kind]) => {
+    const on = c.tools.includes(id), other = !on && c.tools.find(o => T[o].kind === kind);
+    return `<button type="button" class="chip ${on ? 'on' : ''}" data-act="tool" data-i="${i}" data-id="${id}" aria-pressed="${on}" ${other ? `disabled title="This check has ${T[other].name} already"` : ''}>${on ? ic('check', 12) : ''}${name}</button>`; }).join('')}</div></div>`).join('')}
+    <div class="pick-foot"><span class="factory-note">One version of each tool for a check. Remove the first to pick another.</span><button type="button" class="btn-ghost sm" data-act="pick" data-i="${i}">Done</button></div></div>`;
+}
+function checkRow(c, i) {
+  const bad = problem(c), last = S.checks.length - 1;
+  return `<li class="check"><span class="plan-n">${i + 1}</span><div class="check-main">
+    <div class="check-top"><input class="mono" id="cmd${i}" data-cmd="${i}" aria-label="Command ${i + 1}" value="${esc(c.cmd)}" placeholder="mvn -B test">
+      <button type="button" class="iconbtn" data-act="up" data-i="${i}" aria-label="Move check ${i + 1} up" ${i ? '' : 'disabled'}>${ic('up')}</button>
+      <button type="button" class="iconbtn" data-act="down" data-i="${i}" aria-label="Move check ${i + 1} down" ${i < last ? '' : 'disabled'}>${ic('down')}</button>
+      <button type="button" class="iconbtn" data-act="del" data-i="${i}" aria-label="Remove check ${i + 1}">${ic('x')}</button></div>
+    <div class="chips-edit tools"><span class="tools-l">Tools</span>${c.tools.map(id => `<span class="chip-x">${T[id].name}<button type="button" data-act="tool" data-i="${i}" data-id="${id}" aria-label="Remove ${T[id].name}">${ic('x', 12)}</button></span>`).join('')}
+      ${c.tools.length ? '' : '<span class="factory-note">none: runs in the agent image, as today</span>'}
+      <button type="button" class="btn-ghost sm add" data-act="pick" data-i="${i}" aria-expanded="${S.picker === i}">${ic('plus', 12)} Add a tool</button></div>
+    ${bad ? `<p class="prov-error" role="alert">${bad}</p>` : ''}${S.picker === i ? picker(i) : ''}</div></li>`;
+}
+const CACHE = {
+  filled: ['good', 'Ready', 'Filled from <code>main</code>. Every check starts with these libraries.', 'Fill again'],
+  filling: ['iris', 'Filling', 'The check commands run once on <code>main</code>. Checks do not wait for it.', ''],
+  none: ['', 'Not filled yet', 'The first verify starts the fill. Until then each check downloads its libraries.', 'Fill now'],
+  offline: ['warn', 'Off', 'The checks may not use the internet, so nothing can be downloaded. Change “What it may open” first.', ''],
+  open: ['crit', 'Not saved', 'Anyone can read images in this registry, and the cache can hold private code. Make the registry private, then fill again.', 'Fill again'] };
+function cacheBox() {
+  const [tone, label, text, act] = CACHE[S.cache];
+  return `<div class="cachebox"><div class="factory-row"><label class="field-check"><input type="checkbox" id="cacheOn" data-act="cacheOn" ${S.cacheOn ? 'checked' : ''}><span><b>Keep libraries between checks</b></span></label>
+      <span class="grow"></span>${S.cacheOn ? `<span class="soft-pill ${tone}">${label}</span>` : ''}</div>
+    ${S.cacheOn ? `<p class="factory-note">${text}</p>
+      ${act || S.cache === 'filled' ? `<div class="prov-actions left">${act ? `<button type="button" class="btn-ghost sm" data-act="fill">${act}</button>` : ''}${S.cache === 'filled' ? '<button type="button" class="btn-ghost sm danger" data-act="drop">Delete the cache</button>' : ''}</div>` : ''}
+      ${S.fill ? `<div class="field"><span class="field-label">Command that fills the cache</span><input class="mono" id="fillcmd" aria-label="Command that fills the cache" value="mvn -B dependency:go-offline"></div>
+        <div class="chips-edit tools"><span class="tools-l">Tools</span><span class="chip-x">JDK 21<button type="button" aria-label="Remove JDK 21">${ic('x', 12)}</button></span><span class="chip-x">Maven 3.9<button type="button" aria-label="Remove Maven 3.9">${ic('x', 12)}</button></span><button type="button" class="btn-ghost sm add">${ic('plus', 12)} Add a tool</button></div>
+        <button type="button" class="text-btn" data-act="fillcmd">Use the check commands</button>`
+      : '<button type="button" class="text-btn" data-act="fillcmd">Slow tests? Use another command to fill the cache</button>'}`
+    : '<p class="factory-note">Each check downloads every library again.</p>'}</div>`;
+}
+const stateBar = (label, key, list) => `<div class="states"><span>${label}</span><div class="chips">${list.map(([v, n]) => `<button type="button" class="chip ${S[key] === v ? 'on' : ''}" data-act="set" data-key="${key}" data-v="${v}">${n}</button>`).join('')}</div></div>`;
+
+const VIEWS = {
+  setup: () => `${stateBar('Show the cache as', 'cache', [['filled','Ready'],['filling','Filling'],['none','Not filled'],['offline','No internet'],['open','Registry not private']])}
+  <div class="card"><div class="prov-head"><h2 class="prov-title">TEST-org/shop <span class="prov-sub">Factory</span></h2></div><div class="pad"><ol class="factory-steps">
+    <li class="factory-step editing"><span class="factory-num">5</span><div class="factory-card"><div class="factory-top"><span class="factory-q">How it builds</span><span class="factory-k">build setup</span></div>
+      <div class="factory-body"><p class="factory-note">Base branch, harness, model and payment stay here as they are today.</p>
+      <div class="factory-form"><div><b class="h">Checks</b><p class="factory-note">They run in order on a clean copy of the build. The first failure stops the rest. Each check runs in an image with only its own tools.</p></div>
+        <ol class="checks">${S.checks.map(checkRow).join('')}</ol>
+        ${S.checks.length ? '' : '<p class="factory-note">No checks: builds are not verified.</p>'}
+        <div><button type="button" class="btn-ghost sm add" data-act="new">${ic('plus', 12)} Add a check</button></div>
+        ${cacheBox()}
+        <div class="field short"><span class="field-label">Verify time limit (seconds)</span><input id="limit" type="number" value="1800" aria-label="Verify time limit (seconds)"></div>
+        <div class="prov-actions"><button type="button" class="btn" ${S.checks.some(problem) || S.checks.some(c => !c.cmd.trim()) ? 'disabled' : ''}>Save build setup</button><button type="button" class="btn-ghost">Cancel</button></div>
+      </div></div></div></li>
+    <li class="factory-step done"><span class="factory-num">6</span><div class="factory-card"><div class="factory-top"><span class="factory-q">What it may open</span><span class="factory-k">internet</span><span class="grow"></span><button type="button" class="btn-ghost sm">Change</button></div>
+      <div class="factory-body"><div class="factory-row">A list of hosts: <span class="mono">repo.maven.apache.org, registry.yarnpkg.com</span></div></div></div></li></ol></div></div>`,
+
+  registry: () => `<div class="card"><div class="prov-head"><h2 class="prov-title">Image registries</h2></div>
+    <p class="prov-note">The app saves the images that it makes for checks here. On Kubernetes one is needed. On Docker you can do without.</p>
+    <div class="prov-scroll"><table class="prov-table"><thead><tr><th>Registry</th><th>Signs in as</th><th>State</th><th></th></tr></thead><tbody>
+      <tr><td><span class="prov-name">registry.example.com</span><div class="prov-sub">spired/checks</div></td><td class="mono">TEST-robot</td><td><span class="soft-pill good">${ic('check', 12)} Saves images here</span></td>
+      <td class="cell-r nowrap"><button type="button" class="btn-ghost sm" data-act="reg">Edit</button></td></tr></tbody></table></div></div>
+    <div class="card"><div class="prov-head"><h2 class="prov-title">${S.regForm ? 'Edit registry' : 'Add a registry'}</h2></div><div class="pad reg">
+      <div class="field-row-2"><div class="field"><span class="field-label">Address</span><input id="raddr" aria-label="Address" value="${S.regForm ? 'registry.example.com' : ''}" placeholder="registry.example.com"></div>
+      <div class="field"><span class="field-label">Path</span><input id="rpath" aria-label="Path" value="${S.regForm ? 'spired/checks' : ''}" placeholder="team/checks"></div>
+      <div class="field"><span class="field-label">User name</span><input id="ruser" autocomplete="off" aria-label="User name" value="${S.regForm ? 'TEST-robot' : ''}"></div>
+      <div class="field"><span class="field-label">Secret</span><input id="rsecret" type="password" autocomplete="new-password" aria-label="Secret" placeholder="${S.regForm ? 'Saved. Type to replace it' : ''}"></div></div>
+      <p class="factory-note">The secret is stored encrypted and never shown again. A check cannot read it.</p>
+      ${S.tested ? '<div class="modal-msg modal-ok" role="status">Test passed: the app can save and read images here, and strangers cannot read them.</div>' : ''}
+      <div class="prov-actions left"><button type="button" class="btn-ghost" data-act="test">Test</button><button type="button" class="btn">Save registry</button></div></div></div>`,
+
+  plan: () => item('plan', 'attention', 'user', 'Your decision is needed', 'One build starts. After each plan step, these checks run.',
+    `<table class="step-table"><thead><tr><th>Check</th><th>Tools</th></tr></thead><tbody>${S.checks.map(c => `<tr><td><code>${esc(c.cmd)}</code></td><td>${c.tools.map(chip).join(' ') || '<span class="dim">agent image</span>'}</td></tr>`).join('')}</tbody></table>
+     <p class="factory-note">Your approval covers the exact tools. A later app update does not change them for this ticket.</p>
+     <div class="prov-actions left"><button type="button" class="btn">Approve</button><button type="button" class="btn-ghost">Revise with a note</button><button type="button" class="btn-ghost danger">Reject</button></div>`,
+    `<div class="step-head"><h3>Plan</h3><p class="step-sum">1 step, waits for your answer</p></div><p>The plan text stays here, as today.</p>`),
+
+  verify: () => `${stateBar('Show the result as', 'verify', [['passed','Passed'],['failed','A check failed'],['image','No image']])}${verify()}`
+};
+const STEPS = ['Picked up','Specification','Plan','Build','Verify','Deliver','Review','Land'];
+function item(now, tone, icon, title, text, extra, body, bad) {
+  const at = now === 'plan' ? 2 : 4;
+  return `<div class="work-detail"><a href="#verify">Back to work items</a><div class="work-head"><div class="grow"><h2>TEST ticket: add a price filter</h2><p class="work-sub">#0 · TEST-org/shop</p></div></div>
+    <nav class="step-nav" aria-label="Steps">${STEPS.map((n, i) => { const st = i < at || (i === at && tone === 'done') ? 'done' : i === at ? (bad || 'missing') : 'later';
+      return `<button type="button" class="step-tab ${st}" ${i === at ? 'aria-current="true"' : ''}><span class="step-mark">${st === 'done' ? ic('check') : i + 1}</span><span>${n}</span></button>`; }).join('')}</nav>
+    <section class="attention-box attention-box-${tone}"><div class="attention-box-head">${ic(icon, 15)}<div class="attention-box-words"><p class="attention-box-title"><strong>${title}</strong></p><div class="attention-box-summary"><p>${text}</p></div></div></div>${extra ? `<div class="boxed">${extra}</div>` : ''}</section>
+    <section class="open-step">${body}</section></div>`;
+}
+function verify() {
+  const v = S.verify, cs = S.checks.length ? S.checks : [{ cmd: 'mvn -B test', tools: ['jdk21','maven39'] }];
+  const out = i => v === 'passed' ? 'ok' : v === 'failed' ? (i === 0 ? 'bad' : 'not') : 'not';
+  const pill = { ok: `<span class="soft-pill good">${ic('check', 12)} Passed</span>`, bad: `<span class="soft-pill crit">${ic('x', 12)} Failed</span>`, not: `<span class="soft-pill">${ic('minus', 12)} Did not run</span>` };
+  const rows = cs.map((c, i) => `<tr><td><button type="button" class="ctx-item-head" data-act="row" data-i="${i}" aria-expanded="${S.openRow === i}">${ic(S.openRow === i ? 'down' : 'right')}<code>${esc(c.cmd)}</code></button>
+      ${S.openRow === i ? `<pre class="ctx-detail">${out(i) === 'ok' ? 'TEST output: all tests passed' : out(i) === 'bad' ? 'TEST output: PriceFilterTest failed\nexpected 0 but was 1' : '(no output)'}</pre>` : ''}</td>
+      <td>${c.tools.map(chip).join(' ') || '<span class="dim">agent image</span>'}</td><td class="nowrap">${pill[out(i)]}</td></tr>`).join('');
+  const table = `<div class="prov-scroll"><table class="step-table"><thead><tr><th>Check</th><th>Tools</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  const cache = '<p class="factory-note">Library cache: used, filled from <code>main</code>.</p>';
+  const actions = more => `<div class="prov-actions left"><button type="button" class="btn">Retry build</button>${more}<button type="button" class="btn-ghost danger">Stop</button></div>`;
+  if (v === 'passed') return item('verify', 'done', 'check', 'All checks passed', 'The pull request opens next. You do nothing now.', '', `<div class="step-head"><h3>Verify</h3><p class="step-sum">${cs.length} of ${cs.length} checks passed</p></div>${table}${cache}`);
+  if (v === 'failed') return item('verify', 'attention', 'user', 'A check failed', 'Nothing was pushed. A new build can repair it.', actions(''), `<div class="step-head"><h3>Verify</h3><p class="step-sum">Check 1 failed, the rest did not run</p></div>${table}${cache}`, 'failed');
+  return item('verify', 'attention', 'user', 'The image for check 1 could not be made', 'The app could not reach the image registry. This says nothing about the code.',
+    `<p class="factory-note"><a href="#registry" class="text-btn">Open Image registries</a> and press Test. Then retry.</p>${actions('<button type="button" class="btn-ghost">Accept unverified</button>')}`,
+    `<div class="step-head"><h3>Verify</h3><p class="step-sum">Not checked</p></div>${table}`);
+}
+function draw() {
+  const now = SCREENS.find(s => s[0] === S.screen);
+  $('tabs').innerHTML = SCREENS.map(([id, n]) => `<a class="chip ${id === S.screen ? 'on' : ''}" href="#${id}">${n}</a>`).join('');
+  $('rail').innerHTML = '<div class="label">Operate</div>' + ['Dashboard','Reviews','Work items','Runs'].map(rail).join('') + '<div class="label">Configure</div>' + ['Repositories','Accounts','AI providers','Image registries','General'].map(rail).join('');
+  function rail(n) { const go = { 'Work items': 'verify', Repositories: 'setup', 'Image registries': 'registry' }[n]; return `<a class="${n === now[2] ? 'active' : go ? '' : 'disabled'}" ${go ? `href="#${go}"` : ''}>${n}${n === 'Image registries' ? '<span class="new">new</span>' : ''}</a>`; }
+  $('title').textContent = now[2]; const view = new Map(Object.entries(VIEWS)).get(S.screen); if (typeof view === 'function') $('screen').innerHTML = view();
+}
+const swap = (i, j) => { [S.checks[i], S.checks[j]] = [S.checks[j], S.checks[i]]; S.picker = null; };
+const ACT = new Map(Object.entries({
+  set: d => { S[d.key] = d.v; }, pick: d => { S.picker = S.picker === +d.i ? null : +d.i; },
+  tool: d => { const t = S.checks[d.i].tools, k = t.indexOf(d.id); k < 0 ? t.push(d.id) : t.splice(k, 1); },
+  up: d => swap(+d.i, +d.i - 1), down: d => swap(+d.i, +d.i + 1), del: d => { S.checks.splice(d.i, 1); S.picker = null; },
+  new: () => { S.checks.push({ cmd: '', tools: [] }); S.picker = S.checks.length - 1; }, cacheOn: () => { S.cacheOn = !S.cacheOn; },
+  fill: () => { S.cache = 'filling'; }, drop: () => { S.cache = 'none'; }, fillcmd: () => { S.fill = !S.fill; },
+  row: d => { S.openRow = S.openRow === +d.i ? null : +d.i; }, reg: () => { S.regForm = true; }, test: () => { S.tested = true; } }));
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); const act = b && ACT.get(b.dataset.act); if (!act) return; act(b.dataset); const id = b.id; draw(); if (id) $(id)?.focus(); });
+document.addEventListener('input', e => { const i = e.target.dataset.cmd; if (i !== undefined) S.checks[i].cmd = e.target.value; });
+document.addEventListener('change', e => { if (e.target.dataset.cmd !== undefined) draw(); });
+const route = () => { const h = location.hash.slice(1), known = SCREENS.find(s => s[0] === h); if (known) S.screen = known[0]; draw(); };
+addEventListener('hashchange', route);
+window.claude?.hot?.snapshot(() => S);
+const start = d => { if (d?.checks) Object.assign(S, d); route(); };
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start();
+}
+</script>

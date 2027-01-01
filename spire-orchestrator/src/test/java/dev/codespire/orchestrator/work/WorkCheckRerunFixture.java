@@ -1,9 +1,16 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.command.ActionCommand;
+import dev.codespire.orchestrator.pipeline.CommandsEmitter;
+import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
 import dev.codespire.orchestrator.settings.AutomaticRestart;
 import dev.codespire.orchestrator.settings.AutomaticRestartSettings;
+import io.quarkus.test.junit.QuarkusMock;
 import jakarta.inject.Inject;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
@@ -19,6 +26,21 @@ abstract class WorkCheckRerunFixture extends WorkReviewChecksFixture {
     }
 
     void skippedReviewsStay() { restarts.set(new AutomaticRestart(false, true, 15, 24, 3)); }
+
+    void reviewerAccount(Optional<String> credential) {
+        QuarkusMock.installMockForType(new WorkerCredentials() {
+            @Override public Optional<String> packForReview(String reviewId) { return credential; }
+        }, WorkerCredentials.class);
+    }
+
+    /** The heads whose review was started. */
+    List<String> startedReviews() {
+        List<String> heads = new ArrayList<>();
+        QuarkusMock.installMockForType(new CommandsEmitter() {
+            @Override public void emit(ActionCommand command) { heads.add(((ActionCommand.FetchDiff) command).commit()); }
+        }, CommandsEmitter.class);
+        return heads;
+    }
 
     String again() { return "/repos/" + scope + "/actions/runs/1/rerun-failed-jobs"; }
 
@@ -41,14 +63,19 @@ abstract class WorkCheckRerunFixture extends WorkReviewChecksFixture {
                  "details_url":"https://example.invalid/actions/runs/1/job/11"}""");
         forge.stubFor(get(urlPathEqualTo(repo + "/commits/" + head + "/status")).willReturn(okJson("{\"statuses\":[]}")));
         forge.stubFor(get(urlEqualTo(repo + "/actions/jobs/11/logs")).willReturn(ok(log)));
+        workflow(head, status);
+        forge.stubFor(get(urlEqualTo(repo + "/actions/runs/1/jobs?filter=latest&per_page=100")).willReturn(okJson("""
+                {"total_count":1,"jobs":[{"id":11,"conclusion":"failure"}]}""")));
+    }
+
+    private void workflow(String head, String status) {
+        String repo = "/repos/" + scope;
         forge.stubFor(get(urlEqualTo(repo + "/actions/jobs/11")).willReturn(okJson("""
                 {"id":11,"run_id":1,"run_attempt":1,"head_sha":"%s","status":"completed","conclusion":"failure"}
                 """.formatted(head))));
         forge.stubFor(get(urlEqualTo(repo + "/actions/runs/1")).willReturn(okJson("""
                 {"id":1,"run_attempt":1,"status":"%s","conclusion":"failure"}
                 """.formatted(status))));
-        forge.stubFor(get(urlEqualTo(repo + "/actions/runs/1/jobs?filter=latest&per_page=100")).willReturn(okJson("""
-                {"total_count":1,"jobs":[{"id":11,"conclusion":"failure"}]}""")));
         forge.stubFor(post(urlEqualTo(again())).willReturn(aResponse().withStatus(201).withBody("{}")));
     }
 
@@ -82,18 +109,29 @@ abstract class WorkCheckRerunFixture extends WorkReviewChecksFixture {
                  "details_url":"https://example.invalid/actions/runs/1/job/11"},
                 {"id":12,"name":"TEST-unit","status":"completed","conclusion":"failure","app":{"slug":"github-actions"},
                  "details_url":"https://example.invalid/actions/runs/1/job/12"}""");
-        forge.stubFor(get(urlEqualTo(actions + "jobs/12")).willReturn(okJson("""
-                {"id":12,"run_id":1,"run_attempt":1,"head_sha":"%s","status":"completed","conclusion":"failure"}
-                """.formatted(HEAD))));
         forge.stubFor(get(urlEqualTo(actions + "jobs/12/logs")).willReturn(ok("OldTest > old FAILED")));
-        forge.stubFor(get(urlPathEqualTo(actions + "runs/1/jobs")).willReturn(okJson("""
-                {"total_count":2,"jobs":[{"id":11,"conclusion":"failure"},{"id":12,"conclusion":"failure"}]}""")));
+        secondJob();
         observer.advance(id);
         runsAgain(id);
         theForgeHadTimeToAnswer(id);
         forge.stubFor(get(urlEqualTo(actions + "runs/1")).willReturn(okJson("""
                 {"id":1,"run_attempt":2,"status":"in_progress"}""")));
         return id;
+    }
+
+    /** Make both failed jobs on the gate eligible for one workflow rerun. */
+    void eligiblePair() {
+        workflow(HEAD, "completed");
+        secondJob();
+    }
+
+    private void secondJob() {
+        String actions = "/repos/" + scope + "/actions/";
+        forge.stubFor(get(urlEqualTo(actions + "jobs/12")).willReturn(okJson("""
+                {"id":12,"run_id":1,"run_attempt":1,"head_sha":"%s","status":"completed","conclusion":"failure"}
+                """.formatted(HEAD))));
+        forge.stubFor(get(urlPathEqualTo(actions + "runs/1/jobs")).willReturn(okJson("""
+                {"total_count":2,"jobs":[{"id":11,"conclusion":"failure"},{"id":12,"conclusion":"failure"}]}""")));
     }
 
     void onlyUnitStillFails() {

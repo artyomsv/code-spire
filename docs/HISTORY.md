@@ -6536,6 +6536,42 @@ The tests check sanitized reporting, usage and payer, broker retry, retention an
 request. `DockerStoredPublicationGuardsIT` covers local creation with a missing image. A live prune between
 upload and approval still needs an isolated Docker host and test store.
 
+## External ticket closure after a manual merge (2026-12-31)
+
+For artyomsv/code-spire#810, direct reconciliation and scans now accept a
+confirmed merge alongside pull requests closed without merging. Each check reads
+distinct deliveries from the full history, including those hidden by later builds.
+On GitHub, GitLab and Bitbucket Cloud, large histories use one request per group
+of up to 50 deliveries. A paused scan rechecks earlier groups on retry.
+The closure event saves their numbers, URLs and outcomes without crediting the factory
+with a landing. Re-admission still requires every delivery to have closed without a merge.
+
+The dashboard moves the item to **Finished** as **Completed** without **Resume**.
+After reload, the detail page distinguishes earlier external merges from deliveries
+closed without merging. Older completions keep their original explanation.
+
+## Recheck after a checks-only repair made no checkpoint (2026-12-31)
+
+A repair could report unresolved checks and complete its build attempt even though the worker
+observed no checkpoint. Recheck required a ready result and refused that hand-off. The hand-off
+now skips the redundant hold for that ended run. Admission and replacement verify the processed
+failure and encrypted report against the original dispatch, check targets and unresolved entries.
+Historical holds stay intact. A run with a hold still needs the matching ready checkpoint.
+
+On the unchanged open head, an explicit Recheck resumes automatic review in the same generation
+and execution. For a skipped review it uses any remaining rerun round first, waits for settlement
+and reads fresh results. Passing checks follow ordinary review. External failures alone or missing
+diagnostics leave the decision with the operator. Even identical actionable failures can justify
+one replacement within the item limits. The locked decision supersedes the prior round only when
+the replacement starts, preserving the reason, LEFT entries and charges.
+
+The dashboard points to unresolved checks under **Review** and explains both the held checkpoint
+and the repair that finished without one. Live verification remains in `docs/UNVERIFIED.md`.
+
+The dashboard now explains ordinary **Recheck and resume** refusals with the shared work-item
+wording. If the response has no recognized reason code, the alert gives the HTTP status and
+keeps the response body private. Readmission and suspended resume keep their existing handling.
+
 ## Unchanged repository policies keep open decisions (2026-12-30)
 
 Saving identical ceiling and label pins used to advance the revision and make an
@@ -6584,6 +6620,7 @@ permission alone cannot establish the pull request's current head. Stale plan
 and review approvals retain their stop and repair hand-off rules. Extending
 replacement to either phase remains a separate scope decision.
 
+<<<<<<< HEAD
 ## 2026-12-31 — Retry a stationary Kafka fetch (artyomsv/code-spire#749)
 
 The orchestrator and both workers now ask the existing reader once to fetch again at its
@@ -6619,3 +6656,15 @@ declarations and Java bindings. The isolated trials require unchanged processes 
 actual receipts, including first traffic after idle, a queued run and a permit before expiry.
 Neither live recovery nor the provisional one-minute alarm has been verified on a cluster.
 Keep restarting the orchestrator and run worker after broker restarts on unverified configurations.
+=======
+## An image store and saved image registries (2026-12-31)
+
+The new module `spire-image-store` puts published tool layers on a base image without a build, and saves
+the result in a registry by its digest, or writes it as an archive for a Docker daemon.
+Administrators save the logins of registries under **Settings → Image registries**, test them
+and select the one that gets the images (V221). A secret is encrypted and never shown again. An edit and a
+delete need the revision that was shown, so nobody overwrites or deletes a login that was saved meanwhile.
+No log level in the settings makes Apache HttpClient print a login, a token or a signed link in the orchestrator. In
+`quarkusDev` the dev console can lower a level after the start, and then it does. The packaged app has no such console.
+No check uses these images yet, and no saved login was tried against a real registry through the page.
+>>>>>>> spire-base-4c20aa5c142749abce485a2528d82acc278d48d0

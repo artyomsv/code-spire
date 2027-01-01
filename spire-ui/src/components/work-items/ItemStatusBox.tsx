@@ -3,6 +3,7 @@ import { Check, CircleSlash, Clock3, UserRound, X } from 'lucide-react';
 import type { WorkItemDetail } from '../../api';
 import AttentionBox, { type Appearance } from '../AttentionBox';
 import WorkItemCost from './WorkItemCost';
+import { closureDeliveries, deliveryOutcome } from './externalClosure';
 import { standingTitle } from './standingWords';
 import { itemReason, journeyCells } from './workJourney';
 import { queueHint, queuePlace, queueText } from './workQueue';
@@ -67,7 +68,9 @@ export default function ItemStatusBox({ item, actions }: Props) {
   // One box for every state: another element for "needs you" would remount the actions and lose what a person typed.
   return <AttentionBox label="Where it stands" appearance={APPEARANCES.get(state) ?? UNKNOWN}
     title={standingTitle(item, reviewStatus)}
-    summary={<CurrentReason item={item} isWaitingForChecks={reviewStatus === 'waiting_for_checks'} />}
+    summary={<><CurrentReason item={item} isWaitingForChecks={reviewStatus === 'waiting_for_checks'} />
+      {closureDeliveries(item).map(delivery => <p key={delivery.number}>{deliveryOutcome(delivery)}</p>)}
+    </>}
     aside={<>
       <p className="status-number"><b><WorkItemCost item={item} isShort /></b> <span>total cost</span></p>
       <Repairs item={item} />

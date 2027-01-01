@@ -33,6 +33,23 @@ evidence would settle it**.
 
 ---
 
+## Scheduled closure after a manual merge (2026-12-31)
+
+After rollout, an operator with live dashboard access should let normal scheduled
+reconciliation run without editing the ticket, triggering a scan, resuming the item or
+changing its recheck. Verify that artyomsv/code-spire#645 appears under **Finished**
+as **Completed** with no **Resume**. After reload, check that the detail page explains
+the external ticket closure and identifies artyomsv/code-spire#652 as merged outside
+the factory. The live result and dashboard presentation remain unverified.
+Check that **Deliver** and **Land** agree about the external merge and that neither
+credits the factory. On a mixed test item, reload and verify that the closed, unmerged
+pull request is identified separately from the earlier merge.
+
+On each supported forge, also check a test item with merged and unmerged deliveries
+in two batches. Verify one request per batch. Rate-limit the second request and
+reopen an unmerged pull from the first batch. Confirm the retry checks that pull
+again and leaves the item unchanged until every delivery has ended.
+
 ## Review prompt safety refusals (2026-12-30)
 
 **Automated coverage.** Worker tests replay the refusal message through the Codex adapter on a fake runtime.
@@ -154,6 +171,35 @@ sweep, so a stop of the orchestrator at that moment loses it, and a person must 
 The claims of the review worker have the round since 2026-12-29, and an older round's post that comes after a newer one is dropped. Tests with an in-memory store prove that a late answer and a late review of the
 older round are not used by the new one. No real worker ran two rounds at the same time. The older review itself can still reach the forge
 when its post was already on its way: then the pull request shows both, and the new round posts its own.
+
+## Recheck after a repair made no checkpoint (2026-12-31)
+
+`WorkReviewRecheckFailureIT` supplies a worker result to the saga. A live worker and forge still need
+verification. On an automatic review, let a checks-only repair report an unresolved check without
+committing. Confirm the run ended without a checkpoint, hold or delivery. Verify that the worker
+result and the stored run both explicitly report no push. Use **Recheck and
+resume** on the unchanged skipped head and confirm one new review attempt in the same generation,
+with the original execution, repair history and charges intact.
+For this case and the held checkpoint below, confirm **Review** shows the unresolved numbers,
+both eligible outcomes and the CI log limit advice. Check that neither original run pushes.
+
+On separate items with the same head throughout each test, try an available rerun round and
+one already spent. Confirm eligible jobs rerun only in the first case and diagnosis waits for
+settlement. Verify that passing checks return to normal review and that external failures alone
+or unreadable diagnostics leave the old round current without starting a repair.
+
+With actionable failures and no pending rerun, repeat the command at the original revision and
+confirm only one replacement starts and consumes a repair. Check that the old round retains its
+reason and LEFT entries. On another item, start a manual `/fix` during diagnosis and verify the
+prior round remains current while the manual fix runs. If the manual fix reports a push and then
+fails, verify that Recheck still refuses a replacement even before the review records the new head.
+
+On a checks-left item with no repairs remaining, click **Recheck and resume**. Confirm the
+alert explains the item limit and points to **Raise limits** without showing JSON, a reason
+code or an `Error:` prefix. Repeat with a completed review and confirm it can proceed without
+another repair. Separately move the head or revoke authority after admission and check that
+no replacement starts. For an unrelated failed run, verify the dashboard explains the refusal
+and that no review attempt or repair starts.
 
 ## Limits of the automatic repair of failed checks (2026-12-31)
 
@@ -4723,3 +4769,63 @@ supersession, a released reservation and no new gate, build, review round or
 merge. During a land repair, check for the existing land_fix_stopped hand-off
 after the review stop. Compare with a held verify result and an eligible land
 decision, each of which should open a separate decision under the new rules.
+
+## Check tool images (2026-12-31)
+
+The pull request part of the workflow `tools` built the base and all 12 tools of `deploy/tools`, checked their layers and
+ran them, on amd64 (CI run 52950437057, 2026-12-31). The publish part never ran. Nothing is published and nothing uses the
+images. `tools.sh --self-test` proves the order and the refusals of a publish against stub `docker`,
+`curl` and `cosign`.
+
+On 2026-12-31 the same recipes, built on a PC (amd64), ran on a local kind cluster (Kubernetes 1.37) in a namespace that enforces
+`restricted` pod security. Each of the 12 tools started in a pod of its own, on the base and with the tools it needs, as user
+1001 with no capability; it could write the cache folder and not the tools. Two real projects passed there, each in two ways: Spring Petclinic
+with Maven and with Gradle 9 on JDK 17 (84 tests each, 4 of them skipped in the Maven run), and Express with npm and with
+pnpm on Node 24 (1234 tests each). The pods were written by hand in the shape of `VerifyPods.checks`: no seal, no network policy
+and no proxy, so the downloads went straight to the internet. `check-block.sh` stacked the images, not the application.
+
+At the first run by hand from master, check these:
+
+- The arm64 images build and every tool runs on the arm64 runner. Until now only the checksums of the arm64 files were read.
+- The push by digest writes the layers that were checked, and the index holds amd64 and arm64.
+- How GHCR answers for a package that does not exist yet, with a login. Without a login it is 403, so the plan takes 403 as
+  "new" and asks again before it writes a tag.
+- `cosign verify` accepts each index, a second run is refused for an existing tag, and each new package is public.
+- The Trivy scan of each image runs and its report reaches Code scanning. It has not run at all.
+- `ToolCatalog` reads the printed `check-tools.yaml`. `ToolsJsonTest` reads the rows of `tools.json` with made-up digests, not
+  the printed file.
+
+## Check images made from published layers (2026-12-31)
+
+`spire-image-store` puts the layers of tools on a base image and saves the result in a registry. Its tests use stand-in
+registries over HTTPS, one real `registry:2.8.3` with a password file, and the Docker daemon of the test machine. The
+orchestrator uses only its test of a login, and no container ran on an image that it made.
+
+At the first use with the published tools, check these:
+
+- A save in GHCR, Docker Hub, and each other registry that an operator names. They give tokens, name upload places and
+  refuse a deletion in ways that only a stand-in showed. ECR and similar registries need a repository before the first save, and
+  that is `REFUSED_WRITE`, with no word about the reason.
+- The test of a login in a real registry other than `registry:2.8.3`. It writes a tiny image with an index into `spire-check` itself,
+  with a tag of its own, and has 3 seconds to delete it. Where deletion is refused or slow, each test leaves that image of a few bytes
+  there, and its tag can keep it from the registry's own clean-up. Its config says `created` 1970-01-01 and it has one layer with one file,
+  `test`, so a person can find and delete it. A registry that deletes no tag by its name must remove it with its index.
+- A tag in a registry that reports no `Docker-Content-Digest`. It is written again by each save, and a registry with fixed tags may
+  refuse that as `REFUSED_WRITE`.
+- A registry with a certificate of a private authority. Only the authorities of the Java runtime are trusted, and there is
+  no setting.
+- A site that reaches registries only through an HTTP proxy. The client uses none.
+- A layer of some hundred megabytes: the limit for one copy is 30 minutes, and a token may end meanwhile.
+- An arm64 image that runs on an arm64 node, and an archive that a daemon with the containerd image store loads.
+
+**The saved registries** (V221, Settings API `/api/settings/image-registries`). No login was saved and tested against a real registry
+through this API: its tests put a stand-in in place of the call, and the real client was only refused there, at addresses of the
+machine itself. Not tried either:
+
+- A slow registry that works but needs more than 30 seconds for the test. It is reported as `timed_out`, and the test image can stay
+  there, with or without its tag.
+- A run worker that opens the sealed registry. No command carries one yet.
+- The page Settings → Image registries against the real API. Its tests use a stand-in for it, and so did the look at it in Chrome on
+  2026-12-31, at 390 to 1280 px wide. Nobody listened to it with a screen reader.
+- The page says what the selected registry is for ("Saves images here"), and that no check uses the images yet. The second sentence, its
+  test and this line go with Task 10 of docs/superpowers/plans/2026-12-30-verify-tool-blocks.md.

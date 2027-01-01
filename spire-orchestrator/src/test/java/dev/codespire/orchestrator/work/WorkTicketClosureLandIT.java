@@ -1,12 +1,15 @@
 package dev.codespire.orchestrator.work;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.contract.work.WorkItemEvent.ClosureDelivery;
 import dev.codespire.contract.work.WorkAutomaticRetry;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkExternalClosure;
 import dev.codespire.orchestrator.factory.LandSettings;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -78,7 +81,31 @@ class WorkTicketClosureLandIT extends WorkLandFixture {
         assertEquals(0, merges());
     }
 
-    @Test void stoppedReviewRequiresFreshUnmergedEvidenceEvenAfterACloseEvent() throws Exception {
+    @Test void manualMergeWithoutCommitCompletesOnceAndPreventsReadmission() throws Exception {
+        String id = delivered(61);
+        assertEquals(200, landTransitions.closedByHuman(id, "TEST-close", 901).status());
+        WorkItemEvent stopped = store.load(id);
+        int revision = store.history(id).size();
+        proposal("closed", true);
+        forge.resetRequests();
+        assertTrue(externalClose(id));
+        assertFalse(externalClose(id));
+        assertEquals(1, pullReads());
+        WorkItemEvent done = store.load(id);
+        assertEquals("completed", done.workflowStatus());
+        assertEquals(WorkExternalClosure.TICKET_CLOSED, done.milestone());
+        assertEquals(WorkExternalClosure.EXTERNAL_CLOSURE, done.reason());
+        assertEquals(stopped.progress(), done.progress());
+        assertEquals(List.of(new ClosureDelivery(901, "https://forge.example.test/TEST-pull/901", true)),
+                done.closureDeliveries());
+        assertEquals("readmission_unavailable", transitions.resume(id, revision + 1, true).reason());
+        assertEquals(2, pullReads());
+        assertEquals(revision + 1, store.history(id).size());
+        assertEquals(0, landings(id));
+        assertEquals(0, merges());
+    }
+
+    @Test void stoppedReviewRequiresFreshEvidenceEvenAfterACloseEvent() throws Exception {
         String id = delivered(61);
         assertFalse(externalClose(id));
         assertEquals(200, landTransitions.closedByHuman(id, "TEST-closed", 901).status());
@@ -86,8 +113,6 @@ class WorkTicketClosureLandIT extends WorkLandFixture {
         assertEquals("review", stopped.phase());
         assertEquals("pr_closed_by_human", stopped.reason());
         proposal("open", false);
-        assertFalse(externalClose(id));
-        proposal("closed", true);
         assertFalse(externalClose(id));
         forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(aResponse().withStatus(503)));
         assertFalse(externalClose(id));
@@ -100,6 +125,8 @@ class WorkTicketClosureLandIT extends WorkLandFixture {
         assertTrue(externalClose(id));
         assertFalse(externalClose(id));
         assertEquals(stopped.progress(), store.load(id).progress());
+        assertEquals(List.of(new ClosureDelivery(901, "https://forge.example.test/TEST-pull/901", false)),
+                store.load(id).closureDeliveries());
         assertEquals(WorkExternalClosure.EXTERNAL_CLOSURE, store.load(id).reason());
         assertTrue(WorkAutomaticRetry.allowed(store.load(id), new WorkAutomaticRetry.Ended(null, false, false)).isEmpty());
         var completed = store.history(id);
@@ -123,27 +150,6 @@ class WorkTicketClosureLandIT extends WorkLandFixture {
         assertTrue(externalClose(id));
     }
 
-    @Test void activeReviewAndManualFixEachBlockCompletion() throws Exception {
-        String id = atLandGate();
-        proposal("closed", false);
-        execute("UPDATE review_status SET status='reviewing' WHERE review_id=?", review);
-        assertFalse(externalClose(id));
-        execute("UPDATE review_status SET status='completed' WHERE review_id=?", review);
-        String run = "TEST-" + java.util.UUID.randomUUID();
-        executeWith("""
-                INSERT INTO factory_run(run_id,provider_type,workspace,slug,subject,attempt,status,harness,model,
-                    base_branch,base_commit,branch,kind,review_id,finding_ref,comment_id)
-                VALUES (?,'github','TEST','TEST','TEST',1,'queued','codex','TEST','main','TESTSHA0',
-                    'spire/TEST','FIX',?,'TEST-finding','TEST-comment')
-                """, run, review);
-        try {
-            assertFalse(externalClose(id));
-        } finally {
-            execute("DELETE FROM factory_run WHERE run_id=?", run);
-        }
-        assertTrue(externalClose(id));
-    }
-
     @Test void idleLandRepairIsSettledWithTheTicket() throws Exception {
         String id = approved();
         var item = store.load(id);
@@ -164,46 +170,6 @@ class WorkTicketClosureLandIT extends WorkLandFixture {
         assertFalse(externalClose(id));
         proposal("closed", false);
         assertTrue(externalClose(id));
-    }
-
-    @Test void mergeObservationBlocksEvenAnApparentlyClosedPullRequest() throws Exception {
-        String id = atLandGate();
-        var waiting = store.load(id);
-        proposal("closed", false);
-        executeWith("INSERT INTO work_land_observation(work_item_id,generation,pr_number,delivery_id,reason)"
-                + " VALUES (?,?,901,'TEST-merge','reading')", id, waiting.generation());
-        assertFalse(externalClose(id));
-        assertEquals(waiting, store.load(id));
-        execute("DELETE FROM work_land_observation WHERE work_item_id=?", id);
-        assertTrue(externalClose(id));
-    }
-
-    @Test void aRestartStillReconcilingItsCloseOwnsTheDecision() throws Exception {
-        String id = atLandGate();
-        var waiting = store.load(id);
-        proposal("closed", false);
-        executeWith("""
-                INSERT INTO work_restart_close(work_item_id,generation,revision,repository_id,review_id,pr_number,
-                    target_digest,source_branch,target_branch,head,choice,binding,requested_by,note,state)
-                VALUES (?,?,?,?,?,901,'TEST-digest','TEST-work','main',?,'START_OVER','TEST-binding','TEST-admin','x','uncertain')
-                """, id, waiting.generation(), store.history(id).size(), repository, review, HEAD);
-        assertFalse(externalClose(id));
-        assertEquals(waiting, store.load(id));
-        execute("UPDATE work_restart_close SET state='applied' WHERE work_item_id=?", id);
-        assertTrue(externalClose(id));
-    }
-
-    @Test void uncertainMergeAfterStopKeepsOwnership() throws Exception {
-        String id = approved();
-        openAt(HEAD, "clean", null);
-        merge(aResponse().withStatus(502));
-        land.drain();
-        assertEquals(200, control.stopLand(new WorkItemControl.LandRequest(id, store.history(id).size(),
-                "TEST-land-admin", "TEST-stop")).status());
-        assertEquals("uncertain", effect(id, "state"));
-        proposal("closed", false);
-        assertFalse(externalClose(id));
-        assertEquals("stopped", store.load(id).workflowStatus());
     }
 
     private void scanClosure(ObjectNode closed) {

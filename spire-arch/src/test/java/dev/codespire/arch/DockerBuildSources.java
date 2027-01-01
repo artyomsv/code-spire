@@ -112,6 +112,17 @@ final class DockerBuildSources {
      */
     static final List<String> PUBLISHING_WORKFLOWS = List.of(DOCKER_WORKFLOW, RELEASE_WORKFLOW);
 
+    /**
+     * The base of the check tool images. {@code tools.yml} builds it, not docker.yml: it has versions of its own, so a
+     * release names it by digest and publishes nothing.
+     */
+    static final String TOOLS_BASE_DOCKERFILE = "deploy/tools/base/Dockerfile";
+
+    static final String TOOLS_WORKFLOW = ".github/workflows/tools.yml";
+
+    /** The script tools.yml calls to build every image. */
+    static final String TOOLS_SCRIPT = "deploy/tools/tools.sh";
+
     /** Image name to the absolute path of the Dockerfile the given workflow builds it from. */
     static Map<String, Path> builtImages(String workflowPath) throws IOException {
         Map<String, Path> images = new LinkedHashMap<>();

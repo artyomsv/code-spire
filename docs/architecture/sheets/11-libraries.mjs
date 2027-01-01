@@ -2,7 +2,7 @@ const cols = [
   'spire-contract', 'spire-worksource', 'spire-diff', 'spire-http', 'spire-encryption', 'spire-secrets', 'spire-workspace', 'spire-llm',
   'spire-scm-* (3)', 'spire-context-* (4)', 'spire-context-code', 'spire-worksource-github, -gitlab', 'spire-worksource-jira',
   'spire-harness', 'spire-harness-codex, -claude-code', 'spire-runtime', 'spire-runtime-docker',
-  'spire-llm-catalog', 'spire-runtime-k8s', 'spire-object-store',
+  'spire-llm-catalog', 'spire-runtime-k8s', 'spire-object-store', 'spire-image-store',
 ];
 const row = (label, on) => ({ label, marks: Object.fromEntries(on.map((i) => [i, 'd'])) });
 
@@ -10,14 +10,14 @@ export default {
   slug: 'libraries',
   title: 'The libraries',
   kicker: 'Which module is built from which. A dot means a direct dependency in the Gradle build.',
-  summary: 'There are 37 Gradle modules. Six become container images. The others are libraries: ports (the plug shapes), adapters (one for each outside system), and small shared tools. Read a row from left to right to see what a module needs.',
+  summary: 'There are 39 Gradle modules. Six become container images. The others are libraries: ports (the plug shapes), adapters (one for each outside system), and small shared tools. Read a row from left to right to see what a module needs.',
   size: [1440, 0],
   matrix: {
     rot: true, labelW: 310, cw: 50, cols,
     rows: [
       { band: 'Deployable modules' },
       row('spire-gateway', [0, 4, 8, 11]),
-      row('spire-orchestrator', [0, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 17, 19]),
+      row('spire-orchestrator', [0, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 17, 19, 20]),
       row('spire-review-worker', [0, 2, 3, 4, 7, 8, 9, 10]),
       row('spire-run-worker', [0, 4, 5, 13, 14, 15, 16, 18, 19]),
       row('spire-publisher', [4, 5, 6]),
@@ -36,6 +36,8 @@ export default {
       row('spire-runtime-docker', [15]),
       row('spire-runtime-k8s', [5, 15]),
       row('spire-object-store', [5]),
+      row('spire-check-tools', [0]),
+      row('spire-image-store', [0, 5]),
       { band: 'Tools that are not deployed' },
       row('spire-review-eval (+ spire-review-worker)', [0, 2, 7, 17]),
     ],
@@ -65,6 +67,8 @@ export default {
       ['`spire-secrets`', '`SecretScrub`: the one place that removes credentials from text.'],
       ['`spire-workspace`', 'JGit code for the publisher: clone, bundles, the push gate, `ProtectedPaths`.'],
       ['`spire-llm-catalog`', 'Reads and checks the public model catalog file (`ai-catalog/v1/catalog.yaml`): models, limits, prices. It has no project dependency.'],
+      ['`spire-check-tools`', 'The catalog of check tools (`check-tools.yaml`): which tool versions exist, the image that holds each, and the rules for a list of tools. No module uses it yet.'],
+      ['`spire-image-store`', 'Puts published tool layers on a base image without a build, saves the result in one image registry by its digest, or writes it as an archive for a Docker daemon. It speaks HTTPS only and refuses the same addresses as `spire-object-store`. The orchestrator uses it to test the login of a registry.'],
     ] },
     { h: 'Modules that stand alone', head: ['Module', 'What it is'], rows: [
       ['`spire-arch`', 'Architecture tests. About 20 rules that scan the repository, for example: the core never names a provider, the run worker runs no git, every image is built in CI.'],

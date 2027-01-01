@@ -54,7 +54,7 @@ export default function ConfirmDialog({
         </div>
         <div className="modal-body">
           <div className="confirm-msg">{message}</div>
-          {error && <div className="modal-msg modal-error">{error}</div>}
+          {error && <div className="modal-msg modal-error" role="alert">{error}</div>}
           <div className="modal-actions">
             <button ref={cancel} type="button" className="btn-ghost" onClick={onClose} disabled={busy}>
               Cancel
