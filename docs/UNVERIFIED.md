@@ -4830,6 +4830,8 @@ machine pulled from one real `registry` with a password, over HTTP on a loopback
   start timeout, and is then `imageUnavailable` too. On Docker a full disk during a pull also reads as an image that is not there.
 - An older run worker that removes an attempt of a newer one. It does not know the name of the pull Secret, so that Secret stays
   until the build is released.
+- A stop during a pull on Docker. The worker asks whether it may go on before the pull and after it, and the pull can take 10 minutes. Somebody
+  else who wants the build waits 3 minutes and then gives up. It was so before, but a large private image makes it more likely.
 - An archive of some gigabytes, and a daemon with the containerd image store.
 
 **The saved registries** (V221, Settings API `/api/settings/image-registries`). No login was saved and tested against a real registry

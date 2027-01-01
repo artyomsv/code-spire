@@ -1,6 +1,7 @@
 package dev.codespire.runtime;
 
 import java.io.OutputStream;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.function.Consumer;
 
@@ -24,11 +25,14 @@ public interface LocalImages {
      * Loads an archive into the runtime. An archive that fails on the way is not loaded.
      *
      * @param key as in {@link #find}
-     * @param archive writes the archive in the form of {@code docker load}; what it throws reaches the caller
+     * @param archive writes the archive in the form of {@code docker load}; what it throws reaches the caller. It runs in a
+     *     thread of its own, which is interrupted when the time is over
+     * @param limit for the whole load, from the first byte until the runtime has the image
      * @return the id of the loaded image
-     * @throws RuntimeCallFailedException when the runtime did not take the archive, or has no image of this name after it
+     * @throws RuntimeCallFailedException when the runtime did not take the archive within the limit, or has no image of this
+     *     name after it
      */
-    String load(String key, Consumer<OutputStream> archive);
+    String load(String key, Consumer<OutputStream> archive, Duration limit);
 
     /** The operating system that images must be made for, as an image index names it, for example {@code linux}. */
     String os();

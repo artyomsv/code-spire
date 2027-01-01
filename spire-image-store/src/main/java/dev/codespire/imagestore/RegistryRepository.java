@@ -15,7 +15,6 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -49,10 +48,6 @@ final class RegistryRepository {
 
     private static final int HTTPS_PORT = 443;
 
-    private static final Set<String> DOCKER_HUB = Set.of("docker.io", "index.docker.io");
-
-    private static final String DOCKER_HUB_API = "registry-1.docker.io";
-
     private final RegistryClient client;
 
     private final URI base;
@@ -64,8 +59,7 @@ final class RegistryRepository {
     private RegistryRepository(RegistryClient client, String host, String repository, String actions,
             RegistryLogin loginOrNull) {
         this.client = client;
-        this.base = URI.create("https://" + (DOCKER_HUB.contains(host) ? DOCKER_HUB_API : host) + "/v2/" + repository
-                + "/");
+        this.base = URI.create("https://" + RegistryAddress.apiHost(host) + "/v2/" + repository + "/");
         if (base.getHost() == null) {
             throw new ImageStoreException(ImageStoreFault.FORBIDDEN_ADDRESS);
         }

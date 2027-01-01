@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Optional;
 import java.util.UUID;
@@ -26,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DockerLocalImagesIT {
     private static final String SOURCE = "alpine:3.20";
     private static final String TAG = "TEST";
+    private static final Duration LIMIT = Duration.ofMinutes(2);
 
     private final DockerRunRuntime runtime = new DockerRunRuntime();
     private final DockerClient client = runtime.client();
@@ -65,7 +67,7 @@ class DockerLocalImagesIT {
     void aLoadedImageIsFoundByItsNameAndRunsByItsId() {
         assertEquals(Optional.empty(), images.find(key));
 
-        String id = images.load(key, out -> write(out, archive));
+        String id = images.load(key, out -> write(out, archive), LIMIT);
 
         assertTrue(id.matches("sha256:[0-9a-f]{64}"), id);
         assertEquals(Optional.of(id), images.find(key));
@@ -83,7 +85,7 @@ class DockerLocalImagesIT {
         IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> images.load(key, out -> {
             write(out, Arrays.copyOf(archive, archive.length / 2));
             throw broke;
-        }));
+        }, LIMIT));
 
         assertSame(broke, thrown);
         assertEquals(Optional.empty(), images.find(key));
@@ -95,7 +97,7 @@ class DockerLocalImagesIT {
         String other = name + ":TEST-other";
 
         RuntimeCallFailedException thrown =
-                assertThrows(RuntimeCallFailedException.class, () -> images.load(other, out -> write(out, archive)));
+                assertThrows(RuntimeCallFailedException.class, () -> images.load(other, out -> write(out, archive), LIMIT));
 
         assertTrue(thrown.getMessage().contains(other), thrown.getMessage());
     }

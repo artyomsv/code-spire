@@ -136,6 +136,16 @@ final class PasswordRegistry implements AutoCloseable {
         }
     }
 
+    /** It takes a connection and never answers it. */
+    void fallSilent() {
+        client.pauseContainerCmd(container).exec();
+    }
+
+    /** A paused container cannot be removed. */
+    void answerAgain() {
+        client.unpauseContainerCmd(container).exec();
+    }
+
     @Override
     public void close() {
         client.removeContainerCmd(container).withForce(true).withRemoveVolumes(true).exec();

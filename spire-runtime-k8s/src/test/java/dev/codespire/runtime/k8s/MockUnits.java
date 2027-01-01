@@ -42,11 +42,15 @@ final class MockUnits {
 
     /** Short waits, as in UnitStartMappingTest: 2 s for the proxies, and for the agent 2 + 1 + 1 s. */
     static KubernetesRuntimeConfig shortConfig() {
+        return shortConfig(Duration.ofSeconds(1), Duration.ofSeconds(2));
+    }
+
+    static KubernetesRuntimeConfig shortConfig(Duration sealDeadline, Duration unitStartTimeout) {
         KubernetesRuntimeConfig base = PodFixtures.CONFIG;
         return new KubernetesRuntimeConfig(base.namespace(), base.publisherImage(),
                 base.egressImage(), base.sealCanaries(), base.apiCanary(), base.dnsAddress(), base.dnsNamespace(),
                 base.dnsLabels(), base.extraAllowedCidrs(), base.extraDeniedCidrs(), base.sealRounds(),
-                base.sealTimeout(), Duration.ofSeconds(1), Duration.ofSeconds(2), Duration.ofSeconds(1),
+                base.sealTimeout(), sealDeadline, unitStartTimeout, Duration.ofSeconds(1),
                 base.agentRequestCpu(), base.agentRequestMemory(), base.nodeCanary());
     }
 

@@ -1196,11 +1196,17 @@ that has already begun is not interrupted: on Kubernetes one can take a minute, 
 Docker pulls an image with that login when it is on the login's registry, and with `SPIRE_RUN_REGISTRY_*` otherwise. An image that
 was loaded into the daemon (`LocalImages`, Docker only) has no digest in a registry: its id names it, and it is never pulled. On Kubernetes
 every image comes from a registry. A pod that names a pull Secret does not get the `imagePullSecrets` of the run namespace's default service
-account. So an agent image that needs those cannot run in the same checks pod as an image with its own login.
+account. So an agent image that needs those cannot run in the same checks pod as an image with its own login. The publisher image, which the
+seal of the pod uses, has the same problem when it is private and not on the node yet: then the pod does not start, and that is not
+`imageUnavailable`.
 `VerifyRun.imageUnavailable` says that a check did not run because its image did not come; the checks before it keep their results.
 That is a missing image, a refused login, or a registry that does not answer. Docker waits for 10 minutes. Kubernetes waits for 2
 minutes after a refusal, and for `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` when the kubelet says nothing. The time limit of the verify can
 end each wait earlier, and then the verify timed out.
+A pull that works but is slow looks the same on Kubernetes, because the kubelet says nothing while it pulls. Without another setting a pull of more
+than 5 minutes reads as a missing image, and the kubelet pulls one image at a time, so the time that it pulls for another pod counts too. An
+operator can raise `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` (with the numbers that must follow it, deploy/README.md, "Slow storage"), use a registry near the cluster, or run
+the check again: the node keeps the layers that it has completed.
 
 **What the checks may open** follows the repository's internet setting (`VerifyUnitSpec.internet`, read from the held
 build's own command). With no setting, and with Off, the checks pod's policy opens DNS only. With a list or with Open

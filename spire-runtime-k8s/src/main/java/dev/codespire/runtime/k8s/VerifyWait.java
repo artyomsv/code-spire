@@ -24,7 +24,7 @@ final class VerifyWait {
         TIMED_OUT,
         /** The caller's answer changed: the build may not be checked any more. */
         STOPPED,
-        /** The pod never ran its first container, and will not by waiting. */
+        /** The pod never ran its first container, or a later check's container cannot be made, and waiting will not help. */
         NOT_STARTED,
         /** The check whose turn it is did not get its image, and the checks before it passed ({@link CheckImageWait}). */
         NO_IMAGE,
@@ -139,13 +139,22 @@ final class VerifyWait {
             if (checkImages.isOver(pod, System.nanoTime())) {
                 return Optional.of(new Awaited(pod, End.NO_IMAGE, "the image of a check could not be pulled"));
             }
+            Optional<String> reason = whyNotStarted(pod);
+            return reason.isPresent() ? Optional.of(new Awaited(pod, End.NOT_STARTED, reason.orElseThrow()))
+                    : Optional.empty();
+        }
+
+        private Optional<String> whyNotStarted(Pod pod) {
+            // Asked of a later check too: the kubelet would try its container until the time limit of the verify.
+            Optional<String> uncreatable = uncreatable(pod);
+            if (uncreatable.isPresent()) {
+                return uncreatable;
+            }
             // A check that waits for its image has the limit of that wait, and not what is left of the pod's start.
             if (checkImages.isWaiting(pod) || UnitStart.hasStarted(pod, target.firstContainer())) {
                 return Optional.empty();
             }
-            Optional<String> stuck = stuck(pod, images, startBy);
-            return stuck.isPresent() ? Optional.of(new Awaited(pod, End.NOT_STARTED, stuck.orElseThrow()))
-                    : Optional.empty();
+            return stuck(pod, images, startBy);
         }
     }
 
@@ -167,15 +176,16 @@ final class VerifyWait {
         return Optional.empty();
     }
 
+    private static Optional<String> uncreatable(Pod pod) {
+        Pod shown = UnitStartFailure.withoutItsRegistry(pod);
+        return UnitStartFailure.configError(shown).map(error -> UnitStartFailure.detail("a container of "
+                + pod.getMetadata().getName() + " cannot be created: " + error, shown, List.of()));
+    }
+
     /** Why a pod that has not started will not: named now, long before the verify's own time limit. */
     private Optional<String> stuck(Pod pod, ImagePullWait images, long startBy) {
         String name = pod.getMetadata().getName();
         Pod shown = UnitStartFailure.withoutItsRegistry(pod);
-        Optional<String> uncreatable = UnitStartFailure.configError(shown);
-        if (uncreatable.isPresent()) {
-            return Optional.of(UnitStartFailure.detail("a container of " + name + " cannot be created: "
-                    + uncreatable.orElseThrow(), shown, List.of()));
-        }
         if (images.isOver(pod, System.nanoTime())) {
             return Optional.of(UnitStartFailure.detail("the image of a container of " + name
                     + " could not be pulled", shown, List.of()));

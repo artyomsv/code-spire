@@ -32,6 +32,10 @@ const REFUSALS: ReadonlyMap<string, Refusal> = new Map<string, Refusal>([
     text: 'The path is not valid. Use lower-case names with a slash between them, such as team/checks.',
     field: 'path',
   }],
+  ['registry_path_required', {
+    text: 'Docker Hub needs a path. Type the name of your account or organization in Path.',
+    field: 'path',
+  }],
   ['registry_username_invalid', {
     text: 'The user name is missing or not valid. It can have 255 characters at most, and no colon.',
     field: 'username',
@@ -93,9 +97,13 @@ export function changedBeforeDelete(current: ImageRegistry): string {
     + `Press Delete again to delete it as it is now.`;
 }
 
+/** With or without the port it is the same registry, and the server saves it without. */
+const DOCKER_HUB_WITH_PORT = /^((?:index\.|registry-1\.)?docker\.io):443$/;
+
 /** The form in which the server compares two logins: it takes off what a browser puts around an address. */
 function cleaned({ address, path, username }: RegistryPlace): string {
-  const host = strip(address).toLowerCase().replace(/^https:\/\//, '').replace(/\/$/, '');
+  const host = strip(address).toLowerCase().replace(/^https:\/\//, '').replace(/\/$/, '')
+    .replace(DOCKER_HUB_WITH_PORT, '$1');
   return JSON.stringify([host, strip(path).replace(/\/$/, '').replace(/^\//, ''), strip(username)]);
 }
 

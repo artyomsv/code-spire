@@ -221,8 +221,10 @@ class RegistryClientTest extends StandInRegistries {
         try (RegistryClient recording = client(nowhere)) {
             assertEquals(ImageStoreFault.UNREACHABLE,
                     fault(() -> RegistryRepository.published(recording, "docker.io", "library/test").manifest(DIGEST)));
+            assertEquals(ImageStoreFault.UNREACHABLE,
+                    fault(() -> RegistryRepository.published(recording, "docker.io:443", "library/test").manifest(DIGEST)));
         }
-        assertEquals(List.of("registry-1.docker.io"), names);
+        assertEquals(List.of("registry-1.docker.io", "registry-1.docker.io"), names);
     }
 
     /** The address of a cloud's metadata service, beside one that is fine. */

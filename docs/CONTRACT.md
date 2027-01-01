@@ -520,9 +520,9 @@ or the saved address is not usable: type the values again), `selected` and `revi
 - `PUT …/{id}/selected` (no body) selects this one in place of the other. It does not raise `revision`.
 - `DELETE …/{id}?revision=<n>` deletes the login, with the `revision` that was read. Images stay in the registry. After a delete of the selected one, none is selected.
 
-`https://` in front, one slash at the end of the address and one at each end of the path are taken off. A refusal is
+`https://` in front, one slash at the end of the address and one at each end of the path are taken off, and so is the port 443 of Docker Hub. A refusal is
 `{"reason": …}`: 400 `registry_address_invalid`, `registry_not_https`, `registry_address_has_path`,
-`registry_path_invalid`, `registry_username_invalid` (empty, with a colon or a control character, or above 255 characters),
+`registry_path_invalid`, `registry_path_required` (Docker Hub with no path: it keeps each image under an account), `registry_username_invalid` (empty, with a colon or a control character, or above 255 characters),
 `registry_secret_required` or `registry_revision_required`; 404 `registry_unknown`; 409 `registry_changed` (an older
 revision in an edit or a delete) or `registry_exists` (another row has this address and path).
 

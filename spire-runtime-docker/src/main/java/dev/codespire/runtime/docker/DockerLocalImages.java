@@ -1,9 +1,7 @@
 package dev.codespire.runtime.docker;
 
 import com.github.dockerjava.api.DockerClient;
-import com.github.dockerjava.api.async.ResultCallback;
 import com.github.dockerjava.api.exception.NotFoundException;
-import com.github.dockerjava.api.model.LoadResponseItem;
 import dev.codespire.runtime.LocalImages;
 import dev.codespire.runtime.RuntimeCallFailedException;
 
@@ -11,7 +9,6 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.time.Duration;
 import java.util.Optional;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -23,9 +20,6 @@ import java.util.regex.Pattern;
  * <p>The daemon's own words are never carried: what failed is named here.
  */
 final class DockerLocalImages implements LocalImages {
-    /** How long the daemon may unpack an archive after its last byte. */
-    private static final Duration UNPACK = Duration.ofMinutes(10);
-
     /** A name with a tag and no registry. Without a tag the daemon would look for "latest". */
     private static final Pattern NAME = Pattern.compile("[a-z0-9][a-z0-9._-]*:[A-Za-z0-9_][A-Za-z0-9._-]*");
 
@@ -47,79 +41,16 @@ final class DockerLocalImages implements LocalImages {
         }
     }
 
-    /**
-     * The daemon reads in a thread of the Docker client while the caller writes, so the archive is never whole in memory. A
-     * failed archive ends that read with an error and not with an end: the daemon must not take a part of it for a whole.
-     */
     @Override
-    public String load(String key, Consumer<OutputStream> archive) {
+    public String load(String key, Consumer<OutputStream> archive, Duration limit) {
         requireName(key);
-        try (ArchivePipe pipe = new ArchivePipe()) {
-            Answer answer = new Answer(pipe);
-            client.loadImageAsyncCmd(pipe.input()).exec(answer);
-            send(archive, pipe, answer);
-            awaitTaken(key, answer);
+        try (ArchiveLoad load = new ArchiveLoad(key, limit)) {
+            load.run(client, archive);
         } catch (IOException unconnected) {
             throw new RuntimeCallFailedException("the archive of the image " + key + " could not be sent to the daemon");
         }
         return find(key).orElseThrow(() -> new RuntimeCallFailedException(
                 "the daemon took an archive that has no image " + key));
-    }
-
-    private static void send(Consumer<OutputStream> archive, ArchivePipe pipe, Answer answer) throws IOException {
-        try {
-            archive.accept(pipe.output());
-        } catch (RuntimeException failed) {
-            if (answer.refused) {
-                // The daemon ended the transfer first, and the archive only saw its reader go.
-                return;
-            }
-            throw failed;
-        }
-        pipe.finish();
-    }
-
-    private static void awaitTaken(String key, Answer answer) {
-        boolean ended;
-        try {
-            ended = answer.awaitCompletion(UNPACK.toSeconds(), TimeUnit.SECONDS);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new RuntimeCallFailedException("interrupted while the daemon took the image " + key);
-        }
-        if (!ended || answer.refused) {
-            throw new RuntimeCallFailedException("the daemon did not take the archive of the image " + key);
-        }
-    }
-
-    /** Discards every text of the daemon: the default handler of the client logs it. */
-    private static final class Answer extends ResultCallback.Adapter<LoadResponseItem> {
-        private final ArchivePipe pipe;
-        private volatile boolean refused;
-
-        Answer(ArchivePipe pipe) {
-            this.pipe = pipe;
-        }
-
-        @Override
-        public void onNext(LoadResponseItem item) {
-            if (item.isErrorIndicated()) {
-                refused = true;
-            }
-        }
-
-        @Override
-        public void onError(Throwable error) {
-            refused = true;
-            onComplete();
-        }
-
-        /** An answer before the last byte: the writer must not wait for a reader that is gone. */
-        @Override
-        public void onComplete() {
-            pipe.stopReading();
-            super.onComplete();
-        }
     }
 
     @Override

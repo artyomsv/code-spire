@@ -83,6 +83,18 @@ class VerifyUnitsImageTest {
         assertNull(run.checks().getFirst().exitCode());
     }
 
+    /** Its first check ran, so only the kubelet's word for this one says that nothing more will come. */
+    @Test
+    void aSecondCheckWhoseContainerCannotBeMadeEndsTheVerifyBeforeItsTimeLimit() {
+        VerifyRun run = runOf(VerifyMocks.exited(0, 0), withoutImage(1, "CreateContainerConfigError"));
+
+        assertFalse(run.timedOut());
+        assertFalse(run.imageUnavailable());
+        assertEquals(2, run.checks().size());
+        assertEquals(0, run.checks().get(0).exitCode());
+        assertNull(run.checks().get(1).exitCode());
+    }
+
     @Test
     void aCheckThatRanAndFailedIsNot() {
         CompletableFuture<VerifyRun> verifying = verify.verifying(VerifyMocks.spec("TEST-one", "TEST-two"), () -> true);

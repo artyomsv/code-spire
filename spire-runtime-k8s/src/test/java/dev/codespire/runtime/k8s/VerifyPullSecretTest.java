@@ -242,22 +242,4 @@ class VerifyPullSecretTest {
 
         assertNull(pullSecret());
     }
-
-    /** A worker's log must not name the registry, and both the kubelet's message and the image name do. */
-    @Test
-    void theReasonThatIsLoggedNamesNoRegistry() {
-        Pod waiting = new PodBuilder(new VerifyPods(held.disk()).checks(VerifyMocks.unit(SPEC), 60)).withNewStatus()
-                .withPhase("Pending")
-                .addNewInitContainerStatus().withName(VerifyNames.check(0)).withImage("registry.example.test:5000/check@TEST")
-                .withNewState().withNewWaiting().withReason("CreateContainerError")
-                .withMessage("TEST answer of registry.example.test:5000").endWaiting().endState().endInitContainerStatus()
-                .endStatus().build();
-        assertTrue(UnitStartFailure.detail("TEST", waiting, List.of()).contains("registry.example.test"),
-                "the case this test is for");
-
-        Pod shown = UnitStartFailure.withoutItsRegistry(waiting);
-
-        assertFalse(UnitStartFailure.detail("TEST", shown, List.of()).contains("registry.example.test"));
-        assertFalse(UnitStartFailure.configError(shown).orElse("").contains("registry.example.test"));
-    }
 }

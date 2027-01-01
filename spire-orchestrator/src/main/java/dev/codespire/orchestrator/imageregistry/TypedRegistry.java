@@ -46,7 +46,11 @@ record TypedRegistry(RegistryAddress address, String username, String secretOrNu
     private static RegistryAddress place(String host, String typedPath) {
         addressOr(RegistryRefused.ADDRESS_INVALID, host, "");
         String path = withoutSlashAtTheEnd(typedPath == null ? "" : typedPath.strip());
-        return addressOr(RegistryRefused.PATH_INVALID, host, path.startsWith("/") ? path.substring(1) : path);
+        RegistryAddress address = addressOr(RegistryRefused.PATH_INVALID, host, path.startsWith("/") ? path.substring(1) : path);
+        if (address.lacksAnAccount()) {
+            throw new RegistryRefused(RegistryRefused.PATH_REQUIRED);
+        }
+        return address;
     }
 
     private static RegistryAddress addressOr(String reason, String host, String path) {

@@ -16,12 +16,16 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayOutputStream;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
+import java.util.logging.StreamHandler;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -86,10 +90,14 @@ class DockerCheckImageIT {
     }
 
     private VerifyRun verify(RegistryCredential login, ContainerSpec... checks) {
+        return verify(login, Duration.ofMinutes(2), List.of(checks));
+    }
+
+    private VerifyRun verify(RegistryCredential login, Duration timeout, List<ContainerSpec> checks) {
         ContainerSpec prepare = new ContainerSpec(LOCAL_IMAGE, List.of("sh", "-c", PREPARE), Map.of(),
                 List.of(Mount.readOnly(VerifyUnitSpec.HANDOFF, "/handoff"), workspace()));
-        VerifyUnitSpec spec = new VerifyUnitSpec(held.runId(), attempt, prepare, List.of(checks),
-                EnterpriseEnvironment.NONE, MEMORY, CPUS, DISK, Duration.ofMinutes(2)).withPull(login);
+        VerifyUnitSpec spec = new VerifyUnitSpec(held.runId(), attempt, prepare, checks,
+                EnterpriseEnvironment.NONE, MEMORY, CPUS, DISK, timeout).withPull(login);
         return runtime.verifyHeld(held, KEY, spec, () -> true);
     }
 
@@ -126,6 +134,41 @@ class DockerCheckImageIT {
         assertEquals(2, run.checks().size());
         assertEquals(List.of("TEST-first"), run.checks().get(0).tail());
         assertNull(run.checks().get(1).exitCode());
+    }
+
+    /** The image can be there: nobody waited long enough to know. */
+    @Test
+    void aPullThatTheTimeLimitOfTheVerifyEndsIsATimeout() {
+        registry.fallSilent();
+        try {
+            VerifyRun run = verify(registry.login(PasswordRegistry.PASSWORD), Duration.ofSeconds(20),
+                    List.of(check(savedImage, "echo TEST-never")));
+
+            assertEquals(VerifyRun.Prepare.PREPARED, run.prepare(), "the case this test is for");
+            assertTrue(run.timedOut());
+            assertFalse(run.imageUnavailable());
+        } finally {
+            registry.answerAgain();
+        }
+    }
+
+    /** The daemon repeats what it refuses, and for an image that is the address of the registry. */
+    @Test
+    void theDaemonsWordsAboutACheckWithALoginAreNotLogged() {
+        ContainerSpec nameless = new ContainerSpec(savedImage, List.of("true"), Map.of("", "TEST-daemon-repeats-this"),
+                List.of(workspace()), List.of("/bin/sh", "-c"));
+        Logger root = Logger.getLogger("");
+        ByteArrayOutputStream log = new ByteArrayOutputStream();
+        StreamHandler listener = new StreamHandler(log, new SimpleFormatter());
+        root.addHandler(listener);
+        try {
+            assertNull(verify(registry.login(PasswordRegistry.PASSWORD), nameless).checks().getFirst().exitCode());
+        } finally {
+            root.removeHandler(listener);
+            listener.close();
+        }
+        assertTrue(log.toString().contains("could not be created"), log.toString());
+        assertFalse(log.toString().contains("TEST-daemon-repeats-this"), log.toString());
     }
 
     /** A check can say anything with its exit code, 127 for a tool that is missing too. */
