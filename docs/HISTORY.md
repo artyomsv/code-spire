@@ -6706,3 +6706,7 @@ returns `timed_out` with no checks.
 Docker check durations now run from the container start request through exit or timeout. Image fetches,
 container creation and timeout cleanup used to inflate those durations. The verify still has one deadline
 across preparation and all checks.
+
+Waiting checks with tools used to count every open run again for each attempt. Both checks left in the
+queue and those passed over now share the pass’s worker counts when they can wait. Settlement confirms
+a missing image maker with a fresh count. Claims still recheck capacity and order under the queue lock.

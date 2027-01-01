@@ -97,11 +97,17 @@ class FactoryQueueTest {
         queue.starts = new WorkStarts() { @Override void fill() { } };
         queue.hostWait = new WorkHostWait() { @Override void pass(FactoryQueueView.Found found) { } };
         queue.view = new FactoryQueueView() {
-            @Override public Found find() { return new Found(new FactorySlots.Usage(true, capacity, 0, Map.of(), NOW), pending); }
+            @Override public Found find() {
+                assertTrue(settled.containsAll(withoutCommands));
+                return new Found(new FactorySlots.Usage(true, capacity, 0, Map.of(), NOW), pending);
+            }
         };
         queue.checks = new WorkVerifyDispatcher() {
             @Override public boolean dispatch(FactoryTurn turn) { return send(turn); }
-            @Override void settle(UUID attempt) { FactoryQueueTest.this.settle(attempt); }
+            @Override void settle(UUID attempt, FactorySlots.Usage usage) {
+                assertEquals(withoutCommands.contains(attempt), usage == null);
+                FactoryQueueTest.this.settle(attempt);
+            }
         };
         queue.builds = new WorkRunDispatcher() { @Override public boolean dispatch(FactoryTurn turn) { return send(turn); } };
         queue.drafts = new WorkPrepareDispatcher() { @Override public boolean dispatch(FactoryTurn turn) { return send(turn); } };

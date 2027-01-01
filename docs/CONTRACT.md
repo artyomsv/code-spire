@@ -280,8 +280,16 @@ a land fix, a review fix), a first build, a draft; then the repository with the 
 moves up one rank for each 30 minutes it has waited. A row counts for its repository only when it took a slot. A build that starts from an earlier one stays
 `pending` while the build store that has the earlier one gives no answer (`WorkRetryStores`), and the rows behind it are sent. The claim
 counts and reads the waiting rows again under a lock, so a row that another orchestrator's work or a newer check moved back takes no slot. The first claim that finds
-no slot for its row ends the sending of that pass, so nothing goes out of order; the checks that are left are then
-only refused when stale, or answered when they have no commands. The claim of each row asks `FactorySlots` for a free slot after its own
+no slot for its row ends the sending of that pass, so nothing goes out of order.
+
+The pass handles checks marked as having no commands before it reads the queue. After sending, it examines both the checks
+remaining in the queue and those passed over for lack of a suitable slot. Settlement never sends work. It locks the item and attempt,
+refuses stale checks and answers checks without commands. For checks with tools it compares the current command and build
+hosts with the workers seen at the start of the pass. Checks wait for a busy eligible worker. When a check can wait, settlement
+does not count open runs again. Before answering `check_image_unavailable` it always confirms the lack of an eligible
+worker with a fresh count. Without a snapshot it uses current counts when needed.
+
+The claim of each row asks `FactorySlots` for a free slot after its own
 row and item checks. Each worker's slots are counted apart
 (`SlotCount`; the table is in docs/factory/RUN-TOPOLOGY.md §6B): a run that a worker at work lists counts against that worker until it leaves the list, or until workers seen later have all its partitions, and a run on its way
 counts against the worker at work that reads its partition (`dispatched_partition`) now, or against the total when no worker at work reads it or it went by its key. Capacity is the sum of the slots of the workers seen in the last 90 s; while one of them reads a partition, one that reads none gives no slots. In use are the runs that are

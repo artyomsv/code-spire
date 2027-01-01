@@ -92,14 +92,15 @@ public class WorkVerifyDispatcher {
 
     /**
      * Ends a check that no run worker can answer better: a stale one is refused, and one with no commands, or with tools that
-     * no worker can make, is answered. Never sends.
+     * no worker can make, is answered. Never sends. The early pass has no snapshot yet.
      */
-    void settle(UUID attempt) {
+    void settle(UUID attempt, FactorySlots.Usage snapshot) {
         Claimed known = QuarkusTransaction.requiringNew().call(() -> {
             RunCommand.VerifyWork command = stillWaiting(attempt);
             if (command == null) return null;
-            try (Connection c = dataSource.getConnection()) { return Claimed.answered(command, answerWithoutAWorker(c, command, needsOf(c, command))); }
-            catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+            try (Connection c = dataSource.getConnection()) {
+                return Claimed.answered(command, answerWithoutAWorker(c, command, needsOf(c, command), snapshot));
+            } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         });
         if (known != null && known.answer() != null) answer(known.command(), known.answer());
     }
@@ -110,10 +111,13 @@ public class WorkVerifyDispatcher {
     }
 
     /** @return the reason of the result, or null when a run worker must find it */
-    private String answerWithoutAWorker(Connection c, RunCommand.VerifyWork command, SlotNeeds needs) throws SQLException {
+    private String answerWithoutAWorker(Connection c, RunCommand.VerifyWork command, SlotNeeds needs,
+                                        FactorySlots.Usage snapshot) throws SQLException {
         if (command.commands().isEmpty()) return WorkVerification.NO_CHECKS;
-        // Asked only with tools, because the count reads every open run.
-        if (!command.hasTools() || !slots.usage(c).lacksAMaker(needs)) return null;
+        if (!needs.images()) return null;
+        // Waiting can be reconsidered next pass. A refusal ends the attempt, so confirm it with a fresh count.
+        if (snapshot != null && !snapshot.lacksAMaker(needs)) return null;
+        if (!slots.usage(c).lacksAMaker(needs)) return null;
         LOG.warnf("verify %s for %s has checks with tools, and no run worker at work that can read its build can make their images",
                 command.attemptId(), command.runId());
         return WorkVerification.IMAGE_UNAVAILABLE;
@@ -134,7 +138,7 @@ public class WorkVerifyDispatcher {
         if (command == null) return null;
         try (Connection c = dataSource.getConnection()) {
             SlotNeeds needs = needsOf(c, command);
-            String answer = answerWithoutAWorker(c, command, needs);
+            String answer = answerWithoutAWorker(c, command, needs, null);
             if (answer != null) return Claimed.answered(command, answer);
             RunTarget target = slots.requireFree(c, turn.needing(needs), known);
             RunCommand.VerifyWork sent = withLogins(c, command.endingAt(markClaimed(c, command, target)));

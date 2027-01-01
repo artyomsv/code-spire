@@ -4896,3 +4896,9 @@ The Docker timing tests use fake operations and a controlled clock. On a live Do
 check with a slow image pull followed by a check that times out. Compare each reported duration with
 the interval from the start request to exit or timeout. Confirm the pull reduces the time left for the
 second check and that cleanup and log collection add nothing to either duration.
+
+On a live queue, keep the only worker that can make check images busy while several checks wait.
+Repeat with a spare slot on a worker that cannot make images. Trace the planning and settlement queries
+separately from claims and screen refreshes. Confirm one planning count and no extra counts for these
+waiting checks. Confirm that a capable worker arriving before the refusal check prevents an unavailable
+answer and that two orchestrators cannot claim the same last slot.
