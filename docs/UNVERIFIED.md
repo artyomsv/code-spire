@@ -39,6 +39,10 @@ Live verification is pending. After a verified read, make the registry temporari
 to the worker describing the image. Confirm that repeated failed reads advance the failure time
 while the list, observation time and pin stay fixed. Check a run on a worker with the pin cached
 and a run where the pin cannot be obtained. The latter should still fail with `IMAGE_UNAVAILABLE`.
+Track describe commands across an orchestrator restart. Expect at most three extra requests
+for the failing image alone, each at least one minute after the preceding failure and previous
+extra request. Confirm ten-minute refresh continues after exhaustion and that setting
+`spire.harness-catalogue-interval` to `off` suppresses all three sources of requests.
 Restore access and verify that a changed list and pin appear together and the failure clears.
 Also switch a toolchain tag while its registry is unreachable. Check that a build requesting a
 level gets `effort_unverifiable`, a build without one selects the new tag, and a review still

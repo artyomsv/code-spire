@@ -189,6 +189,17 @@ time. V225 moves existing unavailable rows' timestamps from `observed_at` to `fa
 a strictly newer request can supersede a timed row. A timed answer for the configured image
 can replace a legacy untimed row or a different reference. Untimed answers can only insert.
 
+V226 adds `retry_count` and `retry_due_at`. An unavailable image becomes due one minute after
+the latest accepted failure, including failures outstanding at upgrade. Every 15 seconds the
+orchestrator checks configured keys and exact references. It claims all aliases of the same
+harness and reference together before sending. Each claim consumes one of three extra requests
+even if delivery fails. The next is due at least one minute later. Further failures can delay
+that deadline and never replenish the count. After three claims the deadline stays null until
+an authoritative answer or a reference change resets the streak.
+
+Startup and regular refresh continue independently at `spire.harness-catalogue-interval`
+(default ten minutes). Setting it to `off` disables startup, regular refresh and retries.
+
 Reviews, replies, builds, drafts and `/fix` check the model and thinking level against the same
 snapshot that supplies the run image. A retained list pins runs even without a requested level.
 Hidden models remain valid by name. The picker still uses vendor visibility and priority, enabled

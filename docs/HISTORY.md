@@ -6710,3 +6710,10 @@ restore a list already overwritten. Those images need a fresh read. Older orches
 every row to have an observation time, so avoid running both versions together. Before rolling
 back, stop the orchestrators and clear the catalogue cache so the old version can repopulate it.
 Previously refused runs still require a manual restart.
+
+V226 schedules up to three extra reads per failing image. The orchestrator checks every 15 seconds,
+waiting one minute after the latest failure and at least one minute between extra requests.
+A restart or another failed regular read preserves the count. A successful read, a missing or
+unreadable catalogue, or a change of image reference resets it. Startup and regular reads continue
+even after all three attempts. The regular interval defaults to ten minutes. Setting
+`spire.harness-catalogue-interval` to `off` disables startup, regular reads and retries.
