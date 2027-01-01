@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
+import static dev.codespire.orchestrator.work.CheckLogOmissionsTest.*;
 import static dev.codespire.orchestrator.work.WorkReviewChecks.Outcome.*;
 import static dev.codespire.orchestrator.work.WorkReviewChecksTest.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -58,6 +59,14 @@ class WorkReviewCheckTimeoutTest {
         <T> Result<T> end(Attempt<T> attempt, Supplier<Attempt<T>> attempts) {
             return new Result<>(Stop.TIME, OptionalLong.of(900_000), attempt.finish(Stop.TIME));
         }
+    }
+
+    @Test void timeoutCountsOnlyConfirmedNamesAndKeepsBothNotices() {
+        Expiring source = new Expiring();
+        source.prefix = NINETEEN + "PendingTest FAILED\n";
+        Evidence evidence = source.read();
+        assertEquals(READY, evidence.outcome());
+        assertTrue(WorkReviewFixPrompt.checks(evidence.targets()).contains(failures(16) + "\n" + OMITTED + "\n" + TIME));
     }
 
     private static final class Stalled extends Expiring {

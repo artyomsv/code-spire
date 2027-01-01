@@ -96,15 +96,51 @@ class CheckLogScanTest {
     @Test void cancellationKeepsVerifiedNamesBeforeRecentNamesAndSourceErrors() {
         RelatedCheckFacts paths = RelatedCheckFacts.from(List.of("EarlyTest.java", "LateTest.java", "src/a.ts"));
         String first = "pkg.EarlyTest FAILED" + FAILED_STEP;
-        var verified = scan(first, Stop.TIME).related(paths);
+        CheckDiagnostics.Facts verified = new CheckDiagnostics.Facts();
+        verified.keep("EarlyTest FAILED");
         String noise = "UnknownTest FAILED\nOtherTest FAILED\n".repeat(300);
         String recent = "LateTest FAILED\nEarlyTest FAILED\nsrc/a.ts:1 error\nsrc/a.ts:2 error\n"
                 + "src/a.ts:3 error\nsrc/a.ts:4 error" + FAILED_STEP;
-        var result = scan(first + noise + recent, Stop.TIME).withVerified(verified);
-        var snapshot = result.verifiedSnapshot(paths);
+        CheckLogScan.Result result = scan(first + noise + recent, Stop.TIME).withVerified(verified.detach());
+        CheckDiagnostics.Log snapshot = result.verifiedSnapshot(paths);
         assertEquals(List.of("EarlyTest FAILED", "LateTest FAILED"), snapshot.tests());
         assertEquals(4, snapshot.diagnostics().size());
         assertEquals(result.related(paths), snapshot);
+    }
+
+    @Test void discardedStepsCannotInflateCountsOrReserveDisplaySlots() {
+        String earlier = STEP + CheckLogOmissionsTest.failures(25) + "\n";
+        String confirmed = STEP + "Case19Test FAILED\n" + CheckLogOmissionsTest.failures(18) + FAILED_STEP;
+        CheckDiagnostics.Log log = scan(earlier + confirmed + STEP + "PendingTest FAILED\n", Stop.SIZE).direct();
+        assertEquals("Case19Test FAILED", log.tests().getFirst());
+        assertEquals(16, log.tests().size());
+        assertEquals(3, log.omitted());
+    }
+
+    @Test void verifiedOverlapDoesNotCountAnOmittedNameTwice() {
+        RelatedCheckFacts paths = RelatedCheckFacts.from(IntStream.rangeClosed(1, 19).mapToObj(i -> "Case" + i + "Test.java").toList());
+        CheckDiagnostics.Facts prefix = new CheckDiagnostics.Facts();
+        CheckLogOmissionsTest.failures(18).lines().forEach(prefix::keep);
+        CheckLogScan.Result result = scan(CheckLogOmissionsTest.NINETEEN, Stop.TIME).withVerified(prefix.detach());
+        assertEquals(3, result.verifiedSnapshot(paths).omitted());
+        assertEquals(result.related(paths), result.verifiedSnapshot(paths));
+    }
+
+    @Test void generatedStreamsKeepOneIndexPerDistinctBoundedNameAcrossGroupsAndSteps() {
+        for (int distinct : List.of(2, 4096)) {
+            CheckLogScan scan = new CheckLogScan(SecretScrub.none(), CheckScope.ALL);
+            for (int i = 0; i < 8192; i++) {
+                String text = (i % 128 == 0 ? "##[group]Run tests\n" : "") + "Case" + (i % distinct)
+                        + "Test FAILED\n" + (i % 128 == 127 ? "##[endgroup]" + FAILED_STEP : "");
+                byte[] chunk = text.getBytes(StandardCharsets.UTF_8);
+                scan.accept(chunk, chunk.length);
+            }
+            CheckLogScan.Result result = scan.finish(Stop.SIZE);
+            assertEquals(distinct, scan.distinctIdentifiers());
+            assertEquals(Math.min(16, distinct), result.direct().tests().size());
+            assertEquals(Math.max(0, distinct - 16), result.direct().omitted());
+            assertEquals("", result.candidates());
+        }
     }
 
     @Test void anUnterminatedDumpNeverGrowsTheLineBuffer() {

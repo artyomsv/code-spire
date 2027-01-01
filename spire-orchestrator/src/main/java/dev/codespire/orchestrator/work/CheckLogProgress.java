@@ -6,7 +6,6 @@ import dev.codespire.contract.scm.CheckLogStream.Stop;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalLong;
-import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeUnit;
 
@@ -88,7 +87,7 @@ final class CheckLogProgress {
         }
 
         private CheckLogScan.Result snapshot() {
-            return scan.finish(Stop.TIME).withVerified(verified.snapshot(Set.of()));
+            return scan.finish(Stop.TIME).withVerified(verified.detach());
         }
 
         @Override public void accept(byte[] buffer, int length) {

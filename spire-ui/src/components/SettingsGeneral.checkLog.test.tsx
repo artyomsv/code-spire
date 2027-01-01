@@ -48,6 +48,8 @@ it('shows the default as an empty field and saves a typed limit', async () => {
   expect(hint).toHaveTextContent('from the start');
   expect(hint).toHaveTextContent('size or time limit');
   expect(hint).toHaveTextContent('only confirmed failed steps');
+  expect(hint).toHaveTextContent('16 distinct failing tests followed by up to four source diagnostics');
+  expect(hint).toHaveTextContent('how many additional distinct test names it omitted');
   expect(hint).toHaveTextContent('16 to 4096 KiB');
   expect(hint).toHaveTextContent('next repair');
   expect(hint).not.toHaveTextContent(/tail|from the end/i);

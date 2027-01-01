@@ -4895,3 +4895,6 @@ follows the normal retry window and hand-off.
 On a live run with repeated failures and competing annotations, verify that each job lists
 up to 16 distinct tests in encounter order before up to four source diagnostics. Check that
 a test shared by two jobs appears in both and an annotated test file keeps its name.
+With 19 distinct failures and repeats across steps, check for three omitted names on that job
+and no count on a job with 16. Verify that pending steps at a size or time cutoff add nothing
+to the count and the cutoff warning remains visible.

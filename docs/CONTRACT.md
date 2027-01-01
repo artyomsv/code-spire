@@ -1496,6 +1496,9 @@ and lines longer than 768 UTF-16 code units. Direct and related views share scru
 Each job lists the first 16 distinct scrubbed test identifiers in encounter order
 (`PriceTest FAILED`, `PriceTest.roundsUp:12 FAILED`, `TestLogin FAILED`, `tests/test_a.py::test_b FAILED`).
 A test repeated across failed steps appears once in that job and can appear again in another job.
+When more than 16 qualify, the prompt reports the exact number of additional distinct names omitted for that job.
+Related jobs count identities after repository verification, so aliases of the same verified test count once.
+On a partial read, only confirmed failures count. The size or time warning appears independently.
 The job then lists up to four distinct source diagnostics. The last four distinct log diagnostics
 appear in log order with the tool's error code or a known phrase when available
 (`src/Main.ts:7 error TS2322`, `./main.go:10:2 error: undefined`). The scan continues after either limit fills.

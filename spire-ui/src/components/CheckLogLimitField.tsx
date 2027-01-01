@@ -30,6 +30,7 @@ export function checkLogLimitPayload(text: string): CheckLogLimit {
 const HINT =
   'Each repair scans from the start of each failed job’s log. If the size or time limit stops a scan, the repair prompt identifies the job and keeps only confirmed failed steps. ' +
   `Enter ${MIN_KIB} to ${MAX_KIB} KiB or leave blank for ${DEFAULT_KIB} KiB. ` +
+  'For each job, the prompt lists up to 16 distinct failing tests followed by up to four source diagnostics. It reports how many additional distinct test names it omitted. ' +
   'Saved limits apply to the next repair and stay in effect until changed or cleared.';
 
 interface Props {

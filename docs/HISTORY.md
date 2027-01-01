@@ -6707,3 +6707,5 @@ a location follows the existing retry and hand-off rules.
 Each job now lists its first 16 distinct failing tests before up to four source diagnostics.
 Repeated failures across steps count once per job. Annotations can add positions without
 replacing a failing test file or the log's detail at a matching position.
+Above 16 tests the prompt reports how many additional distinct names it omitted for each job.
+Related jobs count verified identities. A cutoff warning can appear alongside the count.

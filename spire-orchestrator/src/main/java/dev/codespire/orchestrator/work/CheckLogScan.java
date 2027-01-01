@@ -5,11 +5,14 @@ import dev.codespire.contract.scm.CheckLogStream;
 import dev.codespire.contract.scm.CheckLogStream.Stop;
 import dev.codespire.orchestrator.work.CheckDiagnostics.Facts;
 import dev.codespire.orchestrator.work.CheckDiagnostics.Log;
+import dev.codespire.orchestrator.work.CheckDiagnostics.Verified;
 import dev.codespire.secrets.SecretScrub;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -26,6 +29,7 @@ final class CheckLogScan implements CheckLogStream.Attempt<CheckLogScan.Result> 
     private final ByteBuffer line = ByteBuffer.allocate(3 * MAX_READ);
     private final CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder();
     private final SecretScrub scrub;
+    private final Map<String, Integer> ids = new HashMap<>();
     private final Summary confirmed;
     private final Summary fallback;
     private final Summary step;
@@ -39,11 +43,13 @@ final class CheckLogScan implements CheckLogStream.Attempt<CheckLogScan.Result> 
 
     CheckLogScan(SecretScrub scrub, CheckScope scope) {
         this.scrub = scrub;
-        confirmed = new Summary(scope);
-        fallback = new Summary(scope);
-        step = new Summary(scope);
-        group = new Summary(scope);
+        confirmed = new Summary(scope, ids);
+        fallback = new Summary(scope, ids);
+        step = new Summary(scope, ids);
+        group = new Summary(scope, ids);
     }
+
+    int distinctIdentifiers() { return ids.size(); }
 
     int highWaterBytes() { return highWater; }
 
@@ -165,8 +171,8 @@ final class CheckLogScan implements CheckLogStream.Attempt<CheckLogScan.Result> 
     /** Required checks can discover a shared handle after EOF. Keep only scrubbed structural
      * candidates for that case, one per input line at most, bounded by the port's byte budget.
      * A packed sequence avoids a retained object per hit. Verify before applying either limit. */
-    record Result(Log direct, String candidates, Log verified) {
-        Result withVerified(Log facts) {
+    record Result(Log direct, String candidates, Verified verified) {
+        Result withVerified(Verified facts) {
             return new Result(direct, candidates, facts);
         }
 
@@ -178,30 +184,34 @@ final class CheckLogScan implements CheckLogStream.Attempt<CheckLogScan.Result> 
         }
 
         Log related(RelatedCheckFacts files) {
-            return related(files, 0, Log.EMPTY);
+            return related(files, 0, Verified.EMPTY);
         }
 
-        private Log related(RelatedCheckFacts files, int start, Log prefix) {
+        private Log related(RelatedCheckFacts files, int start, Verified prefix) {
             if (files == null) return direct.empty() ? Log.EMPTY : null;
             Facts kept = new Facts();
-            kept.include(prefix);
+            prefix.log().tests().forEach(kept::keep);
+            prefix.log().diagnostics().forEach(kept::keep);
             while (start < candidates.length() && !Thread.currentThread().isInterrupted()) {
                 int end = candidates.indexOf('\n', start);
                 String fact = files.verify(candidates.substring(start, end));
-                if (!fact.isEmpty()) kept.keep(fact);
+                if (!fact.isEmpty() && !prefix.names().contains(fact)) kept.keep(fact);
                 start = end + 1;
             }
-            return kept.snapshot(Set.of());
+            Log combined = kept.snapshot(Set.of());
+            return new Log(combined.tests(), combined.diagnostics(), combined.signals(),
+                    combined.omitted() + prefix.log().omitted());
         }
     }
 
     private static final class Summary {
         private final CheckSignals signals = new CheckSignals();
-        private final Facts facts = new Facts();
+        private final Facts facts;
         private String previous;
         private final StringBuilder candidates;
 
-        Summary(CheckScope scope) {
+        Summary(CheckScope scope, Map<String, Integer> ids) {
+            facts = new Facts(ids);
             candidates = scope == CheckScope.REQUIRED ? new StringBuilder() : null;
         }
 
@@ -217,7 +227,7 @@ final class CheckLogScan implements CheckLogStream.Attempt<CheckLogScan.Result> 
 
         void include(Summary other) {
             signals.include(other.signals);
-            facts.include(other.facts.snapshot(Set.of()));
+            facts.include(other.facts);
             previous = null;
             if (candidates != null) candidates.append(other.candidates);
         }
@@ -230,7 +240,7 @@ final class CheckLogScan implements CheckLogStream.Attempt<CheckLogScan.Result> 
         }
 
         Result result() {
-            return new Result(facts.snapshot(signals.result()), candidates == null ? "" : candidates.toString(), Log.EMPTY);
+            return new Result(facts.snapshot(signals.result()), candidates == null ? "" : candidates.toString(), Verified.EMPTY);
         }
     }
 }

@@ -4,8 +4,12 @@ import dev.codespire.contract.scm.CheckAnnotation;
 import dev.codespire.secrets.SecretScrub;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -54,15 +58,23 @@ final class CheckDiagnostics {
 
     private CheckDiagnostics() {}
 
-    /** A pending group or step needs only its first 16 distinct names. Even if some repeat
-     * earlier names, their union fills the job before a 17th distinct name could arrive. */
+    /** One dictionary per attempt, at most one MAX_LINE identifier per input line within
+     * the byte budget. Group, step and job membership use the same compact indices. */
     static final class Facts {
-        private final Set<String> tests = new LinkedHashSet<>();
+        private final Map<String, Integer> ids;
+        private final BitSet seen = new BitSet();
+        private final List<String> tests = new ArrayList<>();
         private final List<String> diagnostics = new ArrayList<>();
+
+        Facts() { this(new HashMap<>()); }
+
+        Facts(Map<String, Integer> ids) { this.ids = ids; }
 
         void keep(String fact) {
             if (fact.endsWith(TEST_FAILED)) {
-                if (tests.size() < MAX_TESTS) tests.add(fact);
+                int id = ids.computeIfAbsent(fact, key -> ids.size());
+                if (!seen.get(id) && tests.size() < MAX_TESTS) tests.add(fact);
+                seen.set(id);
             } else {
                 diagnostics.remove(fact);
                 if (diagnostics.size() == MAX_DIAGNOSTICS) diagnostics.removeFirst();
@@ -70,23 +82,36 @@ final class CheckDiagnostics {
             }
         }
 
-        void include(Log log) {
-            log.tests().forEach(this::keep);
-            log.diagnostics().forEach(this::keep);
+        void include(Facts other) {
+            // The first 16 of each set suffice for display. Union all bits for the count.
+            other.tests.forEach(this::keep);
+            seen.or(other.seen);
+            other.diagnostics.forEach(this::keep);
         }
 
         void clear() {
+            seen.clear();
             tests.clear();
             diagnostics.clear();
         }
 
         Log snapshot(Set<CheckCause> signals) {
-            return new Log(List.copyOf(tests), List.copyOf(diagnostics), signals);
+            return new Log(List.copyOf(tests), List.copyOf(diagnostics), signals, seen.cardinality() - tests.size());
+        }
+
+        /** The verifier owns its dictionary exclusively. Once detached under the handle
+         * lock it has no writer. Keep membership for the bounded cancellation overlap. */
+        Verified detach() {
+            return new Verified(snapshot(Set.of()), Collections.unmodifiableSet(ids.keySet()));
         }
     }
 
-    record Log(List<String> tests, List<String> diagnostics, Set<CheckCause> signals) {
-        static final Log EMPTY = new Log(List.of(), List.of(), Set.of());
+    record Verified(Log log, Set<String> names) {
+        static final Verified EMPTY = new Verified(Log.EMPTY, Set.of());
+    }
+
+    record Log(List<String> tests, List<String> diagnostics, Set<CheckCause> signals, int omitted) {
+        static final Log EMPTY = new Log(List.of(), List.of(), Set.of(), 0);
 
         boolean empty() { return tests.isEmpty() && diagnostics.isEmpty(); }
 
@@ -190,7 +215,10 @@ final class CheckDiagnostics {
             if (kept.size() == log.tests().size() + MAX_DIAGNOSTICS) break;
             if (!told.contains(place) && !kept.contains(place)) kept.add(place);
         }
-        return kept.isEmpty() ? UNAVAILABLE : String.join("\n", kept);
+        if (kept.isEmpty()) return UNAVAILABLE;
+        if (log.omitted() > 0) kept.add(log.omitted() + " additional distinct failed test "
+                + (log.omitted() == 1 ? "name" : "names") + " omitted.");
+        return String.join("\n", kept);
     }
 
     /**
