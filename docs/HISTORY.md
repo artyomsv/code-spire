@@ -6620,7 +6620,6 @@ permission alone cannot establish the pull request's current head. Stale plan
 and review approvals retain their stop and repair hand-off rules. Extending
 replacement to either phase remains a separate scope decision.
 
-<<<<<<< HEAD
 ## 2026-12-31 — Retry a stationary Kafka fetch (artyomsv/code-spire#749)
 
 The orchestrator and both workers now ask the existing reader once to fetch again at its
@@ -6656,7 +6655,7 @@ declarations and Java bindings. The isolated trials require unchanged processes 
 actual receipts, including first traffic after idle, a queued run and a permit before expiry.
 Neither live recovery nor the provisional one-minute alarm has been verified on a cluster.
 Keep restarting the orchestrator and run worker after broker restarts on unverified configurations.
-=======
+
 ## An image store and saved image registries (2026-12-31)
 
 The new module `spire-image-store` puts published tool layers on a base image without a build, and saves
@@ -6667,4 +6666,3 @@ delete need the revision that was shown, so nobody overwrites or deletes a login
 No log level in the settings makes Apache HttpClient print a login, a token or a signed link in the orchestrator. In
 `quarkusDev` the dev console can lower a level after the start, and then it does. The packaged app has no such console.
 No check uses these images yet, and no saved login was tried against a real registry through the page.
->>>>>>> spire-base-4c20aa5c142749abce485a2528d82acc278d48d0
