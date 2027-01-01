@@ -6,3 +6,5 @@ headline: A failed image refresh keeps the last verified models and thinking lev
 - An unavailable image gets up to three extra refresh attempts, starting after one minute
   and spaced at least a minute apart. Regular refresh continues after those attempts.
   Turning catalogue refresh off also disables retries.
+- The build options API reports when each harness or toolchain image was last read and
+  when its latest refresh failed.

@@ -6717,3 +6717,8 @@ A restart or another failed regular read preserves the count. A successful read,
 unreadable catalogue, or a change of image reference resets it. Startup and regular reads continue
 even after all three attempts. The regular interval defaults to ten minutes. Setting
 `spire.harness-catalogue-interval` to `off` disables startup, regular reads and retries.
+
+GET `/api/repositories/{repository}/factory/build/options` now reports `observedAt` and
+`failedAt` separately for each harness and named toolchain. Clients can show a failed refresh
+while a verified list remains `OK` with its usual offers and API key pricing. A failed first
+read leaves `observedAt` null. The next authoritative read clears `failedAt`.

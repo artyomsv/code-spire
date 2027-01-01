@@ -44,6 +44,9 @@ for the failing image alone, each at least one minute after the preceding failur
 extra request. Confirm ten-minute refresh continues after exhaustion and that setting
 `spire.harness-catalogue-interval` to `off` suppresses all three sources of requests.
 Restore access and verify that a changed list and pin appear together and the failure clears.
+In the build options response, check both `models` and `toolchainModels`. Only the affected
+entry should gain a `failedAt` while keeping its original `observedAt`, offers and key pricing.
+On recovery check that `observedAt` advances and `failedAt` clears.
 Also switch a toolchain tag while its registry is unreachable. Check that a build requesting a
 level gets `effort_unverifiable`, a build without one selects the new tag, and a review still
 selects the harness's own pin.

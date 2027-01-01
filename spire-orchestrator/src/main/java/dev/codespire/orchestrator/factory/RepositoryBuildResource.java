@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.factory;
 
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import dev.codespire.contract.event.HarnessImageResult;
 import dev.codespire.contract.llm.HarnessPolicy;
 import dev.codespire.contract.llm.HarnessTokenReport;
 import dev.codespire.contract.port.PullRequestLander;
@@ -66,20 +67,18 @@ public class RepositoryBuildResource {
                           List<CheckTools.ToolOffer> tools, CheckTools.Readiness checkImages) {}
 
     /**
-     * The models a harness can run, as its image declares them, and why there are none when there are none.
-     *
-     * @param status {@code UNKNOWN} when nothing has been heard from the run worker yet, otherwise the
-     *     image's own answer. An empty list means four different things, and a screen that cannot tell them
-     *     apart can only show an empty dropdown.
-     * @param offered the models to show, in the vendor's order. The vendor's hidden ones are left out:
-     *     they still run if named, but an operator choosing from a list should see what the vendor offers.
-     */
-    /**
-     * @param offered   the models a setup may choose: run by the harness, known and enabled
+     * @param status the offer status, including OK for a retained list and UNKNOWN for an absent catalogue
+     * @param offered visible, known and enabled models in vendor order
      * @param keyPriced the slugs of {@code offered} an API key can pay for; a seat may choose any of them
+     * @param observedAt when the current image observation arrived, or null without an observation
+     * @param failedAt when the latest unavailable answer arrived, or null without an outstanding failure
      */
-    public record HarnessModels(String status, List<dev.codespire.contract.event.HarnessImageResult.Model> offered,
-                                List<String> keyPriced) {}
+    public record HarnessModels(String status, List<HarnessImageResult.Model> offered, List<String> keyPriced,
+                                Instant observedAt, Instant failedAt) {
+        public HarnessModels(String status, List<HarnessImageResult.Model> offered, List<String> keyPriced) {
+            this(status, offered, keyPriced, null, null);
+        }
+    }
 
     @Inject HarnessCatalogues catalogues;
     @Inject CheckTools checkTools;
@@ -133,7 +132,8 @@ public class RepositoryBuildResource {
     private HarnessModels offeredBy(HarnessCatalogues.Catalogue catalogue) {
         List<HarnessCatalogues.Offer> offers = catalogues.offers(catalogue);
         return new HarnessModels(catalogue.status().name(), offers.stream().map(HarnessCatalogues.Offer::model).toList(),
-                offers.stream().filter(HarnessCatalogues.Offer::keyPriced).map(offer -> offer.model().slug()).toList());
+                offers.stream().filter(HarnessCatalogues.Offer::keyPriced).map(offer -> offer.model().slug()).toList(),
+                catalogue.observedAt(), catalogue.failedAt());
     }
 
     @PUT @Path("/build")

@@ -185,6 +185,15 @@ answer replaces the status, models, pin and `observed_at` together and clears `f
 with the same key and exact image reference. Otherwise the row has no models, pin or observation
 time. V225 moves existing unavailable rows' timestamps from `observed_at` to `failed_at`.
 
+GET `/api/repositories/{repository}/factory/build/options` returns two nullable UTC instants
+on each entry in `models[harness]` and `toolchainModels[harness][name]`. `observedAt` is the
+receipt time of the current authoritative image answer, including a missing or unreadable
+catalogue. `failedAt` is the receipt time of the latest outstanding `IMAGE_UNAVAILABLE`
+answer. A retained list stays `OK` with both times. A failed first read has only `failedAt`,
+and an unread image has neither time. An absent catalogue yields `UNKNOWN`. Catalog-backed
+offers can be `OK` without an image observation, so check `failedAt` independently of status.
+The response omits image references and pins.
+
 `asked_at` tracks the newest accepted request, including failures. For the same reference only
 a strictly newer request can supersede a timed row. A timed answer for the configured image
 can replace a legacy untimed row or a different reference. Untimed answers can only insert.

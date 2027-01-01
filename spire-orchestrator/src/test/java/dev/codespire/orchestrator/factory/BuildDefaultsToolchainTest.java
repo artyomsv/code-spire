@@ -10,10 +10,13 @@ import dev.codespire.orchestrator.repository.RepositoryRegistry;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import io.restassured.http.ContentType;
+import io.restassured.response.ValidatableResponse;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -28,10 +31,12 @@ import java.util.stream.Stream;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The agent image of a build setup: chosen by a listed name, kept, and checked against what ITS image runs (artyomsv/code-spire#634). */
 @QuarkusTest
@@ -173,6 +178,76 @@ class BuildDefaultsToolchainTest {
                 .body("models.codex.offered.slug", is(List.of()))
                 .body("toolchainModels.codex.'test-java'.status", is("OK"))
                 .body("toolchainModels.codex.'test-java'.offered.slug", is(List.of(model)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void optionsKeepObservationAndFailureTimesSeparateForEachImage(boolean toolchain) {
+        String own = config.agentImage().get("codex");
+        String image = toolchain ? JAVA_IMAGE : own;
+        HarnessImage key = new HarnessImage("codex", toolchain ? "test-java" : null);
+        String harnessPath = "models.codex";
+        String javaPath = "toolchainModels.codex.'test-java'";
+        String path = toolchain ? javaPath : harnessPath;
+        String other = toolchain ? harnessPath : javaPath;
+        runs(toolchain ? own : JAVA_IMAGE, model, "medium");
+
+        Map<String, Object> healthy = options()
+                .body(path + ".status", is("UNKNOWN"))
+                .body(path + ".observedAt", nullValue())
+                .body(path + ".failedAt", nullValue())
+                .body(other + ".status", is("OK"))
+                .extract().jsonPath().getMap(other);
+
+        Instant request = Instant.parse("2027-01-01T00:00:00Z");
+        unavailable(image, request);
+        Instant firstFailure = catalogues.get(key).orElseThrow().failedAt();
+        options().body(path + ".status", is("IMAGE_UNAVAILABLE"))
+                .body(path + ".observedAt", nullValue())
+                .body(path + ".failedAt", is(firstFailure.toString()))
+                .body(other, is(healthy));
+
+        observed(image, request.plusSeconds(1), "low");
+        Instant original = catalogues.get(key).orElseThrow().observedAt();
+        offered(path, original, "low").body(path + ".failedAt", nullValue());
+        unavailable(image, request.plusSeconds(2));
+        Instant latestFailure = catalogues.get(key).orElseThrow().failedAt();
+        assertTrue(latestFailure.isAfter(original));
+        String response = offered(path, original, "low")
+                .body(path + ".failedAt", is(latestFailure.toString()))
+                .body(other, is(healthy)).extract().asString();
+        assertFalse(response.contains(image), response);
+        assertFalse(response.contains("TEST-private-pin"), response);
+
+        observed(image, request.plusSeconds(3), "high");
+        Instant recovered = catalogues.get(key).orElseThrow().observedAt();
+        assertTrue(recovered.isAfter(latestFailure));
+        offered(path, recovered, "high")
+                .body(path + ".failedAt", nullValue())
+                .body(other, is(healthy));
+    }
+
+    private ValidatableResponse options() {
+        return given().get("/api/repositories/" + repository + "/factory/build/options").then().statusCode(200);
+    }
+
+    private ValidatableResponse offered(String path, Instant observation, String level) {
+        return options().body(path + ".status", is("OK"))
+                .body(path + ".offered.slug", is(List.of(model)))
+                .body(path + ".offered[0].efforts", is(List.of(level)))
+                .body(path + ".keyPriced", is(List.of(model)))
+                .body(path + ".observedAt", is(observation.toString()));
+    }
+
+    private void unavailable(String image, Instant request) {
+        catalogues.record(new HarnessImageResult.Described("TEST-request", "codex", image,
+                HarnessImageResult.Status.IMAGE_UNAVAILABLE, List.of(), null, request));
+    }
+
+    private void observed(String image, Instant request, String level) {
+        catalogues.record(new HarnessImageResult.Described("TEST-request", "codex", image, HarnessImageResult.Status.OK,
+                List.of(new HarnessImageResult.Model(model, model, level, List.of(level), true, 1)),
+                "TEST-private-pin", request));
     }
 
     /** What the run worker reports that an image runs. */
