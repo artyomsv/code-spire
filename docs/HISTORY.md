@@ -6701,3 +6701,6 @@ its own consumer so a retry cannot duplicate earlier output. The review worker s
 Check repairs now stream each shared handle once from the start. They keep confirmed failures
 at the size limit and warn beside each affected job. Related jobs use repository verification
 before selection. The default and maximum remain 4096 KiB.
+When the body or shared deadline expires, the prompt identifies each affected job and keeps
+confirmed failures. A successful retry replaces the earlier attempt. A timed-out read without
+a location follows the existing retry and hand-off rules.

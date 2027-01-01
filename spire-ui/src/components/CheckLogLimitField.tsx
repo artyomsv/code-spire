@@ -28,7 +28,7 @@ export function checkLogLimitPayload(text: string): CheckLogLimit {
 }
 
 const HINT =
-  'Each repair scans from the start of each failed job’s log. A size cutoff keeps only confirmed failed steps. ' +
+  'Each repair scans from the start of each failed job’s log. If the size or time limit stops a scan, the repair prompt identifies the job and keeps only confirmed failed steps. ' +
   `Enter ${MIN_KIB} to ${MAX_KIB} KiB or leave blank for ${DEFAULT_KIB} KiB. ` +
   'Saved limits apply to the next repair and stay in effect until changed or cleared.';
 
@@ -56,7 +56,7 @@ export default function CheckLogLimitField({ value, disabled, invalidStored, onC
           onChange={(e) => onChange(e.target.value)}
         />
       </SettingField>
-      <p className="prov-sub">Scan each failed job’s log from the start. Longer logs give partial results. Empty means {DEFAULT_KIB} KiB.</p>
+      <p className="prov-sub">Scan each failed job’s log from the start. Size and time limits can give partial results. Empty means {DEFAULT_KIB} KiB.</p>
       {invalidStored && <p className="prov-error">The stored value is invalid. Repairs use {DEFAULT_KIB} KiB. Save to clear it or enter a new number.</p>}
     </div>
   );

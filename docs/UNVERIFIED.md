@@ -4888,3 +4888,7 @@ a cutoff, the job shows the size warning and unconfirmed output stays out of the
 Compare measured and unknown sizes on the item. Raise the limit within 4096 KiB so the log fits,
 then verify the next repair includes a late failure and clears the warning. Live checks of stalled
 downloads and logs larger than the current maximum remain outstanding.
+On a slow live run, check that a stalled direct or related job shows a time warning beside
+confirmed failures, pending output stays out and a previous size warning remains. Check that
+a successful retry shows only the successful attempt and that a stall without usable evidence
+follows the normal retry window and hand-off.

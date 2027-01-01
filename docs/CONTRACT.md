@@ -1444,7 +1444,7 @@ five-second body limit. More bytes do not extend it. An earlier download deadlin
 the shared check read takes precedence. On body expiry the tail reader discards the partial log.
 If time remains and the caller has not cancelled, it retries the original authenticated GET once
 within the same logical read and deadline. It validates redirects afresh and sends credentials only
-to the API origin. Only the successful response determines the tail and size. A second expiry or
+to the API origin. Only the successful response determines the tail and size. For tail reads, a second expiry or
 exhausted deadline returns 408. Header failures, HTTP refusals (including 408), other I/O failures
 and ordinary truncation never trigger this retry.
 
@@ -1469,7 +1469,16 @@ The same redirect rules, header limits, five-second body clock and 30-second dow
 apply. Only local body expiry permits one fresh GET. A completed retry, including a size cutoff,
 supersedes the first attempt. On terminal timeout the result carries the consumer value from the
 longest delivered prefix (first on a tie), or no value if no body started. Callers publish only
-that selected result. Interruption cancels the read. HTTP refusals still propagate as errors.
+that selected result when the adapter answers. HTTP refusals still propagate as errors.
+
+At the shared deadline the caller interrupts unfinished downloads and freezes progress per handle.
+The same longest-prefix rule applies to interrupted retries. A late chunk or EOF cannot add evidence.
+Only confirmed failed steps survive either timeout. A completed log keeps its result when another
+operation expires. Related evidence still needs repository verification. If the search runs out of
+time, the final verification pass covers at most one chunk of recent scrubbed candidates.
+Each affected job gets a time warning in the repair prompt, even when only another job locates work.
+A timed-out log cannot establish an external cause, justify dropping a blocker, count as a size
+measurement or clear an earlier size notice. A successful retry leaves no timeout notice in the prompt.
 
 **CI log limit** (Settings → General, admin only). Each repair reads `factory.check-log-limit-kib` afresh.
 `PUT /api/settings/check-log-limit` accepts a whole `limitKib` from 16 through 4096 or `null` to clear it.
@@ -1550,6 +1559,8 @@ green gate waits for those runs to finish. For older claims the factory can chec
 identified by its current failures. A failed job from an older workflow attempt, a pending gate or a transient
 gate read failure defers the decision. A workflow waiting for approval does not defer it.
 Transient diagnostic errors defer the decision only during the first five minutes after the claim.
+A log timeout with usable evidence can start a repair immediately. Without a location it yields
+retryable `INSUFFICIENT` and follows the same retry window and hand-off rules.
 After that, the available evidence determines whether a repair can start. A red gate supplies fresh job handles and the effective scope for diagnostics.
 Before acting, the factory compares the gate and workflow status again, then checks the item, claim and skipped
 round under the locks. Only failures still in scope enter the existing repair decision.
