@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.event.RunVerification;
 import dev.codespire.contract.event.RunWorkHeldElsewhere;
 import dev.codespire.contract.store.HeldIn;
 import io.quarkus.test.junit.QuarkusTest;
@@ -17,6 +18,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -119,6 +121,40 @@ class WorkMisplacedIT extends WorkStepsFixture {
         assertEquals(sent + 1, verifies.size());
         assertEquals(attempt, verifies.getLast().attemptId());
         assertEquals(1, count("SELECT count(*) FROM work_verify_effect WHERE attempt_id=? AND expires_at>now()", attempt));
+    }
+
+    /** The deadline read the first send. Before it stores its answer, the check goes back and out again. */
+    @Test
+    void theDeadlineOfAnEarlierSendDoesNotEndTheCheck() throws Exception {
+        RunCommand.VerifyWork check = sentCheck(348);
+        int sent = verifies.size();
+        WorkVerifyDeadline late = new WorkVerifyDeadline();
+        late.dataSource = dataSource;
+        late.store = store;
+        late.results = new WorkVerifyResults() {
+            @Override
+            boolean applySilent(RunVerification.RunWorkVerified answer, Timestamp end) {
+                sendAgain();
+                return verifyResults.applySilent(answer, end);
+            }
+
+            @Override
+            public void apply(RunVerification.RunWorkVerified answer) {
+                sendAgain();
+                verifyResults.apply(answer);
+            }
+
+            private void sendAgain() {
+                saga.on(answerTo(check, HOST_A));
+                verifier.drain();
+            }
+        };
+
+        assertEquals(0, late.expire(check.expiresAt()));
+
+        assertEquals(sent + 1, verifies.size(), "the case this test is for");
+        assertEquals(1, count("SELECT count(*) FROM work_verify_effect WHERE attempt_id=? AND state='sent' AND result IS NULL", check.attemptId()));
+        assertEquals("active", store.load(effect(CHECK, "work_item_id", check.attemptId())).workflowStatus());
     }
 
     @Test

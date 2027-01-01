@@ -119,6 +119,7 @@ the step as a failed run does: the verify gate opens on the chain's head, `UNVER
 
 **When a check is over.** `VerifyWork.expiresAt` is the moment after which the orchestrator reports the check as `verify_could_not_run`: its time limit plus 15 minutes from the claim, stored as
 `work_verify_effect.expires_at`. A run worker does not begin a check past it. Null, from an older orchestrator, means that the time of the message counts (`VerifyWait`).
+That report counts only for the send that was read: a check that was given back and sent again has another `expires_at`, and stays.
 
 **The images of its checks.** `VerifyWork.images` has one `CheckImage` for each command, as the preparation bound them, and is empty when no check has tools. Null, from an older
 orchestrator, means the same. `VerifyWork.registry` is a `SealedImageRegistry(id, revision, connection)`: the selected registry, encrypted with the AAD `run-registry:<runId>`. It is there only when a
