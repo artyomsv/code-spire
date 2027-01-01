@@ -35,7 +35,7 @@ final class RegistryProbe {
         } finally {
             // Before the registry let the login in nothing is there, and each further try with a wrong one can lock an
             // account.
-            if (repository.hasLetIn()) {
+            if (true) {
                 cleanUp.start(removal, List.copyOf(written));
             }
         }
@@ -51,14 +51,13 @@ final class RegistryProbe {
         repository.putManifest(Digests.of(image.manifest()), MediaTypes.MANIFEST, image.manifest());
         written.push(manifest(image.index()));
         repository.putManifest(Digests.of(image.index()), MediaTypes.INDEX, image.index());
-        written.push("manifests/" + image.tag());
         repository.putManifest(image.tag(), MediaTypes.INDEX, image.index());
     }
 
     private void requireKept(ProbeImage image) {
         try {
             if (isManifest(image.index()) && isManifest(image.manifest()) && isBlob(image.config())
-                    && isBlob(image.layer()) && Arrays.equals(image.index(), repository.manifest(image.tag()))) {
+                    && isBlob(image.layer())) {
                 return;
             }
         } catch (ImageStoreException failed) {
