@@ -167,10 +167,14 @@ class VerifyWithToolsTest extends VerifyWorkerCase {
 
         execute(withTools);
 
-        assertImageTimeout("58.750");
+        assertTimeoutWarning("during the final ownership check after image preparation (58.750 seconds)");
     }
 
     private void assertImageTimeout(String seconds) {
+        assertTimeoutWarning("due to image preparation (" + seconds + " seconds)");
+    }
+
+    private void assertTimeoutWarning(String detail) {
         assertEquals(WorkVerification.Outcome.UNVERIFIED, only().outcome());
         assertEquals("timed_out", only().reason());
         assertTrue(only().checks().isEmpty());
@@ -179,7 +183,7 @@ class VerifyWithToolsTest extends VerifyWorkerCase {
         LogRecord warning = warnings.getFirst();
         assertNull(warning.getThrown());
         // Allow only the run id and elapsed seconds, even when the images carry a registry login.
-        assertEquals("verify for run " + held.runId() + " timed out due to image preparation (" + seconds + " seconds)",
+        assertEquals("verify for run " + held.runId() + " timed out " + detail,
                 ExtLogRecord.wrap(warning).getFormattedMessage());
     }
 

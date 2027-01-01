@@ -211,7 +211,8 @@ public class WorkVerifyWorker {
     private VerifyRun verified(HeldChecks.Kept kept, RunCommand.VerifyWork command) {
         BooleanSupplier isAbandoned = () -> registry.isAbandoned(command.runId());
         try {
-            VerifyRun run = WorkerStopped.after(isAbandoned, () -> new HeldChecks(successors, images, isAbandoned, nanoTime)
+            HeldChecks.Dependencies worker = new HeldChecks.Dependencies(successors, images, nanoTime);
+            VerifyRun run = WorkerStopped.after(isAbandoned, () -> new HeldChecks(worker, isAbandoned)
                     .run(kept, command, () -> mayGoOn(kept.build(), command)));
             return isKilled(run, kept, command) ? COULD_NOT_RUN : run;
         } catch (UnitRefusedException refused) {

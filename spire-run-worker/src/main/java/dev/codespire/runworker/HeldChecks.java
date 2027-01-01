@@ -33,52 +33,52 @@ final class HeldChecks {
     record Kept(PublicationRuntime runtime, RunHandle unit, RunCommand.ExecuteWorkRun build) {
     }
 
-    private final HeldUnitSuccessors successors;
+    record Dependencies(HeldUnitSuccessors successors, CheckImages images, LongSupplier nanoTime) {}
 
-    private final CheckImages images;
-
+    private final Dependencies worker;
     private final BooleanSupplier isAbandoned;
 
-    private final LongSupplier nanoTime;
-
-    HeldChecks(HeldUnitSuccessors successors, CheckImages images, BooleanSupplier isAbandoned, LongSupplier nanoTime) {
-        this.successors = successors;
-        this.images = images;
+    HeldChecks(Dependencies worker, BooleanSupplier isAbandoned) {
+        this.worker = worker;
         this.isAbandoned = isAbandoned;
-        this.nanoTime = nanoTime;
     }
 
     /** @param mayGoOn whether the build is still wanted and the check is still this worker's */
     VerifyRun run(Kept kept, RunCommand.VerifyWork command, BooleanSupplier mayGoOn) {
         return command.hasTools() ? withTools(kept, command, mayGoOn)
-                : verify(kept, successors.verifyUnit(kept.build(), command), mayGoOn);
+                : verify(kept, worker.successors().verifyUnit(kept.build(), command), mayGoOn);
     }
 
     private VerifyRun withTools(Kept kept, RunCommand.VerifyWork command, BooleanSupplier mayGoOn) {
-        successors.requireTimeLimit(command);
-        long deadline = nanoTime.getAsLong() + Duration.ofSeconds(command.limitSeconds()).toNanos();
+        worker.successors().requireTimeLimit(command);
+        long deadline = worker.nanoTime().getAsLong() + Duration.ofSeconds(command.limitSeconds()).toNanos();
         BooleanSupplier isWanted = () -> !isAbandoned.getAsBoolean() && mayGoOn.getAsBoolean();
         CheckImages.Resolved resolved;
-        long started = nanoTime.getAsLong();
+        long started = worker.nanoTime().getAsLong();
         try {
-            resolved = images.resolve(command, kept.build().execution().agentImage(), isWanted);
+            resolved = worker.images().resolve(command, kept.build().execution().agentImage(), isWanted);
         } catch (NoCheckImages none) {
             return switch (none.why()) {
                 case UNAVAILABLE -> NO_IMAGE;
-                case OUT_OF_TIME -> imageTimeout(command.runId(), nanoTime.getAsLong() - started);
+                case OUT_OF_TIME -> imageTimeout(command.runId(), worker.nanoTime().getAsLong() - started);
                 case NOT_WANTED -> WorkVerifyWorker.COULD_NOT_RUN;
             };
         }
-        long elapsed = nanoTime.getAsLong() - started;
+        long prepared = worker.nanoTime().getAsLong();
         // Asked again: that can take minutes, and an arm prepares, with a credential, before it asks for itself.
         if (!isWanted.getAsBoolean()) {
             return WorkVerifyWorker.COULD_NOT_RUN;
         }
-        Duration left = Duration.ofNanos(deadline - nanoTime.getAsLong());
+        Duration left = Duration.ofNanos(deadline - worker.nanoTime().getAsLong());
         if (left.compareTo(LEAST_TIME) < 0) {
-            return imageTimeout(command.runId(), elapsed);
+            long elapsed = prepared - started;
+            if (deadline - prepared < LEAST_TIME.toNanos()) return imageTimeout(command.runId(), elapsed);
+            LOG.warn(String.format(Locale.ROOT,
+                    "verify for run %s timed out during the final ownership check after image preparation (%.3f seconds)",
+                    command.runId(), elapsed / 1_000_000_000.0));
+            return OUT_OF_TIME;
         }
-        return verify(kept, successors.verifyUnit(kept.build(), command, resolved).withTimeout(left), mayGoOn);
+        return verify(kept, worker.successors().verifyUnit(kept.build(), command, resolved).withTimeout(left), mayGoOn);
     }
 
     private static VerifyRun imageTimeout(String runId, long elapsedNanos) {
