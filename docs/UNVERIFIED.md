@@ -33,6 +33,14 @@ evidence would settle it**.
 
 ---
 
+## Agent image catalogue during a registry outage (2027-01-01)
+
+Live verification is pending. After a verified read, make the registry temporarily unavailable
+to the worker describing the image. Confirm that repeated failed reads advance the failure time
+while the list, observation time and pin stay fixed. Check a run on a worker with the pin cached
+and a run where the pin cannot be obtained. The latter should still fail with `IMAGE_UNAVAILABLE`.
+Restore access and verify that a changed list and pin appear together and the failure clears.
+
 ## Scheduled closure after a manual merge (2026-12-31)
 
 After rollout, an operator with live dashboard access should let normal scheduled

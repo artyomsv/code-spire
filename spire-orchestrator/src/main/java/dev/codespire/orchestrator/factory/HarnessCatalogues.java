@@ -54,7 +54,13 @@ public class HarnessCatalogues {
 
     /** What a screen shows for one harness. */
     public record Catalogue(String harness, String image, HarnessImageResult.Status status,
-                            List<HarnessImageResult.Model> models, Instant observedAt, String pinnedImage) {
+                            List<HarnessImageResult.Model> models, Instant observedAt, String pinnedImage,
+                            Instant failedAt) {
+
+        public Catalogue(String harness, String image, HarnessImageResult.Status status,
+                         List<HarnessImageResult.Model> models, Instant observedAt, String pinnedImage) {
+            this(harness, image, status, models, observedAt, pinnedImage, null);
+        }
 
         /** The models to OFFER: the ones the vendor wants shown, in the vendor's own order. */
         public List<HarnessImageResult.Model> offered() {
@@ -253,13 +259,8 @@ public class HarnessCatalogues {
         // An answer for an image the configuration has since left is not served.
         Optional<Catalogue> stored = store.find(image).filter(known -> known.image().equals(configured));
         if (!HarnessPolicy.offersFromCatalog(harness)) return stored;
-        Pin pin = stored.map(known -> new Pin(known.image(), known.observedAt(), known.pinnedImage()))
-                .orElseGet(() -> new Pin(configured, Instant.EPOCH, null));
-        return Optional.of(new Catalogue(harness, pin.image(), HarnessImageResult.Status.OK,
-                CatalogModelOffer.of(harness, models), pin.observedAt(), pin.pinnedImage()));
-    }
-
-    /** The image, when it was read and its pin: what the run worker last read, else the configured image. */
-    private record Pin(String image, Instant observedAt, String pinnedImage) {
+        return Optional.of(new Catalogue(harness, configured, HarnessImageResult.Status.OK,
+                CatalogModelOffer.of(harness, models), stored.map(Catalogue::observedAt).orElse(null),
+                stored.map(Catalogue::pinnedImage).orElse(null), stored.map(Catalogue::failedAt).orElse(null)));
     }
 }

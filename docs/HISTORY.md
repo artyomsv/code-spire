@@ -6692,3 +6692,16 @@ check before it makes a container, and the result is `verify_could_not_run`. Ret
 **After the rollback** do not go on with a stopped or suspended one of these items: no Resume, Retry, Raise limits or Re-admit. The same is true for a completed item with
 images whose ticket is opened again. The first query does not list it, because it was finished. The events that the old version writes
 have no images, so this also holds after the next upgrade. Prepare such a ticket again.
+
+## A failed refresh of an agent image (2027-01-01)
+
+On 2026-12-31 a failed read at 16:36 UTC erased a verified model list. Three reviews and at least
+twelve replies were refused before the next read succeeded at 16:46. The orchestrator now keeps
+the verified list, thinking levels and pin together while the same configured image is unreachable.
+A new tag starts without that list. A readable image with a missing or invalid catalogue replaces it.
+
+V225 moves the timestamps of existing unavailable images to the failure column. An upgrade cannot
+restore a list already overwritten. Those images need a fresh read. Older orchestrators expect
+every row to have an observation time, so avoid running both versions together. Before rolling
+back, stop the orchestrators and clear the catalogue cache so the old version can repopulate it.
+Previously refused runs still require a manual restart.

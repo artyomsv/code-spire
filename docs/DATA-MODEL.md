@@ -179,6 +179,16 @@ V171 adds `repository_build_defaults.toolchain` (null, or 1 to 40 characters): t
 the harness's own image. A save that leaves the field out keeps the stored name while the harness stays the same; a blank one clears it. `harness_catalogue.harness` holds `harness/name` for the answer of such an image. A preparation has the name in
 its own `toolchain` field, which is part of its binding only when it is set.
 
+V225 separates two receipt times in `harness_catalogue`. An `OK`, `NO_CATALOGUE` or `UNREADABLE`
+answer replaces the status, models, pin and `observed_at` together and clears `failed_at`.
+`IMAGE_UNAVAILABLE` sets `failed_at` and preserves that whole observation only for an `OK` row
+with the same key and exact image reference. Otherwise the row has no models, pin or observation
+time. V225 moves existing unavailable rows' timestamps from `observed_at` to `failed_at`.
+
+`asked_at` tracks the newest accepted request, including failures. For the same reference only
+a strictly newer request can supersede a timed row. A timed answer for the configured image
+can replace a legacy untimed row or a different reference. Untimed answers can only insert.
+
 V222 adds `repository_build_defaults.verify_tools` (JSON): the ids of the tools of each check, one list for each of `verify_commands`. `[]` means
 that no check has tools. The table refuses another number of lists. The row has ids only. The digests are in the preparation
 (`checkImages`), so a later release does not change what was approved.

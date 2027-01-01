@@ -5,11 +5,14 @@ import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Instant;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -221,5 +224,138 @@ class HarnessCataloguesTest {
         var catalogue = catalogues.get(HARNESS).orElseThrow();
         assertEquals(HarnessImageResult.Status.UNREADABLE, catalogue.status());
         assertTrue(catalogue.find("TEST-old").isEmpty(), "nothing of the old list may survive a replacement");
+    }
+
+    private static final Instant ASKED = Instant.parse("2025-01-01T00:00:00Z");
+    private static final Instant OBSERVED = ASKED.plusSeconds(1);
+    private static final Instant FAILED = ASKED.plusSeconds(11);
+
+    private HarnessImageResult.Described success(String name, Instant asked) {
+        return new HarnessImageResult.Described("TEST-" + name, HARNESS, image(), HarnessImageResult.Status.OK,
+                List.of(model(name, true, 2), model(name + "-hidden", false, 1)), "TEST-pin-" + name, asked);
+    }
+
+    private HarnessImageResult.Described outage(Instant asked) {
+        return new HarnessImageResult.Described("TEST-outage", HARNESS, image(),
+                HarnessImageResult.Status.IMAGE_UNAVAILABLE, List.of(), null, asked);
+    }
+
+    // Seed receipt times well apart from the database clock so even a fast replay is observable.
+    private void seedTimes(Instant observed, Instant failed) throws SQLException {
+        try (Connection c = dataSource.getConnection(); var ps = c.prepareStatement(
+                "UPDATE harness_catalogue SET observed_at=?, failed_at=? WHERE harness=?")) {
+            ps.setTimestamp(1, java.sql.Timestamp.from(observed));
+            ps.setTimestamp(2, failed == null ? null : java.sql.Timestamp.from(failed));
+            ps.setString(3, HARNESS);
+            assertEquals(1, ps.executeUpdate());
+        }
+    }
+
+    private void assertAskedAt(Instant expected) throws SQLException {
+        try (Connection c = dataSource.getConnection(); var ps = c.prepareStatement(
+                "SELECT asked_at FROM harness_catalogue WHERE harness=?")) {
+            ps.setString(1, HARNESS);
+            try (var rs = ps.executeQuery()) {
+                assertTrue(rs.next());
+                assertEquals(expected, rs.getTimestamp(1).toInstant());
+            }
+        }
+    }
+
+    @Test
+    void failuresAdvanceTheRequestTimeWithoutChangingTheVerifiedObservation() throws SQLException {
+        var original = success("TEST-original", ASKED);
+        catalogues.record(original);
+        seedTimes(OBSERVED, null);
+        for (int seconds : List.of(10, 20)) {
+            Instant asked = ASKED.plusSeconds(seconds);
+            catalogues.record(outage(asked));
+            var kept = catalogues.get(HARNESS).orElseThrow();
+            assertTrue(kept.failedAt().isAfter(FAILED));
+            assertEquals(new HarnessCatalogues.Catalogue(HARNESS, image(), HarnessImageResult.Status.OK,
+                    original.models(), OBSERVED, original.pinnedImage(), kept.failedAt()), kept);
+            assertAskedAt(asked);
+            if (seconds == 10) seedTimes(OBSERVED, FAILED);
+        }
+    }
+
+    @Test
+    void onlyANewerAnswerCanChangeTheFailureOrRecoverTheList() throws SQLException {
+        catalogues.record(success("TEST-original", ASKED));
+        Instant latest = ASKED.plusSeconds(10);
+        var failure = outage(latest);
+        catalogues.record(failure);
+        seedTimes(OBSERVED, FAILED);
+        var retained = catalogues.get(HARNESS).orElseThrow();
+        for (var replay : List.of(success("TEST-late", ASKED.plusSeconds(5)), outage(ASKED.plusSeconds(6)),
+                failure, success("TEST-equal", latest), outage(null), success("TEST-legacy", null))) {
+            catalogues.record(replay);
+            assertEquals(retained, catalogues.get(HARNESS).orElseThrow());
+            assertAskedAt(latest);
+        }
+
+        var recovery = success("TEST-recovered", ASKED.plusSeconds(30));
+        catalogues.record(recovery);
+        var recovered = catalogues.get(HARNESS).orElseThrow();
+        assertTrue(recovered.observedAt().isAfter(FAILED));
+        assertEquals(new HarnessCatalogues.Catalogue(HARNESS, image(), HarnessImageResult.Status.OK,
+                recovery.models(), recovered.observedAt(), recovery.pinnedImage(), null), recovered);
+        catalogues.record(outage(ASKED.plusSeconds(20)));
+        assertEquals(recovered, catalogues.get(HARNESS).orElseThrow());
+        assertAskedAt(recovery.askedAt());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = HarnessImageResult.Status.class, names = {"NO_CATALOGUE", "UNREADABLE"})
+    void anAuthoritativeEmptyAnswerDiscardsTheListAndClearsTheFailure(HarnessImageResult.Status status)
+            throws SQLException {
+        catalogues.record(success("TEST-original", ASKED));
+        catalogues.record(outage(ASKED.plusSeconds(10)));
+        seedTimes(OBSERVED, FAILED);
+        catalogues.record(new HarnessImageResult.Described("TEST-empty", HARNESS, image(), status,
+                List.of(), "TEST-pin-empty", ASKED.plusSeconds(20)));
+        var empty = catalogues.get(HARNESS).orElseThrow();
+        assertTrue(empty.observedAt().isAfter(FAILED));
+        assertEquals(new HarnessCatalogues.Catalogue(HARNESS, image(), status, List.of(),
+                empty.observedAt(), "TEST-pin-empty", null), empty);
+
+        catalogues.record(outage(ASKED.plusSeconds(30)));
+        var unavailable = catalogues.get(HARNESS).orElseThrow();
+        assertNotNull(unavailable.failedAt());
+        assertEquals(new HarnessCatalogues.Catalogue(HARNESS, image(), HarnessImageResult.Status.IMAGE_UNAVAILABLE,
+                List.of(), null, null, unavailable.failedAt()), unavailable);
+        assertAskedAt(ASKED.plusSeconds(30));
+    }
+
+    @Test
+    void aTimedFailureReplacesEvenANewerRowForAStaleReference() throws SQLException {
+        catalogues.record(success("TEST-old", ASKED.plusSeconds(10)));
+        try (Connection c = dataSource.getConnection(); var ps = c.prepareStatement(
+                "UPDATE harness_catalogue SET image='TEST-old:tag' WHERE harness=?")) {
+            ps.setString(1, HARNESS);
+            assertEquals(1, ps.executeUpdate());
+        }
+        assertTrue(catalogues.get(HARNESS).isEmpty());
+        catalogues.record(outage(ASKED));
+        var failed = catalogues.get(HARNESS).orElseThrow();
+        assertNotNull(failed.failedAt());
+        assertEquals(new HarnessCatalogues.Catalogue(HARNESS, image(), HarnessImageResult.Status.IMAGE_UNAVAILABLE,
+                List.of(), null, null, failed.failedAt()), failed);
+        assertAskedAt(ASKED);
+    }
+
+    @Test
+    void aTimedReadReplacesAnUntimedFirstFailure() throws SQLException {
+        catalogues.record(outage(null));
+        var failed = catalogues.get(HARNESS).orElseThrow();
+        assertNull(failed.observedAt());
+        assertNotNull(failed.failedAt());
+        var success = success("TEST-current", ASKED);
+        catalogues.record(success);
+        var current = catalogues.get(HARNESS).orElseThrow();
+        assertNotNull(current.observedAt());
+        assertNull(current.failedAt());
+        assertEquals(success.pinnedImage(), current.pinnedImage());
+        assertAskedAt(ASKED);
     }
 }

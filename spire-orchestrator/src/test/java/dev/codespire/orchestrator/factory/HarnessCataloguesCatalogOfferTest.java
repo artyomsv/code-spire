@@ -83,6 +83,8 @@ class HarnessCataloguesCatalogOfferTest {
         assertEquals(List.of("low", "high"), catalogue.offered().getFirst().efforts());
         assertEquals("low", catalogue.offered().getFirst().defaultEffort());
         assertEquals(CLAUDE_IMAGE, catalogue.image());
+        assertNull(catalogue.observedAt());
+        assertNull(catalogue.failedAt());
         assertNull(catalogue.pinnedImage());
     }
 
