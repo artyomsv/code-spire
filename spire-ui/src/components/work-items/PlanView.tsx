@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import AttentionBox from '../AttentionBox';
+import type { CheckWithTools } from '../repositories/factory/checks/toolRules';
+import DecisionChecks from './DecisionChecks';
 import PlanSteps from './PlanSteps';
 import ShortText from './ShortText';
 import { sentences } from './sentences';
@@ -52,6 +54,8 @@ interface Props {
   agentImage?: string | null;
   /** Set when the build setup has no check command: what then happens to each build of this plan. */
   noChecks?: string;
+  /** The checks of the build setup now, while the plan is not registered; the registered task shows its own. */
+  checks?: CheckWithTools[];
   /** What was paid to write it, when that is known. */
   cost?: ReactNode;
 }
@@ -61,7 +65,7 @@ interface Props {
  * open beside them. The warnings and what a person must do are never folded. All of it is model output from a ticket
  * anyone could write: titles are plain text, and each text opens as it is stored, which is what the approval binds.
  */
-export default function PlanView({ plan, internet, agentImage, noChecks, cost }: Props) {
+export default function PlanView({ plan, internet, agentImage, noChecks, checks = [], cost }: Props) {
   return <div className="decision-plan">
     <div className="plan-facts">
       <span>Written by the factory</span>
@@ -72,8 +76,10 @@ export default function PlanView({ plan, internet, agentImage, noChecks, cost }:
     {plan.review && <PlanWarnings review={plan.review} />}
     <PlanSteps steps={plan.steps} rows={[]} isDecision />
     <OperatorActions actions={plan.operatorActions} isDecision />
+    <DecisionChecks checks={checks} note="These are the checks of the build setup now."
+      toolsNote="Your approval fixes the exact tools. A later app update does not change them for this ticket." />
     {internet && <p className="prov-note">If you approve, the agent may open: <b>{internet}</b>. The check commands may open the same sites, and never the model.</p>}
-    {agentImage && <p className="prov-note">Its builds and their checks run in the agent image <b>{agentImage}</b>.</p>}
+    {agentImage && <p className="prov-note">Its builds{checks.some(check => check.tools.length > 0) ? ', and the checks without tools,' : ' and their checks'} run in the agent image <b>{agentImage}</b>.</p>}
     {noChecks && <p className="prov-note">No check commands are set for this repository. {noChecks}</p>}
   </div>;
 }

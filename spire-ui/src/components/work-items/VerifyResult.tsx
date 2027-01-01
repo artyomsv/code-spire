@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { Check, ChevronDown, ChevronRight, CircleHelp, X } from 'lucide-react';
+import { Check, CircleHelp, X } from 'lucide-react';
+import type { CheckWithTools } from '../repositories/factory/checks/toolRules';
 import type { WorkItemDetail } from '../../api';
 import type { WorkVerification } from './workPreparationApi';
+import VerifyChecks from './VerifyChecks';
 import { workReason } from './workReasons';
 
 /** Three looks that cannot be confused: only PASSED ever carries a tick (spec §5). */
@@ -19,7 +20,7 @@ export function isVerifyResultGate(item: { reason: string; gate?: { phase: strin
 }
 
 /** The unverified results a person may accept: the build is there and its checks did not run on it. The server decides; this only hides a button it would refuse. */
-const ACCEPTABLE_REASONS = ['no_checks_declared', 'tool_missing', 'timed_out', 'verify_could_not_run', 'runtime_quota_full'];
+const ACCEPTABLE_REASONS = ['no_checks_declared', 'tool_missing', 'timed_out', 'verify_could_not_run', 'runtime_quota_full', 'check_image_unavailable'];
 
 /** Whether Accept unverified is offered: an open verify result gate about checks that did not run, never a failed check. */
 export function isAcceptableUnverified(item: { reason: string; gate?: { phase: string; state: string } | null;
@@ -66,21 +67,19 @@ export function AcceptUnverifiedNote() {
   </section>;
 }
 
-/** What a verify found: the outcome, why ({@link resultReason}), and each check with its output on demand. */
-export default function VerifyResult({ verification, reason }: { verification: WorkVerification; reason: string | null }) {
+interface Props {
+  verification: WorkVerification;
+  reason: string | null;
+  /** The checks that the item's approval bound, never those of the build setup now. */
+  bound: CheckWithTools[];
+}
+
+/** What a verify found: the outcome, why ({@link resultReason}), and each check with its tools and its output on demand. */
+export default function VerifyResult({ verification, reason, bound }: Props) {
   const look = LOOK[verification.outcome];
-  const [open, setOpen] = useState<number | null>(null);
   return <div>
     <p className="factory-note"><span className={`pill ${look.tone}`} aria-label={look.label}>{look.icon} {look.label}</span>
       {reason && <> {workReason(reason)}</>}</p>
-    {verification.checks.length > 0 && <table className="prov-table" aria-label="Checks">
-      <thead><tr><th>Command</th><th>Exit</th><th>Time</th></tr></thead>
-      <tbody>{verification.checks.map((check, index) => <tr key={index}>
-        <td><button className="ctx-item-head" type="button" aria-expanded={open === index} onClick={() => setOpen(open === index ? null : index)}>
-          {open === index ? <ChevronDown size={14} /> : <ChevronRight size={14} />}<code>{check.command}</code></button>
-          {open === index && <pre className="ctx-detail">{check.outputTail || '(no output)'}</pre>}</td>
-        <td className="mono">{check.exitCode ?? 'did not run'}</td>
-        <td className="mono">{(check.wallMillis / 1000).toFixed(1)} s</td></tr>)}</tbody>
-    </table>}
+    <VerifyChecks verification={verification} bound={bound} />
   </div>;
 }

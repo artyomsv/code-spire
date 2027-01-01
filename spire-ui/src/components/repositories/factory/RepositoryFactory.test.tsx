@@ -249,13 +249,16 @@ describe('build setup', () => {
     expect(await screen.findByText(/Build setup saved: Codex on TEST-model/)).toBeInTheDocument();
   });
 
-  it('saves the check commands one per line and the verify time limit', async () => {
+  it('saves the check commands in their order and the verify time limit', async () => {
     renderFactory();
     await open();
     fireEvent.change(await screen.findByLabelText('Base branch', field), { target: { value: 'main' } });
     fireEvent.change(await screen.findByLabelText('Harness', field), { target: { value: 'codex' } });
     fireEvent.change(await screen.findByLabelText('Model', field), { target: { value: 'TEST-model' } });
-    fireEvent.change(await screen.findByLabelText('Check commands', field), { target: { value: './gradlew check\n\n  npm test  \n' } });
+    for (const [index, command] of ['./gradlew check', '  npm test  '].entries()) {
+      fireEvent.click(screen.getByRole('button', { name: 'Add a check' }));
+      fireEvent.change(screen.getByRole('textbox', { name: `Command ${index + 1}` }), { target: { value: command } });
+    }
     fireEvent.change(await screen.findByLabelText('Verify time limit (seconds)', field), { target: { value: '900' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save build setup' }));
     await waitFor(() => expect(build.saveBuildDefaults).toHaveBeenCalledWith(repository.id, expect.objectContaining({

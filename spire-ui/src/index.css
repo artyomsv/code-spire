@@ -2650,6 +2650,49 @@
   .registry-table .prov-actions { justify-content: flex-start; }
 }
 
+/* ---- Checks and their tools (src/components/repositories/factory/checks) ---- */
+.check-list { display: grid; gap: 10px; min-width: 0; }
+.check-list h4 { margin: 0; font-size: 13.5px; color: var(--text); }
+.check-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.check-row { display: flex; gap: 12px; min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
+.check-row .plan-n { margin-top: 4px; }
+.check-main { flex: 1; min-width: 0; display: grid; gap: 10px; }
+.check-top { display: flex; gap: 6px; }
+.check-top input {
+  flex: 1; min-width: 0; height: 34px; padding: 0 11px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--panel); color: var(--text); font-size: 13px;
+}
+.check-top input:focus { border-color: var(--iris); }
+.check-top .iconbtn { flex: none; }
+.check-top .iconbtn:disabled { opacity: 0.35; cursor: default; }
+.check-tools { align-items: center; }
+.check-tools .chip-x { max-width: 100%; overflow-wrap: anywhere; }
+.check-label { margin-right: 4px; font-size: 12px; color: var(--text-2); }
+.short-number { max-width: 220px; }
+.tool-add { display: inline-flex; align-items: center; gap: 5px; }
+.tool-fault svg { vertical-align: -2px; color: var(--warn); }
+.tool-pick { display: grid; gap: 12px; min-width: 0; padding: 14px; border: 1px solid var(--iris); border-radius: 10px; background: var(--panel); box-shadow: var(--shadow); }
+.tool-pick h5 { margin: 0 0 6px; font-size: 12.5px; color: var(--text); }
+.tool-pick .chip[aria-disabled] { opacity: 0.45; cursor: not-allowed; }
+.tool-pick-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.tool-tags { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+.tool-tag { padding: 1px 8px; border: 1px solid var(--border-strong); border-radius: 6px; font-size: 12px; overflow-wrap: anywhere; }
+.tool-none { color: var(--text-2); }
+.decision-checks { display: grid; gap: 8px; min-width: 0; }
+.check-table code { overflow-wrap: anywhere; }
+.check-table .ctx-item-head { color: inherit; }
+.check-result { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; color: var(--text-2); }
+@media (max-width: 560px) {
+  .check-row { flex-direction: column; }
+  .check-top { flex-wrap: wrap; }
+  .check-top input { flex: 1 1 100%; }
+  .check-table, .check-table tbody, .check-table tbody td { display: block; }
+  .check-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .check-table { position: relative; }
+  .check-table tbody tr { display: grid; gap: 6px; padding: 9px 0; }
+  .check-table tbody td { min-width: 0; padding: 0; }
+}
+
 /* ---- AI providers (src/components/ai-providers) ---- */
 .ai-tabs { margin-bottom: 16px; }
 .ai-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 16px; }

@@ -6635,7 +6635,8 @@ No saved login was tried against a real registry through the page.
 
 A build setup keeps the tools of each check command (V222), and a preparation binds the images by digest (docs/CONTRACT.md,
 "Tools of a check", says when). A run worker says how it makes such an image (V223). An approval from before keeps its hash. The catalog of this release has no
-tools, and the form does not show them.
+tools. The form keeps one command for each check and says that there are no tools to pick. With tools in the catalog, the same form offers
+them for each check, and the plan decision and the verify step name them beside each command.
 
 The run worker makes the image of a check with tools, before anything of the verify exists (docs/factory/RUN-TOPOLOGY.md, "The image of a check").
 It saves the image in the selected registry, or loads it into its Docker daemon when no registry is selected. On Kubernetes a registry is necessary.

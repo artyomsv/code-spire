@@ -774,7 +774,9 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
 - **Tools of each check** (V222, V223, `CheckTools`; built, not live-proven; the shipped catalog is empty). A build setup keeps tool ids, one list for each command; only a preparation has
   digests (`WorkPreparation.checkImages`, hashed last and only when set). Whatever makes a preparation must call `CheckTools.refusal` and then `CheckTools.images`: an unknown id is refused by name, never run in
   the agent image. Never remove an id from the catalog; `ToolCatalog.isId` is the one rule for an id. Do not change `CheckImage.appendParts`: open approvals hash it. A run worker with no `toolImages` cannot make an image, and a registry counts only
-  with a readable login (`ImageRegistries.hasUsable`, never `hasSelected`). The form and the words for the new reasons come before a catalog with tools (docs/CONTRACT.md, "Tools of a check"; docs/UNVERIFIED.md).
+  with a readable login (`ImageRegistries.hasUsable`, never `hasSelected`). On the screens (`repositories/factory/checks/`),
+  `toolRules.ts` has the rules and the words of a refusal: change it together with `ToolChoice`. The verify step and a prepared decision read the bound preparation (`boundChecks`), never the build setup; only a plan that is
+  not bound yet shows the setup, from the draft read. A saved id that this version does not have stays on screen until a person removes it (docs/CONTRACT.md, "Tools of a check"; docs/UNVERIFIED.md).
   The run worker makes the images (`CheckImages`, called by `HeldChecks` before anything of the verify exists): an image that cannot be made is `check_image_unavailable`, never the agent image. `WorkVerifyDispatcher` asks
   `RunWorkers.canMakeImages` about the worker that gets the check, for a good reason in the result. The guard itself is `VerifyWork.forImageMakers`: an older worker ignores `images`, but it refuses the huge `timeoutSeconds`. Keep it the last step of the claim, and read
   the limit with `limitSeconds()` only. `VerifyWork.registry` is a login: store no command with it (`withoutLogins`), and register it in `LiveSecrets` before its first use.

@@ -3,6 +3,8 @@ import FactoryDocument, { SourceToggle } from './FactoryDocument';
 import PlanView, { PlanWarnings } from './PlanView';
 import SpecificationView from './SpecificationView';
 import WritingCost from './WritingCost';
+import DecisionChecks from './DecisionChecks';
+import { boundChecks } from './boundChecks';
 import { harnessLabel } from '../harnessLabels';
 import { agentInternetLabel } from './agentInternet';
 import type { Decision, DecisionProps } from './useDecision';
@@ -30,7 +32,7 @@ function PreparedFacts({ preparation }: { preparation: Preparation }) {
     <div><dt>Plan</dt><dd className="v"><ArtifactRef artifact={preparation.plan} /> {preparation.bindingVersion !== STEPS_BINDING && '· one step'}</dd></div>
     <div><dt>Pays with</dt><dd className="v">{preparation.payWith === 'SUBSCRIPTION' ? 'a subscription seat' : 'an API key'}</dd></div>
     <div><dt>Agent may open</dt><dd className="v">{agentInternetLabel(preparation.agentInternet)}</dd></div>
-    <div><dt>Checks</dt><dd className="v mono">{preparation.verifyCommands?.length ? preparation.verifyCommands.join(' → ') : 'none'}</dd></div>
+    {!preparation.verifyCommands?.length && <div><dt>Checks</dt><dd className="v mono">none</dd></div>}
   </dl>;
 }
 
@@ -46,6 +48,9 @@ function PreparedTexts({ decision, preparation }: { decision: Decision; preparat
     {!decision.isAdmin && <p className="factory-note">Only an administrator can read the texts of the tickets here.</p>}
     {evidence?.reason && <p className="prov-error" role="alert">{workRefusal(evidence.reason, evidence.detail)}</p>}
     <PreparedFacts preparation={preparation} />
+    {/* A result names its checks itself. */}
+    {!decision.isResult && <DecisionChecks checks={boundChecks(preparation)}
+      toolsNote="Your approval covers the exact tools. A later app update does not change them for this ticket." />}
     {evidence?.specification && <>
       <p className="prov-sub">Specification — the ticket text, as it was prepared</p>
       <SourceToggle text={evidence.specification} label="Specification text" isDecision><FactoryDocument text={evidence.specification} isDecision /></SourceToggle></>}
@@ -62,7 +67,7 @@ function PreparedTexts({ decision, preparation }: { decision: Decision; preparat
 function WrittenTexts({ decision, item }: { decision: Decision; item: WorkItemDetail }) {
   const { view, written, draftName } = decision.texts;
   if (!view || !written) return null;
-  const setup = view.setupChanged ? {} : { internet: agentInternetLabel(view.agentInternet), agentImage: view.toolchain,
+  const setup = view.setupChanged ? {} : { internet: agentInternetLabel(view.agentInternet), agentImage: view.toolchain, checks: view.checks,
     noChecks: view.checksDeclared === false ? noChecksOutcome(item.effectiveModes) : undefined };
   return <>
     {view.setupChanged && <p className="prov-error" role="alert">The build setup of this repository was saved after the factory began to write this {draftName}. Approving it starts no build: answer this decision, then readmit the item to have it written again.</p>}

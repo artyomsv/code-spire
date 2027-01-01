@@ -2,7 +2,8 @@ import { RESUME_REASONS } from './resumeReasons';
 import { WORK_COMMAND_REASONS } from './workCommandReasons';
 import { AGENT_INTERNET_REASONS } from './agentInternetReasons';
 import { AUTOMATIC_RETRY_REASONS } from './automaticRetryReasons';
-import { VERIFY_ACCEPT_REASONS } from './verifyReasons';
+import { CHECK_TOOL_REASONS, VERIFY_ACCEPT_REASONS } from './verifyReasons';
+import { refusedTools } from '../repositories/factory/checks/toolRules';
 import { DECISION_REASONS } from './decisionReasons';
 import { DELIVERY_REASONS } from './deliveryReasons';
 import { LAND_REASON_TEXTS } from './landReasons';
@@ -21,7 +22,7 @@ const REQUEST_IS_NO_START = `The request does not start the review: the webhook 
  * on, and the operator needs a sentence. Refusals that name a rule carry a detail as well — one
  * reason covers five plan rules, so "single_step_plan_required" alone cannot say what to change.
  */
-const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_ACCEPT_REASONS, ...DECISION_REASONS, ...REFUSAL_REASONS, ...REVIEW_FIX_REASONS, ...RESUME_REASONS, ...RAISE_LIMITS_REASONS, ...WORK_COMMAND_REASONS,
+const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_ACCEPT_REASONS, ...CHECK_TOOL_REASONS, ...DECISION_REASONS, ...REFUSAL_REASONS, ...REVIEW_FIX_REASONS, ...RESUME_REASONS, ...RAISE_LIMITS_REASONS, ...WORK_COMMAND_REASONS,
   ...LAND_REASON_TEXTS, ...AUTOMATIC_RETRY_REASONS, ...DELIVERY_REASONS,
   ticket_body_empty: 'This ticket has no description, so there is nothing to build from. Write what the task must achieve, then prepare it again.',
   ticket_body_too_large: 'This ticket is too long to use as a specification. Shorten it, or link the detail from a shorter description.',
@@ -160,7 +161,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   verify_stopped_by_operator: 'Stopped after verification, by an operator.',
   check_failed: 'A check command exited with an error.',
   no_checks_declared: 'No checks are set for this repository, so nothing was verified.',
-  tool_missing: 'A tool was probably missing from the agent image (exit code 126 or 127).',
+  tool_missing: 'A tool was probably missing from the image of the check (exit code 126 or 127).',
   timed_out: 'The checks did not finish within the verify time limit.',
   checkpoint_missing: "The build's commits could not be read for verification.",
   verify_could_not_run: 'Verification could not run. The run worker could not do it or did not answer in time, or no run worker that can read the build took work.',
@@ -192,6 +193,7 @@ export function workReason(reason: string) {
   const [head, payload] = reason.split(/:(.*)/s);
   if (head === 'key_budget_reached') return budgetSentence(payload ?? '');
   if (head === 'model_pricing_incomplete') return pricingSentence(payload ?? '');
+  if (head === 'verify_tools') return refusedTools(payload ?? '') ?? reason;
   return REASONS.get(reason) ?? reason;
 }
 

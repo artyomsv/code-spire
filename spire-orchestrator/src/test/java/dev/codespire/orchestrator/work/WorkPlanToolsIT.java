@@ -61,6 +61,15 @@ class WorkPlanToolsIT extends WorkPlanRunFixture {
         assertEquals(again.binding(), store.load(id).gate().artifact());
     }
 
+    /** Nothing is bound before the approval, so the decision shows what the build setup has. */
+    @Test
+    void thePlanDecisionShowsTheToolsOfEachCheck() throws Exception {
+        String id = planToApprove(187);
+
+        assertNull(store.load(id).preparation());
+        assertEquals(List.of(new WorkDraftResource.Check("TEST-check", List.of("jdk21"))), draftResource.read(id).checks());
+    }
+
     /** The restart would bind the setup again, and the setup has no image any more. */
     @Test
     void aToolThatIsGoneRefusesBackToPlan() throws Exception {

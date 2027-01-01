@@ -1,4 +1,6 @@
+import { Link } from 'react-router';
 import type { WorkItemDetail } from '../../api';
+import { boundChecks } from './boundChecks';
 import LandThreads from './LandThreads';
 import RefusalEvidence from './RefusalEvidence';
 import type { DecisionProps } from './useDecision';
@@ -36,8 +38,9 @@ function CheckResult({ decision }: DecisionProps) {
   const verification = item?.progress?.execution?.verification;
   if (!item || !verification) return null;
   return <section className="decision-sec" aria-label="What the checks found">
-    <h4>What the checks found</h4><VerifyResult verification={verification} reason={resultReason(item)} />
+    <h4>What the checks found</h4><VerifyResult verification={verification} reason={resultReason(item)} bound={boundChecks(item.preparation)} />
     {isAdmin && isApproveOffered && verification.reason === 'runtime_quota_full' && <p className="prov-note">Make room in the run namespace first, then press Retry build.</p>}
+    {isAdmin && verification.reason === 'check_image_unavailable' && <p className="prov-note"><Link to="/settings/image-registries">Open Image registries</Link> and press Test. Then press Retry build.</p>}
   </section>;
 }
 

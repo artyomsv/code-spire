@@ -23,6 +23,8 @@ export interface Preparation {
   /** The checks a verify runs, copied and bound with the preparation (M4). Absent before version 5. */
   verifyCommands?: string[];
   verifyTimeoutSeconds?: number;
+  /** The image of each check, in the order of the commands; empty when no check has tools. Absent on an older server. */
+  checkImages?: { base: string | null; blocks: { id: string }[] }[];
   /** What the build's agent may open on the internet; bound when it is set. */
   agentInternet?: import('./agentInternet').AgentInternet | null;
   /** The agent image the build and its checks run in, by its listed name; bound when it is set. */

@@ -26,7 +26,9 @@ export interface WorkDraftView {
   checksDeclared?: boolean;
   /** The agent image the builds run in if this plan is approved now; null is the harness's own. Absent from an older server. */
   toolchain?: string | null;
-  /** The setup was saved since this was begun, so approving starts no build and the three above are not what it was made for. */
+  /** The checks of the build setup now, with the tools of each; the approval binds the exact ones. Absent from an older server. */
+  checks?: import('../repositories/factory/checks/toolRules').CheckWithTools[];
+  /** The setup was saved since this was begun, so approving starts no build and the four above are not what it was made for. */
   setupChanged?: boolean;
 }
 

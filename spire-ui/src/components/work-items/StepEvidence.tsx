@@ -15,6 +15,7 @@ import ReviewFindings from './ReviewFindings';
 import LandBlocks from './LandBlocks';
 import ReviewFixRounds from './ReviewFixRounds';
 import { planApprovalOf } from './approvalOf';
+import { boundChecks } from './boundChecks';
 import type { Decision } from './useDecision';
 import { useDraft } from './useDraft';
 import { useItemReview } from './useItemReview';
@@ -95,7 +96,7 @@ function Verification({ item }: { item: StepItem }) {
   if (isSkipped && execution.verification?.reason === 'no_checks_declared') return null;
   // The outcome decides the look: a recorded attempt is not a pass (M4).
   return execution.verification
-    ? <VerifyResult verification={execution.verification} reason={resultReason(item)} />
+    ? <VerifyResult verification={execution.verification} reason={resultReason(item)} bound={boundChecks(item.preparation)} />
     : <p className="factory-note">{execution.verificationAttempt ? 'Verification recorded without a result' : 'Verification not recorded'}</p>;
 }
 

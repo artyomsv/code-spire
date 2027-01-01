@@ -4812,8 +4812,11 @@ At the first use with the published tools, check these:
 **The tools of a check in the build setup** (V222, V223). Every test uses a catalog with false
 digests, because the shipped one has no tools.
 
-- The dashboard does not show the tools, it shows the new refusals and `check_image_unavailable` as raw names, and it does not offer
-  **Accept unverified** for that result, until Task 10 of docs/superpowers/plans/2026-12-30-verify-tool-blocks.md. The API accepts it.
+- The screens (the checks of a build setup, the plan decision, the verify step) were never used with a real tool: the tests give them
+  tools with false names. Nobody listened to the tool picker with a screen reader.
+- The plan decision and the verify step name a tool by its id (`jdk21`), and the picker by its label with the exact version. A preparation
+  binds the id and the digest and no label, and the label of a later release could name another version than the bound one.
+- The result `check_image_unavailable` does not say which check or which cause it was. The screen says what the causes can be.
 - No old orchestrator ran beside a new one on a setup with tools.
 
 **The images of checks in the run worker** (`CheckImages`, `WatchedWork`, `VerifyWork.images`). Its tests use a store, a daemon and a registry that are
@@ -4857,5 +4860,3 @@ machine itself. Not tried either:
 - A run worker that opens the registry of a real command. The tests of each side make or read the message by themselves.
 - The page Settings → Image registries against the real API. Its tests use a stand-in for it, and so did the look at it in Chrome on
   2026-12-31, at 390 to 1280 px wide. Nobody listened to it with a screen reader.
-- The page says what the selected registry is for ("Saves images here"), and that no check uses the images yet. The second sentence, its
-  test and this line go with Task 10 of docs/superpowers/plans/2026-12-30-verify-tool-blocks.md.

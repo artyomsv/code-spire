@@ -27,12 +27,6 @@ it('does not take a failed read for an empty list, and reads again on request', 
   expect(await screen.findByText(FIRST.address)).toBeInTheDocument();
 });
 
-// Task 10 of docs/superpowers/plans/2026-12-30-verify-tool-blocks.md takes this sentence and this test out: a check uses them then.
-it('says that no check uses the images yet', async () => {
-  await open([FIRST]);
-  expect(screen.getByText(/No check uses these images yet\.$/)).toHaveClass('prov-note');
-});
-
 it('shows each registry with its path, its user and its state', async () => {
   await open([FIRST, SECOND]);
   const first = rowOf(FIRST.address);

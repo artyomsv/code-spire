@@ -566,6 +566,10 @@ digests of the new release. A setup with a tool that this release does not know 
 nothing: the reason is `verify_tools:<number>:tool_unknown:<id>`, in the sweep, a hand registration (400), the registration of an approved
 plan (`plan / awaiting_input`) and **Back to plan**. The check never runs in the agent image instead.
 
+`GET /api/work-items/{id}/draft` has `checks`, a list of `{command, tools}`: the check commands of the build setup now, each with its tool
+ids. The plan decision shows them, because nothing is bound before the approval. It has no digests, and it is not for display
+when `setupChanged` is true. An item with a bound preparation shows the ids in `preparation.checkImages` instead.
+
 A key is added with `POST /api/llm-providers/{id}/keys` and changed with `PUT …/keys/{keyId}`: `label`, `apiKey`
 (write-only), `baseUrl`, `budgetMillicents`, `budgetResetDay`. `baseUrl` is the provider's address as the caller saw it,
 required with an `apiKey` (400). It must equal the stored address exactly, or the answer is 409 and the secret is sent
