@@ -92,7 +92,7 @@
 | 4 | 7, 8 | Harmless: checks read a cache, and no cache exists yet |
 | 5 | 9, 10, 11 | Harmless: fills work, behind a setting that is off |
 | 6 | 12, 13 | Useful: the screens, the setting on, the live proof |
-| 7 | 14 | Optional (Question 1): the cache on a Docker host with no registry |
+| 7 | 14 | Useful: the cache on a Docker host with no registry (the operator chose it) |
 
 ---
 
@@ -109,15 +109,16 @@ It proves the riskiest assumption: **one disk, shared by check containers of dif
 - [ ] **Step 5: The own copy.** Check 1 writes a false file over a library in `/opt/spire/cache`. Check 2, a new container of the same image, reads the true bytes (compare SHA-256).
 - [ ] **Step 6: Bad content.** Put a link to `/etc/passwd`, a named pipe and a setuid file into the cache disk. Write down what GNU tar does with each; Task 3 must refuse all three in Java.
 - [ ] **Step 7: Size.** Make a cache of about 2 GiB. Measure the pack, the upload, the kubelet's pull, and whether the pull ends inside `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` (300 s).
+- [ ] **Step 7b: Docker with no registry (Task 14).** Keep the packed layer on a volume of the host, load base + tools + that layer into the daemon as an archive, and run one check from it. Measure the load.
 - [ ] **Step 8: Write the record** with the commits, the commands and the raw times. Remove every container, image, volume and cluster that this task made.
-- [ ] **Step 9: Stop and report to the operator.** When step 1, 3 or 5 fails, the plan stops. A tool that saves less than 30% of its check's time on a node that has the layers gets no folder in Task 2; say which. Go on only after the operator's answer, also to Questions 1 and 2.
+- [ ] **Step 9: Stop and report to the operator.** When step 1, 3 or 5 fails, the plan stops. A tool that saves less than 30% of its check's time on a node that has the layers gets no folder in Task 2; say which. Go on only after the operator's answer.
 
 ### Task 2: The folders and the keys
 
 **Files:**
 - Create: `spire-check-tools/src/main/java/dev/codespire/checktools/LibraryCache.java`
 - Create: `spire-contract/src/main/java/dev/codespire/contract/work/{CacheBlock,CacheBasis,CacheUse,FillStep}.java`
-- Modify (only when Question 2 is answered with A): `deploy/tools/base/Dockerfile`, `deploy/tools/tools.json` (base `build` 2), `deploy/tools/README.md`, `check-tools.yaml` after the publish
+- Modify (only when Task 1 shows that `MAVEN_USER_HOME` works): `deploy/tools/base/Dockerfile`, `deploy/tools/tools.json` (base `build` 2), `deploy/tools/README.md`, `check-tools.yaml` after the publish
 - Test: `LibraryCacheTest`, `CacheBlockTest`
 
 **Interfaces — Produces:**
@@ -165,7 +166,7 @@ A JDK block has the Maven and Gradle folders, because `./mvnw` and `./gradlew` n
 ```
 
 - [ ] **Step 2: Implement.** `recipe` is SHA-256 over `cache-v` + `FORMAT`, the repository id and, for each step in order, its command and `image.key()`; each part has its length in front, as `CheckImage.key()` does. Take out every folder that Task 1 found useless.
-- [ ] **Step 3 (Question 2, answer A): the base.** Add `MAVEN_USER_HOME=/opt/spire/cache/maven-wrapper` and any variable that Task 1 proved necessary. Raise the `build` of the base. The operator publishes `base`; put the printed catalog in. Say in `docs/HISTORY.md` that tickets prepared later get new image names.
+- [ ] **Step 3 (when Task 1 shows that it works): the base.** Add `MAVEN_USER_HOME=/opt/spire/cache/maven-wrapper` and any variable that Task 1 proved necessary. Raise the `build` of the base. Publish `base` with the workflow `tools`, which the operator allows; put the printed catalog in. Say in `docs/HISTORY.md` that tickets prepared later get new image names.
 - [ ] **Step 4: Push; CI is green.** Commit `Name the library folders of each tool`.
 
 ### Task 3: Pack a folder into a layer, and keep cache blocks
@@ -569,7 +570,7 @@ setting: spire.check-cache.mode = off | on  (SPIRE_CHECK_LIBRARY_CACHE; off in t
 - [ ] **Step 7: Write the record and the docs.** `SECURITY.md` says: a cache image stays on a node after its pull, and a pod there that names its digest needs no login; bad code on the target branch can put a bad library into the cache. Say plainly what was not tried: `spired.dev`, arm64, each registry vendor that was not used, a fill next to a drain.
 - [ ] **Step 8: Commit** `Prove the library cache`, set `review: requested`, and wait for the review.
 
-### Task 14 (optional, Question 1): A Docker host with no registry
+### Task 14: A Docker host with no registry
 
 **Files:** `DockerFillUnits` (a kept volume `spire-cache-<repository id>-<key>` with `layer.tar.gz`), `LocalImages` (an archive with one more layer), `CheckImages`, `CacheCleanUp` (a command to the host), `SlotNeeds` (the host of the cache)
 
@@ -612,6 +613,8 @@ The design is silent on these, or cannot work with the code as it is.
 | 18 | A step of a fill always ends with 0, and its exit code is not kept | "All of them run, whatever the exit codes are"; an init container that fails stops its pod | The page cannot say which command failed in a fill |
 
 ## Questions for the operator
+
+**Answered on 2027-01-01:** start the trial; question 1: **A**, build it; question 2: **A**, when Task 1 shows that the variable works.
 
 **1. A Docker host with no registry.** The design says that the cache is then in the daemon of that host.
 - A: build it (Task 14): a kept volume, its own load path, its own clean-up. About one pull request more.
