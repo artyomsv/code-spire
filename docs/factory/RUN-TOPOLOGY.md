@@ -1212,7 +1212,8 @@ Image preparation, pulls and checks share one verify time limit. The unit gets t
 and confirms the verify is still wanted. If preparation times out or less than one second remains after that confirmation,
 the worker returns `timed_out` with no checks. It logs one warning with the run ID and the seconds spent preparing images,
 excluding the final confirmation. For example, `verify for run example timed out due to image preparation (59.250 seconds)`.
-A later pull can also time out. Only an image failure before the deadline gives `check_image_unavailable`.
+A later pull can also time out. Docker inspects local image IDs before checking the deadline.
+A missing local image gives `check_image_unavailable` even if the deadline has passed.
 
 On Docker, each check reports milliseconds from the container start request through exit or timeout.
 Fetching its image and creating its container use the shared verify budget before that measurement begins.

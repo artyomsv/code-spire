@@ -18,6 +18,7 @@ class DockerVerifyExecutionTest implements DockerVerifyExecution.Containers {
     private final List<Long> waits = new ArrayList<>();
     private final List<String> started = new ArrayList<>();
     private final List<String> killed = new ArrayList<>();
+    private long startMillis = 100;
     private long now = Duration.ofSeconds(30).toNanos();
     private final DockerVerifyExecution execution = new DockerVerifyExecution(this, () -> now, Duration.ofSeconds(15));
 
@@ -35,6 +36,25 @@ class DockerVerifyExecutionTest implements DockerVerifyExecution.Containers {
         assertEquals(List.of(new VerifyRun.Check(0, 700, List.of("check-0")),
                 new VerifyRun.Check(null, 6100, List.of("check-1"))), run.checks());
         assertTrue(run.timedOut());
+    }
+
+    @Test void slowStartReducesTheWaitAndALateSuccessIsATimeout() {
+        startMillis = 14_500;
+        assertEquals(new DockerVerifyExecution.Exit(null, true, 15_100), execution.runToExit("late"));
+        assertEquals(List.of(1L), waits);
+    }
+
+    @Test void startThatConsumesTheBudgetLeavesNoTimeToWait() {
+        startMillis = 15_000;
+        assertEquals(new DockerVerifyExecution.Exit(null, true, 15_000), execution.runToExit("slow"));
+        assertTrue(waits.isEmpty());
+        assertEquals(List.of("slow"), killed);
+    }
+
+    @Test void cleanupCannotTurnAnEarlyWaitFailureIntoATimeout() {
+        startMillis = 14_500;
+        assertEquals(new DockerVerifyExecution.Exit(null, false, 14_500), execution.runToExit("failed"));
+        assertEquals(List.of("failed"), killed);
     }
 
     @Test void unavailableImageNeverStartsOrAccruesExecutionTime() {
@@ -70,11 +90,12 @@ class DockerVerifyExecutionTest implements DockerVerifyExecution.Containers {
 
     @Override public void start(String id) {
         started.add(id);
-        advance(100);
+        advance(startMillis);
     }
 
     @Override public Integer awaitExit(String id, long seconds) {
         waits.add(seconds);
+        if (id.equals("failed")) throw new IllegalStateException("wait failed");
         if (id.equals("check-1")) {
             advance(seconds * 1000);
             throw new IllegalStateException("wait expired");

@@ -65,27 +65,31 @@ final class DockerVerifyExecution {
 
     Exit runToExit(String id) {
         long started = nanoTime.getAsLong();
-        long remaining = deadline - started;
-        if (remaining <= 0) return new Exit(null, true, 0);
+        if (deadline - started <= 0) return new Exit(null, true, 0);
         try { containers.start(id); }
         catch (NotModifiedException alreadyStarted) { /* a second observer */ }
         catch (RuntimeException notStarted) {
             LOG.log(System.Logger.Level.WARNING, "verify container " + id + " could not start", notStarted);
             return new Exit(null, false, 0);
         }
+        long afterStart = nanoTime.getAsLong();
+        long remaining = deadline - afterStart;
+        if (remaining <= 0) return stop(id, started, afterStart);
+        Integer code;
         try {
-            // Rounded UP: a wait that ends a fraction early would read as "not timed out" while the check still runs.
-            long seconds = Math.max(1, (remaining + 999_999_999L) / 1_000_000_000L);
-            Integer code = containers.awaitExit(id, seconds);
-            return new Exit(code, false, elapsedMillis(started));
+            // Docker waits in whole seconds. Check the deadline again after the rounded wait.
+            long seconds = 1 + (remaining - 1) / 1_000_000_000L;
+            code = containers.awaitExit(id, seconds);
         } catch (RuntimeException notFinished) {
-            long elapsed = elapsedMillis(started);
-            containers.killQuietly(id);
-            return new Exit(null, nanoTime.getAsLong() >= deadline, elapsed);
+            return stop(id, started, nanoTime.getAsLong());
         }
+        long finished = nanoTime.getAsLong();
+        boolean timedOut = deadline - finished <= 0;
+        return new Exit(timedOut ? null : code, timedOut, Duration.ofNanos(finished - started).toMillis());
     }
 
-    private long elapsedMillis(long started) {
-        return Duration.ofNanos(nanoTime.getAsLong() - started).toMillis();
+    private Exit stop(String id, long started, long stopped) {
+        containers.killQuietly(id);
+        return new Exit(null, deadline - stopped <= 0, Duration.ofNanos(stopped - started).toMillis());
     }
 }
