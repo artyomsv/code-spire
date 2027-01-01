@@ -22,14 +22,14 @@ import java.util.Set;
 public record RegistryCredential(String registry, String username, String secret) {
 
     /**
-     * How a login for Docker Hub must be named for a Docker daemon and for a kubelet. Both know Docker Hub by its old
-     * address: a kubelet, and a daemon with the containerd image store, do not use a login that is named for
-     * {@code docker.io}, and the pull is anonymous.
+     * How a login for the whole of Docker Hub must be named for a Docker daemon. It knows Docker Hub by its old address: a
+     * daemon with the containerd image store does not use a login that is named for {@code docker.io}, and the pull is
+     * anonymous. A kubelet has the same rule for a login of a whole host.
      */
     public static final String DOCKER_HUB_LOGIN = "https://index.docker.io/v1/";
 
     /** The one host that answers the registry API of Docker Hub. */
-    public static final String DOCKER_HUB_API = "registry-1.docker.io";
+    private static final String DOCKER_HUB_API = "registry-1.docker.io";
 
     private static final Set<String> DOCKER_HUB = Set.of("docker.io", "index.docker.io", DOCKER_HUB_API);
 

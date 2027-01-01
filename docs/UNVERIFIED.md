@@ -4848,8 +4848,10 @@ machine pulled from one real `registry` with a password, over HTTP on a loopback
 
 - A pull with a login on a real cluster. The kind tests have no registry with a password, so only the content and the name of the pull
   Secret are tested, and that a check does not see it.
-- A private image on Docker Hub, on both arms. The login has the one address that a daemon and a kubelet look for
-  (`https://index.docker.io/v1/`), and only tests of that text say so.
+- A kubelet that uses a login which is named by host and path (`PullSecret.nameFor`). The rule was read in the source of Kubernetes 1.29 to 1.35, and a short copy of
+  it is in a unit test. containerd 1.7 and 2.1 take what the kubelet gives; that was read too. No node pulled with such a name, or refused an image beside it.
+- A private image on Docker Hub, on both arms. A daemon gets the login under the one address that it looks for (`https://index.docker.io/v1/`), and a kubelet
+  under `docker.io/<path>`. Only tests of that text say so.
 - A registry that accepts the call and never answers. Only stand-ins did that. On Kubernetes a node that stops to report looks the same for the
   start timeout, and is then `imageUnavailable` too. On Docker a full disk during a pull also reads as an image that is not there.
 - An older run worker that removes an attempt of a newer one. It does not know the name of the pull Secret. The Secret has the claim of the attempt as its owner, so

@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
 class VerifyWaitImageTest {
     private static final String REGISTRY = "registry.example.test";
     private static final VerifyUnitSpec SPEC = VerifyMocks.spec("TEST-one")
-            .withPull(new ImagePull(new RegistryCredential(REGISTRY, "TEST-user", "TEST-pull-value"), Set.of(VerifyMocks.AGENT_IMAGE)));
+            .withPull(new ImagePull(new RegistryCredential(REGISTRY, "TEST-user", "TEST-pull-value"), Set.of(REGISTRY + "/spire-check:TEST")));
     private static final ContainerStatus SEALED = MockUnits.ended(PodSupport.SEAL, 0);
 
     KubernetesClient client;

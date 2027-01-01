@@ -1214,6 +1214,8 @@ was loaded into the daemon (`LocalImages`, Docker only) has no digest in a regis
 every image comes from a registry. A pod that names a pull Secret does not get the `imagePullSecrets` of the run namespace's default service
 account, and a private agent or publisher image can need those. So the checks pod names them too, beside its own. The run worker may not read
 the account: it takes them from the prepare pod of the attempt, which names none and so came back from the API server with those of the account (`AttemptPull`).
+The pull Secret names each image by its host and its path and never by the host alone, so the kubelet does not offer the saved login for the agent image or the publisher image
+on the same registry. It compares the start of the path: a repository whose name begins with `…/spire-check` gets the login too. Docker Hub works in the same way.
 A publisher image that cannot be pulled for the seal keeps the pod from its start, and that is not `imageUnavailable`.
 The owner of the pull Secret is the claim of the attempt alone. An older run worker that takes the attempt over does not know the Secret, but it
 deletes the claim, and then the cluster deletes the Secret. With the anchor as a second owner it would stay until the build is released.

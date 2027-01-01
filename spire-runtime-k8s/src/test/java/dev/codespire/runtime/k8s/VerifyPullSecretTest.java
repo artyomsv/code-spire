@@ -47,7 +47,9 @@ class VerifyPullSecretTest {
     private static final String RUN = VerifyMocks.RUN;
     private static final String SECRET = "TEST-pull-secret-value";
     private static final RegistryCredential LOGIN = login("registry.example.test:5000");
-    private static final VerifyUnitSpec SPEC = VerifyMocks.spec("TEST-one", "TEST-two").withPull(pull(LOGIN));
+    private static final String DIGEST = "@sha256:" + "0".repeat(64);
+    private static final VerifyUnitSpec SPEC =
+            VerifyMocks.spec("TEST-one", "TEST-two").withPull(pull(LOGIN, "registry.example.test:5000/team/spire-check" + DIGEST));
     private static final String NAME = VerifyNames.pullSecret(RUN, VerifyMocks.ATTEMPT);
     private static final String PODS = "/api/v1/namespaces/" + VerifyMocks.NAMESPACE + "/pods";
     private static final UUID PERMIT = UUID.fromString("00000000-0000-4000-8000-000000000006");
@@ -69,8 +71,8 @@ class VerifyPullSecretTest {
         return new RegistryCredential(registry, "TEST-user", SECRET);
     }
 
-    private static ImagePull pull(RegistryCredential login) {
-        return new ImagePull(login, Set.of(VerifyMocks.AGENT_IMAGE));
+    private static ImagePull pull(RegistryCredential login, String... images) {
+        return new ImagePull(login, Set.of(images));
     }
 
     private static List<String> pullSecretsOf(Pod pod) {
@@ -92,8 +94,23 @@ class VerifyPullSecretTest {
         return new ObjectMapper().readTree(file).get("auths");
     }
 
-    private static JsonNode loginsFor(String registry) throws IOException {
-        return loginsIn(PullSecret.of(VerifyMocks.unit(SPEC.withPull(pull(login(registry)))), VerifyMocks.PULL.claim()));
+    private static List<String> namesFor(String registry, String... images) throws IOException {
+        VerifyUnit unit = VerifyMocks.unit(SPEC.withPull(pull(login(registry), images)));
+        return namesIn(loginsIn(PullSecret.of(unit, VerifyMocks.PULL.claim())));
+    }
+
+    /**
+     * The rule of the kubelet, in short, for names without a wildcard: {@code Add}, {@code URLsMatch} and {@code Lookup} in
+     * pkg/credentialprovider/keyring.go.
+     *
+     * @param repository as the kubelet reads it from the image, with no tag and no digest
+     */
+    private static boolean isOfferedFor(String repository, List<String> names) {
+        List<String> keys = names.stream().map(name -> name.replaceFirst("^https://", "").replaceFirst("^([^/]+)/v[12]/", "$1/"))
+                .map(name -> name.replaceFirst("/$", "")).toList();
+        String host = repository.substring(0, repository.indexOf('/'));
+        boolean isNamed = keys.stream().anyMatch(key -> repository.startsWith(key) && (key.equals(host) || key.startsWith(host + "/")));
+        return isNamed || host.equals("docker.io") && keys.contains("index.docker.io");
     }
 
     private static List<String> namesIn(JsonNode logins) {
@@ -175,25 +192,49 @@ class VerifyPullSecretTest {
     }
 
     @Test
-    void theKubeletFindsTheLoginByTheHostAsItIsWritten() throws IOException {
+    void theKubeletFindsTheLoginByTheRepositoryOfTheImage() throws IOException {
         Secret secret = PullSecret.of(VerifyMocks.unit(SPEC), VerifyMocks.PULL.claim());
 
         assertEquals("kubernetes.io/dockerconfigjson", secret.getType());
         assertEquals(List.of(".dockerconfigjson"), List.copyOf(secret.getData().keySet()));
-        assertEquals(List.of("registry.example.test:5000"), namesIn(loginsIn(secret)));
-        JsonNode login = loginsIn(secret).get("registry.example.test:5000");
+        assertEquals(List.of("registry.example.test:5000/team/spire-check"), namesIn(loginsIn(secret)));
+        JsonNode login = loginsIn(secret).get("registry.example.test:5000/team/spire-check");
         assertEquals("TEST-user", login.get("username").asText());
         assertEquals(SECRET, login.get("password").asText());
         assertEquals("TEST-user:" + SECRET,
                 new String(Base64.getDecoder().decode(login.get("auth").asText()), StandardCharsets.UTF_8));
     }
 
-    /** The kubelet looks for an image on docker.io under this old address, and under no other. */
+    /** The pod has the agent image and the publisher image too, and the saved account may have no right to read them. */
     @Test
-    void aLoginForDockerHubHasTheNameThatAKubeletLooksFor() throws IOException {
-        for (String hub : List.of("docker.io", "index.docker.io", "registry-1.docker.io", "Docker.io")) {
-            assertEquals(List.of("https://index.docker.io/v1/", "registry-1.docker.io"), namesIn(loginsFor(hub)), hub);
+    void theLoginIsNotOfferedForAnotherImageOnTheSameHost() throws IOException {
+        for (String host : List.of("registry.example.test", "registry.example.test:5000", "docker.io", "registry-1.docker.io")) {
+            List<String> names = namesFor(host, host + "/team/spire-check" + DIGEST);
+
+            assertTrue(isOfferedFor(host + "/team/spire-check", names), host);
+            assertFalse(isOfferedFor(host + "/team/spire-agent-codex", names), host);
+            assertFalse(isOfferedFor(host + "/other/spire-publisher", names), host);
         }
+    }
+
+    @Test
+    void theOldHostOfDockerHubIsNamedAsTheKubeletReadsIt() throws IOException {
+        assertEquals(List.of("docker.io/team/spire-check"), namesFor("index.docker.io", "index.docker.io/team/spire-check" + DIGEST));
+    }
+
+    /** The kubelet drops the first v1 or v2 of a name, so one that belongs to the path is there two times. */
+    @Test
+    void aPathThatBeginsLikeAnApiVersionIsFound() throws IOException {
+        List<String> names = namesFor("registry.example.test", "registry.example.test/v1/team/spire-check" + DIGEST);
+
+        assertTrue(isOfferedFor("registry.example.test/v1/team/spire-check", names), names.toString());
+        assertFalse(isOfferedFor("registry.example.test/v1/team/spire-agent-codex", names), names.toString());
+    }
+
+    @Test
+    void eachRepositoryHasOneNameWithoutTagAndDigest() throws IOException {
+        assertEquals(List.of("registry.example.test:5000/a", "registry.example.test:5000/b"), namesFor("registry.example.test:5000",
+                "registry.example.test:5000/a:TEST", "registry.example.test:5000/a" + DIGEST, "registry.example.test:5000/b:TEST" + DIGEST));
     }
 
     @Test
