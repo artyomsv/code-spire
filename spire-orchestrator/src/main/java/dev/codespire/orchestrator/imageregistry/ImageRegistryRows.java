@@ -34,8 +34,13 @@ class ImageRegistryRows {
     record RegistryRow(UUID id, String host, String pathPrefix, String username, String sealedSecret, boolean selected,
                        long revision) {
 
+        /** In the form of today: an earlier version saved Docker Hub with its port too, and the row still has it. */
         boolean isAt(RegistryAddress address) {
-            return host.equals(address.host()) && pathPrefix.equals(address.pathPrefix());
+            try {
+                return RegistryAddress.of(host, pathPrefix).equals(address);
+            } catch (IllegalArgumentException notAccepted) {
+                return false;
+            }
         }
 
         @Override

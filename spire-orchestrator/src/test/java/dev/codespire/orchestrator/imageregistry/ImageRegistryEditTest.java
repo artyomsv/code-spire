@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.imageregistry;
 
 import dev.codespire.encryption.EncryptionService;
+import dev.codespire.imagestore.RegistryLogin;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -9,7 +10,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-/** An edit and a delete whose row was changed after it was read, which the lock should prevent. */
+/** An edit and a delete whose row was changed after it was read, which the lock should prevent, and a row of an earlier version. */
 class ImageRegistryEditTest {
 
     private static final UUID ID = new UUID(0, 1);
@@ -38,8 +39,44 @@ class ImageRegistryEditTest {
         assertEquals("registry_changed", refused.reason());
     }
 
+    /** The secret is bound to the address as the row has it, so the row must open with that one. */
+    @Test
+    void aRowThatWasSavedWithThePortOfDockerHubKeepsItsSecret() {
+        ImageRegistries registries = withDockerHubAndItsPort();
+
+        RegistryLogin login = registries.loginForTest(ID, TypedRegistry.of("docker.io", "team", "TEST-robot", null));
+
+        assertEquals("TEST-secret", login.secret());
+        assertEquals("docker.io", login.address().host());
+    }
+
+    @Test
+    void aRowThatWasSavedWithThePortOfDockerHubIsTheSameRegistry() {
+        ImageRegistries registries = withDockerHubAndItsPort();
+        TypedRegistry typed = TypedRegistry.of("docker.io", "team", "TEST-other", "TEST-other-secret");
+
+        RegistryRefused refused = assertThrows(RegistryRefused.class, () -> registries.add(typed, "TEST-admin"));
+
+        assertEquals("registry_exists", refused.reason());
+    }
+
+    private static ImageRegistries withDockerHubAndItsPort() {
+        ImageRegistries registries = new ImageRegistries();
+        registries.cipher = new ImageRegistryCipher();
+        registries.cipher.encryption = new EncryptionService(EncryptionService.generateKeysetBase64());
+        String sealed = registries.cipher.encryption.encryptString("TEST-secret",
+                ImageRegistryCipher.aad(ID, "docker.io:443", "team", "TEST-robot"));
+        registries.rows = new RowsChangedMeanwhile() {
+            @Override
+            List<RegistryRow> all() {
+                return List.of(new RegistryRow(ID, "docker.io:443", "team", "TEST-robot", sealed, true, 1));
+            }
+        };
+        return registries;
+    }
+
     /** Overrides each method that an edit or a delete reaches, because the others open a database. */
-    private static final class RowsChangedMeanwhile extends ImageRegistryRows {
+    private static class RowsChangedMeanwhile extends ImageRegistryRows {
 
         @Override
         void lockForChange() {
