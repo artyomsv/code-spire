@@ -138,7 +138,21 @@ class CheckLogScanTest {
         assertEquals(result.related(paths), result.verifiedSnapshot(paths));
     }
 
-    @Test void generatedStreamsKeepOneIndexPerDistinctBoundedNameAcrossGroupsAndSteps() {
+    @Test void discardedStepsAndRunnerGroupsReleaseTheirNames() {
+        CheckLogScan scan = new CheckLogScan(SecretScrub.none(), CheckScope.ALL);
+        byte[] confirmed = ("FirstTest FAILED" + FAILED_STEP).getBytes(StandardCharsets.UTF_8);
+        scan.accept(confirmed, confirmed.length);
+        for (int i = 0; i < 1000; i++) {
+            String text = "Skip" + i + "Test FAILED\n##[group]Run tests\nEcho" + i
+                    + "Test FAILED\nshell: bash\n##[endgroup]\n";
+            byte[] chunk = text.getBytes(StandardCharsets.UTF_8);
+            scan.accept(chunk, chunk.length);
+            assertEquals(1, scan.retainedIdentifiers());
+        }
+        assertEquals(List.of("FirstTest FAILED"), scan.finish(Stop.EOF).direct().tests());
+    }
+
+    @Test void confirmedStepsRetainEachDistinctNameOnce() {
         for (int distinct : List.of(2, 4096)) {
             CheckLogScan scan = new CheckLogScan(SecretScrub.none(), CheckScope.ALL);
             for (int i = 0; i < 8192; i++) {
@@ -148,7 +162,7 @@ class CheckLogScanTest {
                 scan.accept(chunk, chunk.length);
             }
             CheckLogScan.Result result = scan.finish(Stop.SIZE);
-            assertEquals(distinct, scan.distinctIdentifiers());
+            assertEquals(distinct, scan.retainedIdentifiers());
             assertEquals(Math.min(16, distinct), result.direct().tests().size());
             assertEquals(Math.max(0, distinct - 16), result.direct().omitted());
             assertEquals("", result.candidates());

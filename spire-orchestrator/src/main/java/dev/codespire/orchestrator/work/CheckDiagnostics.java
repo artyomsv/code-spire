@@ -4,12 +4,10 @@ import dev.codespire.contract.scm.CheckAnnotation;
 import dev.codespire.secrets.SecretScrub;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.BitSet;
 import java.util.Collections;
-import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -58,23 +56,17 @@ final class CheckDiagnostics {
 
     private CheckDiagnostics() {}
 
-    /** One dictionary per attempt, at most one MAX_LINE identifier per input line within
-     * the byte budget. Group, step and job membership use the same compact indices. */
+    /** Each summary owns its names so discarded steps and groups release their identifiers. */
     static final class Facts {
-        private final Map<String, Integer> ids;
-        private final BitSet seen = new BitSet();
+        private Set<String> seen = new HashSet<>();
         private final List<String> tests = new ArrayList<>();
         private final List<String> diagnostics = new ArrayList<>();
 
-        Facts() { this(new HashMap<>()); }
-
-        Facts(Map<String, Integer> ids) { this.ids = ids; }
+        int distinctIdentifiers() { return seen.size(); }
 
         void keep(String fact) {
             if (fact.endsWith(TEST_FAILED)) {
-                int id = ids.computeIfAbsent(fact, key -> ids.size());
-                if (!seen.get(id) && tests.size() < MAX_TESTS) tests.add(fact);
-                seen.set(id);
+                if (seen.add(fact) && tests.size() < MAX_TESTS) tests.add(fact);
             } else {
                 diagnostics.remove(fact);
                 if (diagnostics.size() == MAX_DIAGNOSTICS) diagnostics.removeFirst();
@@ -83,26 +75,26 @@ final class CheckDiagnostics {
         }
 
         void include(Facts other) {
-            // The first 16 of each set suffice for display. Union all bits for the count.
+            // The first 16 of each set suffice for display. Union all names for the count.
             other.tests.forEach(this::keep);
-            seen.or(other.seen);
+            seen.addAll(other.seen);
             other.diagnostics.forEach(this::keep);
         }
 
         void clear() {
-            seen.clear();
+            seen = new HashSet<>();
             tests.clear();
             diagnostics.clear();
         }
 
         Log snapshot(Set<CheckCause> signals) {
-            return new Log(List.copyOf(tests), List.copyOf(diagnostics), signals, seen.cardinality() - tests.size());
+            return new Log(List.copyOf(tests), List.copyOf(diagnostics), signals, seen.size() - tests.size());
         }
 
         /** The verifier owns its dictionary exclusively. Once detached under the handle
          * lock it has no writer. Keep membership for the bounded cancellation overlap. */
         Verified detach() {
-            return new Verified(snapshot(Set.of()), Collections.unmodifiableSet(ids.keySet()));
+            return new Verified(snapshot(Set.of()), Collections.unmodifiableSet(seen));
         }
     }
 

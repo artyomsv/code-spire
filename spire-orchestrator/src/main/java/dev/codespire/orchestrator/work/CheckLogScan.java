@@ -11,8 +11,6 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -29,7 +27,6 @@ final class CheckLogScan implements CheckLogStream.Attempt<CheckLogScan.Result> 
     private final ByteBuffer line = ByteBuffer.allocate(3 * MAX_READ);
     private final CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder();
     private final SecretScrub scrub;
-    private final Map<String, Integer> ids = new HashMap<>();
     private final Summary confirmed;
     private final Summary fallback;
     private final Summary step;
@@ -43,13 +40,16 @@ final class CheckLogScan implements CheckLogStream.Attempt<CheckLogScan.Result> 
 
     CheckLogScan(SecretScrub scrub, CheckScope scope) {
         this.scrub = scrub;
-        confirmed = new Summary(scope, ids);
-        fallback = new Summary(scope, ids);
-        step = new Summary(scope, ids);
-        group = new Summary(scope, ids);
+        confirmed = new Summary(scope);
+        fallback = new Summary(scope);
+        step = new Summary(scope);
+        group = new Summary(scope);
     }
 
-    int distinctIdentifiers() { return ids.size(); }
+    int retainedIdentifiers() {
+        return confirmed.facts.distinctIdentifiers() + fallback.facts.distinctIdentifiers()
+                + step.facts.distinctIdentifiers() + group.facts.distinctIdentifiers();
+    }
 
     int highWaterBytes() { return highWater; }
 
@@ -211,8 +211,8 @@ final class CheckLogScan implements CheckLogStream.Attempt<CheckLogScan.Result> 
         private String previous;
         private final StringBuilder candidates;
 
-        Summary(CheckScope scope, Map<String, Integer> ids) {
-            facts = new Facts(ids);
+        Summary(CheckScope scope) {
+            facts = new Facts();
             candidates = scope == CheckScope.REQUIRED ? new StringBuilder() : null;
         }
 
