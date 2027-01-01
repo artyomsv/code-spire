@@ -102,7 +102,15 @@ public record WorkPreparation(Artifact specification, Artifact plan, String base
                            String registeredBy, int bindingVersion, String effort, String payWith,
                            List<String> verifyCommands, long verifyTimeoutSeconds) {
         this(specification, plan, baseBranch, baseCommit, harness, model, registeredBy, bindingVersion, effort, payWith,
-                verifyCommands, verifyTimeoutSeconds, null, null, null);
+                verifyCommands, verifyTimeoutSeconds, null, null);
+    }
+
+    /** For callers from before the tools. A rebuild uses the {@code with...} methods, or it loses the images. */
+    public WorkPreparation(Artifact specification, Artifact plan, String baseBranch, String baseCommit, String harness, String model,
+                           String registeredBy, int bindingVersion, String effort, String payWith,
+                           List<String> verifyCommands, long verifyTimeoutSeconds, AgentInternet agentInternet, String toolchain) {
+        this(specification, plan, baseBranch, baseCommit, harness, model, registeredBy, bindingVersion, effort, payWith,
+                verifyCommands, verifyTimeoutSeconds, agentInternet, toolchain, List.of());
     }
 
     /** The same preparation under the repository's internet setting; null runs as installed. */

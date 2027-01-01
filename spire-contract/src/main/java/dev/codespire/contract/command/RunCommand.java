@@ -477,8 +477,15 @@ public sealed interface RunCommand {
         /** A check of a build on the worker's disk, with no end of its own. */
         public VerifyWork(String runId, dev.codespire.contract.work.WorkRunBinding work, java.util.UUID attemptId, String head,
                           List<String> commands, long timeoutSeconds) {
-            this(runId, work, attemptId, head, commands, timeoutSeconds, null, null, List.of(), null, null);
+            this(runId, work, attemptId, head, commands, timeoutSeconds, null, null);
         }
+
+        /** For callers from before the tools. A rebuild uses the {@code with...} methods, or it loses the images. */
+        public VerifyWork(String runId, dev.codespire.contract.work.WorkRunBinding work, java.util.UUID attemptId, String head,
+                          List<String> commands, long timeoutSeconds, SealedBuildStore store, java.time.Instant expiresAt) {
+            this(runId, work, attemptId, head, commands, timeoutSeconds, store, expiresAt, List.of(), null, null);
+        }
+
         public VerifyWork {
             WorkCommandRules.requireVerify(runId, work, attemptId, head);
             commands = WorkCommandRules.commands(commands);

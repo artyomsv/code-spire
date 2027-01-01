@@ -41,6 +41,17 @@ class CheckToolsMessageTest {
     }
 
     @Test
+    void theFormFromBeforeTheToolsIsACheckWithoutTools() {
+        RunCommand.VerifyWork check = plain();
+        SealedBuildStore store = new SealedBuildStore(UUID.randomUUID(), 1, "TEST-store");
+
+        assertEquals(new RunCommand.VerifyWork(check.runId(), check.work(), check.attemptId(), check.head(), check.commands(), 60,
+                        store, Instant.EPOCH, List.of(), null, null),
+                new RunCommand.VerifyWork(check.runId(), check.work(), check.attemptId(), check.head(), check.commands(), 60,
+                        store, Instant.EPOCH));
+    }
+
+    @Test
     void theToolsAndTheRegistryStayThroughEveryRebuild() throws Exception {
         SealedBuildStore store = new SealedBuildStore(UUID.randomUUID(), 1, "TEST-store");
         RunCommand.VerifyWork check = plain().withImages(List.of(JDK, CheckImage.AGENT)).withRegistry(REGISTRY)

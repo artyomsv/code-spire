@@ -58,6 +58,16 @@ class WorkPreparationToolsTest {
     }
 
     @Test
+    void theFormFromBeforeTheToolsIsAPreparationWithoutTools() {
+        WorkPreparation.Artifact artifact = plain().plan();
+
+        assertEquals(new WorkPreparation(artifact, artifact, "main", "c".repeat(40), "codex", "TEST-model", "TEST-operator",
+                        WorkPreparation.VERIFY_BINDING, null, null, List.of("TEST-first", "TEST-second"), 60, ONE_HOST, "test-java", List.of()),
+                new WorkPreparation(artifact, artifact, "main", "c".repeat(40), "codex", "TEST-model", "TEST-operator",
+                        WorkPreparation.VERIFY_BINDING, null, null, List.of("TEST-first", "TEST-second"), 60, ONE_HOST, "test-java"));
+    }
+
+    @Test
     void aPreparationWithoutToolsHashesAsBefore() {
         assertEquals(WITH_NOTHING_SET, plain().binding());
         assertEquals(WITH_INTERNET_AND_TOOLCHAIN, withInternetAndToolchain().binding());
