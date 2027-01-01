@@ -38,9 +38,15 @@ evidence would settle it**.
 The sequence collision surfaced intermittently in CI in `EarlierRoundLeftoversIT`. The PostgreSQL
 test `PostTimelineContentionIT` targets contention at `CommentsPosted` and at both later thread
 outcomes. It also checks how the saga routes a late result from an earlier run on the same commit.
-These cases start with a worker result and do not exercise live forge posting or delivery.
-Whether this race has interrupted a live
-review, how often it occurs and how a deployed orchestrator behaves under that load remain unknown.
+The rollback case fails the lifecycle insert after the thread retry and replays the same result.
+It does not cover a failure after Kafka publication. Separate tests target the retry limits and
+propagation of unrelated SQL errors.
+
+The combined Gradle invocation stopped before compilation because Java was unavailable. Docker
+was also unavailable. A first-run pass including `EarlierRoundLeftoversIT` remains unconfirmed.
+These tests start with a worker result or a timeline append. Whether this race has interrupted
+a live review, how often it occurs and how a deployed orchestrator behaves under that load
+remain unknown.
 
 ## Scheduled closure after a manual merge (2026-12-31)
 

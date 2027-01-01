@@ -6708,5 +6708,13 @@ identifies the blocked insert. The later collision leaves room for `CommentsPost
 resolution, finding links, verdict, lifecycle and pending post after delivery and redelivery.
 A separate case checks that a late post attaches its thread to the earlier round's finding on
 the same line and leaves the current post pending until its own result arrives.
-`StandaloneAppendEventTest` covers the separate
-auto-commit retry limit and error handling. Live impact remains unverified.
+
+The rollback case raises a PostgreSQL error after the lifecycle insert sees the retried
+`ThreadResolved` line, before publication to Kafka. It compares the stored run, pending payload,
+threads, findings and lifecycle history with their pre-delivery values. Only the competitor's
+line should survive. Replay starts above that line and redelivery must leave the result unchanged.
+
+`TransactionalAppendEventTest` supplies 50 zero update counts or an unrelated constraint error
+on an enlisted connection. It checks that exhaustion and SQL errors reach the caller without
+borrowing another connection. `StandaloneAppendEventTest` covers the separate auto-commit retry
+limit and error handling. Live impact remains unverified.
