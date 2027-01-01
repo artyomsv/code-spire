@@ -8,7 +8,7 @@ on that day, on amd64 (`docs/factory/CHECK-TOOLS-ACCEPTANCE.md`).
 
 | Image | Tag | Content |
 |---|---|---|
-| `ghcr.io/artyomsv/spire-check-base` | `<version>-<build>` | Debian slim with git, curl, unzip and CA certificates, user 1001, and the library folders |
+| `ghcr.io/artyomsv/spire-check-base` | `<version>-<build>` | Debian slim with git, curl, unzip, CA certificates and `libatomic1`, user 1001, and the library folders |
 | `ghcr.io/artyomsv/spire-tool-<tool>` | `<version>-<build>` | One layer with one tool version, below `/opt/spire/tools/<tool>/<version>` |
 
 Each is for amd64 and arm64. `<build>` is the field `build` in `tools.json`. There is no `latest`.
@@ -63,6 +63,9 @@ reason beside it. Never skip the check.
 `needs` is what the vendor says: Maven, Gradle and the Kotlin compiler run on Java, and Yarn runs on Node
 (`engines` in its package). pnpm 12 is a native program that "does not require Node.js after it is installed"
 (<https://pnpm.io/installation>), so it needs nothing. A repository that runs Node scripts picks a Node block too.
+
+A repository can pin another pnpm (`packageManager` in its `package.json`), and pnpm then downloads that one. pnpm 11 needs the
+library `libatomic.so.1`. So the base has `libatomic1` from build 2 on, and the `smoke` command of the base fails without it.
 
 ## The tools
 
@@ -135,6 +138,8 @@ a fixed version exists, change the row. When there is none, write one sentence i
 version. Then copy that `fault` into `check-tools.yaml`; the image does not change, so nothing is published.
 
 **A fresh base.** The base takes Debian's fixes when it is built. To take newer ones, raise its `build` and publish `base`.
+A new base changes nothing until the printed catalog is in a release. Then it counts for each ticket that gets its images after that. A ticket
+that has them already keeps the old base.
 
 ## Publish
 
