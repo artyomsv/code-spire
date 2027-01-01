@@ -282,8 +282,9 @@ moves up one rank for each 30 minutes it has waited. A row counts for its reposi
 counts and reads the waiting rows again under a lock, so a row that another orchestrator's work or a newer check moved back takes no slot. The first claim that finds
 no slot for its row ends the sending of that pass, so nothing goes out of order.
 
-The pass handles checks marked as having no commands before it reads the queue. After sending, it examines both the checks
-remaining in the queue and those passed over for lack of a suitable slot. Settlement never sends work. It locks the item and attempt,
+The pass handles checks marked as having no commands before it reads the queue. After sending, it examines checks
+still in the pass’s order and those collected as passed over for lack of a suitable slot. A check whose claim stopped
+the pass has already left the order and waits until the next pass. Settlement never sends work. It locks the item and attempt,
 refuses stale checks and answers checks without commands. For checks with tools it compares the current command and build
 hosts with the workers seen at the start of the pass. Checks wait for a busy eligible worker. When a check can wait, settlement
 does not count open runs again. Before answering `check_image_unavailable` it always confirms the lack of an eligible

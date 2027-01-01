@@ -97,7 +97,7 @@ class FactoryQueueCheckIT extends FactoryQueueFixture {
         UUID check = attempt(items.getFirst());
         assertEquals(0, slotsInUse());
         workerWithSlots(0);
-        var snapshot = factorySlots.usage();
+        FactorySlots.Usage snapshot = factorySlots.usage();
         assertThrows(NoFreeSlot.class, () -> checks.dispatch(EffectDrain.turn(check)));
         assertEquals("pending", effect("work_verify_effect", check));
         workerWithSlots(1);
