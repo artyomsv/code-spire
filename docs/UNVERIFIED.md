@@ -4834,6 +4834,10 @@ stand-ins, and false digests. No run worker made an image, and no check ran in o
 - A fleet with one old and one new worker. The check goes to the new one only and waits for its slot, and it is `check_image_unavailable` when no worker at
   work can make the image (`SlotNeeds`). Only tests with rows in place of workers did that. A restart of the one new worker beside an old one ends a waiting check
   in this way too. With no worker at work at all the check waits, as all other work does.
+- Known limit: a broker that does not say how many partitions the topic has, while an older worker is at work beside the new one. The check waits with no time limit, and the
+  screen shows no reason when the new worker has a free slot (`KnownPartitions.target`). It goes on when the broker answers, or ends or goes on when one of the two workers is gone.
+- Known limit: an older and a new worker on one host. The slot that a finished build keeps for its check does not know of tools (`SlotCount`), so a new build can take the slot of the
+  new worker first. The check then waits for that build.
 - An old worker that gets a check with tools after all. Its code refuses the time limit before it makes a container; that was read at each release
   with a verify (v0.1.0 to v0.9.4) and never tried with an old image. A test sends the number to the same rule in this version.
 - A database that is away for longer than about 5 questions in a row while images are made, or at the one question after that. The verify is then
