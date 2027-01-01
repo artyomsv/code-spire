@@ -26,7 +26,7 @@ export default function ToolPicker({ id, number, tools, offers, onToggle, onDone
         const other = isOn ? undefined : takenBy(offer, tools, offers);
         // aria-disabled and not disabled: the keyboard still reaches it, so a screen reader says why it is off.
         return <button key={offer.id} className={isOn ? 'chip on' : 'chip'} type="button" aria-pressed={isOn} aria-disabled={other ? true : undefined}
-          title={other ? `${offer.label}. This check has ${other.name} already` : offer.label} onClick={() => { if (!other) onToggle(offer.id); }}>
+          title={other ? `${offer.label}. This check has ${other.name} already` : offer.label} onClick={() => { onToggle(offer.id); }}>
           {isOn && <Check size={13} aria-hidden="true" />}{offer.fault && <TriangleAlert size={13} aria-hidden="true" />}{offer.name}</button>;
       })}</div>
       {/* The row says it of a tool that is picked. */}

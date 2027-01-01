@@ -40,8 +40,6 @@ public class CheckRegistries {
         }
         try {
             ImageRegistryConnection open = opened(sealed, command.runId());
-            LiveSecrets.register(LiveSecrets.ofCheck(command) + LiveSecrets.REGISTRY, () -> SecretScrub.of(
-                    List.of(new SecretScrub.Credential(open.username(), open.secret()))));
             return Optional.of(new RegistryLogin(RegistryAddress.of(open.host(), open.pathPrefix()), open.username(),
                     open.secret()));
         } catch (RuntimeException | IOException unusable) {

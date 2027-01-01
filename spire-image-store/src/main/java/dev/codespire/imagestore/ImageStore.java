@@ -65,7 +65,7 @@ public final class ImageStore implements AutoCloseable {
     public String save(ComposedImage image, RegistryLogin login, BooleanSupplier mayContinue) {
         BooleanSupplier goesOn = () -> !Thread.currentThread().isInterrupted() && mayContinue.getAsBoolean();
         RegistryRepository target = RegistryRepository.own(targets, login, IMAGE, RegistryRepository.PULL_AND_PUSH);
-        String name = login.address().reference(IMAGE, image.digest());
+        String name = login.address().reference(IMAGE, image.tag());
         requireMore(goesOn);
         if (!isWhole(image, target, goesOn)) {
             copy(image, target, goesOn);
