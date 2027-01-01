@@ -6605,5 +6605,6 @@ the result in a registry by its digest, or writes it as an archive for a Docker 
 Administrators save the logins of registries under **Settings → Image registries**, test them
 and select the one that gets the images (V221). A secret is encrypted and never shown again. An edit and a
 delete need the revision that was shown, so nobody overwrites or deletes a login that was saved meanwhile.
-No log level that an operator sets makes Apache HttpClient print a login, a token or a signed link in the orchestrator.
+No log level in the settings makes Apache HttpClient print a login, a token or a signed link in the orchestrator. In
+`quarkusDev` the dev console can lower a level after the start, and then it does. The packaged app has no such console.
 No check uses these images yet, and no saved login was tried against a real registry through the page.

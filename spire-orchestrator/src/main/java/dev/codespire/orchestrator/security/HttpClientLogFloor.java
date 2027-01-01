@@ -13,11 +13,14 @@ import org.jboss.logmanager.LogContext;
 import org.jboss.logmanager.Logger;
 
 /**
- * Keeps Apache HttpClient at INFO or above, whatever level an operator sets. Below INFO it prints each header, each byte and
+ * Keeps Apache HttpClient at INFO or above, whatever level the settings have. Below INFO it prints each header, each byte and
  * each address with its query, so the login of an image registry, its tokens and signed links.
  *
  * <p>{@code quarkus.log.category."org.apache.hc".min-level} is not enough. Quarkus fixes only the min-levels that were there
  * when the app was built, so an operator could give a lower one to a category below it.
+ *
+ * <p>It acts once, at the start. The dev console of Quarkus ({@code quarkusDev}) can lower a level after that, and then the
+ * log does hold logins. The packaged app has no such console.
  */
 @ApplicationScoped
 public class HttpClientLogFloor {

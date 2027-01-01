@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.imageregistry;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
+import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.QuarkusTestProfile;
 import io.quarkus.test.junit.TestProfile;
@@ -8,6 +9,7 @@ import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.eclipse.microprofile.config.ConfigProvider;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -17,11 +19,11 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
@@ -30,6 +32,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -59,17 +62,33 @@ class RegistryTransportLogTest extends ImageRegistryFixture {
 
     private WireMockServer server;
 
-    /** The parent of the library, and each name that httpclient5 5.6.4 gives to a logger of headers or bytes. */
     public static final class EverythingIsAskedFor implements QuarkusTestProfile {
         @Override
-        public Map<String, String> getConfigOverrides() {
-            Map<String, String> levels = new HashMap<>();
-            for (String category : List.of("org.apache", HEADERS, WIRE, FRAMES, PAYLOADS)) {
-                levels.put("quarkus.log.category.\"" + category + "\".level", "TRACE");
-            }
-            // Another library below the same parent, which would fill the log.
-            levels.put("quarkus.log.category.\"org.apache.kafka\".level", "INFO");
-            return levels;
+        public List<TestResourceEntry> testResources() {
+            return List.of(new TestResourceEntry(LowestLevels.class));
+        }
+    }
+
+    /**
+     * The settings of an operator, given at the start as in production. An override of the profile would not do: Quarkus
+     * applies it when it builds the app, before the first test of this JVM, and then other tests log what they send.
+     */
+    public static final class LowestLevels implements QuarkusTestResourceLifecycleManager {
+
+        /** The library, and each name that httpclient5 5.6.4 gives to a logger of headers or bytes. */
+        static final List<String> CATEGORIES = List.of("org.apache.hc", HEADERS, WIRE, FRAMES, PAYLOADS);
+
+        @Override
+        public Map<String, String> start() {
+            return CATEGORIES.stream().collect(Collectors.toMap(LowestLevels::setting, category -> "TRACE"));
+        }
+
+        @Override
+        public void stop() {
+        }
+
+        static String setting(String category) {
+            return "quarkus.log.category.\"" + category + "\".level";
         }
     }
 
@@ -84,6 +103,15 @@ class RegistryTransportLogTest extends ImageRegistryFixture {
     @AfterEach
     void stopTheRegistry() {
         server.stop();
+    }
+
+    /** Without this, the other tests would pass also when nobody asked for a lower level. */
+    @Test
+    void theLowestLevelsWereReallySet() {
+        for (String category : LowestLevels.CATEGORIES) {
+            assertEquals("TRACE", ConfigProvider.getConfig().getValue(LowestLevels.setting(category), String.class));
+            assertNotNull(Logger.getLogger(category).getLevel(), "the setting did not reach the logger " + category);
+        }
     }
 
     @Test
@@ -114,8 +142,8 @@ class RegistryTransportLogTest extends ImageRegistryFixture {
     void withoutTheFloorAllOfItIsLogged() throws IOException {
         List<Logger> loggers = List.of(Logger.getLogger("org.apache.hc"), Logger.getLogger(HEADERS), Logger.getLogger(WIRE));
         List<Level> floor = loggers.stream().map(Logger::getLevel).toList();
-        loggers.forEach(logger -> logger.setLevel(Level.ALL));
         try {
+            loggers.forEach(logger -> logger.setLevel(Level.ALL));
             callWithALogin();
         } finally {
             for (int i = 0; i < loggers.size(); i++) {

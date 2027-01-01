@@ -240,6 +240,7 @@ A second Docker host (deploy/README.md, "A second Docker host") moves the bounda
   It can also print the address of a call with its query, which is a credential in a signed link that a registry redirects to. All of
   that is below INFO, so the orchestrator keeps every log category of the library (`org.apache.hc` and all below it) at INFO or above
   from its start (`HttpClientLogFloor`). A lower level in the settings, for a category above, for one of these or for all, does not change that.
+  Only the dev console of Quarkus (`quarkusDev`) can lower a level after the start. The packaged app has none.
   A build-time `min-level` of Quarkus is not used, because a setting at run time could go around it. To look into a registry problem, use
   the named cause of the test and the log of the registry.
 - **A finished build in a build store** (ADR-053, artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683 and artyomsv/code-spire#675). The agent's container gets no link and no key, on both
