@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Status, 2027-01-01: parked. Build nothing from this plan.** Only Task 1, the trial, was done. The operator decides later whether a cache is built. Read the trial record (`docs/superpowers/specs/2027-01-01-check-library-cache-trial.md`) first: its part "What must change in the plan" corrects Tasks 2, 3 and 5, the size limit and risk 9, and is not worked into the text below.
+
 **Goal:** Each repository gets one cache block with its libraries, filled from the target branch, so a check does not download every library again.
 
 **Architecture:** A fill is a run of its own on the build lane: a trusted container clones the target branch, the check commands run on it with one shared cache disk, and a trusted container packs that disk into one image layer and saves it in the selected registry. A check image is then base + tools + that layer. The orchestrator keeps the caches and the fills in tables of its own, starts a fill when a verify reports dependency files that no cache has, and gives each check the newest cache of its repository. A cache is never bound to an approval, and a check never fails because of one.
