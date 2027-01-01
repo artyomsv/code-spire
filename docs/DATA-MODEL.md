@@ -543,9 +543,6 @@ Null: the end of the build said it, an older run worker, or a worker of another 
 V223 adds `tool_images` to `run_worker`: how the worker makes the image of a check with tools, `LOCAL` or `REGISTRY_REQUIRED`. Null is an older worker, which
 cannot make one and gets no check with tools.
 
-V224 adds `needs_images` to `work_verify_effect`: the check has tools, so only a worker with `tool_images` can take it. The queue and its line on the screen read it, because the item's history is
-encrypted. The claim reads the command.
-
 V185 adds these two columns to `work_run_effect` and to `work_verify_effect`. `waits_for_host_since` says since when the waiting row's host takes no work while
 another one does; null when it does not wait for a host. `given_back_at` says when a run worker gave the work back last: while no worker reports its status, the
 row is sent again only a minute later. A build that waited too long is `refused` with the reason `host_away`, or it starts from the base; then the build that it
@@ -569,6 +566,10 @@ V160 also adds to `work_verify_effect`:
   time left. The deadline uses it; a row from before V160 counts with the preparation's limit.
 - `needs_slot`: false for a check with no commands, which is answered without a run worker. True for every row from before V160;
   the claim of such a row still answers it without a slot.
+
+V224 adds `needs_images` beside it: true for a check with tools, which only a worker with `run_worker.tool_images` can take. False for every older row. The queue, its line on the
+screen and the wait for a host read it, because the item's history is encrypted. It is a hint for the order: the claim decides from the command itself (`VerifyWork.hasTools()`), so a wrong
+value cannot send a check to a worker that makes no images. It is written once, with the row. A check that a run worker gives back keeps its row, and a new attempt gets a new one.
 
 V181 (artyomsv/code-spire#678) adds `expires_at` (nullable): when the orchestrator stops waiting for the check, by the clock of the database, set with the claim and sent with the check. A row
 from before V181 has none, and its end is counted from `sent_at` as above.

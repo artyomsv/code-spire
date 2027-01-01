@@ -221,6 +221,20 @@ class WorkVerifyDispatcherToolsTest extends WorkPreparedFixture {
         assertEquals(1, count("SELECT count(*) FROM work_verify_effect WHERE attempt_id=? AND dispatched_to='TEST-run-worker'", checkOf(id)));
     }
 
+    /** The column is for the order and the line on the screen. The claim reads the command. */
+    @Test
+    void aWrongColumnDoesNotSendACheckToAnOlderWorker() throws Exception {
+        anOlderWorkerAndAMaker();
+        theMakerIsFull();
+        String id = built(213);
+        executeWith("UPDATE work_verify_effect SET needs_images=false WHERE attempt_id=?", checkOf(id));
+
+        assertThrows(NoRoomOnItsHost.class, () -> verifier.dispatch(checkOf(id)));
+
+        assertEquals(List.of(), verifies);
+        assertEquals(1, count("SELECT count(*) FROM work_verify_effect WHERE attempt_id=? AND state='pending'", checkOf(id)));
+    }
+
     /** While it is full the check waits. When it stops or goes silent there is nobody to wait for, and the wait ends. */
     @ParameterizedTest
     @CsvSource({"210, is_stopped=true", "211, seen_at=now()-interval '5 minutes'"})
