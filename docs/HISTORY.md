@@ -6709,7 +6709,6 @@ V225 moves the timestamps of existing unavailable images to the failure column. 
 restore a list already overwritten. Those images need a fresh read. Older orchestrators expect
 every row to have an observation time, so avoid running both versions together. Before rolling
 back, stop the orchestrators and clear the catalogue cache so the old version can repopulate it.
-Previously refused runs still require a manual restart.
 
 V226 schedules up to three extra reads per failing image. The orchestrator checks every 15 seconds,
 waiting one minute after the latest failure and at least one minute between extra requests.
@@ -6722,3 +6721,9 @@ GET `/api/repositories/{repository}/factory/build/options` now reports `observed
 `failedAt` separately for each harness and named toolchain. Clients can show a failed refresh
 while a verified list remains `OK` with its usual offers and API key pricing. A failed first
 read leaves `observedAt` null. The next authoritative read clears `failedAt`.
+
+The shared model picker shows the latest failed image read and, when available, the last
+good model list read in UTC. Retained choices keep their usual pricing and thinking level
+rules. Generated setups report failures for the build and preparation images separately.
+The warning clears when refreshed options show recovery. Previously refused runs do not
+restart automatically.

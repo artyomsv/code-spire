@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import type { LlmModelView } from '../../../api';
 import BuildModelFields, { modelChoices } from './BuildModelFields';
 import type { HarnessModels } from './buildDefaultsApi';
+import type { ImageModels } from './imageModels';
 
 afterEach(cleanup);
 
@@ -24,6 +26,64 @@ const KNOWN: HarnessModels = {
     { slug: 'TEST-deep', displayName: 'Test Deep', defaultEffort: 'high', efforts: ['medium', 'high', 'xhigh'], visible: true, priority: 2 },
   ],
 };
+
+const failedAt = '2026-12-31T16:36:00Z';
+const observedAt = '2026-12-31T16:26:00Z';
+
+function Picker({ known }: { known: ImageModels }) {
+  const [model, setModel] = useState('');
+  const [effort, setEffort] = useState('');
+  const choices = modelChoices('codex', known, [priced('TEST-any')], REPORTED);
+  return <BuildModelFields harness="codex" known={known} choices={choices} model={model} effort={effort}
+    setModel={setModel} setEffort={setEffort} />;
+}
+
+it('keeps retained choices selectable and clears the warning when fresh options arrive', () => {
+  const retained = { ...KNOWN, keyPriced: ['TEST-fast'], observedAt, failedAt };
+  const { rerender } = render(<Picker known={retained} />);
+  const warning = screen.getByRole('status');
+  expect(warning).toHaveTextContent('Latest image read failed at 2026-12-31 16:36:00 UTC');
+  expect(warning).toHaveTextContent('Last good model list read at 2026-12-31 16:26:00 UTC');
+  expect(screen.queryByText(/price list instead/i)).not.toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: /TEST-deep/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('option', { name: /TEST-fast/ })).toBeEnabled();
+  const model = screen.getByRole('combobox', { name: 'Model' });
+  fireEvent.change(model, { target: { value: 'TEST-fast' } });
+  expect(model).toHaveValue('TEST-fast');
+  const effort = screen.getByRole('combobox', { name: 'Thinking level' });
+  fireEvent.change(effort, { target: { value: 'medium' } });
+  expect(effort).toHaveValue('medium');
+
+  rerender(<Picker known={{ ...retained, observedAt: '2026-12-31T16:37:00Z', failedAt: null }} />);
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(effort).toHaveValue('medium');
+});
+
+it('labels each image separately when both reads fail during generated preparation', () => {
+  const preparationImage = { failedAt: '2026-12-31T16:38:00Z', observedAt: null };
+  render(<Picker known={{ ...KNOWN, observedAt, failedAt, preparationImage }} />);
+  const [build, preparation] = screen.getAllByRole('status');
+  expect(build).toHaveTextContent(/Build image.*16:36:00 UTC.*16:26:00 UTC/);
+  expect(preparation).toHaveTextContent(/Specification and plan image.*16:38:00 UTC/);
+  expect(preparation).not.toHaveTextContent(/Last good/);
+});
+
+it('offers the price list after a failed first read without inventing a good read', () => {
+  render(<Picker known={{ status: 'IMAGE_UNAVAILABLE', offered: [], observedAt: null, failedAt }} />);
+  expect(screen.getByText(/Latest image read failed/)).toHaveTextContent('2026-12-31 16:36:00 UTC');
+  expect(screen.queryByText(/Last good/)).not.toBeInTheDocument();
+  expect(screen.getByText(/Showing the price list instead/)).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: 'TEST-any' })).toBeEnabled();
+});
+
+it('distinguishes catalog offers from a verified image list and accepts older options', () => {
+  const { rerender } = render(<Picker known={{ ...KNOWN, observedAt: null, failedAt }} />);
+  expect(screen.getByRole('status')).toHaveTextContent(/Latest image read failed/);
+  expect(screen.queryByText(/Last good|price list instead/i)).not.toBeInTheDocument();
+  rerender(<Picker known={KNOWN} />);
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(screen.getByRole('option', { name: /TEST-fast/ })).toBeInTheDocument();
+});
 
 // The operator's report: codex was offered Claude and Gemini. When the image says what it runs, the
 // price list must not add models of its own — it only decides whether each one can be paid for.

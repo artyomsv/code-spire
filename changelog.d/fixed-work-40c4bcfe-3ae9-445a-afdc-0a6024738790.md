@@ -8,3 +8,7 @@ headline: A failed image refresh keeps the last verified models and thinking lev
   Turning catalogue refresh off also disables retries.
 - The build options API reports when each harness or toolchain image was last read and
   when its latest refresh failed.
+- The model picker warns when an image read fails and shows when the last good list was
+  read, if available. You can still select retained models and thinking levels. The warning
+  disappears when the picker receives updated options after recovery. Previously refused
+  runs do not restart automatically.

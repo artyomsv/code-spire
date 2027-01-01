@@ -51,6 +51,13 @@ Also switch a toolchain tag while its registry is unreachable. Check that a buil
 level gets `effort_unverifiable`, a build without one selects the new tag, and a review still
 selects the harness's own pin.
 
+In the review and build pickers, compare the warning's two UTC times with the affected image's
+response. Select a retained model and thinking level and check that no price-list fallback
+appears. With generated preparation, check each image's times separately. After a failed first
+read, check for a failure time alone and the price list when no offers are available. Reload
+the options after recovery and confirm the warning disappears and previously refused runs
+do not restart automatically.
+
 ## Scheduled closure after a manual merge (2026-12-31)
 
 After rollout, an operator with live dashboard access should let normal scheduled
