@@ -6700,7 +6700,8 @@ redirect checks, clocks and expiry warnings. It bounds each chunk and gives each
 its own consumer so a retry cannot duplicate earlier output. The review worker still reads tails.
 Check repairs now stream each shared handle once from the start. They keep confirmed failures
 at the size limit and warn beside each affected job. Related jobs use repository verification
-before selection. The default and maximum remain 4096 KiB.
+before selection. The default and maximum rose from 4096 to 16384 KiB per job. Existing limits,
+including 256 and 4096 KiB, remain in effect until an administrator changes or clears them.
 When the body or shared deadline expires, the prompt identifies each affected job and keeps
 confirmed failures. A successful retry replaces the earlier attempt. A timed-out read without
 a location follows the existing retry and hand-off rules.

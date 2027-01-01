@@ -22,13 +22,13 @@ public class CheckLogLimit {
     /** {@code app_setting} key. No row means the default. */
     public static final String KEY = "factory.check-log-limit-kib";
 
-    public static final int DEFAULT_KIB = 4096;
+    public static final int DEFAULT_KIB = 16384;
 
     /** What the reader took before the setting existed. */
     public static final int MIN_KIB = 16;
 
     /** Twelve logs can be streamed at once inside one 20-second budget. */
-    public static final int MAX_KIB = 4096;
+    public static final int MAX_KIB = 16384;
 
     @Inject
     AppSettingRepository settings;

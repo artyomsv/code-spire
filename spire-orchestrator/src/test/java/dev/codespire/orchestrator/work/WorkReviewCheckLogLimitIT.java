@@ -74,7 +74,7 @@ class WorkReviewCheckLogLimitIT extends WorkReviewChecksFixture {
 
     private void assertDefaultRead(WorkItemEvent item, String facts) {
         WorkReviewChecks.Evidence evidence = checks.read(item, JAVA_JOB, CheckScope.ALL);
-        assertEquals(new CheckLogNotice(HEAD, 4096, 1, 0, null), evidence.logs());
+        assertEquals(new CheckLogNotice(HEAD, 16384, 1, 0, null), evidence.logs());
         assertEquals(WorkReviewChecks.Outcome.READY, evidence.outcome());
         assertEquals(facts, evidence.targets().getFirst().message());
     }

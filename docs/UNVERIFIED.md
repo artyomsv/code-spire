@@ -4219,9 +4219,7 @@ or an incomplete inventory leads to hand-off. Pattern-based filtering may miss u
 secrets or discard useful errors. Do not record log contents in the acceptance report.
 The structured facts were written from the known output of javac, Gradle, Maven, tsc, Go, Rust, pytest and
 Vitest, not from collected CI logs: another tool's failure gives no fact and the item is handed over.
-The 4096 KiB default still needs live verification. With the CI log limit blank, confirm that a repair finds a Java
-failure deep in a failed step of a multi-MiB job. Record the pull request, head, workflow run and outcome without
-raw logs or reports. `WorkReviewCheckLogLimitIT` uses synthetic 792 KiB and 3261 KiB logs.
+The live checks for the new default and existing saved limits are under **Forward reads of failed job logs** below.
 
 Synthetic streams, WireMock and a loopback socket fixture use shortened GitHub job-log deadlines.
 The socket tests simulate recovery on one fresh GET and two consecutive stalls ending in 408.
@@ -4231,7 +4229,7 @@ is unproven. Slow headers and redirects can still consume the shared 20 seconds.
 
 On a live forge, verify that a stalled body ends within five seconds of successful headers and that
 the same logical read retries once if time remains and the caller has not cancelled. Check that only
-the successful response supplies the tail and size. Expect one warning per expired body, even on
+the successful response supplies the facts and size. Expect one warning per expired body, even on
 recovery, with numeric job ID, HTTP version, actual status, bytes consumed and declared length or `unknown`. Check the
 separate `CheckRead` warning for an unanswered read. Record only timings and sanitized metadata,
 without log text, tokens or signed URLs.
@@ -4239,7 +4237,7 @@ without log text, tokens or signed URLs.
 The failed-step and annotation rules from artyomsv/code-spire#663 were
 run by hand on the collected logs of artyomsv/code-spire#650 and artyomsv/code-spire#651; no repair has started from them
 live. Open: Recheck on the items of artyomsv/code-spire#646 and artyomsv/code-spire#642 after the release. A step that
-prints its own `##[group]Run ` line hides what it printed before it, and an error further from the end than the CI log limit is not seen; the item warns of such a log, seen by tests only.
+prints its own `##[group]Run ` line hides what it printed before it, and an error beyond the scan budget from the start is not seen; the item warns of such a log, seen by tests only.
 The two queue workers, the one-minute interval, two checks with one name, a changed "Wait for" setting, a refused gate
 read, a check list over one page, a withheld job name and a moved page boundary are proven by tests only. A gate that is unreadable for another lasting reason, such as a
 branch rule that requires workflows, is not told apart from a passing fault: the item stays at `review_skipped`.
@@ -4885,9 +4883,14 @@ through this API against a local `registry:3`, and the run worker opened the log
 The adapter tests use generated bodies and a local HTTP server. Live verification is outstanding.
 On a real failed GitHub run, set a small limit and check that an early confirmed failure survives
 a cutoff, the job shows the size warning and unconfirmed output stays out of the prompt.
-Compare measured and unknown sizes on the item. Raise the limit within 4096 KiB so the log fits,
+Compare measured and unknown sizes on the item. Clear the saved limit for a log that fits in 16384 KiB,
 then verify the next repair includes a late failure and clears the warning. Live checks of stalled
-downloads and logs larger than the current maximum remain outstanding.
+downloads and logs larger than 16 MiB remain outstanding. At the maximum, check that the item
+gives no advice to raise the limit and reports an unknown size without estimating it.
+The 8 MiB case in `WorkReviewCheckLogLimitIT` uses synthetic output. On a live failed run, compare
+a blank setting, a saved 4096 KiB and a cleared setting without restarting. Expect early and late
+failures at the default, and only the early failure with a size warning at 4096 KiB. Record only
+the pull request, head, workflow run and outcome. Keep raw logs and reports private.
 On a slow live run, check that a stalled direct or related job shows a time warning beside
 confirmed failures, pending output stays out and a previous size warning remains. Check that
 a successful retry shows only the successful attempt and that a stall without usable evidence

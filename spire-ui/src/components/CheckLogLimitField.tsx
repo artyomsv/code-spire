@@ -1,10 +1,9 @@
 import { useId } from 'react';
-import type { CheckLogLimit } from '../checkLogLimitApi';
+import { type CheckLogLimit, MAX_CHECK_LOG_KIB as MAX_KIB } from '../checkLogLimitApi';
 import SettingField from './SettingField';
 
 const MIN_KIB = 16;
-const MAX_KIB = 4096;
-const DEFAULT_KIB = 4096;
+const DEFAULT_KIB = MAX_KIB;
 
 /** The server's refusal, word for word, so the form and the server say the same thing. */
 export const CHECK_LOG_LIMIT_REFUSED = `CI log limit must be a whole number of KiB from ${MIN_KIB} to ${MAX_KIB}, or empty for ${DEFAULT_KIB}.`;
@@ -57,7 +56,7 @@ export default function CheckLogLimitField({ value, disabled, invalidStored, onC
           onChange={(e) => onChange(e.target.value)}
         />
       </SettingField>
-      <p className="prov-sub">Scan each failed job’s log from the start. Size and time limits can give partial results. Empty means {DEFAULT_KIB} KiB.</p>
+      <p className="prov-sub">Scan each failed job’s log from the start. Size and time limits can give partial results from confirmed failed steps. Enter {MIN_KIB} to {MAX_KIB} KiB. Empty means {DEFAULT_KIB} KiB.</p>
       {invalidStored && <p className="prov-error">The stored value is invalid. Repairs use {DEFAULT_KIB} KiB. Save to clear it or enter a new number.</p>}
     </div>
   );

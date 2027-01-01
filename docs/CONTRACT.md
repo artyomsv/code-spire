@@ -1482,9 +1482,9 @@ A timed-out log cannot establish an external cause, justify dropping a blocker, 
 measurement or clear an earlier size notice. A successful retry leaves no timeout notice in the prompt.
 
 **CI log limit** (Settings → General, admin only). Each repair reads `factory.check-log-limit-kib` afresh.
-`PUT /api/settings/check-log-limit` accepts a whole `limitKib` from 16 through 4096 or `null` to clear it.
-The default is 4096 KiB per failed job, counting from byte zero. Saved limits, including 256, stay in effect until changed or cleared.
-An invalid or unreadable setting also uses 4096 KiB and logs a warning. `GET` returns `limitKib: null` for an absent,
+`PUT /api/settings/check-log-limit` accepts a whole `limitKib` from 16 through 16384 or `null` to clear it (a blank field).
+The default is 16384 KiB per failed job, counting from byte zero. Saved limits, including 256 and 4096 KiB, stay in effect until changed or cleared.
+An invalid or unreadable setting also uses 16384 KiB and logs a warning. `GET` returns `limitKib: null` for an absent,
 unreadable or invalid setting and sets `invalidStoredValue` only for an invalid row. Changing the setting leaves
 earlier log notices at the limit used for that read.
 
@@ -1624,7 +1624,7 @@ and return to `review / awaiting_input` on the delivered execution. Stop ends th
 
 **Recheck after an unresolved check.** With Review set to auto, a person can use **Recheck and resume**
 on a completed `review_fix_checks_left` build. See the unresolved check numbers under **Review**.
-If a size cutoff hid an error, open the job. Below 4096 KiB an administrator can raise **CI log limit** in Settings → General.
+If the size or time limit cut a scan short, open the job. Below 16384 KiB an administrator can raise **CI log limit** in Settings → General.
 The command needs the current item revision, unchanged authority, the open
 pull request on the reviewed head and enough remaining item allowance. A completed review on that
 head can proceed even with no repairs left. A replacement requires a skipped review and remaining

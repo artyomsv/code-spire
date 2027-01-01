@@ -60,7 +60,11 @@ describe('every land reason (M4 land)', () => {
     expect(workReason('review_fix_checks_rerun_refused')).not.toContain('no failed check');
     const checksLeft = workReason('review_fix_checks_left');
     expect(checksLeft).toContain('Nothing was pushed');
-    expect(checksLeft).toContain('If the scan stopped at the size limit, open the job');
+    expect(checksLeft).toContain('If the scan stopped at the size or time limit, open the job');
+    for (const reason of [checksLeft, workReason('review_fix_checks_unlocated')]) {
+      expect(reason).toMatch(/size or time limit/i);
+      expect(reason).not.toMatch(/tail|from the end|raise the limit/i);
+    }
     expect(checksLeft).toContain('With automatic review');
     expect(checksLeft).toContain('pull request is still open on this commit and item limits allow it');
     expect(workReason('review_fix_checks_unreported')).toContain('Nothing was pushed');
