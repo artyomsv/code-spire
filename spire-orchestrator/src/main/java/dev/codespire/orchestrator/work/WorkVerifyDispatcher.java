@@ -121,10 +121,10 @@ public class WorkVerifyDispatcher {
 
     /**
      * The answer is known here, so no run worker is asked. The row is still pending until the result is stored, so a crash
-     * in between only repeats this.
+     * in between only repeats this, and another orchestrator can claim it in between: then that send stays.
      */
     private void answer(RunCommand.VerifyWork command, String reason) {
-        results.apply(new RunVerification.RunWorkVerified(command.runId(), command.work(), new WorkVerification(command.attemptId(),
+        results.applyUnsent(new RunVerification.RunWorkVerified(command.runId(), command.work(), new WorkVerification(command.attemptId(),
                 command.head(), WorkVerification.Outcome.UNVERIFIED, reason, List.of())));
     }
 

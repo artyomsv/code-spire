@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.event.RunVerification;
 import dev.codespire.contract.image.ImageRegistryConnection;
 import dev.codespire.contract.image.SealedImageRegistry;
 import dev.codespire.contract.work.CheckImage;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.sql.SQLException;
 import java.util.List;
@@ -219,6 +221,63 @@ class WorkVerifyDispatcherToolsTest extends WorkPreparedFixture {
         verifier.drain();
 
         assertEquals(1, count("SELECT count(*) FROM work_verify_effect WHERE attempt_id=? AND dispatched_to='TEST-run-worker'", checkOf(id)));
+    }
+
+    private interface Meanwhile {
+        void happens() throws Exception;
+    }
+
+    /** An orchestrator to which this happens after it decided the answer of a check, and before it stores it. */
+    private WorkVerifyDispatcher interruptedBeforeItStores(Meanwhile meanwhile) {
+        WorkVerifyDispatcher first = new WorkVerifyDispatcher();
+        first.dataSource = dataSource;
+        first.store = store;
+        first.slots = factorySlots;
+        first.results = new WorkVerifyResults() {
+            @Override
+            void applyUnsent(RunVerification.RunWorkVerified answer) {
+                interrupt();
+                verifyResults.applyUnsent(answer);
+            }
+
+            @Override
+            public void apply(RunVerification.RunWorkVerified answer) {
+                interrupt();
+                verifyResults.apply(answer);
+            }
+
+            private void interrupt() {
+                try {
+                    meanwhile.happens();
+                } catch (Exception failure) {
+                    throw new AssertionError(failure);
+                }
+            }
+        };
+        return first;
+    }
+
+    /** A worker that makes images comes between the two, and another orchestrator sends the check to it. */
+    @ParameterizedTest
+    @ValueSource(ints = {214, 215})
+    void anAnswerThatWasDecidedBeforeTheSendDoesNotEndTheCheck(int number) throws Exception {
+        workerThatSays(null);
+        String id = built(number);
+        UUID check = checkOf(id);
+        WorkVerifyDispatcher first = interruptedBeforeItStores(() -> {
+            workerThatSays("LOCAL");
+            assertTrue(verifier.dispatch(check));
+        });
+
+        if (number == 214) {
+            first.settle(check);
+        } else {
+            assertFalse(first.dispatch(EffectDrain.turn(check)));
+        }
+
+        assertEquals(1, verifies.size(), "the case this test is for");
+        assertEquals(1, count("SELECT count(*) FROM work_verify_effect WHERE attempt_id=? AND state='sent' AND result IS NULL", check));
+        assertEquals("active", store.load(id).workflowStatus());
     }
 
     /** The column is for the order and the line on the screen. The claim reads the command. */

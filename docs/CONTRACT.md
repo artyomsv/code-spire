@@ -129,6 +129,7 @@ An older run worker ignores these fields and would run the check in the agent im
 A newer worker refuses the large number too when the other field is not there. A check without tools has none of the three fields in its JSON, as before. Second, the slot of a check with tools is one of a worker whose `run_worker.tool_images` is set (`SlotNeeds`). While those are
 full the check waits, and the rows behind it go on. When workers at work can read its build and none of them can make an image, or when no worker ever reported, nothing is sent, and the result is stored as `UNVERIFIED` with the reason `check_image_unavailable`. That reason also means
 that an image could not be made or pulled. An administrator may accept it. An orchestrator from before it cannot read it.
+An answer that the orchestrator makes itself, this one and `no_checks_declared`, is stored only while the check is still `pending`. When another orchestrator has sent the check meanwhile, that answer is dropped, and the run worker's answer counts.
 
 **Where a finished build is kept** (artyomsv/code-spire#674, ADR-053). Null in each field means the disk of the run worker's arm, so an
 older command, an older stored spec and an older result keep their meaning. `ExecuteWorkRun.store` is the store that the

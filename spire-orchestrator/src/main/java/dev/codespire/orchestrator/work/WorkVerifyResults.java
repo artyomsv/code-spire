@@ -33,6 +33,8 @@ public class WorkVerifyResults {
     private static final Logger LOG = Logger.getLogger(WorkVerifyResults.class);
     private static final String REPORTED = "reported";
     private static final String APPLIED = "applied";
+    private static final String NOT_SENT = "'pending'";
+    private static final String OPEN = "'pending','sent','uncertain'";
     @Inject DataSource dataSource;
     @Inject EncryptionService encryption;
     @Inject ObjectMapper mapper;
@@ -54,7 +56,7 @@ public class WorkVerifyResults {
 
     public void apply(RunVerification.RunWorkVerified verified) {
         WorkVerification verification = verified.verification();
-        String item = report(verified);
+        String item = report(verified, OPEN);
         RunVerification.RunWorkVerified decided = verified;
         if (item == null) {
             item = reportedItem(verification.attemptId());
@@ -72,11 +74,31 @@ public class WorkVerifyResults {
             LOG.warnf("verification %s for %s matches no open verify attempt; ignored", verification.attemptId(), verified.runId());
             return;
         }
+        applyTo(item, decided);
+    }
+
+    /**
+     * An answer that the orchestrator made itself for a check that it did not send. The lock of that decision is gone, and another
+     * orchestrator can have claimed the check since. So the answer counts only while the check still waits for its send: a
+     * run worker answers for one that was sent.
+     */
+    void applyUnsent(RunVerification.RunWorkVerified answer) {
+        String item = report(answer, NOT_SENT);
+        if (item == null) {
+            LOG.infof("verification %s for %s was claimed or answered meanwhile; the answer %s is dropped",
+                    answer.verification().attemptId(), answer.runId(), answer.verification().reason());
+            return;
+        }
+        applyTo(item, answer);
+    }
+
+    private void applyTo(String item, RunVerification.RunWorkVerified decided) {
+        UUID attempt = decided.verification().attemptId();
         var outcome = transitions.verified(item, decided);
         // An authority outage (503) is retried by the sweep; any other answer is final for this attempt.
         // A late result is accounted, not applied to the phase; its reason keeps it out of a later retry's prompt (A6).
         boolean appliedToPhase = outcome.status() == 200 && !outcome.reason().startsWith("late_result");
-        if (outcome.status() != 503) applied(verification.attemptId(), appliedToPhase ? null : outcome.reason());
+        if (outcome.status() != 503) applied(attempt, appliedToPhase ? null : outcome.reason());
     }
 
     /** Re-applies results stored before a crash between storing and applying. */
@@ -98,13 +120,18 @@ public class WorkVerifyResults {
         }
     }
 
-    /** Stores the result once, on the attempt whose run and head it names. @return the work item, or null */
-    private String report(RunVerification.RunWorkVerified verified) {
+    /**
+     * Stores the result once, on the attempt whose run and head it names.
+     *
+     * @param states the states in which the row takes this result, read under its lock
+     * @return the work item, or null
+     */
+    private String report(RunVerification.RunWorkVerified verified, String states) {
         WorkVerification verification = verified.verification();
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 UPDATE work_verify_effect SET state='reported',outcome=?,reason=?,result=?
-                WHERE attempt_id=? AND run_id=? AND head=? AND state IN ('pending','sent','uncertain') RETURNING work_item_id
-                """)) {
+                WHERE attempt_id=? AND run_id=? AND head=? AND state IN (%s) RETURNING work_item_id
+                """.formatted(states))) {
             ps.setString(1, verification.outcome().name());
             ps.setString(2, verification.reason());
             ps.setBytes(3, encryption.encrypt(mapper.writeValueAsBytes(verified), aad(verification.attemptId())));
