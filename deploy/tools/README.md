@@ -78,7 +78,8 @@ Read from the vendors on 2026-12-31. Every licence here allows redistribution, s
 | `yarn4` | Yarn 4.19.0 | BSD-2-Clause |
 | `pnpm12` | pnpm 12.31.0 | MIT |
 
-`graalvm21` has a `fault`: GraalVM published no Community build of Java 21 after 21.0.2 of January 2024.
+`graalvm21` has a `fault`: GraalVM published no Community build of Java 21 after 21.0.2 of January 2024. `node22` and `node24` have one
+too, for the npm inside them (the scan of 2027-01-01). Look for a newer Node before you publish them again.
 
 ### Checksums
 

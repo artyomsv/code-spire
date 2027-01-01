@@ -131,6 +131,9 @@ class WorkPreparationToolsIT extends WorkPreparedFixture {
                 .blocks("").getFirst().replace(";", "");
 
         assertEquals(1, count("SELECT count(*) FROM (" + query + ") listed WHERE id=?", id));
+        // A prepared item can wait at the specification, for example when the profile switched it off.
+        executeWith("UPDATE work_item SET phase='spec' WHERE id=?", id);
+        assertEquals(1, count("SELECT count(*) FROM (" + query + ") listed WHERE id=?", id));
 
         executeWith("UPDATE work_item SET workflow_status='completed' WHERE id=?", id);
         assertEquals(0, count("SELECT count(*) FROM (" + query + ") listed WHERE id=?", id));

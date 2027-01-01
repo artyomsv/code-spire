@@ -6670,8 +6670,8 @@ check before it makes a container, and the result is `verify_could_not_run`. Ret
    every item that may have some. `GET /api/work-items/{id}` shows them in `preparation.checkImages`; an empty list needs nothing.
 
    ```sql
-   SELECT id, phase, workflow_status FROM work_item
-    WHERE phase <> 'spec' AND workflow_status NOT IN ('completed', 'retired')
+   SELECT id, phase, workflow_status FROM orchestrator.work_item
+    WHERE workflow_status NOT IN ('completed', 'retired')
     ORDER BY id;
    ```
 
@@ -6681,5 +6681,6 @@ check before it makes a container, and the result is `verify_could_not_run`. Ret
 3. Let each item with images finish, or stop it. An old orchestrator drops the images when it reads the item, and sends its checks to the
    agent image.
 
-**After the rollback** do not go on with a stopped or suspended one of these items: no Resume, Retry or Raise limits. The events that the old version writes
+**After the rollback** do not go on with a stopped or suspended one of these items: no Resume, Retry, Raise limits or Re-admit. The same is true for a completed item with
+images whose ticket is opened again. The query does not list it, because it was finished. The events that the old version writes
 have no images, so this also holds after the next upgrade. Prepare such a ticket again.

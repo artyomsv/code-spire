@@ -45,6 +45,13 @@ class ToolCatalogTest {
                 "node22", "node24", "yarn4", "pnpm12"), ToolCatalog.shipped().tools().stream().map(Tool::id).toList());
     }
 
+    /** The form warns about these. The sentence is copied by hand into the catalog when nothing is published, so it can be forgotten. */
+    @Test
+    void theShippedToolsWithAKnownFaultSaySo() {
+        assertEquals(List.of("graalvm21", "node22", "node24"),
+                ToolCatalog.shipped().tools().stream().filter(tool -> tool.fault() != null).map(Tool::id).toList());
+    }
+
     /** Reading the file proves the digests. A tool from another place would be one that our workflow did not sign. */
     @Test
     void theShippedImagesAreThePublishedOnes() {

@@ -307,7 +307,8 @@
       "arm64": {
         "url": "https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-arm64.tar.gz",
         "sha256": "c43161714546e5d65752727747aa2cec49248b03429bc26d406a8c1b097cee85"
-      }
+      },
+      "fault": "The npm that comes with this Node has known security faults, found by the scan of 2027-01-01."
     },
     {
       "id": "node24",
@@ -338,7 +339,8 @@
       "arm64": {
         "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-arm64.tar.gz",
         "sha256": "b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8"
-      }
+      },
+      "fault": "The npm that comes with this Node has known security faults, found by the scan of 2027-01-01."
     },
     {
       "id": "yarn4",

@@ -82,6 +82,7 @@ tools:
     kind: "NODE"
     image: "ghcr.io/artyomsv/spire-tool-node@sha256:068f8ea7ca9e18c0824271efc1864a091c01ac7855f70992cc289b89be6012ce"
     path: ["/opt/spire/tools/node/22.24.0/bin"]
+    fault: "The npm that comes with this Node has known security faults, found by the scan of 2027-01-01."
   - id: "node24"
     name: "Node 24"
     label: "Node 24.24.0"
@@ -89,6 +90,7 @@ tools:
     kind: "NODE"
     image: "ghcr.io/artyomsv/spire-tool-node@sha256:8cb4090e6dc0f9af1af0b128746db58ad30d44a1540fc11ae4fee2c509953601"
     path: ["/opt/spire/tools/node/24.24.0/bin"]
+    fault: "The npm that comes with this Node has known security faults, found by the scan of 2027-01-01."
   - id: "yarn4"
     name: "Yarn 4"
     label: "Yarn 4.19.0"

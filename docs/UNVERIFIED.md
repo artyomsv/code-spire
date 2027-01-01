@@ -4792,7 +4792,7 @@ Not tried or not settled:
 - The catalog in this version has the short names beside what the run printed. Master's `tools.sh` did not know `name` at that time. The names were put in by a script from
   `tools.json`, and every other value was compared with that file. The next publish prints them itself.
 - **The scans report faults in Node.** On 2027-01-01 the copy of npm inside Node 22.24.0 had 1 critical and 34 high findings, and the one in Node 24.24.0 had 23 high ones, most of them in `tar`.
-  Neither tool has a `fault` sentence. Nobody has looked yet whether a newer Node repairs them.
+  Both have a `fault` sentence, which the form shows. Nobody has looked yet whether a newer Node repairs them.
 
 ## Check images made from published layers (2026-12-31)
 
