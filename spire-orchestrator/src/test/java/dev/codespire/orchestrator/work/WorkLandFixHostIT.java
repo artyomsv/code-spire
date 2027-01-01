@@ -29,6 +29,6 @@ class WorkLandFixHostIT extends WorkLandFixture {
         starts.fill();
 
         assertEquals(1, count("SELECT count(*) FROM work_run_effect WHERE attempt_id=? AND start_known AND start_run_id IS NULL", fix));
-        assertNull(queueRows.pending().stream().filter(row -> fix.equals(row.attemptId())).findFirst().orElseThrow().place());
+        assertNull(queueRows.pending().stream().filter(row -> fix.equals(row.attemptId())).findFirst().orElseThrow().needs().place());
     }
 }

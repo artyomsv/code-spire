@@ -68,7 +68,7 @@ class WorkHostBackIT extends WorkStepsFixture {
         hostWait.pass(view.find());
         executeWith("UPDATE " + table + " SET waits_for_host_since=waits_for_host_since-interval '2 hours' WHERE attempt_id=?", attempt(id));
         FactoryQueueView.Found seen = view.find();
-        assertTrue(seen.usage().isAway(HOST_A), "guards the guard: the host is away in what the pass saw");
+        assertTrue(seen.usage().isAway(SlotNeeds.of(HOST_A)), "guards the guard: the host is away in what the pass saw");
         return seen;
     }
 

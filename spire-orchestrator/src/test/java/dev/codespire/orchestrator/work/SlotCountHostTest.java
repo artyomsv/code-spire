@@ -36,8 +36,8 @@ class SlotCountHostTest {
         FactorySlots.Usage usage = count(List.of(on(A, "TEST-1", 1, 0), on(B, "TEST-2", 1, 1)), finishedAt(A));
 
         assertEquals(1, usage.free());
-        assertEquals(0, usage.free(A));
-        assertEquals(1, usage.free(B));
+        assertEquals(0, usage.free(SlotNeeds.of(A)));
+        assertEquals(1, usage.free(SlotNeeds.of(B)));
         assertEquals(0, usage.unplaced());
         assertEquals("TEST-2", usage.target(NEXT).workerId(), "a new build does not take the slot of the check");
     }
@@ -57,7 +57,7 @@ class SlotCountHostTest {
             FactorySlots.Usage usage = count(List.of(on(A, "TEST-1", 2, 0), away), open("TEST-x", 1), open("TEST-y", 1));
 
             assertEquals(2, usage.free());
-            assertEquals(2, usage.free(A));
+            assertEquals(2, usage.free(SlotNeeds.of(A)));
             assertEquals(0, usage.unplaced());
             assertEquals(2, usage.byRepository().get(REPOSITORY), "the fair order still counts them");
         }
@@ -69,7 +69,7 @@ class SlotCountHostTest {
 
         assertEquals(1, load(usage, "TEST-3").sent());
         assertEquals(1, usage.free());
-        assertEquals(0, usage.free(B));
+        assertEquals(0, usage.free(SlotNeeds.of(B)));
     }
 
     /** With one host all is as before, and so is it for a worker that does not say its host. */
@@ -95,7 +95,7 @@ class SlotCountHostTest {
                 finishedAt(A), open("TEST-x", 0));
 
         assertEquals(1, load(usage, "TEST-1").room());
-        assertEquals(1, usage.free(A));
+        assertEquals(1, usage.free(SlotNeeds.of(A)));
     }
 
     /** The stored build can go to the other host of its arm, and the one on the disk cannot. */
@@ -118,8 +118,8 @@ class SlotCountHostTest {
 
             assertEquals(1, usage.unplaced());
             assertEquals(1, usage.free());
-            assertEquals(1, usage.free(A));
-            assertEquals(1, usage.free(B));
+            assertEquals(1, usage.free(SlotNeeds.of(A)));
+            assertEquals(1, usage.free(SlotNeeds.of(B)));
         }
     }
 
@@ -129,7 +129,7 @@ class SlotCountHostTest {
 
         assertEquals(1, usage.unplaced());
         assertEquals(1, usage.free());
-        assertEquals(0, usage.free(A));
+        assertEquals(0, usage.free(SlotNeeds.of(A)));
     }
 
     @Test
@@ -137,8 +137,8 @@ class SlotCountHostTest {
         FactorySlots.Usage usage = count(List.of(on(A, "TEST-1", 1, 0, holds("TEST-x")), on(B, "TEST-2", 1, 1)), open("TEST-x", 0), finishedAt(A));
 
         assertEquals(1, usage.free());
-        assertEquals(1, usage.free(B));
-        assertEquals(0, usage.free(A));
+        assertEquals(1, usage.free(SlotNeeds.of(B)));
+        assertEquals(0, usage.free(SlotNeeds.of(A)));
     }
 
     /** The worker still lists the build whose check it keeps a slot for. Its thread and that slot are one. */
@@ -148,7 +148,7 @@ class SlotCountHostTest {
                 finishedAt(A), open("TEST-x", 1));
 
         assertEquals(1, load(usage, "TEST-1").room());
-        assertEquals(1, usage.free(A));
+        assertEquals(1, usage.free(SlotNeeds.of(A)));
         assertEquals("TEST-1", usage.target(NEXT).workerId());
     }
 
@@ -166,8 +166,8 @@ class SlotCountHostTest {
     void aRowForAHostGoesThereAlsoWhenAnotherOneHasMoreRoom() {
         FactorySlots.Usage usage = count(List.of(on(A, "TEST-1", 1, 0), on(B, "TEST-2", 4, 1)));
 
-        assertEquals("TEST-1", usage.target(A, NEXT).workerId());
-        assertEquals("TEST-2", usage.target("test", NEXT).workerId());
+        assertEquals("TEST-1", usage.target(SlotNeeds.of(A), NEXT).workerId());
+        assertEquals("TEST-2", usage.target(SlotNeeds.of("test"), NEXT).workerId());
         assertEquals("TEST-2", usage.target(NEXT).workerId());
     }
 }

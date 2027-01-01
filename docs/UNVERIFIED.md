@@ -4831,8 +4831,9 @@ stand-ins, and false digests. No run worker made an image, and no check ran in o
   tools is `check_image_unavailable`, and the log says `AnotherImageException`.
 - A stop of the worker and a cancel of the item while a large layer is copied. The worker leaves at once, and the copy is told to end.
 - Two workers that save the same new image at the same moment in a real registry. Both write the same bytes.
-- A fleet with one old and one new worker. The check can be meant for the old one and is then `check_image_unavailable`, although the new one
-  has a free slot: the choice of the slot does not know of tools.
+- A fleet with one old and one new worker. The check goes to the new one only and waits for its slot, and it is `check_image_unavailable` when no worker at
+  work can make the image (`SlotNeeds`). Only tests with rows in place of workers did that. A restart of the one new worker beside an old one ends a waiting check
+  in this way too. With no worker at work at all the check waits, as all other work does.
 - An old worker that gets a check with tools after all. Its code refuses the time limit before it makes a container; that was read at each release
   with a verify (v0.1.0 to v0.9.4) and never tried with an old image. A test sends the number to the same rule in this version.
 - A database that is away for longer than about 5 questions in a row while images are made, or at the one question after that. The verify is then
@@ -4847,8 +4848,9 @@ machine pulled from one real `registry` with a password, over HTTP on a loopback
   (`https://index.docker.io/v1/`), and only tests of that text say so.
 - A registry that accepts the call and never answers. Only stand-ins did that. On Kubernetes a node that stops to report looks the same for the
   start timeout, and is then `imageUnavailable` too. On Docker a full disk during a pull also reads as an image that is not there.
-- An older run worker that removes an attempt of a newer one. It does not know the name of the pull Secret, so that Secret stays
-  until the build is released.
+- An older run worker that removes an attempt of a newer one. It does not know the name of the pull Secret. The Secret has the claim of the attempt as its owner, so
+  it goes with the claim. A kind test deletes the claim by hand; no older worker ran.
+- A private agent image on a cluster whose service account has the login, beside checks with tools. A kind test reads the names in the pod; nothing was pulled with them.
 - A stop during a pull on Docker. The worker asks whether it may go on before the pull and after it, and the pull can take 10 minutes. Somebody
   else who wants the build waits 3 minutes and then gives up. It was so before, but a large private image makes it more likely.
 - An archive of some gigabytes, and a daemon with the containerd image store.

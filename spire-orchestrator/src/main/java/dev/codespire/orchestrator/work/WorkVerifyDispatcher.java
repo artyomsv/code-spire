@@ -57,7 +57,7 @@ public class WorkVerifyDispatcher {
 
     /** @return whether the check holds a slot now: it was sent, or nobody can say that it was not
      *  @throws NoFreeSlot when the check may go and no slot is free for it
-     *  @throws NoRoomOnItsHost when the free slots are on hosts that cannot read its build */
+     *  @throws NoRoomOnItsHost when the free slots are on workers that cannot read its build or cannot make its images */
     public boolean dispatch(FactoryTurn turn) {
         UUID attempt = turn.attemptId();
         KnownPartitions known = turn.topic().get();
@@ -90,10 +90,33 @@ public class WorkVerifyDispatcher {
         return true;
     }
 
-    /** Ends a check that needs no run worker: a stale one is refused, one with no commands is answered. Never sends. */
+    /**
+     * Ends a check that no run worker can answer better: a stale one is refused, and one with no commands, or with tools that
+     * no worker can make, is answered. Never sends.
+     */
     void settle(UUID attempt) {
-        RunCommand.VerifyWork command = QuarkusTransaction.requiringNew().call(() -> stillWaiting(attempt));
-        if (command != null && command.commands().isEmpty()) answer(command, WorkVerification.NO_CHECKS);
+        Claimed known = QuarkusTransaction.requiringNew().call(() -> {
+            RunCommand.VerifyWork command = stillWaiting(attempt);
+            if (command == null) return null;
+            try (Connection c = dataSource.getConnection()) { return Claimed.answered(command, answerWithoutAWorker(c, command, needsOf(c, command))); }
+            catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+        });
+        if (known != null && known.answer() != null) answer(known.command(), known.answer());
+    }
+
+    /** From the command and not from the row: the command is what the worker gets. */
+    private static SlotNeeds needsOf(Connection c, RunCommand.VerifyWork command) throws SQLException {
+        return new SlotNeeds(WorkStarts.hostsOf(c, command.runId()), command.hasTools());
+    }
+
+    /** @return the reason of the result, or null when a run worker must find it */
+    private String answerWithoutAWorker(Connection c, RunCommand.VerifyWork command, SlotNeeds needs) throws SQLException {
+        if (command.commands().isEmpty()) return WorkVerification.NO_CHECKS;
+        // Asked only with tools, because the count reads every open run.
+        if (!command.hasTools() || !slots.usage(c).lacksAMaker(needs)) return null;
+        LOG.warnf("verify %s for %s has checks with tools, and no run worker at work that can read its build can make their images",
+                command.attemptId(), command.runId());
+        return WorkVerification.IMAGE_UNAVAILABLE;
     }
 
     /**
@@ -109,14 +132,11 @@ public class WorkVerifyDispatcher {
     private Claimed claim(FactoryTurn turn, KnownPartitions known) {
         RunCommand.VerifyWork command = stillWaiting(turn.attemptId());
         if (command == null) return null;
-        if (command.commands().isEmpty()) return Claimed.answered(command, WorkVerification.NO_CHECKS);
         try (Connection c = dataSource.getConnection()) {
-            RunTarget target = slots.requireFree(c, turn.at(WorkStarts.hostsOf(c, command.runId())), known);
-            if (command.hasTools() && !RunWorkers.canMakeImages(c, target.workerId())) {
-                LOG.warnf("verify %s for %s has checks with tools, and it could go to a run worker of an older version, or none is known",
-                        command.attemptId(), command.runId());
-                return Claimed.answered(command, WorkVerification.IMAGE_UNAVAILABLE);
-            }
+            SlotNeeds needs = needsOf(c, command);
+            String answer = answerWithoutAWorker(c, command, needs);
+            if (answer != null) return Claimed.answered(command, answer);
+            RunTarget target = slots.requireFree(c, turn.needing(needs), known);
             RunCommand.VerifyWork sent = withLogins(c, command.endingAt(markClaimed(c, command, target)));
             // Last: the row and the run worker count with the real limit, and only an older worker reads the other one.
             return new Claimed(sent.forImageMakers(), target, WorkDispatch.stage(c, WorkDispatch.Kind.VERIFY, command.attemptId()), null);

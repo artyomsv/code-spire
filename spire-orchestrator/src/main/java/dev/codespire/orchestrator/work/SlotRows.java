@@ -20,7 +20,7 @@ final class SlotRows {
      * The workers and their lists in one statement. A claim reads at READ COMMITTED: in two statements an id could leave the
      * list of its worker in between, and be in neither.
      */
-    private static final String WORKERS = "SELECT w.worker_id, w.build_slots, w.seen_at, w.is_stopped, w.partitions, w.host,"
+    private static final String WORKERS = "SELECT w.worker_id, w.build_slots, w.seen_at, w.is_stopped, w.partitions, w.host, w.tool_images IS NOT NULL AS makes_images,"
             + " h.hold_id, h.is_held, h.seen_at AS listed_at FROM run_worker w"
             + " LEFT JOIN run_worker_hold h ON h.worker_id = w.worker_id ORDER BY w.worker_id, h.hold_id";
 
@@ -71,7 +71,7 @@ final class SlotRows {
         Array partitions = rs.getArray("partitions");
         return new SlotCount.Worker(rs.getString("worker_id"), rs.getInt("build_slots"), rs.getTimestamp("seen_at").toInstant(),
                 rs.getBoolean("is_stopped"), partitions == null ? null : List.of((Integer[]) partitions.getArray()), new ArrayList<>(),
-                rs.getString("host"));
+                rs.getString("host"), rs.getBoolean("makes_images"));
     }
 
     /** A run past the limit is one of them: a worker may still list it. */

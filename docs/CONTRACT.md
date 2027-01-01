@@ -126,8 +126,8 @@ check has tools, and null when none is selected or its saved login cannot be rea
 An older run worker ignores these fields and would run the check in the agent image. Two things prevent that. First, a check with tools is sent with `timeoutSeconds` = 9223372036854775807
 (the largest `long`), and its real limit is in `toolsTimeoutSeconds` (`forImageMakers()`, the last change before the send). Every version of the run worker refuses a limit over its
 `spire.run.max-wall-clock-seconds` before it makes a container, so an older one that gets the check answers `verify_could_not_run`. Everything reads the limit with `limitSeconds()`, never `timeoutSeconds`.
-A newer worker refuses the large number too when the other field is not there. A check without tools has none of the three fields in its JSON, as before. Second, for a better reason, the orchestrator looks at `run_worker.tool_images` of the worker that gets the check. When it is null, or when no
-worker is chosen and one of those at work has none, nothing is sent, and the result is stored as `UNVERIFIED` with the reason `check_image_unavailable`. That reason also means
+A newer worker refuses the large number too when the other field is not there. A check without tools has none of the three fields in its JSON, as before. Second, the slot of a check with tools is one of a worker whose `run_worker.tool_images` is set (`SlotNeeds`). While those are
+full the check waits, and the rows behind it go on. When workers at work can read its build and none of them can make an image, or when no worker ever reported, nothing is sent, and the result is stored as `UNVERIFIED` with the reason `check_image_unavailable`. That reason also means
 that an image could not be made or pulled. An administrator may accept it. An orchestrator from before it cannot read it.
 
 **Where a finished build is kept** (artyomsv/code-spire#674, ADR-053). Null in each field means the disk of the run worker's arm, so an
@@ -318,7 +318,7 @@ A found item whose newest event cannot be read, or lacks something that the row 
 `events` and no policy, gate or progress. The `GET` fails on a page with such an item. An older event that cannot be read changes neither; only the item's page needs it. Four searches run at the same time; one more waits up to 3 seconds and
 is then a 503 with `Retry-After` and a sentence. The list and the item have `queue: {position, waiting, reason}`. `position` counts from 1 over every kind and repository.
 `reason` is `no_run_worker` when workers are known and give no slot, `held_on_another_host` when workers give slots and none of them can read the build of
-the row (artyomsv/code-spire#680), else `waiting_for_slot`; it is derived at each read. A row that waits for its host takes no slot from the rows behind it. The wait has a limit, `SPIRE_FACTORY_HOST_WAIT`
+the row (artyomsv/code-spire#680), else `waiting_for_slot`; it is derived at each read. A row that waits for its host, or a check with tools that waits for a worker that can make its images, takes no slot from the rows behind it. The wait has a limit, `SPIRE_FACTORY_HOST_WAIT`
 (60 minutes from the pass that first found the host away; a time in which no worker gives a slot sets it back to zero). After it a check ends `UNVERIFIED` with `verify_could_not_run`. A plan step that needs the step before it becomes `refused` with `host_away`. With verify on, the verify gate opens
 with `step_run_failed`; with verify off there is no gate, and the build phase fails with `phase_failed`. Just before a wait ends it is looked at again under the lock of its item: a host that is back keeps its work. Any other build starts from the base, and a hold for the build that it leaves goes to the run workers. When no worker gives a slot, nothing ends. A delivery gets no permit while no
 worker at work can read its build (`build_host_away`); it waits without a limit, and slots do not count for it. `queue` is

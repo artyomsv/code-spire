@@ -16,11 +16,13 @@ import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
-import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static io.restassured.RestAssured.given;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -48,6 +50,12 @@ class WorkVerifyDispatcherToolsTest extends WorkPreparedFixture {
 
     @Inject
     WorkVerifyAcceptances acceptances;
+
+    @Inject
+    WorkHostWait hostWait;
+
+    @Inject
+    FactoryQueueView view;
 
     /** What the checks of the next prepared item run in. */
     private List<CheckImage> tools = List.of(JDK);
@@ -173,42 +181,77 @@ class WorkVerifyDispatcherToolsTest extends WorkPreparedFixture {
                 SealedImageRegistry.aadForRun("TEST-another-run")));
     }
 
-    /** Beside a new worker, an old one that may get the check too is enough to refuse. */
+    /** An older worker with much room, and one that makes images. Each reads a partition of its own. */
+    private void anOlderWorkerAndAMaker() throws SQLException {
+        workerWithSlots(9);
+        executeWith("UPDATE run_worker SET partitions='{0}'");
+        executeWith("INSERT INTO run_worker(worker_id,arm,build_slots,sequence,seen_at,partitions,tool_images)"
+                + " VALUES ('TEST-maker','DOCKER',1,1,now(),'{1}','LOCAL')");
+    }
+
+    private void theMakerIsFull() throws SQLException {
+        executeWith("INSERT INTO run_worker_hold(worker_id,hold_id,is_held,seen_at) VALUES ('TEST-maker','TEST-other-work',true,now())");
+    }
+
+    private UUID checkOf(String id) {
+        return store.load(id).progress().attemptId();
+    }
+
     @Test
-    void withNoChosenWorkerEveryOneMustBeAble() throws Exception {
-        workerThatSays("LOCAL");
-        assertTrue(canAnyMakeImages());
+    void theWorkerThatMakesImagesGetsItAlsoWhenAnOlderOneHasMoreRoom() throws Exception {
+        anOlderWorkerAndAMaker();
+        String id = built(208);
+        assertEquals(1, count("SELECT count(*) FROM work_verify_effect WHERE attempt_id=? AND needs_images", checkOf(id)));
 
-        executeWith("INSERT INTO run_worker(worker_id,arm,build_slots,sequence,seen_at) VALUES ('TEST-older','DOCKER',1,1,now())");
+        verifier.drain();
 
-        assertFalse(canAnyMakeImages());
-        assertTrue(canMakeImages("TEST-run-worker"), "one that is chosen answers for itself");
-        assertFalse(canMakeImages("TEST-older"));
-        executeWith("UPDATE run_worker SET is_stopped=true WHERE worker_id='TEST-older'");
-        assertTrue(canAnyMakeImages(), "a stopped one gets nothing");
+        assertEquals(1, count("SELECT count(*) FROM work_verify_effect WHERE attempt_id=? AND dispatched_to='TEST-maker'", checkOf(id)));
     }
 
-    /** A worker that gets no work says nothing about the check, for it and against it. */
     @Test
-    void aSilentWorkerAndOneWithoutSlotsDoNotCount() throws Exception {
-        workerThatSays("LOCAL");
-        executeWith("INSERT INTO run_worker(worker_id,arm,build_slots,sequence,seen_at) VALUES"
-                + " ('TEST-silent','DOCKER',1,1,now()-interval '1 day'),('TEST-no-slots','DOCKER',0,1,now())");
-        assertTrue(canAnyMakeImages());
+    void anOlderWorkerWithRoomGetsAPlainCheckBesideAFullMaker() throws Exception {
+        tools = List.of();
+        anOlderWorkerAndAMaker();
+        theMakerIsFull();
+        String id = built(209);
+        assertEquals(0, count("SELECT count(*) FROM work_verify_effect WHERE attempt_id=? AND needs_images", checkOf(id)));
 
-        executeWith("UPDATE run_worker SET tool_images='LOCAL'");
-        assertFalse(canMakeImages("TEST-silent"));
-        assertFalse(canMakeImages("TEST-no-slots"));
+        verifier.drain();
+
+        assertEquals(1, count("SELECT count(*) FROM work_verify_effect WHERE attempt_id=? AND dispatched_to='TEST-run-worker'", checkOf(id)));
     }
 
-    private boolean canAnyMakeImages() throws SQLException {
-        return canMakeImages(null);
+    /** While it is full the check waits. When it stops or goes silent there is nobody to wait for, and the wait ends. */
+    @ParameterizedTest
+    @CsvSource({"210, is_stopped=true", "211, seen_at=now()-interval '5 minutes'"})
+    void aCheckWaitsForAFullMakerUntilThatOneIsGone(int number, String gone) throws Exception {
+        anOlderWorkerAndAMaker();
+        theMakerIsFull();
+        String id = built(number);
+
+        assertThrows(NoRoomOnItsHost.class, () -> verifier.dispatch(checkOf(id)));
+        checks.settle(checkOf(id));
+        assertEquals("active", store.load(id).workflowStatus(), "it still waits");
+
+        executeWith("UPDATE run_worker SET " + gone + " WHERE worker_id='TEST-maker'");
+        checks.settle(checkOf(id));
+
+        assertEquals(List.of(), verifies);
+        assertUnavailable(id);
     }
 
-    private boolean canMakeImages(String worker) throws SQLException {
-        try (Connection c = dataSource.getConnection()) {
-            return RunWorkers.canMakeImages(c, worker);
-        }
+    /** It is at work and owns no partition, so no command can reach it. That wait has the limit of a host that is away. */
+    @Test
+    void theWaitForAMakerWithoutAPartitionEndsToo() throws Exception {
+        anOlderWorkerAndAMaker();
+        executeWith("UPDATE run_worker SET partitions='{}' WHERE worker_id='TEST-maker'");
+        String id = built(212);
+        executeWith("UPDATE work_verify_effect SET waits_for_host_since=now()-interval '1 day' WHERE attempt_id=?", checkOf(id));
+
+        hostWait.pass(view.find());
+
+        assertEquals("waiting_approval", store.load(id).workflowStatus());
+        assertEquals("verify_could_not_run", store.load(id).progress().execution().verification().reason());
     }
 
     @Test

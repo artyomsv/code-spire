@@ -121,26 +121,6 @@ public class RunWorkers {
     }
 
     /**
-     * Whether this worker can make the image of a check with tools. A worker of an older version does not read the images
-     * of a check at all: it would run the check in the agent image.
-     *
-     * @param workerId null when any worker can get the check, and then every worker at work must be able to
-     */
-    static boolean canMakeImages(Connection c, String workerId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT count(*) > 0 AND coalesce(bool_and(tool_images IS NOT NULL), false) FROM run_worker"
-                        + " WHERE (worker_id = ? OR ?) AND build_slots > 0 AND NOT is_stopped"
-                        + " AND seen_at > now() - make_interval(secs => ?)")) {
-            ps.setString(1, workerId);
-            ps.setBoolean(2, workerId == null);
-            ps.setLong(3, FactorySlots.WORKER_SILENCE.toSeconds());
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() && rs.getBoolean(1);
-            }
-        }
-    }
-
-    /**
      * How the workers that take builds now make the image of a check with tools. A worker that does not say it is of an
      * older version and cannot: it is left out, so an empty answer means that no worker can.
      */

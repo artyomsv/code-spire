@@ -543,6 +543,9 @@ Null: the end of the build said it, an older run worker, or a worker of another 
 V223 adds `tool_images` to `run_worker`: how the worker makes the image of a check with tools, `LOCAL` or `REGISTRY_REQUIRED`. Null is an older worker, which
 cannot make one and gets no check with tools.
 
+V224 adds `needs_images` to `work_verify_effect`: the check has tools, so only a worker with `tool_images` can take it. The queue and its line on the screen read it, because the item's history is
+encrypted. The claim reads the command.
+
 V185 adds these two columns to `work_run_effect` and to `work_verify_effect`. `waits_for_host_since` says since when the waiting row's host takes no work while
 another one does; null when it does not wait for a host. `given_back_at` says when a run worker gave the work back last: while no worker reports its status, the
 row is sent again only a minute later. A build that waited too long is `refused` with the reason `host_away`, or it starts from the base; then the build that it

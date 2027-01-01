@@ -35,6 +35,9 @@ import org.jboss.logging.Logger;
  *     The row of its hold says that, so no later build waits for it.
  * </ul>
  *
+ * <p>A check with tools waits in the same way for a worker that can make its images, while that one owns no partition. When no worker
+ * at work can make them, {@link WorkVerifyDispatcher#settle} has answered the check already.
+ *
  * <p>The pass counts before it sends, and that can take minutes. So each wait is looked at again under the lock of its item just
  * before it ends: a host that is back meanwhile keeps its work.
  *
@@ -63,12 +66,12 @@ public class WorkHostWait {
     private static final Waiting BUILDS = new Waiting("SELECT attempt_id FROM work_run_effect" + GIVEN_BACK,
             "UPDATE work_run_effect" + MARKED,
             "SELECT attempt_id, work_item_id, run_id FROM work_run_effect WHERE " + IS_OVER,
-            "SELECT start_run_id FROM work_run_effect WHERE attempt_id = ?");
+            "SELECT start_run_id, false FROM work_run_effect WHERE attempt_id = ?");
 
     private static final Waiting CHECKS = new Waiting("SELECT attempt_id FROM work_verify_effect" + GIVEN_BACK,
             "UPDATE work_verify_effect" + MARKED,
             "SELECT attempt_id, work_item_id, run_id FROM work_verify_effect WHERE " + IS_OVER,
-            "SELECT run_id FROM work_verify_effect WHERE attempt_id = ?");
+            "SELECT run_id, needs_images FROM work_verify_effect WHERE attempt_id = ?");
 
     private static final Logger LOG = Logger.getLogger(WorkHostWait.class);
 
@@ -96,7 +99,7 @@ public class WorkHostWait {
 
     /**
      * The statements for one kind of work. {@code marked} has the attempts whose host is away two times, and {@code needs}
-     * finds the finished build that an attempt needs.
+     * finds the finished build that an attempt needs, and whether the worker must make images for it.
      */
     private record Waiting(String givenBack, String marked, String over, String needs) {
     }
@@ -136,7 +139,7 @@ public class WorkHostWait {
     }
 
     private static List<UUID> awayIn(FactoryQueueView.Found found) {
-        return found.pending().stream().filter(row -> found.usage().isAway(row.place())).map(FactoryOrder.Pending::attemptId).toList();
+        return found.pending().stream().filter(row -> found.usage().isAway(row.needs())).map(FactoryOrder.Pending::attemptId).toList();
     }
 
     private static List<UUID> givenBackIn(Connection c, String query) throws SQLException {
@@ -204,7 +207,7 @@ public class WorkHostWait {
         try (PreparedStatement ps = c.prepareStatement(kind.needs())) {
             ps.setObject(1, row.attempt());
             try (ResultSet needed = ps.executeQuery()) {
-                return needed.next() && now.isAway(WorkStarts.hostsOf(c, needed.getString(1)));
+                return needed.next() && now.isAway(new SlotNeeds(WorkStarts.hostsOf(c, needed.getString(1)), needed.getBoolean(2)));
             }
         }
     }

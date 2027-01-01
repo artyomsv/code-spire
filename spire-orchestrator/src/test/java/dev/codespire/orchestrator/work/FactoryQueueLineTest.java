@@ -26,7 +26,7 @@ class FactoryQueueLineTest {
 
     private static Pending waits(Kind kind, int number, String place) {
         return new Pending(kind, new UUID(1, number), "TEST-item-" + number, new UUID(0, 1),
-                SlotCountTest.NOW.minus(Duration.ofMinutes(20L - number)), place);
+                SlotCountTest.NOW.minus(Duration.ofMinutes(20L - number)), SlotNeeds.of(place));
     }
 
     private static Map<String, FactoryQueueView.Place> line(List<Worker> workers, Pending... rows) {

@@ -112,7 +112,7 @@ export default {
       ['Dashboard API', '`web`, `ws`, and each package above', 'REST under `/api`. WebSockets: reviews, runs, run transcript, work items, attention, timeline.'],
     ] },
     { h: 'Data it owns', p: [
-      'Postgres schema `orchestrator`, 215 migrations through V223 (some numbers were never used). The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item (each one fixes findings or failed checks, and can end because CI failed on its push), settings and registries, the charge ledger, factory runs (why each failed, in parts, among them), API keys and seats, work items, and dead letters.',
+      'Postgres schema `orchestrator`, 216 migrations through V224 (some numbers were never used). The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item (each one fixes findings or failed checks, and can end because CI failed on its push), settings and registries, the charge ledger, factory runs (why each failed, in parts, among them), API keys and seats, work items, and dead letters.',
       'V164 queues run and charge changes for work-item readers. V194 adds `parked_fix_id` and `parked_available` to `work_delivery_effect` and notifies work-item readers when either changes. V195 adds notifications for run and pull request changes that affect Push again. V162 keeps superseded batches in `work_review_fix` and limits uniqueness to current batches. V196 restricts supersession to handed rounds without a fixed head. V197 records the unpublished delivery attempt on `factory_run`.',
       'Sensitive fields (findings, context, credentials, work outbox) are encrypted with Tink before they are stored.',
     ] },
@@ -129,6 +129,7 @@ export default {
       '`cs.repository-integration` has two reader groups in the orchestrator, and the orchestrator also writes to it (manual registration).',
       '`cs.work-events`, `cs.repository-activity` and `cs.work-dlq` are written but no code reads them. `cs.integration` is read but no code writes it.',
       'Many factory steps are timers that poll the database every 5 s. They are not driven by messages.',
+      'Four small libraries are not drawn: `spire-check-tools` (the catalog of check tools), `spire-image-store`, `spire-object-store` and `spire-http`. Sheet 11 has every dependency.',
       '`cs.run-worker-status` is not drawn. Each run worker reports its build slots there, and the orchestrator keeps them in `run_worker` (V160).',
       '`cs.forge-api-usage` is not drawn. The orchestrator writes its own count of forge API requests there once a minute and reads every instance\'s (package `usage`, tables `forge_api_*`).',
       'The run worker test classpath uses the orchestrator test classes. That is a build-time link only.',
