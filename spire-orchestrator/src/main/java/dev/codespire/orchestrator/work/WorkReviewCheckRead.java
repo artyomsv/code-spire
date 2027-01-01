@@ -49,6 +49,7 @@ final class WorkReviewCheckRead {
             List<FailedCheck> failed = ask.failed().stream().sorted(Comparator.comparing(FailedCheck::name)).toList();
             if (!WorkReviewChecks.readable(failed)) return new Evidence(Outcome.INSUFFICIENT);
             Evidence result = read.targets(failed);
+            if (read.logReads.timedOut()) return result.outcome() == Outcome.READY ? result : result.retryLater();
             return read.tasks.retryable() ? result.retryLater() : result;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -180,13 +181,17 @@ final class WorkReviewCheckRead {
 
     private CheckRead<Log> scan(CheckRun job, View view) {
         CheckRead<CheckLogScan.Result> stream = logs.computeIfAbsent(job.logRef(),
-                ref -> tasks.submit(new CheckRead.Name("log", ref), () -> logReads.scan(job)));
+                ref -> logReads.submit(job, tasks, deadline));
         Callable<Log> select = () -> {
             CheckLogScan.Result result = stream.await(deadline);
             if (result == null) return null;
             return view == direct ? result.direct() : result.related(checkout.await(deadline));
         };
-        return tasks.submit(new CheckRead.Name("log search", job.logRef()), select, stream);
+        return tasks.submit(new CheckRead.Name("log search", job.logRef()), select, new CheckRead.Recovery<>(stream, () -> {
+            CheckLogScan.Result result = stream.await(deadline);
+            if (result == null) return null;
+            return view == direct ? result.direct() : result.verifiedSnapshot(checkout.await(deadline));
+        }));
     }
 
     private static final CheckRead<List<String>> EMPTY = CheckRead.answered(List.of());
@@ -247,7 +252,7 @@ final class WorkReviewCheckRead {
         Diagnostics read = direct.entries.get(id);
         Log log = read.log().await(deadline);
         List<String> places = read.annotations().await(deadline);
-        if (log == null || places == null) incomplete();
+        if (log == null || places == null || logReads.timedOut(id.log())) incomplete();
         boolean reliable = id.log() != null && !logReads.truncated(id.log()) && ask.failed().stream()
                 .filter(check -> id.log().equals(check.logRef()) || id.annotation() != null && id.annotation().equals(check.runRef())).count() == 1;
         return CheckDiagnostics.diagnose(log, places, reliable ? conclusion : null);
@@ -275,6 +280,7 @@ final class WorkReviewCheckRead {
             String message = relatedMessage(read);
             boolean evidence = !CheckDiagnostics.UNAVAILABLE.equals(message);
             located |= evidence;
+            if (logReads.timedOut(job.id().log())) incomplete();
             String warning = logReads.warning(job.id().log());
             if (evidence || !warning.isEmpty()) {
                 if (!warning.isEmpty()) message += "\n" + warning;

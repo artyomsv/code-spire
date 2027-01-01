@@ -22,8 +22,8 @@ final class CheckReadTasks {
         return submit(name, task, null);
     }
 
-    <T> CheckRead<T> submit(CheckRead.Name name, Callable<T> task, CheckRead<?> input) {
-        return new CheckRead<>(name, reads.submit(inTime(task)), input);
+    <T> CheckRead<T> submit(CheckRead.Name name, Callable<T> task, CheckRead.Recovery<T> recovery) {
+        return new CheckRead<>(name, reads.submit(inTime(task)), recovery);
     }
 
     private <T> Callable<T> inTime(Callable<T> task) {

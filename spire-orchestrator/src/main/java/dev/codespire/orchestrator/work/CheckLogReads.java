@@ -6,6 +6,7 @@ import dev.codespire.contract.scm.CheckLogStream.Stop;
 import dev.codespire.contract.scm.CheckRun;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** Completion is independent of diagnostics, including for a log with no confirmed facts. */
@@ -13,18 +14,24 @@ final class CheckLogReads {
     private final DiffSource source;
     private final WorkReviewCheckRead.Ask ask;
     private final Map<String, CheckLogNotice.Size> sizes = new ConcurrentHashMap<>();
+    private final Set<String> timeouts = ConcurrentHashMap.newKeySet();
 
     CheckLogReads(DiffSource source, WorkReviewCheckRead.Ask ask) {
         this.source = source;
         this.ask = ask;
     }
 
+    boolean timedOut(String ref) { return ref != null && timeouts.contains(ref); }
+
+    boolean timedOut() { return !timeouts.isEmpty(); }
+
     boolean truncated(String ref) {
         CheckLogNotice.Size size = ref == null ? null : sizes.get(ref);
-        return size != null && size.oversized();
+        return timedOut(ref) || size != null && size.oversized();
     }
 
     String warning(String ref) {
+        if (timedOut(ref)) return "Log was not read to the end because the time limit expired.";
         return truncated(ref) ? "Log was not read to the end because of the size limit (" + ask.logKib() + " KiB)." : "";
     }
 
@@ -35,11 +42,19 @@ final class CheckLogReads {
         return warning.isEmpty() ? message : message + "\n" + warning;
     }
 
-    CheckLogScan.Result scan(CheckRun job) {
+    CheckRead<CheckLogScan.Result> submit(CheckRun job, CheckReadTasks tasks, long deadline) {
+        String ref = job.logRef();
+        CheckLogProgress progress = new CheckLogProgress(ask, deadline);
         CheckLogStream.Request request = new CheckLogStream.Request(ask.repo(), job, ask.logKib() * 1024);
-        CheckLogStream.Result<CheckLogScan.Result> result = source.streamCheckLog(request, () -> new CheckLogScan(ask.scrub(), ask.scope()));
-        if (result.stop() != Stop.EOF && result.stop() != Stop.SIZE) return null;
-        sizes.put(job.logRef(), CheckLogNotice.Size.of(result));
+        return tasks.submit(new CheckRead.Name("log", ref),
+                () -> capture(ref, progress.publish(source.streamCheckLog(request, progress::start))),
+                new CheckRead.Recovery<>(null, () -> capture(ref, progress.timeout())));
+    }
+
+    private CheckLogScan.Result capture(String ref, CheckLogStream.Result<CheckLogScan.Result> result) {
+        if (result.stop() == Stop.TIME) timeouts.add(ref);
+        else if (result.stop() == Stop.EOF || result.stop() == Stop.SIZE) sizes.put(ref, CheckLogNotice.Size.of(result));
+        else return null;
         return result.value();
     }
 

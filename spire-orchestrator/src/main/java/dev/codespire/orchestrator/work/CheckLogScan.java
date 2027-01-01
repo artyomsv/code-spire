@@ -159,11 +159,20 @@ final class CheckLogScan implements CheckLogStream.Attempt<CheckLogScan.Result> 
      * candidates for that case, one per input line at most, bounded by the port's byte budget.
      * A packed sequence avoids a retained object per hit. Verify before taking the last four. */
     record Result(Log direct, String candidates) {
+        /** Cancellation leaves time for one bounded chunk of structural facts, never another full search. */
+        Log verifiedSnapshot(RelatedCheckFacts files) {
+            return related(files, Math.max(0, candidates.length() - CheckLogStream.CHUNK_BYTES));
+        }
+
         Log related(RelatedCheckFacts files) {
+            return related(files, 0);
+        }
+
+        private Log related(RelatedCheckFacts files, int floor) {
             if (files == null) return direct.facts().isEmpty() ? Log.EMPTY : null;
             List<String> kept = new ArrayList<>();
             int end = candidates.length();
-            while (end > 0 && kept.size() < CheckDiagnostics.MAX_LINES && !Thread.currentThread().isInterrupted()) {
+            while (end > floor && kept.size() < CheckDiagnostics.MAX_LINES && !Thread.currentThread().isInterrupted()) {
                 int start = candidates.lastIndexOf('\n', end - 2) + 1;
                 String fact = files.verify(candidates.substring(start, end - 1));
                 if (!fact.isEmpty() && !kept.contains(fact)) kept.addFirst(fact);
