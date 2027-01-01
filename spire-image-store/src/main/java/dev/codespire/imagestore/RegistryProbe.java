@@ -52,12 +52,13 @@ final class RegistryProbe {
         written.push(manifest(image.index()));
         repository.putManifest(Digests.of(image.index()), MediaTypes.INDEX, image.index());
         written.push("manifests/" + image.tag());
+        repository.putManifest(image.tag(), MediaTypes.INDEX, image.index());
     }
 
     private void requireKept(ProbeImage image) {
         try {
             if (isManifest(image.index()) && isManifest(image.manifest()) && isBlob(image.config())
-                    && isBlob(image.layer())) {
+                    && isBlob(image.layer()) && Arrays.equals(image.index(), repository.manifest(image.tag()))) {
                 return;
             }
         } catch (ImageStoreException failed) {
