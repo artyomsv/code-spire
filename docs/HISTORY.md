@@ -6710,3 +6710,7 @@ across preparation and all checks.
 Waiting checks with tools used to count every open run again for each attempt. Both checks left in the
 queue and those passed over now share the pass’s worker counts when they can wait. Settlement confirms
 a missing image maker with a fresh count. Claims still recheck capacity and order under the queue lock.
+
+Older installations could store both `docker.io/x` and `docker.io:443/x`. Editing either login used to
+send the operator to edit the other one, which failed for the same reason. The page now marks Address
+and explains that the operator can delete the other row before retrying. The refusal leaves both intact.

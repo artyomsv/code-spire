@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.imageregistry;
 
 import dev.codespire.encryption.EncryptionService;
 import dev.codespire.imagestore.RegistryLogin;
+import dev.codespire.orchestrator.imageregistry.ImageRegistryRows.RegistryRow;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -58,6 +59,37 @@ class ImageRegistryEditTest {
         RegistryRefused refused = assertThrows(RegistryRefused.class, () -> registries.add(typed, "TEST-admin"));
 
         assertEquals("registry_exists", refused.reason());
+    }
+
+    @Test
+    void editingEitherLegacyDuplicateRefusesTheEditWithoutWritingOrDeleting() {
+        List<RegistryRow> saved = List.of(
+                new RegistryRow(ID, "docker.io", "x", "TEST-first", "TEST-ciphertext", true, 1),
+                new RegistryRow(new UUID(0, 2), "docker.io:443", "x", "TEST-second", "TEST-ciphertext", false, 2));
+        ImageRegistries registries = new ImageRegistries();
+        registries.rows = new RowsChangedMeanwhile() {
+            @Override
+            List<RegistryRow> all() {
+                return saved;
+            }
+
+            @Override
+            boolean update(RegistryRow row, String actor) {
+                throw new AssertionError("Unexpected update");
+            }
+
+            @Override
+            boolean delete(UUID id, long revision) {
+                throw new AssertionError("Unexpected delete");
+            }
+        };
+
+        for (RegistryRow row : saved) {
+            TypedRegistry typed = TypedRegistry.of(row.host(), row.pathPrefix(), row.username(), "TEST-new-secret");
+            ImageRegistries.Edit edit = new ImageRegistries.Edit(row.id(), row.revision(), typed);
+            RegistryRefused refused = assertThrows(RegistryRefused.class, () -> registries.change(edit, "TEST-admin"));
+            assertEquals("registry_exists", refused.reason());
+        }
     }
 
     private static ImageRegistries withDockerHubAndItsPort() {

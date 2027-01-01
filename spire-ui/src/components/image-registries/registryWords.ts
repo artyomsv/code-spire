@@ -64,6 +64,9 @@ const CAUSES: ReadonlyMap<string, string> = new Map([
   ['stopped', 'The test was stopped before it ended. Try again.'],
 ]);
 
+export const DUPLICATE_ON_EDIT = 'Another row has the same address and path. '
+  + 'If you want to keep this row, you can delete the other row and try again.';
+
 export function refusalText(reason: string): string {
   return REFUSALS.get(reason)?.text ?? `The server refused this for a reason that this page does not know: ${reason || 'none given'}.`;
 }

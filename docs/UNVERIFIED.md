@@ -4897,8 +4897,15 @@ check with a slow image pull followed by a check that times out. Compare each re
 the interval from the start request to exit or timeout. Confirm the pull reduces the time left for the
 second check and that cleanup and log collection add nothing to either duration.
 
+Queue tests count slot reads with fake workers and simulate changes in availability before refusal and claim.
 On a live queue, keep the only worker that can make check images busy while several checks wait.
 Repeat with a spare slot on a worker that cannot make images. Trace the planning and settlement queries
 separately from claims and screen refreshes. Confirm one planning count and no extra counts for these
 waiting checks. Confirm that a capable worker arriving before the refusal check prevents an unavailable
 answer and that two orchestrators cannot claim the same last slot.
+
+Dashboard tests simulate HTTP 409 responses, and the edit test uses fake saved rows. On an installation
+that already has both `docker.io/x` and `docker.io:443/x`, try saving each without changing its address or
+path. Check that Address is marked, the message explains how to retry, and both rows remain unchanged.
+Try adding the same registry and check that the page suggests editing the saved entry or changing the path.
+No deletion is needed for these checks.

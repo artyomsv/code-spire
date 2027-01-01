@@ -14,7 +14,7 @@ import {
 } from './imageRegistriesApi';
 import { isBlank } from './javaText';
 import { useFocusAfterWork } from './useFocusAfterWork';
-import { missingIn, refusalText, refusedField, type RegistryField, type RegistryPlace } from './registryWords';
+import { DUPLICATE_ON_EDIT, missingIn, refusalText, refusedField, type RegistryField, type RegistryPlace } from './registryWords';
 
 export type FormTask = 'save' | 'test';
 
@@ -71,6 +71,9 @@ async function afterFailure(client: QueryClient, saved: ImageRegistry | null, fa
   if (failure.reason === 'registry_changed' && saved) return readAgain(client, saved.id);
   // Both say that the list on this page is old.
   if (failure.reason === 'registry_unknown' || failure.reason === 'registry_exists') void invalidateLive(client, imageRegistriesKey);
+  if (saved && failure.reason === 'registry_exists') {
+    return { error: DUPLICATE_ON_EDIT, wrong: refusedField(failure.reason) };
+  }
   return refused(failure.reason);
 }
 

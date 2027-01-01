@@ -1,5 +1,5 @@
 ---
-headline: Plan approvals explain when check tool versions become fixed
+headline: Clearer tool approval wording, accurate Docker check durations and duplicate registry guidance
 refs: artyomsv/code-spire#854
 ---
 - For factory-written plans, the decision box and dialog explain that the app version running when
@@ -10,3 +10,5 @@ refs: artyomsv/code-spire#854
   creation still count toward the shared verify limit.
 - When image builders are busy, waiting checks share the queue’s worker count. The queue still checks
   again before reporting that no worker can make the images.
+- If two saved registries have the same address and path, the edit form explains that you can delete
+  the other row and try again. A refused edit leaves both rows unchanged.

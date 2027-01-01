@@ -546,6 +546,12 @@ or the saved address is not usable: type the values again), `selected` and `revi
 `registry_secret_required` or `registry_revision_required`; 404 `registry_unknown`; 409 `registry_changed` (an older
 revision in an edit or a delete) or `registry_exists` (another row has this address and path).
 
+Older installations could save both `docker.io/x` and `docker.io:443/x`. These now have the same address
+and path. An edit that keeps that pair on either row returns 409 `registry_exists` and leaves both rows
+unchanged. The page marks Address. To keep one login, an admin can confirm deletion of the other row
+and retry the edit. If the deleted row was selected, select the remaining row to save images there.
+For a new entry, the page suggests editing the saved registry or choosing another path.
+
 `POST …/test` takes the fields of an add, saves nothing in the app, writes a tiny image with a tag of its own to the registry, reads it
 back and asks for its deletion. Only the deletion asks for the right to delete, and a refusal of it does not change the answer. With an empty `secret` it needs the `id` of a row, and uses the secret of that row by the rule of an edit. It answers
 `{"ok": …, "cause": …}`. `cause` is null, or `unreachable`, `refused_login`, `refused_write`, `forbidden_address`, `timed_out`
