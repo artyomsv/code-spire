@@ -4794,9 +4794,18 @@ ran them, on amd64 (CI run 52950437057, 2026-12-31). `tools.sh --self-test` prov
 
 **Published on 2027-01-01** from master (run 53147551312), all 13 images. In that run each image was built and its tool ran, on amd64 and on arm64 runners. GHCR took the new packages. Each index was
 signed, and `cosign verify` accepted each one before the catalog was printed. Afterwards each index of the catalog was read from GHCR with no login: its bytes have the digest in the catalog,
-and it holds amd64 and arm64. The scan reports are in Code scanning. **All 12 published tools ran in real checks on that day**, on amd64 (docs/factory/CHECK-TOOLS-ACCEPTANCE.md, part 3).
+and it holds amd64 and arm64. The scan reports are in Code scanning. **All 12 published tools ran in real checks on that day**, on amd64 and on build 1 of the base (docs/factory/CHECK-TOOLS-ACCEPTANCE.md, part 3).
 
 JDK 21, Maven 3.9, Node 22 and Yarn 4 did so on local kind and on Docker, on good and on broken code. The other eight ran once each, on kind, on good code.
+
+**Build 2 of the base** (`debian13-2`, with `libatomic1`) was published alone on the same day (run 53211912648). The printed catalog differs from the one before in the line `base` only. The index was read from GHCR with no login.
+It is for repositories that pin pnpm 11. `reduxjs/redux` at `96510da0fd16671815fa1d8d2890192fe224acd2` pins `pnpm@11.23.0`. It was tried on Docker, amd64, as user 1001, with the published base, `node24` and `pnpm12` by digest.
+A Dockerfile copied them together, not the app:
+
+- Old base: pnpm stops with code 127, because `libatomic.so.1` is missing.
+- New base: `pnpm --version` gives 11.23.0, the install passes, and 18 test files with 119 tests pass.
+
+A ticket that was prepared with build 1 keeps it until it is prepared again (deploy/tools/README.md, "A fresh base", names the actions that do so; a plain re-admission does not).
 
 On 2026-12-31 the same recipes, built on a PC (amd64), ran on a local kind cluster (Kubernetes 1.37) in a namespace that enforces
 `restricted` pod security. Each of the 12 tools started in a pod of its own, on the base and with the tools it needs, as user
@@ -4810,15 +4819,9 @@ Not tried or not settled:
 - A check on arm64.
 - On Docker, or on broken code: JDK 17 and 25, GraalVM, Gradle 8 and 9, Kotlin, Node 24 and pnpm.
 - A native image made with GraalVM. Only its JDK was used in a check.
-- A second publish: that it is refused for an existing tag, and that one tool alone can be published later.
+- One tool alone in a later publish. The base alone was published in that way. `tools.sh plan base`, by hand against GHCR, refused the tag that exists; the workflow never had to.
 - A run that stops half way, and **Re-run failed jobs** after it.
-- The catalog in this version has the short names beside what the run printed. Master's `tools.sh` did not know `name` at that time. The names were put in by a script from
-  `tools.json`, and every other value was compared with that file. The next publish prints them itself.
-- **Known fault: a repository that pins pnpm 11 cannot be checked with the tool `pnpm12`.** With `"packageManager": "pnpm@11.23.0"` pnpm downloads that version, and it stops with
-  `libatomic.so.1: cannot open shared object file`. With Debian's `libatomic1` put beside it by hand, the install and 119 tests of one repository passed. A pin to 12.30.1 works without it. The recipe
-  of the base has the library since build 2 (`debian13-2`), and its `smoke` command looks for it. **The fault stays until that base is published, its digest is in `check-tools.yaml`, and a
-  release has both.** pnpm 11.23.0 never ran on the new base itself. A ticket that was prepared before that keeps the old base and the fault until it is prepared again
-  (deploy/tools/README.md, "A fresh base", names the actions that do so; a plain re-admission does not).
+- **Build 2 of the base in the app, and a project that pins pnpm 11 on arm64.** No check of the app has run on this base yet.
 - **The scans report faults in Node.** On 2027-01-01 the copy of npm inside Node 22.24.0 had 1 critical and 34 high findings, and the one in Node 24.24.0 had 23 high ones, most of them in `tar`.
   Both have a `fault` sentence, which the form shows. Nobody has looked yet whether a newer Node repairs them.
 
