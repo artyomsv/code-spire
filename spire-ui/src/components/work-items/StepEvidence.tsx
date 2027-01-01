@@ -10,6 +10,7 @@ import VerifyResult, { resultReason } from './VerifyResult';
 import BuildEvidence from './BuildEvidence';
 import DeliveryEvidence from './DeliveryEvidence';
 import DraftArtifact from './DraftArtifact';
+import { isDecisionOver } from './DecisionReplaced';
 import DecisionTexts from './DecisionTexts';
 import ReviewFindings from './ReviewFindings';
 import LandBlocks from './LandBlocks';
@@ -198,7 +199,9 @@ export default function StepEvidence({ item, phase, decision }: Props) {
   // The status box above shows what the checks found, beside the answers to it.
   if (phase === 'verify') return <><DecisionTexts decision={decision} /><AcceptedUnverified item={item} /></>;
   if (phase !== 'spec' && phase !== 'plan') return <><DecisionTexts decision={decision} /><StepProof item={item} phase={phase} /></>;
+  // The box draws the checks only while the decision can be answered. After that they stand with the plan.
+  const hasChecksInBox = phase === 'plan' && !isDecisionOver(decision) && !decision.settled;
   // Only an administrator is given the texts, so for others the step says why they are missing.
-  return <><DecisionTexts decision={decision} hasChecksInBox={phase === 'plan'} />{!decision.isAdmin && <DraftArtifact item={item} part={phase} />}
+  return <><DecisionTexts decision={decision} hasChecksInBox={hasChecksInBox} />{!decision.isAdmin && <DraftArtifact item={item} part={phase} />}
     {phase === 'plan' && <Decisions item={item} phase="plan" isAsked />}</>;
 }

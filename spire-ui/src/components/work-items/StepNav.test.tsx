@@ -58,6 +58,7 @@ function verifying(outcome: string, more: Partial<SteppedItem> = {}, generation 
 it.each<[string, SteppedItem, string, string]>([
   ['red while the decision about a failed check is open', verifying('FAILED'), 'failed', 'Step 5: Verify, a check failed, waiting for a decision, active'],
   ['red when the item stopped after a failed check', verifying('FAILED', { workflowStatus: 'stopped' }), 'failed', 'Step 5: Verify, a check failed, stopped, active'],
+  ['red when the item is not eligible any more after a failed check', verifying('FAILED', { workflowStatus: 'not_eligible' }), 'failed', 'Step 5: Verify, a check failed, not eligible, active'],
   ['red when the step itself failed', { ...item, phase: 'verify', workflowStatus: 'failed' }, 'failed', 'Step 5: Verify, failed, active'],
   ['amber when the checks could not run', verifying('UNVERIFIED'), 'missing', 'Step 5: Verify, waiting for a decision, active'],
   ['amber when the failed check is of an earlier attempt', verifying('FAILED', {}, 0), 'missing', 'Step 5: Verify, waiting for a decision, active'],

@@ -5,7 +5,7 @@ import type { SteppedItem } from './useOpenStep';
 import { JOURNEY, journeyCells, type Cell, type JourneyPhase } from './workJourney';
 
 /** Where the Verify step stays while its failed check has no new build. */
-const HELD_CELLS: Cell[] = ['now-waiting', 'now-blocked', 'now-stopped'];
+const HELD_CELLS: Cell[] = ['now-waiting', 'now-blocked', 'now-stopped', 'now-ignored'];
 
 interface Props {
   item: SteppedItem;

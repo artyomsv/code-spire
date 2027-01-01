@@ -1,12 +1,13 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as api from '../../api';
 import * as auth from '../../auth';
 import type { WorkItemDetail as Detail } from '../../api';
+import { FakeSocket } from '../../test/fakeSocket';
 import * as approvalsApi from './approvalsApi';
 import * as draftApi from './workDraftApi';
 import * as preparationApi from './workPreparationApi';
-import { BINDING, SIGNED_IN, openGate, prepared, showDetail, waitingItem } from './workItemTestFixture';
+import { BINDING, SIGNED_IN, deferred, openGate, prepared, showDetail, waitingItem } from './workItemTestFixture';
 
 // The approved picture has the checks beside the answer that lets them run, and the plan below does not repeat them.
 const DIGEST = 'd'.repeat(64);
@@ -90,6 +91,30 @@ it('has no checks of a build setup that was saved since the plan was begun', asy
   await approvable();
   expect(plan().getByRole('alert')).toHaveTextContent('The build setup of this repository was saved after the factory began to write this plan.');
   expect(screen.queryByRole('table', { name: 'Checks' })).toBeNull();
+});
+
+// The box has no checks when nothing can be answered, so without this they were nowhere.
+it('has the checks with the plan after the answer, until the item is read again', async () => {
+  showPrepared();
+  await approvable();
+  vi.spyOn(approvalsApi, 'answer').mockResolvedValue();
+  vi.mocked(api.getWorkItem).mockReturnValue(deferred<Detail>().promise);
+  fireEvent.click(box().getByRole('button', { name: 'Approve' }));
+  expect(await box().findByText(/Your decision is recorded/)).toBeInTheDocument();
+  expect(plan().getByRole('table', { name: 'Checks' })).toBeInTheDocument();
+  expect(screen.getAllByRole('table', { name: 'Checks' })).toHaveLength(1);
+});
+
+it('has the checks with the plan while a replaced decision waits for its review', async () => {
+  showPrepared();
+  await approvable();
+  const gate = { ...openGate().gate, id: 'TEST-next-gate' };
+  vi.mocked(api.getWorkItem).mockResolvedValue({ ...waitingItem(), preparation: bound(), revision: 2, gate });
+  vi.mocked(approvalsApi.approvals).mockResolvedValue([{ ...openGate(), gate }]);
+  FakeSocket.push({ changed: ['TEST-item-0'] });
+  expect(await box().findByRole('button', { name: 'Review the new plan decision' })).toBeInTheDocument();
+  await waitFor(() => expect(plan().getByRole('table', { name: 'Checks' })).toBeInTheDocument());
+  expect(screen.getAllByRole('table', { name: 'Checks' })).toHaveLength(1);
 });
 
 it('leaves the checks in the step of another decision', async () => {
