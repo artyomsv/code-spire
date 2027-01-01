@@ -152,12 +152,14 @@ public final class ImageStore implements AutoCloseable {
     }
 
     /**
-     * Saves a tiny image where check images go, without a tag, and reads it back. It is deleted afterwards when the
-     * registry allows that, and {@link #close()} waits some seconds for it.
+     * Saves a tiny image where check images go, with a tag like theirs, and reads it back. It asks for the rights of a save
+     * and no more. The image is deleted afterwards when the registry allows that: only the deletion asks for the right to
+     * it, and {@link #close()} waits some seconds for it.
      */
     public void test(RegistryLogin login) {
-        RegistryRepository target = RegistryRepository.own(targets, login, IMAGE, RegistryRepository.EVERYTHING);
-        new RegistryProbe(target, cleanUp).run();
+        RegistryRepository target = RegistryRepository.own(targets, login, IMAGE, RegistryRepository.PULL_AND_PUSH);
+        RegistryRepository removal = RegistryRepository.own(targets, login, IMAGE, RegistryRepository.EVERYTHING);
+        new RegistryProbe(target, removal, cleanUp).run();
     }
 
     private static void requireMore(BooleanSupplier mayContinue) {

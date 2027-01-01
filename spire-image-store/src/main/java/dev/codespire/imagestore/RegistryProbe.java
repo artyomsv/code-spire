@@ -7,16 +7,21 @@ import java.util.List;
 
 /**
  * Finds out whether a login can save an image and read it back, with an image of a few bytes. It does what a real save
- * does, in the same repository: many registries give rights for each repository, and some take an image and no index.
+ * does, in the same repository and with the same rights: many registries give rights for each repository, some take an
+ * image and no index, and some have rules for tags.
  */
 final class RegistryProbe {
 
     private final RegistryRepository repository;
 
+    private final RegistryRepository removal;
+
     private final CleanUp cleanUp;
 
-    RegistryProbe(RegistryRepository repository, CleanUp cleanUp) {
+    /** @param removal the same repository, asked for the right to delete too. A login that can save may not have it */
+    RegistryProbe(RegistryRepository repository, RegistryRepository removal, CleanUp cleanUp) {
         this.repository = repository;
+        this.removal = removal;
         this.cleanUp = cleanUp;
     }
 
@@ -27,14 +32,12 @@ final class RegistryProbe {
         try {
             write(image, written);
             requireKept(image);
-        } catch (ImageStoreException failed) {
-            if (failed.fault() == ImageStoreFault.REFUSED_LOGIN && written.size() == 1) {
-                // The first request was refused, so nothing is there. Each further try with a wrong login can lock an account.
-                written.clear();
-            }
-            throw failed;
         } finally {
-            cleanUp.start(repository, List.copyOf(written));
+            // Before the registry let the login in nothing is there, and each further try with a wrong one can lock an
+            // account.
+            if (repository.hasLetIn()) {
+                cleanUp.start(removal, List.copyOf(written));
+            }
         }
     }
 
@@ -48,12 +51,14 @@ final class RegistryProbe {
         repository.putManifest(Digests.of(image.manifest()), MediaTypes.MANIFEST, image.manifest());
         written.push(manifest(image.index()));
         repository.putManifest(Digests.of(image.index()), MediaTypes.INDEX, image.index());
+        written.push("manifests/" + image.tag());
+        repository.putManifest(image.tag(), MediaTypes.INDEX, image.index());
     }
 
     private void requireKept(ProbeImage image) {
         try {
             if (isManifest(image.index()) && isManifest(image.manifest()) && isBlob(image.config())
-                    && isBlob(image.layer())) {
+                    && isBlob(image.layer()) && Arrays.equals(image.index(), repository.manifest(image.tag()))) {
                 return;
             }
         } catch (ImageStoreException failed) {

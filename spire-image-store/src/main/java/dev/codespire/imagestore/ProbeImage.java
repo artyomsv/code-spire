@@ -27,6 +27,15 @@ record ProbeImage(byte[] layer, byte[] config, byte[] manifest, byte[] index) {
         return new ProbeImage(layer, config, manifest, index);
     }
 
+    /**
+     * In the form of a check image's tag, because a registry can have a rule for tags. It comes from the digest of this index,
+     * which is unique. The tag of a check image comes from the digest of a list of parts, and that is no index. So the two are
+     * equal only when two different texts have the same first 160 bits of SHA-256.
+     */
+    String tag() {
+        return ComposedImage.tagOf(Digests.of(index).substring("sha256:".length()));
+    }
+
     private static String descriptor(String mediaType, byte[] content) {
         return "\"mediaType\":\"" + mediaType + "\",\"digest\":\"" + Digests.of(content) + "\",\"size\":"
                 + content.length;

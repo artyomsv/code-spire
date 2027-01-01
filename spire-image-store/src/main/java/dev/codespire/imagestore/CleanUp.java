@@ -9,7 +9,8 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Removes what a test of a registry wrote, on a thread of its own. The test has its result by then, and no deletion can
- * change it. Only {@link #close()} waits for a slow one, and not for long. What stays is a few bytes without a tag.
+ * change it. Only {@link #close()} waits for a slow one, and not for long. What stays is an image of a few
+ * bytes with a tag of its own.
  */
 final class CleanUp implements AutoCloseable {
 
@@ -40,10 +41,18 @@ final class CleanUp implements AutoCloseable {
             }
             try {
                 repository.delete(path, left);
-            } catch (RuntimeException refused) {
-                // Whatever it is, the test has its result. Many registries refuse a deletion. The next path can still work.
+            } catch (RuntimeException failed) {
+                // Whatever it is, the test has its result. The next path can still work, but each one would try a refused
+                // login again.
+                if (isRefusedLogin(failed)) {
+                    return;
+                }
             }
         }
+    }
+
+    private static boolean isRefusedLogin(RuntimeException failed) {
+        return failed instanceof ImageStoreException refused && refused.fault() == ImageStoreFault.REFUSED_LOGIN;
     }
 
     /** Lets a removal that has begun come to its end, within the budget. */

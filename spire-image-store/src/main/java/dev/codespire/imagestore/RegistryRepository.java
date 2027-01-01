@@ -59,6 +59,8 @@ final class RegistryRepository {
 
     private final BearerTokens tokens;
 
+    private volatile boolean hasLetIn;
+
     private RegistryRepository(RegistryClient client, String host, String repository, String actions,
             RegistryLogin loginOrNull) {
         this.client = client;
@@ -81,8 +83,14 @@ final class RegistryRepository {
         return new RegistryRepository(client, address.host(), address.repository(image), actions, login);
     }
 
-    byte[] manifest(String digest) {
-        return document("manifests/" + digest, MediaTypes.ANY_MANIFEST);
+    /** Whether the registry has answered a request here. To ask for a login is no answer, and a fault of its own is none. */
+    boolean hasLetIn() {
+        return hasLetIn;
+    }
+
+    /** @param name a digest or a tag */
+    byte[] manifest(String name) {
+        return document("manifests/" + name, MediaTypes.ANY_MANIFEST);
     }
 
     byte[] config(String digest) {
@@ -202,6 +210,9 @@ final class RegistryRepository {
             Reply<T> reply = client.send(call.at(asked), isOwn ? tokens.authorization() : null, response -> {
                 if (isOwn && response.getCode() == 401) {
                     return new Reply<>(null, challenges(response), null);
+                }
+                if (!Answers.isTrouble(response.getCode())) {
+                    hasLetIn = true;
                 }
                 if (call.isRead() && Answers.isRedirect(response.getCode())) {
                     return new Reply<>(null, null, Answers.location(response, asked, ImageStoreFault.UNREACHABLE));

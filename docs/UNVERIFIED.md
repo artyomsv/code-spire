@@ -4770,7 +4770,9 @@ At the first use with the published tools, check these:
   refuse a deletion in ways that only a stand-in showed. ECR and similar registries need a repository before the first save, and
   that is `REFUSED_WRITE`, with no word about the reason.
 - The test of a login in a real registry other than `registry:2.8.3`. It writes a tiny image with an index into `spire-check` itself,
-  without a tag, and has 3 seconds to delete it. Where deletion is refused or slow, each test leaves a few bytes there.
+  with a tag of its own, and has 3 seconds to delete it. Where deletion is refused or slow, each test leaves that image of a few bytes
+  there, and its tag can keep it from the registry's own clean-up. Its config says `created` 1970-01-01 and it has one layer with one file,
+  `test`, so a person can find and delete it. A registry that deletes no tag by its name must remove it with its index.
 - A tag in a registry that reports no `Docker-Content-Digest`. It is written again by each save, and a registry with fixed tags may
   refuse that as `REFUSED_WRITE`.
 - A registry with a certificate of a private authority. Only the authorities of the Java runtime are trusted, and there is
@@ -4783,8 +4785,8 @@ At the first use with the published tools, check these:
 through this API: its tests put a stand-in in place of the call, and the real client was only refused there, at addresses of the
 machine itself. Not tried either:
 
-- A slow registry that works but needs more than 30 seconds for the test. It is reported as `timed_out`, and a few bytes of the test image can
-  stay there.
+- A slow registry that works but needs more than 30 seconds for the test. It is reported as `timed_out`, and the test image can stay
+  there, with or without its tag.
 - A run worker that opens the sealed registry. No command carries one yet.
 - The page Settings → Image registries against the real API. Its tests use a stand-in for it, and so did the look at it in Chrome on
   2026-12-31, at 390 to 1280 px wide. Nobody listened to it with a screen reader.

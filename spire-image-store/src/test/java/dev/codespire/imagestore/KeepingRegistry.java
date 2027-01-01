@@ -43,7 +43,11 @@ final class KeepingRegistry implements AutoCloseable {
     /** The number of the write, from 0, that is kept and still answered with a failure. */
     volatile int failsAfter = NOTHING;
 
-    volatile boolean refusesNextDeletion;
+    /** The next deletion gets no answer at all. */
+    volatile boolean cutsNextDeletion;
+
+    /** Where tokens are given; null when none is needed. The token "own" saves and reads, and only "remover" deletes. */
+    volatile String realm;
 
     /** Each deletion waits for it. */
     volatile CountDownLatch deletionsMayGo = new CountDownLatch(0);
@@ -69,6 +73,15 @@ final class KeepingRegistry implements AutoCloseable {
             String path = exchange.getRequestURI().getPath();
             asked.add(exchange.getRequestMethod() + " " + path);
             byte[] body = exchange.getRequestBody().readAllBytes();
+            if (!isLetIn(exchange)) {
+                exchange.getResponseHeaders().set("WWW-Authenticate", "Bearer realm=\"" + realm + "\"");
+                exchange.sendResponseHeaders(401, -1);
+                return;
+            }
+            if (cutsNextDeletion && exchange.getRequestMethod().equals("DELETE")) {
+                cutsNextDeletion = false;
+                return;
+            }
             switch (exchange.getRequestMethod()) {
                 case "POST" -> {
                     exchange.getResponseHeaders().set("Location", path + "TEST");
@@ -79,6 +92,11 @@ final class KeepingRegistry implements AutoCloseable {
                 default -> read(exchange, kept.get(path));
             }
         }
+    }
+
+    private boolean isLetIn(HttpExchange exchange) {
+        String token = exchange.getRequestMethod().equals("DELETE") ? "remover" : "own";
+        return realm == null || ("Bearer " + token).equals(exchange.getRequestHeaders().getFirst("Authorization"));
     }
 
     private int write(HttpExchange exchange, String path, byte[] body) {
@@ -97,10 +115,6 @@ final class KeepingRegistry implements AutoCloseable {
     }
 
     private int remove(String path) {
-        if (refusesNextDeletion) {
-            refusesNextDeletion = false;
-            return 401;
-        }
         try {
             deletionsMayGo.await();
         } catch (InterruptedException e) {

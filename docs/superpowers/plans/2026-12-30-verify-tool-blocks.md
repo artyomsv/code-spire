@@ -182,7 +182,7 @@ enum ImageStoreFault { UNREACHABLE, REFUSED_LOGIN, REFUSED_WRITE, FORBIDDEN_ADDR
 ```
 
 - [ ] **Step 4: Implement `RegistryClient` and `ImageStore`.** Ask for the computed digest, never for a tag, so nobody can put another image in its place. Stream each layer from its source to the upload; write no file. Order: layers, configs, platform manifests, index, then the tag `<first 40 characters of the key>` so that a registry's clean-up keeps it. An upload `Location` on another host gets no login.
-- [ ] **Step 5: `test(login)`** writes a tiny layer, config, platform manifest and index into `spire-check` itself, without a tag, reads them back, and deletes them when the registry allows it. Rights are given for each repository, so another name could give the opposite answer.
+- [ ] **Step 5: `test(login)`** writes a tiny layer, config, platform manifest and index into `spire-check` itself, and last a tag in the form of the tags that `save` writes and unique to the test. It reads them back, and deletes them when the registry allows it. It asks for pull and push, as `save` does; only the deletion asks for the right to delete. Rights are given for each repository, so another name could give the opposite answer.
 - [ ] **Step 6: `writeArchive`** writes a tar with an OCI layout and a `manifest.json`, tagged `spire-check:<first 40 characters of the key>`, for one platform.
 - [ ] **Step 7: Push; CI is green**, `ImageStoreRegistryIT` included. Commit `Make check images from published layers`.
 

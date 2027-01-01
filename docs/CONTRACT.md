@@ -526,8 +526,8 @@ or the saved address is not usable: type the values again), `selected` and `revi
 `registry_secret_required` or `registry_revision_required`; 404 `registry_unknown`; 409 `registry_changed` (an older
 revision in an edit or a delete) or `registry_exists` (another row has this address and path).
 
-`POST …/test` takes the fields of an add, saves nothing in the app, writes a tiny image to the registry, reads it back and asks for its
-deletion. With an empty `secret` it needs the `id` of a row, and uses the secret of that row by the rule of an edit. It answers
+`POST …/test` takes the fields of an add, saves nothing in the app, writes a tiny image with a tag of its own to the registry, reads it
+back and asks for its deletion. Only the deletion asks for the right to delete, and a refusal of it does not change the answer. With an empty `secret` it needs the `id` of a row, and uses the secret of that row by the rule of an edit. It answers
 `{"ok": …, "cause": …}`. `cause` is null, or `unreachable`, `refused_login`, `refused_write`, `forbidden_address`, `timed_out`
 (30 seconds for the write and the read) or `stopped`. The answer can come 3 seconds later, because the call waits that long for a deletion. The text of the registry is never in an answer.
 

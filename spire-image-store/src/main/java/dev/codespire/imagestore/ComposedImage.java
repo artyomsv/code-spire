@@ -28,6 +28,11 @@ public record ComposedImage(String key, String digest, byte[] index, List<Platfo
 
     /** The tag that keeps the image from a registry's clean-up. Nothing asks for the image by it. */
     String tag() {
+        return tagOf(key);
+    }
+
+    /** @param key hexadecimal */
+    static String tagOf(String key) {
         return key.substring(0, TAG_LENGTH);
     }
 }
