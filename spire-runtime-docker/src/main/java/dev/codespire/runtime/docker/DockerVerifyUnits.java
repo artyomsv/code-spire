@@ -88,11 +88,22 @@ final class DockerVerifyUnits implements DockerVerifyExecution.Containers {
         // start fails; what was made later never starts, and this worker removes it.
         if (!mayContinue.getAsBoolean()) return new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), false);
         DockerVerifyExecution.Exit prepared = execution.runToExit(prepareId);
-        if (prepared.code() == null) return new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), prepared.timedOut());
-        if (prepared.code() == PREPARE_CHECKPOINT_MISSING) return new VerifyRun(null, VerifyRun.Prepare.CHECKPOINT_MISSING, List.of(), false);
+        Optional<VerifyRun> failure = prepareFailure(prepared);
+        if (failure.isPresent()) return failure.orElseThrow();
         String head = preparedHead(prepareId);
-        if (prepared.code() != 0 || head == null) return new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), false);
+        if (head == null) return new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), false);
         return runChecks(new Attempt(spec, labels, mayContinue), head, execution);
+    }
+
+    static Optional<VerifyRun> prepareFailure(DockerVerifyExecution.Exit prepared) {
+        // A rounded Docker wait can report the missing checkpoint just as the budget expires.
+        if (prepared.code() != null && prepared.code() == PREPARE_CHECKPOINT_MISSING) {
+            return Optional.of(new VerifyRun(null, VerifyRun.Prepare.CHECKPOINT_MISSING, List.of(), false));
+        }
+        if (prepared.timedOut() || prepared.code() == null || prepared.code() != 0) {
+            return Optional.of(new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), prepared.timedOut()));
+        }
+        return Optional.empty();
     }
 
     private record Attempt(VerifyUnitSpec spec, Map<String, String> labels, BooleanSupplier mayContinue) {}

@@ -56,7 +56,7 @@ final class DockerVerifyExecution {
             }
             if (!mayContinue.getAsBoolean()) break;
             Exit exit = runToExit(id.orElseThrow());
-            checks.add(new VerifyRun.Check(exit.code(), exit.wallMillis(), containers.tailOf(id.orElseThrow())));
+            checks.add(new VerifyRun.Check(exit.timedOut() ? null : exit.code(), exit.wallMillis(), containers.tailOf(id.orElseThrow())));
             if (exit.timedOut()) return new VerifyRun(head, VerifyRun.Prepare.PREPARED, checks, true);
             if (exit.code() == null || exit.code() != 0) break;
         }
@@ -85,7 +85,7 @@ final class DockerVerifyExecution {
         }
         long finished = nanoTime.getAsLong();
         boolean timedOut = deadline - finished <= 0;
-        return new Exit(timedOut ? null : code, timedOut, Duration.ofNanos(finished - started).toMillis());
+        return new Exit(code, timedOut, Duration.ofNanos(finished - started).toMillis());
     }
 
     private Exit stop(String id, long started, long stopped) {

@@ -38,9 +38,28 @@ class DockerVerifyExecutionTest implements DockerVerifyExecution.Containers {
         assertTrue(run.timedOut());
     }
 
+    @Test void missingCheckpointReportedAfterTheDeadlineStillPreventsAcceptance() {
+        startMillis = 14_500;
+        DockerVerifyExecution.Exit prepared = execution.runToExit("missing");
+
+        assertTrue(prepared.timedOut());
+        assertEquals(new VerifyRun(null, VerifyRun.Prepare.CHECKPOINT_MISSING, List.of(), false),
+                DockerVerifyUnits.prepareFailure(prepared).orElseThrow());
+    }
+
+    @Test void lateCheckSuccessStillReportsNoExitCode() {
+        startMillis = 10_900;
+        VerifyRun run = runChecks(Answer.HERE);
+        assertTrue(run.timedOut());
+        assertEquals(List.of(new VerifyRun.Check(null, 11_500, List.of("check-0"))), run.checks());
+    }
+
     @Test void slowStartReducesTheWaitAndALateSuccessIsATimeout() {
         startMillis = 14_500;
-        assertEquals(new DockerVerifyExecution.Exit(null, true, 15_100), execution.runToExit("late"));
+        DockerVerifyExecution.Exit prepared = execution.runToExit("late");
+        assertEquals(new DockerVerifyExecution.Exit(0, true, 15_100), prepared);
+        assertEquals(new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), true),
+                DockerVerifyUnits.prepareFailure(prepared).orElseThrow());
         assertEquals(List.of(1L), waits);
     }
 
@@ -101,7 +120,7 @@ class DockerVerifyExecutionTest implements DockerVerifyExecution.Containers {
             throw new IllegalStateException("wait expired");
         }
         advance(600);
-        return 0;
+        return id.equals("missing") ? 3 : 0;
     }
 
     @Override public void killQuietly(String id) {
