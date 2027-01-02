@@ -33,7 +33,6 @@ evidence would settle it**.
 
 ---
 
-<<<<<<< HEAD
 ## Agent image catalogue during a registry outage (2027-01-01)
 
 Live verification is pending. After a verified read, make the registry temporarily unavailable
@@ -58,7 +57,7 @@ appears. With generated preparation, check each image's times separately. After 
 read, check for a failure time alone and the price list when no offers are available. Reload
 the options after recovery and confirm the warning disappears and previously refused runs
 do not restart automatically.
-=======
+
 ## Concurrent timeline updates during review posting (2027-01-01)
 
 The sequence collision surfaced intermittently in CI in `EarlierRoundLeftoversIT`. The PostgreSQL
@@ -71,7 +70,6 @@ propagation of unrelated SQL errors.
 These tests start with a worker result or a timeline append. Whether this race has interrupted
 a live review, how often it occurs and how a deployed orchestrator behaves under that load
 remain unknown.
->>>>>>> spire-base-bf4b111919180ba4d1411e91c76465a1fd9b860e
 
 ## Scheduled closure after a manual merge (2026-12-31)
 

@@ -6717,7 +6717,6 @@ check before it makes a container, and the result is `verify_could_not_run`. Ret
 images whose ticket is opened again. The first query does not list it, because it was finished. The events that the old version writes
 have no images, so this also holds after the next upgrade. Prepare such a ticket again.
 
-<<<<<<< HEAD
 ## A failed refresh of an agent image (2027-01-01)
 
 On 2026-12-31 a failed read at 16:36 UTC erased a verified model list. Three reviews and at least
@@ -6752,7 +6751,7 @@ good model list read in UTC. Retained choices keep their usual pricing and think
 rules. Generated setups report failures for the build and preparation images separately.
 The warning clears when refreshed options show recovery. Previously refused runs do not
 restart automatically.
-=======
+
 ## Concurrent timeline updates during review posting (2027-01-01)
 
 A competing writer could take the next timeline position while the orchestrator recorded a posted
@@ -6831,4 +6830,3 @@ a missing image maker with a fresh count. Claims still recheck capacity and orde
 Older installations could store both `docker.io/x` and `docker.io:443/x`. Editing either login used to
 send the operator to edit the other one, which failed for the same reason. The page now marks Address
 and explains that the operator can delete the other row before retrying. The refusal leaves both intact.
->>>>>>> spire-base-bf4b111919180ba4d1411e91c76465a1fd9b860e
