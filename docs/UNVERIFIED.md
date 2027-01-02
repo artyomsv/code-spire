@@ -42,8 +42,6 @@ The rollback case fails the lifecycle insert after the thread retry and replays 
 It does not cover a failure after Kafka publication. Separate tests target the retry limits and
 propagation of unrelated SQL errors.
 
-The combined Gradle invocation stopped before compilation because Java was unavailable. Docker
-was also unavailable. A first-run pass including `EarlierRoundLeftoversIT` remains unconfirmed.
 These tests start with a worker result or a timeline append. Whether this race has interrupted
 a live review, how often it occurs and how a deployed orchestrator behaves under that load
 remain unknown.
@@ -875,7 +873,7 @@ image of the build (`ToolchainImagesTest`, `HarnessCataloguesTest`, `BuildDefaul
   (docs/factory/JAVA-BUILDS-ACCEPTANCE.md). No run on Kubernetes and no `/fix` used the image.
 - **The image.** Gradle ran in it on amd64 only. Maven did not run in it, and nothing ran on arm64. `ApkUpgradeIsNotCachedTest` reads the Dockerfile as one text, so it would not see a stage that loses its upgrade.
 - **The host lists.** The Gradle hosts were enough for this repository in two runs. The Maven hosts are from memory of the tool.
-- **Maven behind the proxy.** Its own HTTP client may not read `http.proxyHost`. Gradle does.
+- **Maven behind the proxy.** An agent that runs Maven gets the proxy in the way that Maven 3.9 reads it ("Check tool images" has the proof for checks). No agent was seen to use it.
 - **Memory.** That this repository needs more than 4 GiB is read from its `gradle.properties`. The runs had 8 GiB, and the largest use seen was 3.2 GiB; 4 GiB was not tried.
 - **Two images with different models.** The form, the save and the preparation read the list of the chosen image. This is tested with stand-in
   lists; no two real images with different lists were used.

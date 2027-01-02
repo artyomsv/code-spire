@@ -1489,7 +1489,7 @@ the evidence read retries even when a timed-out log supplied enough confirmed fa
 
 **CI log limit** (Settings → General, admin only). Each repair reads `factory.check-log-limit-kib` afresh.
 `PUT /api/settings/check-log-limit` accepts a whole `limitKib` from 16 through 16384 or `null` to clear it (a blank field).
-The default is 16384 KiB per failed job, counting from byte zero. Saved limits, including 256 and 4096 KiB, stay in effect until changed or cleared.
+The default is 16384 KiB per failed job, counting from byte zero. Saved limits, including 256 and 4096 KiB, stay in effect until changed or cleared. Up to v0.9.4 they counted from the end.
 An invalid or unreadable setting also uses 16384 KiB and logs a warning. `GET` returns `limitKib: null` for an absent,
 unreadable or invalid setting and sets `invalidStoredValue` only for an invalid row. Changing the setting leaves
 earlier log notices at the limit used for that read.
