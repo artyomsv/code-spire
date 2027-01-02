@@ -5455,7 +5455,7 @@ If you come from an older version, follow the sections above too.
   SELECT count(*) FROM orchestrator.review_status WHERE lower(status) IN ('received', 'reviewing') AND archived_at IS NULL;
   ```
 
-  A row of `review_post_pending` may stay when this is 0: it belongs to a review that ended. The new version removes it, but not when the review failed.
+  A row of `review_post_pending` may stay when this is 0: it belongs to a review that ended. The new version removes it for a cancelled or superseded review and for a closed pull request. Other rows can stay.
   Then scale the orchestrator and the review worker to 0, and start both in the new version. The gateway may stay up: its messages wait in the broker. The gateway and the run worker have no change that needs an order.
 - **Migrations:** V201 to V204 of the orchestrator and V7 of the review worker. The run worker has none. Make a backup of the database first. There is no new setting.
 - **A post that was still open gets its next try after 2 minutes.** It never pays for a new review. A review that already failed stays failed and has no **Retry posting**, because v0.9.2 did not keep it.
@@ -5531,7 +5531,7 @@ If you come from an older version, follow the sections above too.
   SELECT value FROM orchestrator.app_setting WHERE key = 'factory.check-log-limit-kib';
   ```
 
-- **Some work items can complete by themselves:** those whose ticket is closed and whose pull requests were merged or closed. This lists the ones that wait for it:
+- **Some work items can complete by themselves:** a scan completes an idle item when its ticket is closed, each of its pull requests was merged or closed, and no work of it is open. This lists the items that a scan looks at again:
 
   ```sql
   SELECT w.id, w.phase, w.workflow_status, w.reason
@@ -6677,7 +6677,7 @@ get it in their own way now (`CheckProxyEnvironment`).
 
 1. Stop every old orchestrator, then start the new one.
 2. Update every run worker, and wait until the old ones are gone. An old one that drains can need a long time.
-3. On Kubernetes, select a registry under **Settings → Image registries**. While an updated run worker is at work, the form refuses tools without one. The run worker must reach `ghcr.io` and `pkg-containers.githubusercontent.com`, where the tools are, over HTTPS and without an HTTP proxy.
+3. When a run worker on Kubernetes takes builds, select a registry under **Settings → Image registries**. While such an updated worker is at work, the form refuses tools without one. The run worker must reach `ghcr.io` and `pkg-containers.githubusercontent.com`, where the tools are, over HTTPS and without an HTTP proxy.
 4. Only then pick tools in a build setup.
 
 **An old orchestrator beside a new one** does not know the column. It prepares a ticket of such a setup without the images, and then **the checks run in the agent image** and nothing says so. When it changes the order of
