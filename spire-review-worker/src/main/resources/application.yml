@@ -113,6 +113,7 @@ mp:
     incoming:
       commands-in:
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
         topic: cs.commands
         group:
           id: spire-review-worker
@@ -159,6 +160,7 @@ mp:
       # a command sent before this group's first assignment still runs, and a claim or its notAfter stops a replay.
       agent-reviews-in:
         connector: smallrye-kafka
+        interceptor.classes: dev.codespire.kafka.DeliveryTracker
         topic: cs.agent-reviews
         group:
           id: spire-review-worker-agents

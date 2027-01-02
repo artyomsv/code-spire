@@ -22,7 +22,7 @@ import org.jboss.logging.Logger;
  * fails. The close commits what was acked, so nothing must be waited for first. A closed channel does not come back.
  */
 @ApplicationScoped
-public class RunChannels {
+public class RunChannels implements dev.codespire.kafka.FetchMonitor.Drain {
 
     static final List<String> OF_NEW_WORK =
             List.of(RunAckBudget.WORK_CHANNEL, RunAckBudget.REVIEW_CHANNEL, RunAckBudget.SIGN_IN_CHANNEL);
@@ -72,8 +72,21 @@ public class RunChannels {
     }
 
     /** Whether this worker closed the channel itself, or closes it now. Nothing that it reports after that is a failure. */
-    boolean hasLeft(String channel) {
+    @Override
+    public boolean hasLeft(String channel) {
         return left.contains(channel);
+    }
+
+    /** Serialize just the local seek with the leave marker. Never hold this lock over a broker lookup or close. */
+    @Override
+    public boolean refreshIfActive(String channel, Runnable seek) {
+        synchronized (left) {
+            if (hasLeft(channel)) {
+                return false;
+            }
+            seek.run();
+            return true;
+        }
     }
 
     /** The channel does not exist when its lane is off ({@link BuildLane}). */
@@ -85,7 +98,9 @@ public class RunChannels {
         // The public interface has no close. LeaveGroupTest holds this against the version in use.
         ReactiveKafkaConsumer<?, ?> reader = (ReactiveKafkaConsumer<?, ?>) consumer;
         holdItsReads(reader);
-        left.add(channel); // Before the close: a call that it breaks may fail at once.
+        synchronized (left) {
+            left.add(channel); // Before the close: a call that it breaks may fail at once.
+        }
         reader.close();
         LOG.infof("%s is closed: this worker left its consumer group", channel);
     }

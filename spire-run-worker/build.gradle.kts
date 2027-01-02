@@ -15,6 +15,11 @@ java {
     }
 }
 
+// Compile the same polling-thread recovery in each service with Kafka inputs.
+sourceSets.main { java.srcDir(rootProject.file("kafka/src/main/java")) }
+sourceSets.main { java.srcDir(rootProject.file("kafka/health/src/main/java")) }
+sourceSets.test { java.srcDir(rootProject.file("kafka/health/src/test/java")) }
+
 repositories {
     mavenCentral()
 }
@@ -57,6 +62,8 @@ dependencies {
     implementation("io.quarkus:quarkus-logging-json") // structured JSON logs in prod
 
     testImplementation("io.quarkus:quarkus-junit5")
+    testImplementation("io.rest-assured:rest-assured")
+    testImplementation("org.mockito:mockito-core")
     // KindRuntime: the Kubernetes arm on the kind cluster, for the tests tagged kind.
     testImplementation(testFixtures(project(":spire-runtime-k8s")))
     testImplementation(testFixtures(project(":spire-object-store")))

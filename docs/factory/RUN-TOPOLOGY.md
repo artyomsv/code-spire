@@ -473,6 +473,25 @@ waits behind a build. The run worker reads two command topics:
 On the build lane a specification, a plan, a build, a `/fix` and a check each take one slot until they end. A cancel, a
 hold and a publish permit ride `cs.run-control` and never wait for a slot. A permit runs on a thread of its own, so permits that wait leave the channel's threads to the cancels; its record is acked at its end. At most 20 permits ask the runtime and the database at once (`PermitTurns`); none of them counts while it waits or while its publisher works. The worker's start logs both numbers.
 
+**After a single-node broker restart**, continue to restart the orchestrator and run worker
+using the usual drain procedure until recovery is verified for your configuration.
+Only omit those restarts in the isolated [per-channel acceptance test](KAFKA-RESTART-ACCEPTANCE.md).
+Record each attempt on the [evidence sheet](KAFKA-RESTART-EVIDENCE.md).
+Active consumers in those services and the review worker sample every five seconds.
+After ten seconds without progress and confirmation of a readable record, the log message
+`Kafka channel … refreshed … stationary fetch positions` identifies a retry at the same position.
+Check the next handler receipt. A stable group or green health check cannot confirm it.
+An idle channel at the end needs no retry. A drain leaves new work closed and keeps control active.
+Do not reset offsets. A retry can still miss the default 30-second publication permit.
+
+During drain the [Kafka unread backlog check](KAFKA-RESTART-BASELINE.md#unread-backlog-on-the-orchestrator-and-both-workers)
+drops `run-commands-in` (when enabled), `review-runs-in` and `harness-sign-in-commands-in`
+as each leaves. No retry reopens them. It still watches `run-control-in`, `build-stores-in`
+and `harness-image-commands-in`. After one minute of confirmed unread work on an active
+partition, `/q/health/live` and `/q/health` return DOWN with the channel, partition and elapsed
+seconds. Delivery clears the entry. Paused partitions and records still awaiting acknowledgement
+or commit are excluded. The usual acknowledgement limits and readiness checks still apply.
+
 **Before the worker stops,** it can drain (artyomsv/code-spire#678): `spire-drain <seconds>` in its container. The worker then
 refuses each new command before the claim and without an ack, reports 0 slots, and leaves the groups of both lanes and of the seat sign-in, so the broker
 gives those commands to the next worker. Runs, checks and sign-ins end in their own time. `cs.run-control` stays open: a cancel, a hold and a permit work as before.

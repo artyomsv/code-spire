@@ -679,6 +679,23 @@ class FactoryRunProjectionTest {
     }
 
     @Test
+    void replayAfterCompletionPreservesTheFirstTerminalResult() {
+        String runId = queuedRun();
+        var started = new RunResult.RunStarted(runId, "TEST-unit");
+        var finished = new RunResult.RunFinished(runId, "refs/heads/spire/x",
+                List.of("src/Foo.java"), List.of(), Map.of("INPUT", 12L), false, List.of());
+        projection.apply(started);
+        projection.apply(finished);
+        var end = column(runId, "ended_at");
+        projection.apply(finished);
+        projection.apply(started);
+        var view = projection.find(runId).orElseThrow();
+        assertEquals(FactoryRunProjection.SUCCEEDED, view.status());
+        assertEquals("refs/heads/spire/x", view.pushedRef());
+        assertEquals(end, column(runId, "ended_at"));
+    }
+
+    @Test
     void aGateRefusalIsRefusedNotFailed() {
         // The run did correct work that was deliberately not delivered. A status that says "failed"
         // sends an operator hunting for a bug that does not exist; this status sends them to the

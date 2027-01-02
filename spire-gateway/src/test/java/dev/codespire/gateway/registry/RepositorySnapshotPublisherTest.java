@@ -73,19 +73,28 @@ class RepositorySnapshotPublisherTest {
     @Test void failedBrokerAcknowledgementKeepsTheOutboxForRetry() throws Exception {
         create();
         var original = ownPending().getFirst();
-        var failed = new RepositorySnapshotPublisher() {
+        var retrying = new RepositorySnapshotPublisher() {
+            boolean unavailable = true;
             @Override List<Snapshot> pending() { return List.of(original); }
-            @Override CompletableFuture<Void> send(Snapshot snapshot) { return CompletableFuture.failedFuture(new IllegalStateException("TEST-broker-down")); }
+            @Override CompletableFuture<Void> send(Snapshot snapshot) {
+                if (unavailable) {
+                    unavailable = false;
+                    return CompletableFuture.failedFuture(new IllegalStateException("TEST-broker-down"));
+                }
+                return publisher.send(snapshot);
+            }
         };
-        failed.dataSource = dataSource;
-        assertThrows(ExecutionException.class, failed::publishPending);
+        retrying.dataSource = dataSource;
+        assertThrows(ExecutionException.class, retrying::publishPending);
         assertEquals(List.of(original), ownPending());
-        var restarted = new RepositorySnapshotPublisher() {
-            @Override List<Snapshot> pending() { return List.of(original); }
-            @Override CompletableFuture<Void> send(Snapshot snapshot) { return CompletableFuture.completedFuture(null); }
-        };
-        restarted.dataSource = dataSource;
-        restarted.publishPending();
+        try (var consumed = companion.consumeStrings().withGroupId("TEST-retry-" + registrationId)
+                .fromTopics("cs.registry-integration", Duration.ofSeconds(10))) {
+            retrying.publishPending();
+            consumed.awaitCompletion(Duration.ofSeconds(20));
+            assertEquals(List.of(original.payload()), consumed.getRecords().stream()
+                    .filter(record -> registrationId.toString().equals(record.key()))
+                    .map(record -> record.value()).toList());
+        }
         assertTrue(ownPending().isEmpty());
     }
 

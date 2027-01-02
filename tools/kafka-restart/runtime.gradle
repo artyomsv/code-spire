@@ -1,0 +1,26 @@
+// External init script. Resolve the service's own variants, constraints and project jars.
+gradle.projectsEvaluated {
+    def service = gradle.rootProject.project(':spire-orchestrator')
+    def runtime = service.sourceSets.main.runtimeClasspath
+    service.tasks.register('exportRestartRuntime') {
+        dependsOn runtime
+        doLast {
+            new File(System.getenv('RESTART_CLASSPATH')).text = runtime.asPath
+        }
+    }
+}
+
+// Resolve only the requested jar outside the enforced service platform.
+// The probe substitutes it in the exported classpath, retaining all other jars.
+gradle.projectsEvaluated {
+    def service = gradle.rootProject.project(':spire-orchestrator')
+    service.tasks.register('exportRestartClient') {
+        doLast {
+            def version = System.getenv('RESTART_CLIENT')
+            def dependency = service.dependencies.create("org.apache.kafka:kafka-clients:${version}")
+            def isolated = service.configurations.detachedConfiguration(dependency)
+            isolated.transitive = false
+            new File(System.getenv('RESTART_CLASSPATH')).text = isolated.singleFile.absolutePath
+        }
+    }
+}
