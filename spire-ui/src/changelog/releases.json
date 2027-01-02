@@ -47,7 +47,7 @@
         },
         {
           "type": "fixed",
-          "headline": "Repairs of failed GitHub checks read the job logs from the start, up to 16 MiB for each job",
+          "headline": "When a repair reads the log of a failed GitHub job, it now starts at the beginning",
           "refs": [
             "artyomsv/code-spire#857"
           ]

@@ -56,12 +56,12 @@ not recorded here: their notes are on each GitHub Release.
     delivers the approved build. Before, the item could stop because its permit ended.
   - The download can take up to 10 minutes. Nothing is built again. When the download fails and the image is still missing, the delivery
     fails and nothing is pushed: check the image name and the registry login on that host.
-- **Repairs of failed GitHub checks read the job logs from the start, up to 16 MiB for each job** (artyomsv/code-spire#857)
+- **When a repair reads the log of a failed GitHub job, it now starts at the beginning** (artyomsv/code-spire#857)
   - On GitHub a repair now reads the log of a failed job from the start, up to 16 MiB. Before, it read the last part, 4 MiB when not set.
   - **If you saved a CI log limit, clear it in Settings → General.** It counts from the start now, so a small one can miss the error.
   - The repair agent gets up to 16 failed tests and up to four other errors for each job.
-  - A very long or slow log can still be read only in part. The work item warns when a log was longer than the limit.
-    With more than 12 failed checks no log is read, and the item waits for you.
+  - A very long or slow log can still be read only in part. The work item can warn when a log was longer than the limit.
+    With more than 12 failed jobs it can read no log at all, and the item then waits for you.
 - **A Codex review that the safety filter refused can restart once** (artyomsv/code-spire#824)
   - When Codex refuses the prompt of a harness review, and the model proxy confirms it, the review can restart by itself, at most once for each commit.
     The automatic restart of failed reviews must be on, and its time and count limits come first. The restart is a new paid run.
