@@ -1220,7 +1220,9 @@ A missing local image gives `check_image_unavailable` even if the deadline has p
 On Docker, each check reports milliseconds from the container start request through exit or timeout.
 Fetching its image and creating its container use the shared verify budget before that measurement begins.
 The measurement ends before cleanup and log collection. A check skipped because its image could not be
-fetched reports zero milliseconds.
+fetched reports zero milliseconds. When a nonzero exit reaches the worker after the deadline, the worker
+uses Docker’s finish time to check whether the container exited in time. It keeps the failure unless
+Docker confirms the check finished at or after the deadline.
 
 The drain, record age and quota stay the same. Each second the worker asks whether the build is still wanted and the check is still its own. Five
 of these questions in a row may fail, for example while the database starts again. What was saved or loaded stays, so the next try does not make it again. No

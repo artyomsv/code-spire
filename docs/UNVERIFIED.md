@@ -4953,7 +4953,9 @@ check with a slow image pull followed by a check that times out. Compare each re
 the interval from the start request to exit or timeout. Confirm the pull reduces the time left for the
 second check and that cleanup and log collection add nothing to either duration.
 Confirm a slow container start reduces the wait budget and a successful exit observed after the
-deadline still reports a timeout.
+deadline still reports a timeout. Delay the Docker wait response for a failing check until after the
+deadline. With worker and daemon clocks synchronized, confirm that a failure recorded before the
+deadline retains its exit code and a failure recorded after it reports a timeout.
 
 Queue tests count slot reads with fake workers and simulate changes in availability before refusal and claim.
 On a live queue, keep the only worker that can make check images busy while several checks wait.

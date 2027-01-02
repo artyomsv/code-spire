@@ -5,6 +5,7 @@ import dev.codespire.runtime.docker.DockerCheckImages.Answer;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -18,6 +19,8 @@ class DockerVerifyExecutionTest implements DockerVerifyExecution.Containers {
     private final List<Long> waits = new ArrayList<>();
     private final List<String> started = new ArrayList<>();
     private final List<String> killed = new ArrayList<>();
+    private int checkCode;
+    private Optional<Instant> completion = Optional.empty();
     private long startMillis = 100;
     private long now = Duration.ofSeconds(30).toNanos();
     private final DockerVerifyExecution execution = new DockerVerifyExecution(this, () -> now, Duration.ofSeconds(15));
@@ -45,6 +48,31 @@ class DockerVerifyExecutionTest implements DockerVerifyExecution.Containers {
         assertTrue(prepared.timedOut());
         assertEquals(new VerifyRun(null, VerifyRun.Prepare.CHECKPOINT_MISSING, List.of(), false),
                 DockerVerifyUnits.prepareFailure(prepared).orElseThrow());
+    }
+
+    @Test void failureBeforeDeadlineSurvivesADelayedWaitResponse() {
+        // Start at 33.6 s, finish at 44.9 s, receive the wait response at 45.1 s.
+        startMillis = 10_900;
+        checkCode = 1;
+        completion = Optional.of(Instant.ofEpochMilli(44_900));
+        assertEquals(new VerifyRun("head", VerifyRun.Prepare.PREPARED,
+                List.of(new VerifyRun.Check(1, 11_300, List.of("check-0"))), false), runChecks(Answer.HERE));
+    }
+
+    @Test void failureAfterDeadlineStillTimesOut() {
+        startMillis = 10_900;
+        checkCode = 1;
+        completion = Optional.of(Instant.ofEpochMilli(45_050));
+        VerifyRun run = runChecks(Answer.HERE);
+        assertTrue(run.timedOut());
+        assertEquals(List.of(new VerifyRun.Check(null, 11_500, List.of("check-0"))), run.checks());
+    }
+
+    @Test void missingCompletionTimeCannotMakeAnObservedFailureAcceptable() {
+        startMillis = 10_900;
+        checkCode = 1;
+        assertEquals(new VerifyRun("head", VerifyRun.Prepare.PREPARED,
+                List.of(new VerifyRun.Check(1, 11_500, List.of("check-0"))), false), runChecks(Answer.HERE));
     }
 
     @Test void lateCheckSuccessStillReportsNoExitCode() {
@@ -107,6 +135,15 @@ class DockerVerifyExecutionTest implements DockerVerifyExecution.Containers {
         now += Duration.ofMillis(millis).toNanos();
     }
 
+    @Override public Instant now() {
+        return Instant.EPOCH.plusNanos(now);
+    }
+
+    @Override public Optional<Instant> finishedAt(String id) {
+        assertEquals("check-0", id);
+        return completion;
+    }
+
     @Override public void start(String id) {
         started.add(id);
         advance(startMillis);
@@ -120,7 +157,7 @@ class DockerVerifyExecutionTest implements DockerVerifyExecution.Containers {
             throw new IllegalStateException("wait expired");
         }
         advance(600);
-        return id.equals("missing") ? 3 : 0;
+        return id.equals("missing") ? 3 : checkCode;
     }
 
     @Override public void killQuietly(String id) {

@@ -23,6 +23,7 @@ import dev.codespire.secrets.WithoutText;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -225,6 +226,19 @@ final class DockerVerifyUnits implements DockerVerifyExecution.Containers {
         if (container.entrypoint() != null) create.withEntrypoint(container.entrypoint());
         try { return create.exec().getId(); }
         catch (ConflictException raced) { return client.inspectContainerCmd(name).exec().getId(); }
+    }
+
+    @Override public Instant now() {
+        return Instant.now();
+    }
+
+    @Override public Optional<Instant> finishedAt(String id) {
+        try {
+            return Optional.ofNullable(client.inspectContainerCmd(id).exec().getState().getFinishedAt())
+                    .map(Instant::parse);
+        } catch (RuntimeException unavailable) {
+            return Optional.empty();
+        }
     }
 
     @Override public void start(String id) {

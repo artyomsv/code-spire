@@ -5,6 +5,7 @@ import dev.codespire.runtime.VerifyRun;
 import dev.codespire.runtime.docker.DockerCheckImages.Answer;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -18,6 +19,8 @@ final class DockerVerifyExecution {
     static final VerifyRun.Check NEVER_RAN = new VerifyRun.Check(null, 0, List.of());
 
     interface Containers {
+        Instant now();
+        Optional<Instant> finishedAt(String id);
         void start(String id);
         Integer awaitExit(String id, long seconds);
         void killQuietly(String id);
@@ -55,12 +58,29 @@ final class DockerVerifyExecution {
                 return image == Answer.UNAVAILABLE ? ended.withImageUnavailable() : ended;
             }
             if (!mayContinue.getAsBoolean()) break;
-            Exit exit = runToExit(id.orElseThrow());
+            Exit exit = runCheck(id.orElseThrow());
             checks.add(new VerifyRun.Check(exit.timedOut() ? null : exit.code(), exit.wallMillis(), containers.tailOf(id.orElseThrow())));
             if (exit.timedOut()) return new VerifyRun(head, VerifyRun.Prepare.PREPARED, checks, true);
             if (exit.code() == null || exit.code() != 0) break;
         }
         return new VerifyRun(head, VerifyRun.Prepare.PREPARED, checks, false);
+    }
+
+    private Exit runCheck(String id) {
+        long remaining = deadline - nanoTime.getAsLong();
+        Instant start = containers.now();
+        Exit exit = runToExit(id);
+        if (!exit.timedOut() || exit.code() == null || exit.code() == 0) return exit;
+
+        // A rounded wait can deliver a failure after the deadline even though Docker finished in time.
+        // Keep the observed failure unless Docker confirms it was late.
+        Optional<Instant> finished = containers.finishedAt(id);
+        if (finished.isEmpty() || finished.get().isBefore(start)) {
+            return new Exit(exit.code(), false, exit.wallMillis());
+        }
+        Duration elapsed = Duration.between(start, finished.get());
+        if (elapsed.compareTo(Duration.ofNanos(remaining)) >= 0) return exit;
+        return new Exit(exit.code(), false, elapsed.toMillis());
     }
 
     Exit runToExit(String id) {
