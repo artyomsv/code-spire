@@ -1,28 +1,20 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.command.RunCommand;
-import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunVerification;
 import dev.codespire.contract.image.ImageRegistryConnection;
 import dev.codespire.contract.image.SealedImageRegistry;
-import dev.codespire.contract.work.CheckImage;
-import dev.codespire.contract.work.ToolBlock;
 import dev.codespire.contract.work.WorkGate;
 import dev.codespire.contract.work.WorkItemEvent;
-import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.encryption.EncryptionService;
-import dev.codespire.orchestrator.factory.RunResultSaga;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -37,16 +29,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Checks with tools on their way to a run worker: only one that can make their images may get them. */
 @QuarkusTest
 @TestSecurity(user = "TEST-accept-admin", roles = "spire-admin")
-class WorkVerifyDispatcherToolsTest extends WorkPreparedFixture {
-
-    private static final CheckImage JDK = new CheckImage("registry.invalid/test/base@sha256:" + "0".repeat(64),
-            List.of(new ToolBlock("jdk21", "registry.invalid/test/jdk21@sha256:" + "1".repeat(64),
-                    List.of("/opt/spire/tools/jdk/21/bin"), Map.of())));
+class WorkVerifyDispatcherToolsTest extends WorkVerifyToolsFixture {
 
     private static final String SECRET = "TEST-secret-never-shown";
-
-    @Inject
-    RunResultSaga saga;
 
     @Inject
     EncryptionService encryption;
@@ -57,50 +42,11 @@ class WorkVerifyDispatcherToolsTest extends WorkPreparedFixture {
     @Inject
     WorkHostWait hostWait;
 
-    @Inject
-    FactoryQueueView view;
-
-    /** What the checks of the next prepared item run in. */
-    private List<CheckImage> tools = List.of(JDK);
-
-    @BeforeEach
-    @AfterEach
-    void noRegistry() throws SQLException {
-        executeWith("DELETE FROM image_registry");
-    }
-
-    @Override
-    WorkPreparation preparation(String actor) {
-        return super.preparation(actor).withCheckImages(tools);
-    }
-
-    /** One worker that says how it makes images, or nothing as an older one does. */
-    private void workerThatSays(String toolImages) throws SQLException {
-        workerWithSlots(3);
-        executeWith("UPDATE run_worker SET tool_images=?", toolImages);
-    }
-
     /** The first one that is saved is selected. */
     private static void selectARegistry() {
         given().contentType("application/json")
                 .body(Map.of("address", "registry.invalid", "path", "team", "username", "TEST-robot", "secret", SECRET))
                 .post("/api/settings/image-registries").then().statusCode(200);
-    }
-
-    private String built(int number) throws Exception {
-        String id = admit("autonomous", number);
-        register(id);
-        checkpoint();
-        assertEquals("verify", store.load(id).phase());
-        return id;
-    }
-
-    /** The build that waits is sent, and it reaches its checkpoint. */
-    private void checkpoint() {
-        dispatcher.drain();
-        RunCommand.ExecuteWorkRun command = heldCommands.getLast();
-        saga.on(new RunResult.RunWorkReady(command.runId(), command.work(), "b".repeat(40), List.of("TEST-file"),
-                Map.of("INPUT", 7L), 9));
     }
 
     @Test
@@ -149,12 +95,6 @@ class WorkVerifyDispatcherToolsTest extends WorkPreparedFixture {
 
         assertEquals(List.of(), verifies);
         assertUnavailable(id);
-    }
-
-    private void assertUnavailable(String id) {
-        WorkItemEvent item = store.load(id);
-        assertEquals("waiting_approval", item.workflowStatus());
-        assertEquals("check_image_unavailable", item.progress().execution().verification().reason());
     }
 
     /**
@@ -224,22 +164,6 @@ class WorkVerifyDispatcherToolsTest extends WorkPreparedFixture {
         assertEquals(SECRET, open.secret());
         assertThrows(IllegalStateException.class, () -> encryption.decryptString(sent.registry().connection(),
                 SealedImageRegistry.aadForRun("TEST-another-run")));
-    }
-
-    /** An older worker with much room, and one that makes images. Each reads a partition of its own. */
-    private void anOlderWorkerAndAMaker() throws SQLException {
-        workerWithSlots(9);
-        executeWith("UPDATE run_worker SET partitions='{0}'");
-        executeWith("INSERT INTO run_worker(worker_id,arm,build_slots,sequence,seen_at,partitions,tool_images)"
-                + " VALUES ('TEST-maker','DOCKER',1,1,now(),'{1}','LOCAL')");
-    }
-
-    private void theMakerIsFull() throws SQLException {
-        executeWith("INSERT INTO run_worker_hold(worker_id,hold_id,is_held,seen_at) VALUES ('TEST-maker','TEST-other-work',true,now())");
-    }
-
-    private UUID checkOf(String id) {
-        return store.load(id).progress().attemptId();
     }
 
     @Test
@@ -313,7 +237,7 @@ class WorkVerifyDispatcherToolsTest extends WorkPreparedFixture {
         });
 
         if (number == 214) {
-            first.settle(check);
+            first.settle(check, null);
         } else {
             assertFalse(first.dispatch(EffectDrain.turn(check)));
         }
@@ -321,20 +245,6 @@ class WorkVerifyDispatcherToolsTest extends WorkPreparedFixture {
         assertEquals(1, verifies.size(), "the case this test is for");
         assertEquals(1, count("SELECT count(*) FROM work_verify_effect WHERE attempt_id=? AND state='sent' AND result IS NULL", check));
         assertEquals("active", store.load(id).workflowStatus());
-    }
-
-    /** The column is for the order and the line on the screen. The claim reads the command. */
-    @Test
-    void aWrongColumnDoesNotSendACheckToAnOlderWorker() throws Exception {
-        anOlderWorkerAndAMaker();
-        theMakerIsFull();
-        String id = built(213);
-        executeWith("UPDATE work_verify_effect SET needs_images=false WHERE attempt_id=?", checkOf(id));
-
-        assertThrows(NoRoomOnItsHost.class, () -> verifier.dispatch(checkOf(id)));
-
-        assertEquals(List.of(), verifies);
-        assertEquals(1, count("SELECT count(*) FROM work_verify_effect WHERE attempt_id=? AND state='pending'", checkOf(id)));
     }
 
     /** While it is full the check waits. When it stops or goes silent there is nobody to wait for, and the wait ends. */
@@ -346,11 +256,11 @@ class WorkVerifyDispatcherToolsTest extends WorkPreparedFixture {
         String id = built(number);
 
         assertThrows(NoRoomOnItsHost.class, () -> verifier.dispatch(checkOf(id)));
-        checks.settle(checkOf(id));
+        checks.settle(checkOf(id), null);
         assertEquals("active", store.load(id).workflowStatus(), "it still waits");
 
         executeWith("UPDATE run_worker SET " + gone + " WHERE worker_id='TEST-maker'");
-        checks.settle(checkOf(id));
+        checks.settle(checkOf(id), null);
 
         assertEquals(List.of(), verifies);
         assertUnavailable(id);

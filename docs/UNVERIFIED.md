@@ -4931,3 +4931,41 @@ a test shared by two jobs appears in both and an annotated test file keeps its n
 With 19 distinct failures and repeats across steps, check for three omitted names on that job
 and no count on a job with 16. Verify that pending steps at a size or time cutoff add nothing
 to the count and the cutoff warning remains visible.
+
+## Check tools and image preparation (artyomsv/code-spire#854, 2027-01-01)
+
+The decision box and dialog tests use fake tickets. On a live installation, open a factory-written plan and
+a prepared ticket with tools. Check the wording in both views, then update the app to a release that supplies
+different versions of those tools before approving. Confirm that registration uses the new digests for the
+factory-written plan and preserves the original digests for the prepared ticket.
+
+The worker tests use a simulated clock and fake images. On a live worker, check a verify that times out
+during image preparation and one that finishes preparation with less than a second left. Confirm each
+reports `timed_out` with no checks and logs one warning naming the run and elapsed preparation seconds.
+If the final ownership check reduces the remaining time from at least a second to less than one,
+confirm the warning names that check and reports only the time spent preparing images.
+Check that the warning contains no image, registry, credential or exception details.
+
+The Docker timing tests use fake operations and a controlled clock. On a live Docker worker, run a short
+check with a slow image pull followed by a check that times out. Compare each reported duration with
+the interval from the start request to exit or timeout. Confirm the pull reduces the time left for the
+second check and that cleanup and log collection add nothing to either duration.
+Confirm a slow container start reduces the wait budget and a successful exit observed after the
+deadline still reports a timeout. Delay the Docker wait response for a failing check until after the
+deadline. With worker and daemon clocks synchronized, confirm that a failure recorded before the
+deadline retains its exit code and a failure recorded after it reports a timeout.
+
+Queue tests count slot reads with fake workers and simulate changes in availability before refusal and claim.
+On a live queue, keep the only worker that can make check images busy while several checks wait.
+Repeat with a spare slot on a worker that cannot make images. Trace the planning and settlement queries
+separately from claims and screen refreshes. Confirm one planning count and no extra counts for these
+waiting checks. Confirm that a capable worker arriving before the refusal check prevents an unavailable
+answer and that two orchestrators cannot claim the same last slot.
+
+Dashboard tests simulate HTTP 409 responses, and the edit test uses fake saved rows. On an installation
+that already has both `docker.io/x` and `docker.io:443/x`, try saving each without changing its address or
+path. Check that Address is marked, the message explains how to retry, and both rows remain unchanged.
+Try moving a test login to an occupied address and path. Confirm the page asks for a correction
+without suggesting deletion. Try adding the same registry and check that the page suggests editing
+the saved entry or changing the path.
+No deletion is needed for these checks.

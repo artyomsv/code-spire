@@ -92,28 +92,35 @@ public class WorkVerifyDispatcher {
 
     /**
      * Ends a check that no run worker can answer better: a stale one is refused, and one with no commands, or with tools that
-     * no worker can make, is answered. Never sends.
+     * no worker can make, is answered. Never sends. The early pass has no snapshot yet.
      */
-    void settle(UUID attempt) {
+    void settle(UUID attempt, FactorySlots.Usage snapshot) {
         Claimed known = QuarkusTransaction.requiringNew().call(() -> {
             RunCommand.VerifyWork command = stillWaiting(attempt);
             if (command == null) return null;
-            try (Connection c = dataSource.getConnection()) { return Claimed.answered(command, answerWithoutAWorker(c, command, needsOf(c, command))); }
-            catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+            try (Connection c = dataSource.getConnection()) {
+                return Claimed.answered(command, answerWithoutAWorker(c, requestFor(c, command), snapshot));
+            } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         });
         if (known != null && known.answer() != null) answer(known.command(), known.answer());
     }
 
+    private record Request(RunCommand.VerifyWork command, SlotNeeds needs) {}
+
     /** From the command and not from the row: the command is what the worker gets. */
-    private static SlotNeeds needsOf(Connection c, RunCommand.VerifyWork command) throws SQLException {
-        return new SlotNeeds(WorkStarts.hostsOf(c, command.runId()), command.hasTools());
+    private static Request requestFor(Connection c, RunCommand.VerifyWork command) throws SQLException {
+        return new Request(command, new SlotNeeds(WorkStarts.hostsOf(c, command.runId()), command.hasTools()));
     }
 
     /** @return the reason of the result, or null when a run worker must find it */
-    private String answerWithoutAWorker(Connection c, RunCommand.VerifyWork command, SlotNeeds needs) throws SQLException {
+    private String answerWithoutAWorker(Connection c, Request request, FactorySlots.Usage snapshot) throws SQLException {
+        RunCommand.VerifyWork command = request.command();
+        SlotNeeds needs = request.needs();
         if (command.commands().isEmpty()) return WorkVerification.NO_CHECKS;
-        // Asked only with tools, because the count reads every open run.
-        if (!command.hasTools() || !slots.usage(c).lacksAMaker(needs)) return null;
+        if (!needs.images()) return null;
+        // Waiting can be reconsidered next pass. A refusal ends the attempt, so confirm it with a fresh count.
+        if (snapshot != null && !snapshot.lacksAMaker(needs)) return null;
+        if (!slots.usage(c).lacksAMaker(needs)) return null;
         LOG.warnf("verify %s for %s has checks with tools, and no run worker at work that can read its build can make their images",
                 command.attemptId(), command.runId());
         return WorkVerification.IMAGE_UNAVAILABLE;
@@ -133,10 +140,10 @@ public class WorkVerifyDispatcher {
         RunCommand.VerifyWork command = stillWaiting(turn.attemptId());
         if (command == null) return null;
         try (Connection c = dataSource.getConnection()) {
-            SlotNeeds needs = needsOf(c, command);
-            String answer = answerWithoutAWorker(c, command, needs);
+            Request request = requestFor(c, command);
+            String answer = answerWithoutAWorker(c, request, null);
             if (answer != null) return Claimed.answered(command, answer);
-            RunTarget target = slots.requireFree(c, turn.needing(needs), known);
+            RunTarget target = slots.requireFree(c, turn.needing(request.needs()), known);
             RunCommand.VerifyWork sent = withLogins(c, command.endingAt(markClaimed(c, command, target)));
             // Last: the row and the run worker count with the real limit, and only an older worker reads the other one.
             return new Claimed(sent.forImageMakers(), target, WorkDispatch.stage(c, WorkDispatch.Kind.VERIFY, command.attemptId()), null);

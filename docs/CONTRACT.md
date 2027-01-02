@@ -280,8 +280,17 @@ a land fix, a review fix), a first build, a draft; then the repository with the 
 moves up one rank for each 30 minutes it has waited. A row counts for its repository only when it took a slot. A build that starts from an earlier one stays
 `pending` while the build store that has the earlier one gives no answer (`WorkRetryStores`), and the rows behind it are sent. The claim
 counts and reads the waiting rows again under a lock, so a row that another orchestrator's work or a newer check moved back takes no slot. The first claim that finds
-no slot for its row ends the sending of that pass, so nothing goes out of order; the checks that are left are then
-only refused when stale, or answered when they have no commands. The claim of each row asks `FactorySlots` for a free slot after its own
+no slot for its row ends the sending of that pass, so nothing goes out of order.
+
+The pass handles checks marked as having no commands before it reads the queue. After sending, it examines checks
+still in the pass’s order and those collected as passed over for lack of a suitable slot. A check whose claim stopped
+the pass has already left the order and waits until the next pass. Settlement never sends work. It locks the item and attempt,
+refuses stale checks and answers checks without commands. For checks with tools it compares the current command and build
+hosts with the workers seen at the start of the pass. Checks wait for a busy eligible worker. When a check can wait, settlement
+does not count open runs again. Before answering `check_image_unavailable` it always confirms the lack of an eligible
+worker with a fresh count. Without a snapshot it uses current counts when needed.
+
+The claim of each row asks `FactorySlots` for a free slot after its own
 row and item checks. Each worker's slots are counted apart
 (`SlotCount`; the table is in docs/factory/RUN-TOPOLOGY.md §6B): a run that a worker at work lists counts against that worker until it leaves the list, or until workers seen later have all its partitions, and a run on its way
 counts against the worker at work that reads its partition (`dispatched_partition`) now, or against the total when no worker at work reads it or it went by its key. Capacity is the sum of the slots of the workers seen in the last 90 s; while one of them reads a partition, one that reads none gives no slots. In use are the runs that are
@@ -538,6 +547,13 @@ or the saved address is not usable: type the values again), `selected` and `revi
 `registry_secret_required` or `registry_revision_required`; 404 `registry_unknown`; 409 `registry_changed` (an older
 revision in an edit or a delete) or `registry_exists` (another row has this address and path).
 
+Older installations could save both `docker.io/x` and `docker.io:443/x`. These now have the same address
+and path. An edit that keeps that pair on either row returns 409 `registry_exists` and leaves both rows
+unchanged. The page marks Address. To keep one login, an admin can confirm deletion of the other row
+and retry the edit. If the deleted row was selected, select the remaining row to save images there.
+If an edit would move a login to an occupied address and path, the page asks the admin to correct the address or path.
+For a new entry, the page suggests editing the saved registry or choosing another path.
+
 `POST …/test` takes the fields of an add, saves nothing in the app, writes a tiny image with a tag of its own to the registry, reads it
 back and asks for its deletion. Only the deletion asks for the right to delete, and a refusal of it does not change the answer. With an empty `secret` it needs the `id` of a row, and uses the secret of that row by the rule of an edit. It answers
 `{"ok": …, "cause": …}`. `cause` is null, or `unreachable`, `refused_login`, `refused_write`, `forbidden_address`, `timed_out`
@@ -565,9 +581,15 @@ release does not know is not in it, and a screen then shows the id.
 | `NO_WORKER` | no run worker that takes builds now can make one: none is up, or each is of an older version. A save is still possible |
 
 A preparation binds the images by digest (`WorkPreparation.checkImages`, one for each command, empty when no check has tools). They are part
-of its binding only when set, so an approval without tools keeps its hash. For a
-`generated` plan they are bound when the approval is registered, not when its gate opens: after an update between the two, the approved plan gets the
-digests of the new release. A setup with a tool that this release does not know prepares
+of its binding only when set, so an approval without tools keeps its hash. For a prepared ticket, the plan decision box and dialog explain that approval
+covers those exact tools and a later app update leaves them unchanged.
+
+For a factory-written (`generated`) plan without a preparation, both views show the current build setup. When a check has
+accepted tools, both explain that registration locks in the tool versions supplied by the app running at that time.
+An app update while the page is open can therefore change which versions the ticket gets.
+Neither view makes a promise about versions when tools are refused or no check uses tools.
+
+A setup with a tool that this release does not know prepares
 nothing: the reason is `verify_tools:<number>:tool_unknown:<id>`, in the sweep, a hand registration (400), the registration of an approved
 plan (`plan / awaiting_input`) and **Back to plan**. The check never runs in the agent image instead.
 

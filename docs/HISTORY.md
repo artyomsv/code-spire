@@ -6773,3 +6773,25 @@ its 119 tests on build 2, on Docker and not through the app (docs/UNVERIFIED.md,
 
 **Upgrading.** There is nothing to do. No release had build 1, so only an installation from `master` can have used it. There the run worker makes each image of a check once more on the new base, so the first check with the same tools takes longer. A ticket that was prepared with
 build 1 keeps it, and that image stays on GHCR. When such a ticket needs the library, prepare it again (deploy/tools/README.md, "A fresh base").
+
+## Check tools and image preparation (artyomsv/code-spire#854, 2027-01-01)
+
+The plan decision box and dialog used to promise exact tools even while a factory-written plan still showed
+the current build setup. Both now explain that registration fixes the tool versions for that plan. Prepared
+tickets keep the exact-tools promise. The rules for binding images and detecting a changed setup are unchanged.
+
+When image preparation times out or leaves too little time to start checks, the run worker now logs one
+warning with the run ID and the seconds spent preparing images. The verify still shares one deadline and
+returns `timed_out` with no checks.
+
+Docker check durations now run from the container start request through exit or timeout. Image fetches,
+container creation and timeout cleanup used to inflate those durations. The verify still has one deadline
+across preparation and all checks.
+
+Waiting checks with tools used to count every open run again for each attempt. Both checks left in the
+queue and those passed over now share the pass’s worker counts when they can wait. Settlement confirms
+a missing image maker with a fresh count. Claims still recheck capacity and order under the queue lock.
+
+Older installations could store both `docker.io/x` and `docker.io:443/x`. Editing either login used to
+send the operator to edit the other one, which failed for the same reason. The page now marks Address
+and explains that the operator can delete the other row before retrying. The refusal leaves both intact.
