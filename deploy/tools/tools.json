@@ -1,8 +1,8 @@
 {
   "base": {
     "version": "debian13",
-    "build": 1,
-    "smoke": "test \"$(id -u)\" = 1001 && git --version && curl --version && unzip -v | head -1 && test -s /etc/ssl/certs/ca-certificates.crt && mkdir /opt/spire/cache/test && test -z \"$(find / -xdev -perm /6000 -type f 2>/dev/null)\""
+    "build": 2,
+    "smoke": "test \"$(id -u)\" = 1001 && git --version && curl --version && unzip -v | head -1 && test -s /etc/ssl/certs/ca-certificates.crt && test -r \"$(ldconfig -p | sed -n 's/.*libatomic[.]so[.]1 .*=> //p' | head -1)\" && mkdir /opt/spire/cache/test && test -z \"$(find / -xdev -perm /6000 -type f 2>/dev/null)\""
   },
   "tools": [
     {

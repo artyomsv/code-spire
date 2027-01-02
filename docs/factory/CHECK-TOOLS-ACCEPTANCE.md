@@ -8,7 +8,7 @@ The checks ran on 2027-01-01 on the operator's machine, on Kubernetes and on Doc
 **They found one fault:** Maven 3.9 and
 Yarn 4 did not use the proxy of a check. It is repaired, and the plain commands then passed on both.
 
-**Part 3 used the published images and the catalog of its commit, unchanged.** In parts 1 and 2 the tool images were made on that machine. None was published at that time, and the catalog of the tested commits was
+**Part 3 used the published images and the catalog of its commit, unchanged.** That catalog named build 1 of the base. The release has build 2 (`debian13-2`), which no run of the app has used. In parts 1 and 2 the tool images were made on that machine. None was published at that time, and the catalog of the tested commits was
 empty. Those two parts made the base and four tools with `deploy/tools/tools.sh` and the product's Dockerfiles, put them into a registry of its own, and put a
 `check-tools.yaml` with their digests into the images of the services.
 

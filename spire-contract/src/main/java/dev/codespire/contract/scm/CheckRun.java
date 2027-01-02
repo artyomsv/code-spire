@@ -9,7 +9,7 @@ package dev.codespire.contract.scm;
  *                   {@code skipped}, {@code neutral}, {@code action_required}, {@code startup_failure}, {@code stale},
  *                   or the status while it runs ({@code queued}, {@code in_progress}, {@code pending}), or
  *                   {@code error} for a commit status
- * @param logRef     the forge's handle for {@code DiffSource.fetchCheckLogTail}, or null when it has no log the
+ * @param logRef     the forge's handle for tail and streaming log reads, or null when it has no log the
  *                   reviewer can read (a commit status, a check from another app)
  */
 public record CheckRun(String name, String conclusion, String logRef) {

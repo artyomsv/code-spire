@@ -7,6 +7,7 @@ import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.scm.Author;
 import dev.codespire.contract.scm.CheckAnnotation;
+import dev.codespire.contract.scm.CheckLogStream;
 import dev.codespire.contract.scm.CheckRun;
 import dev.codespire.contract.scm.Diff;
 import dev.codespire.contract.scm.FilePatch;
@@ -25,6 +26,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * GitHub read adapter (SCM-MAPPING §2/§3). {@code workspace}=owner, {@code slug}=repo,
@@ -232,6 +234,12 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
     @Override
     public List<String> fetchCiDefinitions(RepoRef repo, String commit) {
         return GitHubWorkflowFiles.read(client, repo, commit);
+    }
+
+    @Override
+    public <T> CheckLogStream.Result<T> streamCheckLog(CheckLogStream.Request request,
+            Supplier<CheckLogStream.Attempt<T>> attempts) {
+        return new GitHubCiReads(client).stream(request, attempts);
     }
 
     @Override

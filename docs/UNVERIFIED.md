@@ -33,6 +33,7 @@ evidence would settle it**.
 
 ---
 
+<<<<<<< HEAD
 ## Agent image catalogue during a registry outage (2027-01-01)
 
 Live verification is pending. After a verified read, make the registry temporarily unavailable
@@ -57,6 +58,20 @@ appears. With generated preparation, check each image's times separately. After 
 read, check for a failure time alone and the price list when no offers are available. Reload
 the options after recovery and confirm the warning disappears and previously refused runs
 do not restart automatically.
+=======
+## Concurrent timeline updates during review posting (2027-01-01)
+
+The sequence collision surfaced intermittently in CI in `EarlierRoundLeftoversIT`. The PostgreSQL
+test `PostTimelineContentionIT` targets contention at `CommentsPosted` and at both later thread
+outcomes. It also checks how the saga routes a late result from an earlier run on the same commit.
+The rollback case fails the lifecycle insert after the thread retry and replays the same result.
+It does not cover a failure after Kafka publication. Separate tests target the retry limits and
+propagation of unrelated SQL errors.
+
+These tests start with a worker result or a timeline append. Whether this race has interrupted
+a live review, how often it occurs and how a deployed orchestrator behaves under that load
+remain unknown.
+>>>>>>> spire-base-bf4b111919180ba4d1411e91c76465a1fd9b860e
 
 ## Scheduled closure after a manual merge (2026-12-31)
 
@@ -885,7 +900,7 @@ image of the build (`ToolchainImagesTest`, `HarnessCataloguesTest`, `BuildDefaul
   (docs/factory/JAVA-BUILDS-ACCEPTANCE.md). No run on Kubernetes and no `/fix` used the image.
 - **The image.** Gradle ran in it on amd64 only. Maven did not run in it, and nothing ran on arm64. `ApkUpgradeIsNotCachedTest` reads the Dockerfile as one text, so it would not see a stage that loses its upgrade.
 - **The host lists.** The Gradle hosts were enough for this repository in two runs. The Maven hosts are from memory of the tool.
-- **Maven behind the proxy.** Its own HTTP client may not read `http.proxyHost`. Gradle does.
+- **Maven behind the proxy.** An agent that runs Maven gets the proxy in the way that Maven 3.9 reads it ("Check tool images" has the proof for checks). No agent was seen to use it.
 - **Memory.** That this repository needs more than 4 GiB is read from its `gradle.properties`. The runs had 8 GiB, and the largest use seen was 3.2 GiB; 4 GiB was not tried.
 - **Two images with different models.** The form, the save and the preparation read the list of the chosen image. This is tested with stand-in
   lists; no two real images with different lists were used.
@@ -4230,6 +4245,13 @@ file is protected. A protected file that both sides changed always needs a perso
 
 ### Check repair evidence and fallback (unverified live)
 
+Confirm that multiple pytest nodes from one related job appear only as a single tracked file
+in the target and prompt, with no node suffixes.
+When a log times out after reporting a confirmed failure, verify that a stalled annotation
+request, related-job lookup or repository tree read each triggers a retry before repair.
+Check that a failed summary stays blocking when a dependency has a source annotation
+and its log is unavailable or access is denied.
+
 Use an authorized factory pull request with Review `auto`
 and “After checks finish”. Record the pull request, heads and round outcomes. Confirm the
 bound reviewer can read the job logs. Check that two failed jobs retain their distinct test
@@ -4244,9 +4266,7 @@ or an incomplete inventory leads to hand-off. Pattern-based filtering may miss u
 secrets or discard useful errors. Do not record log contents in the acceptance report.
 The structured facts were written from the known output of javac, Gradle, Maven, tsc, Go, Rust, pytest and
 Vitest, not from collected CI logs: another tool's failure gives no fact and the item is handed over.
-The 4096 KiB default still needs live verification. With the CI log limit blank, confirm that a repair finds a Java
-failure deep in a failed step of a multi-MiB job. Record the pull request, head, workflow run and outcome without
-raw logs or reports. `WorkReviewCheckLogLimitIT` uses synthetic 792 KiB and 3261 KiB logs.
+The live checks for the new default and existing saved limits are under **Forward reads of failed job logs** below.
 
 Synthetic streams, WireMock and a loopback socket fixture use shortened GitHub job-log deadlines.
 The socket tests simulate recovery on one fresh GET and two consecutive stalls ending in 408.
@@ -4255,8 +4275,10 @@ Live recovery and DNS timing remain unverified. The historical cause is unknown 
 is unproven. Slow headers and redirects can still consume the shared 20 seconds.
 
 On a live forge, verify that a stalled body ends within five seconds of successful headers and that
-the same logical read retries once if time remains and the caller has not cancelled. Check that only
-the successful response supplies the tail and size. Expect one warning per expired body, even on
+the same logical read retries once if time remains and the caller has not cancelled. If the retry succeeds, check that it alone
+supplies the facts and size. If the forward read times out, check that only confirmed failures from
+the longest delivered prefix survive (first on a tie). Expect no facts before the first byte and no
+size measurement for a timed-out log, even with a declared length. Expect one warning per expired body, even on
 recovery, with numeric job ID, HTTP version, actual status, bytes consumed and declared length or `unknown`. Check the
 separate `CheckRead` warning for an unanswered read. Record only timings and sanitized metadata,
 without log text, tokens or signed URLs.
@@ -4264,7 +4286,7 @@ without log text, tokens or signed URLs.
 The failed-step and annotation rules from artyomsv/code-spire#663 were
 run by hand on the collected logs of artyomsv/code-spire#650 and artyomsv/code-spire#651; no repair has started from them
 live. Open: Recheck on the items of artyomsv/code-spire#646 and artyomsv/code-spire#642 after the release. A step that
-prints its own `##[group]Run ` line hides what it printed before it, and an error further from the end than the CI log limit is not seen; the item warns of such a log, seen by tests only.
+prints its own `##[group]Run ` line hides what it printed before it, and an error beyond the scan budget from the start is not seen; the item warns of such a log, seen by tests only.
 The two queue workers, the one-minute interval, two checks with one name, a changed "Wait for" setting, a refused gate
 read, a check list over one page, a withheld job name and a moved page boundary are proven by tests only. A gate that is unreadable for another lasting reason, such as a
 branch rule that requires workflows, is not told apart from a passing fault: the item stays at `review_skipped`.
@@ -4797,9 +4819,18 @@ ran them, on amd64 (CI run 52950437057, 2026-12-31). `tools.sh --self-test` prov
 
 **Published on 2027-01-01** from master (run 53147551312), all 13 images. In that run each image was built and its tool ran, on amd64 and on arm64 runners. GHCR took the new packages. Each index was
 signed, and `cosign verify` accepted each one before the catalog was printed. Afterwards each index of the catalog was read from GHCR with no login: its bytes have the digest in the catalog,
-and it holds amd64 and arm64. The scan reports are in Code scanning. **All 12 published tools ran in real checks on that day**, on amd64 (docs/factory/CHECK-TOOLS-ACCEPTANCE.md, part 3).
+and it holds amd64 and arm64. The scan reports are in Code scanning. **All 12 published tools ran in real checks on that day**, on amd64 and on build 1 of the base (docs/factory/CHECK-TOOLS-ACCEPTANCE.md, part 3).
 
 JDK 21, Maven 3.9, Node 22 and Yarn 4 did so on local kind and on Docker, on good and on broken code. The other eight ran once each, on kind, on good code.
+
+**Build 2 of the base** (`debian13-2`, with `libatomic1`) was published alone on the same day (run 53211912648). The printed catalog differs from the one before in the line `base` only. The index was read from GHCR with no login.
+It is for repositories that pin pnpm 11. `reduxjs/redux` at `96510da0fd16671815fa1d8d2890192fe224acd2` pins `pnpm@11.23.0`. It was tried on Docker, amd64, as user 1001, with the published base, `node24` and `pnpm12` by digest.
+A Dockerfile copied them together, not the app:
+
+- Old base: pnpm stops with code 127, because `libatomic.so.1` is missing.
+- New base: `pnpm --version` gives 11.23.0, the install passes, and 18 test files with 119 tests pass.
+
+A ticket that was prepared with build 1 keeps it until it is prepared again (deploy/tools/README.md, "A fresh base", names the actions that do so; a plain re-admission does not).
 
 On 2026-12-31 the same recipes, built on a PC (amd64), ran on a local kind cluster (Kubernetes 1.37) in a namespace that enforces
 `restricted` pod security. Each of the 12 tools started in a pod of its own, on the base and with the tools it needs, as user
@@ -4813,10 +4844,9 @@ Not tried or not settled:
 - A check on arm64.
 - On Docker, or on broken code: JDK 17 and 25, GraalVM, Gradle 8 and 9, Kotlin, Node 24 and pnpm.
 - A native image made with GraalVM. Only its JDK was used in a check.
-- A second publish: that it is refused for an existing tag, and that one tool alone can be published later.
+- One tool alone in a later publish. The base alone was published in that way. `tools.sh plan base`, by hand against GHCR, refused the tag that exists; the workflow never had to.
 - A run that stops half way, and **Re-run failed jobs** after it.
-- The catalog in this version has the short names beside what the run printed. Master's `tools.sh` did not know `name` at that time. The names were put in by a script from
-  `tools.json`, and every other value was compared with that file. The next publish prints them itself.
+- **Build 2 of the base in the app, and a project that pins pnpm 11 on arm64.** No check of the app has run on this base yet.
 - **The scans report faults in Node.** On 2027-01-01 the copy of npm inside Node 22.24.0 had 1 critical and 34 high findings, and the one in Node 24.24.0 had 23 high ones, most of them in `tar`.
   Both have a `fault` sentence, which the form shows. Nobody has looked yet whether a newer Node repairs them.
 
@@ -4904,3 +4934,65 @@ through this API against a local `registry:3`, and the run worker opened the log
   there, with or without its tag.
 - The page Settings → Image registries against the real API. Its tests use a stand-in for it, and so did the look at it in Chrome on
   2026-12-31, at 390 to 1280 px wide. Nobody listened to it with a screen reader.
+
+## Forward reads of failed job logs (2027-01-01)
+
+The adapter tests use generated bodies and a local HTTP server. Live verification is outstanding.
+On a real failed GitHub run, set a small limit and check that an early confirmed failure survives
+a cutoff, the job shows the size warning and unconfirmed output stays out of the prompt.
+Compare measured and unknown sizes on the item. Clear the saved limit for a log that fits in 16384 KiB,
+then verify the next repair includes a late failure and clears the warning. Live checks of stalled
+downloads and logs larger than 16 MiB remain outstanding. At the maximum, check that the item
+gives no advice to raise the limit and reports an unknown size without estimating it.
+The 8 MiB case in `WorkReviewCheckLogLimitIT` uses synthetic output. On a live failed run, compare
+a blank setting, a saved 4096 KiB and a cleared setting without restarting. Expect early and late
+failures at the default, and only the early failure with a size warning at 4096 KiB. Record only
+the pull request, head, workflow run and outcome. Keep raw logs and reports private.
+On a slow live run, check that a stalled direct or related job shows a time warning beside
+confirmed failures, pending output stays out and a previous size warning remains. Check that
+a successful retry shows only the successful attempt and that a stall without usable evidence
+follows the normal retry window and hand-off.
+On a live run with repeated failures and competing annotations, verify that each job lists
+up to 16 distinct tests in encounter order before up to four source diagnostics. Check that
+a test shared by two jobs appears in both and an annotated test file keeps its name.
+With 19 distinct failures and repeats across steps, check for three omitted names on that job
+and no count on a job with 16. Verify that pending steps at a size or time cutoff add nothing
+to the count and the cutoff warning remains visible.
+
+## Check tools and image preparation (artyomsv/code-spire#854, 2027-01-01)
+
+The decision box and dialog tests use fake tickets. On a live installation, open a factory-written plan and
+a prepared ticket with tools. Check the wording in both views, then update the app to a release that supplies
+different versions of those tools before approving. Confirm that registration uses the new digests for the
+factory-written plan and preserves the original digests for the prepared ticket.
+
+The worker tests use a simulated clock and fake images. On a live worker, check a verify that times out
+during image preparation and one that finishes preparation with less than a second left. Confirm each
+reports `timed_out` with no checks and logs one warning naming the run and elapsed preparation seconds.
+If the final ownership check reduces the remaining time from at least a second to less than one,
+confirm the warning names that check and reports only the time spent preparing images.
+Check that the warning contains no image, registry, credential or exception details.
+
+The Docker timing tests use fake operations and a controlled clock. On a live Docker worker, run a short
+check with a slow image pull followed by a check that times out. Compare each reported duration with
+the interval from the start request to exit or timeout. Confirm the pull reduces the time left for the
+second check and that cleanup and log collection add nothing to either duration.
+Confirm a slow container start reduces the wait budget and a successful exit observed after the
+deadline still reports a timeout. Delay the Docker wait response for a failing check until after the
+deadline. With worker and daemon clocks synchronized, confirm that a failure recorded before the
+deadline retains its exit code and a failure recorded after it reports a timeout.
+
+Queue tests count slot reads with fake workers and simulate changes in availability before refusal and claim.
+On a live queue, keep the only worker that can make check images busy while several checks wait.
+Repeat with a spare slot on a worker that cannot make images. Trace the planning and settlement queries
+separately from claims and screen refreshes. Confirm one planning count and no extra counts for these
+waiting checks. Confirm that a capable worker arriving before the refusal check prevents an unavailable
+answer and that two orchestrators cannot claim the same last slot.
+
+Dashboard tests simulate HTTP 409 responses, and the edit test uses fake saved rows. On an installation
+that already has both `docker.io/x` and `docker.io:443/x`, try saving each without changing its address or
+path. Check that Address is marked, the message explains how to retry, and both rows remain unchanged.
+Try moving a test login to an occupied address and path. Confirm the page asks for a correction
+without suggesting deletion. Try adding the same registry and check that the page suggests editing
+the saved entry or changing the path.
+No deletion is needed for these checks.

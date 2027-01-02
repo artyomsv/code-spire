@@ -538,7 +538,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   review that fails for a cause that can go away (`FailureOutlook`, an allowlist) is scheduled in `review_restart` by
   `ResultSaga.onReviewFailed` and restarted as a new round by `ReviewRestartSweep` (`RestartReview`, trigger
   `auto-restart`). Never schedule from `ReviewFailedTerminally`: a refusal ends with it too. Settings → General,
-  "Automatic restart" (`review.automatic-restart`): both switches on, 15 minutes, 24 hours, 3 restarts for each commit;
+  "Automatic restart" (`review.automatic-restart`): both switches on, 15 minutes, 24 hours, 3 restarts for each commit; within these
+  limits a confirmed refusal of the safety filter restarts once for a commit (V219, `PROMPT_SAFETY_REFUSED`, artyomsv/code-spire#824);
   the interval and the window also govern the re-check of a skipped review. Design
   docs/superpowers/specs/2026-12-12-automatic-review-restart-design.md; docs/UNVERIFIED.md, "Automatic restart".
 
@@ -603,7 +604,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   what `BlockingRule` blocks on starts it, and it fixes every open finding (blocking first), on the same branch from the reviewed head, verified and pushed with that
   head as the lease, then the reviewer looks again; it reuses the land fix path (`WorkLandFixes.current`). One batch
   per generation and reviewed head (`work_review_fix`), with explicit Recheck exceptions for eligible hand-offs
-  including a held, unpublished checks-left build (`WorkReviewRecheck`). It ends at land, or hands over (`REVIEW_FIX_HANDED`) on an item
+  including a held, unpublished checks-left build (`WorkReviewRecheck`) and a checks-left repair with a proven missing checkpoint, no hold and no delivery (`WorkReviewRecheckProof`). It ends at land, or hands over (`REVIEW_FIX_HANDED`) on an item
   limit, a failed run, a stop, a `/fix` that pushed while the batch waited, or a `LEFT T<n>:` line on a blocking finding in the
   step summary (nothing pushed); Stop (`REVIEW_FIX_STOPPED`) ends a handed-over item. A `/fix` and a batch never run at once: both
   take `WorkReviewFixRows.lock`. A pull request that conflicts with its base while its review waits for checks gets a
@@ -771,7 +772,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   that strangers cannot read. `needsSecret` must compare a login as `TypedRegistry` and `ImageRegistries.login` do: change them together, and clean text with `javaText.ts`, because `trim` of JavaScript knows other white space than Java. A row is green only when it is selected and
   `secretSet`. An edit and a delete (`?revision=`) send the revision that was shown. `HttpClientLogFloor` (a copy in the orchestrator and one in the run worker: change both) keeps Apache HttpClient at INFO or above, because below that it prints logins and signed links: never replace it with a `min-level`. After a change the page reads the list again. Never write the answer of the change into the cache: it can come late and hide a newer one (docs/CONTRACT.md, "Image registries"; docs/UNVERIFIED.md, "The saved registries").
 
-- **Tools of each check** (V222 to V224, `CheckTools`; live-proven 2027-01-01 on local kind and Docker with a stand-in agent and the published images of the shipped catalog, all through the API, in docs/factory/CHECK-TOOLS-ACCEPTANCE.md; not on arm64,
+- **Tools of each check** (V222 to V224, `CheckTools`; live-proven 2027-01-01 on local kind and Docker with a stand-in agent and the published images (base build 1; the catalog has build 2 now), all through the API, in docs/factory/CHECK-TOOLS-ACCEPTANCE.md; not on arm64,
   not with a registry of a vendor, and not on the screens). A build setup keeps tool ids, one list for each command; only a preparation has
   digests (`WorkPreparation.checkImages`, hashed last and only when set). Whatever makes a preparation must call `CheckTools.refusal` and then `CheckTools.images`: an unknown id is refused by name, never run in
   the agent image. Never remove an id from the catalog; `ToolCatalog.isId` is the one rule for an id. Every screen shows the short `name` of a tool (`toolNames`), which must stay true after a rebuild: never put a full version in it, or the `label` beside a bound image. Do not change `CheckImage.appendParts`: open approvals hash it. A run worker with no `toolImages` cannot make an image, and a registry counts only

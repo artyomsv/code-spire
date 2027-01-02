@@ -1206,10 +1206,25 @@ has run then, and so have the checks before it. So `check_image_unavailable` doe
 
 An image that cannot be made is `check_image_unavailable`, also on Docker when a registry is selected and refuses: the operator chose it, so its fault
 is shown. An image that is already in the daemon is used only when its id is the one that this image must have: the digest of its
-configuration, or of its manifest when the daemon has the containerd image store. A check never runs in the agent image in place of its own. The
-time for the images is a part of the verify's time limit: the unit gets what is left, and with nothing left the verify is `timed_out`, also while an image is made or pulled. `check_image_unavailable` is only for an
-image that failed before that limit. So no
-other time grows, not the drain, the age of a record or the quota. Each second the worker asks whether the build is still wanted and the check is still its own. Five
+configuration, or of its manifest when the daemon has the containerd image store. A check never runs in the agent image in place of its own.
+
+Image preparation, pulls and checks share one verify time limit. The unit gets the time left after the worker prepares the images
+and confirms the verify is still wanted. If preparation times out or less than one second remains after that confirmation,
+the worker returns `timed_out` with no checks. It logs one warning with the run ID and the seconds spent preparing images,
+excluding the final confirmation. For example, `verify for run example timed out due to image preparation (59.250 seconds)`.
+If at least one second remained when the images were ready and the final ownership check left less,
+the warning identifies that check as the cause. The seconds still measure image preparation alone.
+A later pull can also time out. Docker inspects local image IDs before checking the deadline.
+A missing local image gives `check_image_unavailable` even if the deadline has passed.
+
+On Docker, each check reports milliseconds from the container start request through exit or timeout.
+Fetching its image and creating its container use the shared verify budget before that measurement begins.
+The measurement ends before cleanup and log collection. A check skipped because its image could not be
+fetched reports zero milliseconds. When a nonzero exit reaches the worker after the deadline, the worker
+uses Docker’s finish time to check whether the container exited in time. It keeps the failure unless
+Docker confirms the check finished at or after the deadline.
+
+The drain, record age and quota stay the same. Each second the worker asks whether the build is still wanted and the check is still its own. Five
 of these questions in a row may fail, for example while the database starts again. What was saved or loaded stays, so the next try does not make it again. No
 lock of the database is held meanwhile, and two workers that make the same image write the same bytes.
 

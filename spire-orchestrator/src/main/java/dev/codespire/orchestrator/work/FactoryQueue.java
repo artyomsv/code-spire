@@ -17,7 +17,7 @@ import org.jboss.logging.Logger;
  * Sends the waiting factory work: checks, builds, specifications and plans ({@link FactoryOrder}), while the run
  * workers have a free slot ({@link FactorySlots}).
  *
- * <p>A pass counts the slots once and only plans with that number. The claim of each row counts again under the lock
+ * <p>A pass counts the slots once for planning and for checks that can wait. The claim of each row counts again under the lock
  * and decides, so two orchestrators may run a pass at the same time: a claim whose row is no longer the first one by the
  * new counts, or because a row came that goes before it, takes nothing. The first claim that finds no slot ends the sending: every row behind it would go out of
  * order.
@@ -69,7 +69,7 @@ public class FactoryQueue {
 
     private void sendWaiting() {
         rows.rearmNeverRan();
-        rows.checksWithoutCommands().forEach(this::settle);
+        rows.checksWithoutCommands().forEach(check -> settle(check, null));
         starts.fill();
         FactoryQueueView.Found found = view.find();
         FactorySlots.Usage usage = found.usage();
@@ -77,10 +77,9 @@ public class FactoryQueue {
         FactoryOrder order = new FactoryOrder(found.pending(), usage.byRepository(), usage.now());
         List<FactoryOrder.Pending> passedBy = new ArrayList<>();
         send(order, usage, passedBy);
-        // These wait for a slot. One that is stale, or that has no commands after all, does not have to. A build and a
-        // draft would ask the tracker and the forge first, so they wait for their turn.
+        // Settle checks that can end without a worker. Builds and drafts wait for their turn to ask the tracker and forge.
         Stream.concat(order.left().stream(), passedBy.stream()).filter(row -> row.kind() == FactoryOrder.Kind.CHECK)
-                .map(FactoryOrder.Pending::attemptId).forEach(this::settle);
+                .forEach(row -> settle(row.attemptId(), usage));
         hostWait.pass(found);
     }
 
@@ -133,9 +132,9 @@ public class FactoryQueue {
         }
     }
 
-    private void settle(UUID check) {
+    private void settle(UUID check, FactorySlots.Usage usage) {
         try {
-            checks.settle(check);
+            checks.settle(check, usage);
         } catch (RuntimeException failure) {
             LOG.errorf(failure, "check %s could not be settled; the next pass tries again", check);
         }

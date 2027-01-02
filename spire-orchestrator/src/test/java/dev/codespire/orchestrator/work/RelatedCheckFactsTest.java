@@ -3,7 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.port.DiffSource.RelatedFailures;
 import dev.codespire.contract.port.DiffSource.RelatedJob;
 import dev.codespire.contract.scm.CheckAnnotation;
-import dev.codespire.contract.scm.LogTail;
+import dev.codespire.orchestrator.work.WorkReviewChecksTest.Body;
 import dev.codespire.orchestrator.work.WorkReviewRelatedTest.Required;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -20,9 +20,19 @@ class RelatedCheckFactsTest {
         source.related = new RelatedFailures(List.of(new RelatedJob("test-1", "2", "22", true)), true);
     }
 
+    @Test void relatedPytestNodesExposeOnlyTheVerifiedFileOnce() {
+        source.paths = List.of("tests/a.py");
+        StringBuilder log = new StringBuilder("FAILED missing.py::test_secret\n");
+        for (int i = 1; i <= 19; i++) log.append("FAILED tests/a.py::test_").append(i).append(" - private\n");
+        source.logBody = new Body(log + "FAILED tests/a.py::test_1\nFAILED tests/a.py::test_19");
+        var targets = source.read().targets();
+        assertEquals(CAUSE + "tests/a.py FAILED", targets.getFirst().message());
+        assertFalse(WorkReviewFixPrompt.checks(targets).contains("::test_"));
+    }
+
     @Test void untrackedLogLinesCannotHideTheOnlyTrackedTest() {
-        source.tail = new LogTail("WorkGateChannelsIT > example FAILED\n"
-                + "OneTest FAILED\nTwoTest FAILED\nThreeTest FAILED\nFourTest FAILED", true);
+        source.logBody = new Body("WorkGateChannelsIT > example FAILED\n"
+                + "OneTest FAILED\nTwoTest FAILED\nThreeTest FAILED\nFourTest FAILED");
         WorkReviewChecks.Evidence evidence = source.read();
         assertEquals(READY, evidence.outcome());
         assertEquals(1, evidence.targets().size());
@@ -32,28 +42,28 @@ class RelatedCheckFactsTest {
         source.calls.clear();
         evidence = source.read();
         assertEquals(CAUSE + "WorkGateChannelsIT FAILED", evidence.targets().getFirst().message());
-        assertEquals("OneTest FAILED\nTwoTest FAILED\nThreeTest FAILED\nFourTest FAILED",
+        assertEquals("WorkGateChannelsIT FAILED\nOneTest FAILED\nTwoTest FAILED\nThreeTest FAILED\nFourTest FAILED",
                 evidence.targets().getLast().message());
         assertEquals(4, source.calls.size());
     }
 
     @Test void missingTreeCannotExposeAnAnnotationEvenWhenTheLogHasNoFacts() {
         source.paths = null;
-        source.tail = new LogTail("exit code 1", true);
+        source.logBody = new Body("exit code 1");
         source.annotations = List.of(new CheckAnnotation("Example.java", 5));
         assertEquals(INSUFFICIENT, source.read().outcome());
     }
 
     @Test void untrackedAnnotationsCannotUseTheFourSlots() {
-        source.tail = new LogTail("exit code 1", true);
+        source.logBody = new Body("exit code 1");
         source.annotations = List.of(new CheckAnnotation("Unknown.java", 1), new CheckAnnotation("Unknown.java", 2),
                 new CheckAnnotation("Unknown.java", 3), new CheckAnnotation("Unknown.java", 4),
                 new CheckAnnotation("Example.java", 5), new CheckAnnotation("Example.java", 6),
                 new CheckAnnotation("Example.java", 7), new CheckAnnotation("Example.java", 8));
         assertEquals(CAUSE + "Example.java:5 error\nExample.java:6 error\nExample.java:7 error\nExample.java:8 error",
                 source.read().targets().getFirst().message());
-        source.tail = new LogTail("WorkGateChannelsIT FAILED\na.WorkGateChannelsIT FAILED", true);
-        assertEquals(CAUSE + "WorkGateChannelsIT FAILED\nExample.java:5 error\nExample.java:6 error\nExample.java:7 error",
+        source.logBody = new Body("WorkGateChannelsIT FAILED\na.WorkGateChannelsIT FAILED");
+        assertEquals(CAUSE + "WorkGateChannelsIT FAILED\nExample.java:5 error\nExample.java:6 error\nExample.java:7 error\nExample.java:8 error",
                 source.read().targets().getFirst().message());
     }
 }

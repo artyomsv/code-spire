@@ -97,16 +97,17 @@ class FactoryQueueCheckIT extends FactoryQueueFixture {
         UUID check = attempt(items.getFirst());
         assertEquals(0, slotsInUse());
         workerWithSlots(0);
+        FactorySlots.Usage snapshot = factorySlots.usage();
         assertThrows(NoFreeSlot.class, () -> checks.dispatch(EffectDrain.turn(check)));
         assertEquals("pending", effect("work_verify_effect", check));
         workerWithSlots(1);
 
-        checks.settle(check);
+        checks.settle(check, snapshot);
 
         assertEquals("pending", effect("work_verify_effect", check));
         assertTrue(verifies.isEmpty());
         executeWith("UPDATE work_verify_effect SET generation=generation+1 WHERE attempt_id=?", check);
-        checks.settle(check);
+        checks.settle(check, snapshot);
         assertEquals("refused", effect("work_verify_effect", check));
     }
 

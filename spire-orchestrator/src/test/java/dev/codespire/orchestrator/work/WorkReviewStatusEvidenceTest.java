@@ -3,7 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.scm.CheckAnnotation;
-import dev.codespire.contract.scm.LogTail;
+import dev.codespire.orchestrator.work.WorkReviewChecksTest.Body;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.work.WorkReviewChecks.Evidence;
 import dev.codespire.orchestrator.work.WorkReviewChecksTest.Fake;
@@ -59,7 +59,7 @@ class WorkReviewStatusEvidenceTest {
 
     @Test void onlyADescribedStatusStartsARepairBesideAnExternalJobFailure() {
         Fake source = new Fake();
-        source.tail = new LogTail("Connection timeout fetching a plugin", true);
+        source.logBody = new Body("Connection timeout fetching a plugin");
         source.held = List.of(status(null), WorkReviewChecksTest.FAIL);
         assertEquals(UNLOCATED, source.read().outcome());
 

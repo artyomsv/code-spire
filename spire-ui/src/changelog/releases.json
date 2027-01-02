@@ -1,6 +1,81 @@
 {
   "releases": [
     {
+      "version": "0.10.0",
+      "date": "2027-01-02",
+      "entries": [
+        {
+          "type": "added",
+          "headline": "Give each check of a build its own tools, such as a JDK, Maven or Node",
+          "refs": []
+        },
+        {
+          "type": "added",
+          "headline": "Save the logins of your image registries and pick one for the images of checks",
+          "refs": []
+        },
+        {
+          "type": "fixed",
+          "headline": "The login for Docker Hub is sent under the address that Docker expects",
+          "refs": []
+        },
+        {
+          "type": "fixed",
+          "headline": "Maven and Yarn can download when a repository has a list of hosts or open internet",
+          "refs": []
+        },
+        {
+          "type": "fixed",
+          "headline": "Recheck can resume automatic review after a check repair made no commit",
+          "refs": [
+            "artyomsv/code-spire#849"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "A posted review is saved when another update arrives at the same moment",
+          "refs": [
+            "artyomsv/code-spire#855"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "A delivery waits when its publisher image must be downloaded again",
+          "refs": [
+            "artyomsv/code-spire#741"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "When a repair reads the log of a failed GitHub job, it now starts at the beginning",
+          "refs": [
+            "artyomsv/code-spire#857"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "A Codex review that the safety filter refused can restart once",
+          "refs": [
+            "artyomsv/code-spire#824"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "Saving an unchanged repository policy keeps open decisions valid",
+          "refs": [
+            "artyomsv/code-spire#776"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "An idle item can complete after its ticket is closed, also after a merge by hand",
+          "refs": [
+            "artyomsv/code-spire#850"
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.9.4",
       "date": "2026-12-31",
       "entries": [

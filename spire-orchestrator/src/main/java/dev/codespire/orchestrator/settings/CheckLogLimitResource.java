@@ -13,7 +13,7 @@ import jakarta.ws.rs.core.Response;
 
 import java.math.BigDecimal;
 
-/** The CI log limit (spire-ui Settings → General): one nullable number, where {@code null} means the default, 4096 KiB. */
+/** The CI log limit (spire-ui Settings → General): one nullable number, where {@code null} means the default, 16384 KiB. */
 @Path("/api/settings/check-log-limit")
 @RolesAllowed("spire-admin")
 @Produces(MediaType.APPLICATION_JSON)
@@ -21,7 +21,8 @@ import java.math.BigDecimal;
 public class CheckLogLimitResource {
 
     /** The refusal the settings screen shows as it is. */
-    static final String REFUSED = "CI log limit must be a whole number of KiB from 16 to 4096, or empty for " + CheckLogLimit.DEFAULT_KIB + ".";
+    static final String REFUSED = "CI log limit must be a whole number of KiB from "
+            + CheckLogLimit.MIN_KIB + " to " + CheckLogLimit.MAX_KIB + ", or empty for " + CheckLogLimit.DEFAULT_KIB + ".";
 
     @Inject
     CheckLogLimit limit;

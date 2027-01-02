@@ -1,10 +1,9 @@
 import { useId } from 'react';
-import type { CheckLogLimit } from '../checkLogLimitApi';
+import { type CheckLogLimit, MAX_CHECK_LOG_KIB as MAX_KIB } from '../checkLogLimitApi';
 import SettingField from './SettingField';
 
 const MIN_KIB = 16;
-const MAX_KIB = 4096;
-const DEFAULT_KIB = 4096;
+const DEFAULT_KIB = MAX_KIB;
 
 /** The server's refusal, word for word, so the form and the server say the same thing. */
 export const CHECK_LOG_LIMIT_REFUSED = `CI log limit must be a whole number of KiB from ${MIN_KIB} to ${MAX_KIB}, or empty for ${DEFAULT_KIB}.`;
@@ -28,9 +27,10 @@ export function checkLogLimitPayload(text: string): CheckLogLimit {
 }
 
 const HINT =
-  'When CI fails on a factory pull request, the factory reads this much from the end of each failed job’s log to find ' +
-  `the error. Enter ${MIN_KIB} to ${MAX_KIB} KiB or leave blank for ${DEFAULT_KIB} KiB. ` +
-  'A work item shows a warning when a log is longer. A larger limit takes more time.';
+  'Each repair scans from the start of each failed job’s log. If the size or time limit stops a scan, the repair prompt identifies the job and keeps only confirmed failed steps. ' +
+  `Enter ${MIN_KIB} to ${MAX_KIB} KiB or leave blank for ${DEFAULT_KIB} KiB. ` +
+  'For each job, the prompt lists up to 16 distinct failing tests followed by up to four source diagnostics. It reports how many additional distinct test names it omitted. ' +
+  'Saved limits apply to the next repair and stay in effect until changed or cleared.';
 
 interface Props {
   value: string;
@@ -56,7 +56,7 @@ export default function CheckLogLimitField({ value, disabled, invalidStored, onC
           onChange={(e) => onChange(e.target.value)}
         />
       </SettingField>
-      <p className="prov-sub">Read from the end of each failed job’s log. Empty means {DEFAULT_KIB} KiB.</p>
+      <p className="prov-sub">Scan each failed job’s log from the start. Size and time limits can give partial results from confirmed failed steps. Enter {MIN_KIB} to {MAX_KIB} KiB. Empty means {DEFAULT_KIB} KiB.</p>
       {invalidStored && <p className="prov-error">The stored value is invalid. Repairs use {DEFAULT_KIB} KiB. Save to clear it or enter a new number.</p>}
     </div>
   );

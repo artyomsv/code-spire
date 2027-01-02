@@ -104,7 +104,7 @@ class FactoryQueueHostsTest {
         queue.view = new FactoryQueueView() { @Override public Found find() { return FactoryQueueHostsTest.this.now(); } };
         queue.checks = new WorkVerifyDispatcher() {
             @Override public boolean dispatch(FactoryTurn turn) { return send(turn); }
-            @Override void settle(UUID attempt) { settled.add(attempt); }
+            @Override void settle(UUID attempt, FactorySlots.Usage usage) { settled.add(attempt); }
         };
         queue.builds = new WorkRunDispatcher() { @Override public boolean dispatch(FactoryTurn turn) { return send(turn); } };
         queue.drafts = new WorkPrepareDispatcher() { @Override public boolean dispatch(FactoryTurn turn) { return send(turn); } };

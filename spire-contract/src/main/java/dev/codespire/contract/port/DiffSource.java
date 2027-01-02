@@ -1,6 +1,7 @@
 package dev.codespire.contract.port;
 
 import dev.codespire.contract.scm.CheckAnnotation;
+import dev.codespire.contract.scm.CheckLogStream;
 import dev.codespire.contract.scm.CheckRun;
 import dev.codespire.contract.scm.Diff;
 import dev.codespire.contract.scm.LogTail;
@@ -12,6 +13,7 @@ import dev.codespire.contract.scm.ScanningAlert;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /** SCM read adapter. Diffs are fetched on demand and never persisted (ADR-011). */
 public interface DiffSource {
@@ -166,6 +168,12 @@ public interface DiffSource {
         public RelatedFailures {
             jobs = List.copyOf(jobs);
         }
+    }
+
+    /** Stream from byte zero. Unsupported sources never start an attempt. */
+    default <T> CheckLogStream.Result<T> streamCheckLog(CheckLogStream.Request request,
+            Supplier<CheckLogStream.Attempt<T>> attempts) {
+        return CheckLogStream.Result.unavailable();
     }
 
     /**
