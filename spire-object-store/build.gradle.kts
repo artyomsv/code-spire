@@ -29,7 +29,7 @@ dependencies {
     }
     implementation("software.amazon.awssdk:apache5-client:$awsSdkVersion")
     // For the DnsResolver hook. Declared rather than inherited; the root build holds the same version.
-    implementation("org.apache.httpcomponents.client5:httpclient5:5.6.4")
+    implementation("org.apache.httpcomponents.client5:httpclient5:5.7")
 
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
