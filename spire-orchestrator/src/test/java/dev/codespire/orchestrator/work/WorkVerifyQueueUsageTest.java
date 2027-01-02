@@ -50,6 +50,19 @@ class WorkVerifyQueueUsageTest extends WorkVerifyToolsFixture {
 
         CountedSlots counted = new CountedSlots();
         List<UUID> settled = new ArrayList<>();
+
+        countedQueue(counted, olderHasRoom, settled).pass();
+
+        assertEquals(1, counted.reads);
+        assertEquals(attempts.size(), settled.size());
+        assertTrue(settled.containsAll(attempts));
+        assertTrue(verifies.isEmpty());
+        for (UUID attempt : attempts) {
+            assertEquals(1, count("SELECT count(*) FROM work_verify_effect WHERE attempt_id=? AND state='pending'", attempt));
+        }
+    }
+
+    private WorkVerifyDispatcher waitingChecks(CountedSlots counted, boolean olderHasRoom, List<UUID> settled) {
         WorkVerifyDispatcher waiting = new WorkVerifyDispatcher() {
             @Override public boolean dispatch(FactoryTurn turn) {
                 throw new AssertionError("No claim expected for " + turn.attemptId());
@@ -65,9 +78,12 @@ class WorkVerifyQueueUsageTest extends WorkVerifyToolsFixture {
         waiting.store = store;
         waiting.results = verifyResults;
         waiting.slots = counted;
+        return waiting;
+    }
 
+    private FactoryQueue countedQueue(CountedSlots counted, boolean olderHasRoom, List<UUID> settled) {
         FactoryQueue pass = new FactoryQueue();
-        pass.checks = waiting;
+        pass.checks = waitingChecks(counted, olderHasRoom, settled);
         pass.rows = queueRows;
         pass.topic = TestTopics.of(PARTITIONS);
         pass.view = new FactoryQueueView();
@@ -80,15 +96,7 @@ class WorkVerifyQueueUsageTest extends WorkVerifyToolsFixture {
             @Override synchronized void found(FactorySlots.Usage usage, Collection<FactoryOrder.Pending> rows) { }
             @Override synchronized void tell() { }
         };
-        pass.pass();
-
-        assertEquals(1, counted.reads);
-        assertEquals(attempts.size(), settled.size());
-        assertTrue(settled.containsAll(attempts));
-        assertTrue(verifies.isEmpty());
-        for (UUID attempt : attempts) {
-            assertEquals(1, count("SELECT count(*) FROM work_verify_effect WHERE attempt_id=? AND state='pending'", attempt));
-        }
+        return pass;
     }
 
     @Test
