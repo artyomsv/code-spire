@@ -6,6 +6,94 @@ not recorded here: their notes are on each GitHub Release.
 
 <!-- changelog:releases -->
 
+## [0.10.0] - 2027-01-02
+
+### Added
+
+- **Give each check of a build its own tools, such as a JDK, Maven or Node**
+  - **Repositories → Factory → How it builds** has one line for each check. A check can have its own tools and then runs in an image with
+    only those. A check without tools runs in the agent image, as before, so nothing changes until you pick one.
+  - You can pick JDK 17.0.21.1, 21.0.13.1 and 25.0.5.1 (Temurin), GraalVM Community 21.0.2, Maven 3.9.16, Gradle 8.14.9 and 9.9.4, the
+    Kotlin compiler 2.5.0, Node 22.24.0 and 24.24.0, Yarn 4.19.0 and pnpm 12.31.0. The form warns about GraalVM, which has none of the
+    later security fixes, and about the npm of both Node versions. You can still pick them.
+  - **Update the orchestrator and all run workers before somebody picks a tool.** An old orchestrator sends such a check to the agent image
+    and does not say so. With only old run workers the check does not run, and the build is not verified.
+  - On Kubernetes a check with tools needs a registry, selected under **Settings → Image registries**. On Docker you can do without one.
+  - The run worker must reach `ghcr.io` and `pkg-containers.githubusercontent.com` over HTTPS. It uses no HTTP proxy for this.
+  - **Approve waiting plans before you save a build setup.** A specification or plan that the factory wrote before the save starts no build
+    after it: readmit that item.
+  - The plan decision lists the checks, and the Verify step shows what happened to each one.
+- **Save the logins of your image registries and pick one for the images of checks**
+  - **Settings → Image registries** is a new page for administrators. Add a registry with its address, path, user name and secret, and press
+    **Test**. A saved secret is encrypted and never shown again. The first registry is selected by itself as the place
+    for the images of checks. When you delete the selected one, select another.
+  - **Test** saves and reads a very small image from the orchestrator. It does not test the run worker or the nodes of a cluster.
+  - The registry must use HTTPS with a certificate that the app trusts.
+  - You need a registry only when a check has tools of its own: on Kubernetes always, on Docker when you want one.
+
+### Fixed
+
+- **The login for Docker Hub is sent under the address that Docker expects**
+  - On Docker, with `SPIRE_RUN_REGISTRY_HOST` set to `docker.io`, the run worker gave its login to the daemon under a name that a daemon
+    with the containerd image store does not use. The daemon then asked with no login, and a private image could fail. The new
+    address was tested, but no private image was pulled.
+- **Maven and Yarn can download when a repository has a list of hosts or open internet**
+  - With **What it may open** set to a list of hosts or to open, Maven 3.9 or later and Yarn 2 or later did not use the proxy of the run. They
+    timed out, in the checks and for the agent. They now get the proxy in the way that they read it.
+  - A command that replaces `JAVA_TOOL_OPTIONS`, and does not add to it, loses this for Maven. Yarn now asks a registry on `localhost` through the proxy too.
+- **Recheck can resume automatic review after a check repair made no commit** (artyomsv/code-spire#849)
+  - An administrator can now use **Recheck and resume** after a repair of failed checks that made no commit and told which checks are left.
+    The app must know the cost of that repair and that nothing was pushed. Review must be automatic, and the pull request must still be
+    open on the same commit.
+  - It gives no extra repairs. A new repair starts only when the checks still need one and the limits of the item allow it.
+  - It does not work for such a repair from before the update.
+  - The page now says why **Recheck and resume** was refused.
+- **A posted review is saved when another update arrives at the same moment** (artyomsv/code-spire#855)
+  - Two updates of one review at the same moment could undo the saving of its posted result. Now the verdict and the comment links are saved
+    too. This was seen only in tests.
+- **A delivery waits when its publisher image must be downloaded again** (artyomsv/code-spire#741)
+  - Only on Docker with builds in an S3 store: when the publisher image is gone from the host, the run worker downloads it first and then
+    delivers the approved build. Before, the item could stop because its permit ended.
+  - The download can take up to 10 minutes. Nothing is built again. When the download fails and the image is still missing, the delivery
+    fails and nothing is pushed: check the image name and the registry login on that host.
+- **Repairs of failed checks read each CI log from its start, up to 16 MiB** (artyomsv/code-spire#857)
+  - On GitHub a repair now reads the log of a failed job from the start, up to 16 MiB. Before, it read the last part, 4 MiB when not set.
+  - **If you saved a CI log limit, clear it in Settings → General.** It counts from the start now, so a small one can miss the error.
+  - The repair agent gets up to 16 failed tests and up to four other errors for each job.
+  - A very long or slow log can still be read only in part. The work item warns when a log was longer than the limit.
+- **A Codex review that the safety filter refused can restart once** (artyomsv/code-spire#824)
+  - When Codex refuses the prompt of a harness review, and the model proxy confirms it, the review restarts at most once for each commit.
+    The automatic restart of failed reviews must be on, and its limits apply. The restart is a new paid run.
+  - The review page names the cause and says how to try again: comment `/review` on the pull request, or an administrator selects **Re-run**.
+  - A refusal that the proxy cannot confirm is an ordinary failure and does not restart by itself.
+- **Saving an unchanged repository policy keeps open decisions valid** (artyomsv/code-spire#776)
+  - Saving a repository policy without a change no longer makes its open decisions invalid.
+  - When you approve a land decision after the policy, the permissions or the labels changed, you can get a new decision for the same commit,
+    if it may still land. Before, the item stopped. Plan and review decisions still stop. The page warns about such a change before you answer.
+  - An administrator can use **Recover land** on an older item that stopped for this reason. It merges nothing.
+  - When the pull request now targets another base branch, land stops and waits for you.
+- **An idle item can complete after its ticket is closed, also after a merge by hand** (artyomsv/code-spire#850)
+  - When a ticket is closed outside the factory, its item can become **Completed**. The item must be idle, with no open work, and each of its
+    pull requests must be merged or closed. Before, a pull request that was merged by hand kept it open.
+  - Later scans look at the waiting items again, also at those from before the update. An item with a merged pull request cannot be admitted again.
+  - The item page shows which pull requests were merged and which were only closed.
+
+### Internal
+
+- The check tools use the second build of their base image. It has `libatomic1`, so a repository that pins pnpm 11 can be checked with
+  the tool pnpm 12.
+- Pull the image of a check with a login of its own, on Docker and on Kubernetes, and tell an image that did not come from a check
+  that failed.
+- Add the code that makes a check image from published tool layers and saves it in an image registry.
+- Make the image of each check that has tools in the run worker, and run the check there. It is saved in the selected image registry, or
+  loaded into the Docker daemon when there is none. Without its image a check does not run, and the result is not verified
+  (`check_image_unavailable`). A run worker of an older version refuses such a check.
+- Add the recipes of the check tool images, the rules that each image must meet, and the workflow that publishes them.
+  The base and 12 tools are published, for amd64 and arm64, and signed.
+- Add the catalog of check tools and the rules for a list of tools. It names 12 published tools by digest.
+- Keep the tools of each check in the build setup, and bind their images to the approval of a plan.
+- Add the table, the encryption and the settings API for the logins of image registries.
+
 ## [0.9.4] - 2026-12-31
 
 ### Changed
