@@ -538,7 +538,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   review that fails for a cause that can go away (`FailureOutlook`, an allowlist) is scheduled in `review_restart` by
   `ResultSaga.onReviewFailed` and restarted as a new round by `ReviewRestartSweep` (`RestartReview`, trigger
   `auto-restart`). Never schedule from `ReviewFailedTerminally`: a refusal ends with it too. Settings → General,
-  "Automatic restart" (`review.automatic-restart`): both switches on, 15 minutes, 24 hours, 3 restarts for each commit;
+  "Automatic restart" (`review.automatic-restart`): both switches on, 15 minutes, 24 hours, 3 restarts for each commit; within these
+  limits a confirmed refusal of the safety filter restarts once for a commit (V219, `PROMPT_SAFETY_REFUSED`, artyomsv/code-spire#824);
   the interval and the window also govern the re-check of a skipped review. Design
   docs/superpowers/specs/2026-12-12-automatic-review-restart-design.md; docs/UNVERIFIED.md, "Automatic restart".
 
@@ -603,7 +604,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   what `BlockingRule` blocks on starts it, and it fixes every open finding (blocking first), on the same branch from the reviewed head, verified and pushed with that
   head as the lease, then the reviewer looks again; it reuses the land fix path (`WorkLandFixes.current`). One batch
   per generation and reviewed head (`work_review_fix`), with explicit Recheck exceptions for eligible hand-offs
-  including a held, unpublished checks-left build (`WorkReviewRecheck`). It ends at land, or hands over (`REVIEW_FIX_HANDED`) on an item
+  including a held, unpublished checks-left build (`WorkReviewRecheck`) and a checks-left repair with a proven missing checkpoint, no hold and no delivery (`WorkReviewRecheckProof`). It ends at land, or hands over (`REVIEW_FIX_HANDED`) on an item
   limit, a failed run, a stop, a `/fix` that pushed while the batch waited, or a `LEFT T<n>:` line on a blocking finding in the
   step summary (nothing pushed); Stop (`REVIEW_FIX_STOPPED`) ends a handed-over item. A `/fix` and a batch never run at once: both
   take `WorkReviewFixRows.lock`. A pull request that conflicts with its base while its review waits for checks gets a

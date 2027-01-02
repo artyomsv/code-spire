@@ -5455,7 +5455,7 @@ If you come from an older version, follow the sections above too.
   SELECT count(*) FROM orchestrator.review_status WHERE lower(status) IN ('received', 'reviewing') AND archived_at IS NULL;
   ```
 
-  A row of `review_post_pending` may stay when this is 0: it belongs to a review that ended, and the new version removes it.
+  A row of `review_post_pending` may stay when this is 0: it belongs to a review that ended. The new version removes it for a cancelled or superseded review and for a closed pull request. Other rows can stay.
   Then scale the orchestrator and the review worker to 0, and start both in the new version. The gateway may stay up: its messages wait in the broker. The gateway and the run worker have no change that needs an order.
 - **Migrations:** V201 to V204 of the orchestrator and V7 of the review worker. The run worker has none. Make a backup of the database first. There is no new setting.
 - **A post that was still open gets its next try after 2 minutes.** It never pays for a new review. A review that already failed stays failed and has no **Retry posting**, because v0.9.2 did not keep it.
@@ -5518,6 +5518,30 @@ If you come from an older version, follow the sections above too.
   ```
 
   The way back comes from reading the code and was not tried.
+
+## Upgrading from v0.9.4
+
+If you come from an older version, follow the sections above too.
+
+- **Stop the old orchestrator, start the new one, then update the run worker** together with the model proxy image. The gateway and the review worker have no change that needs an order. An old run worker never restarts a review after a refusal of the safety filter.
+- **Migrations:** V218 to V224 of the orchestrator and V16 of the run worker. Make a backup of the database first. There is no new setting that you must set.
+- **If you saved a CI log limit (Settings → General), clear it.** It counted from the end of a log and now counts from the start, so a small one can miss the error. This shows it:
+
+  ```sql
+  SELECT value FROM orchestrator.app_setting WHERE key = 'factory.check-log-limit-kib';
+  ```
+
+- **Some work items can complete by themselves:** a scan completes an idle item when its ticket is closed, each of its pull requests was merged or closed, and no work of it is open. This lists the items that a scan looks at again:
+
+  ```sql
+  SELECT w.id, w.phase, w.workflow_status, w.reason
+    FROM orchestrator.work_closure_recheck r
+    JOIN orchestrator.work_item w ON w.id = r.work_item_id AND w.generation = r.generation
+   WHERE w.workflow_status NOT IN ('completed', 'retired', 'not_eligible', 'ignored');
+  ```
+
+- **Pick tools for a check only when every service is new.** "Tools of each check in the build setup" below has the order and the hosts that the run worker must reach.
+- **To go back to v0.9.4,** follow "Before a rollback" in that section first, if somebody ever saved a tool. An item whose newest event has the result `check_image_unavailable` can break the whole list of work items in v0.9.4. Without tools there is nothing to change in the database. Let the work end, stop the orchestrator and the run worker, and start both in v0.9.4 with `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true` (chart: `orchestrator.extraEnv` and `runWorker.extraEnv`). A CI log limit counts from the end again then, and one above 4096 is not used. The way back comes from reading the code and was not tried.
 
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 
@@ -6500,7 +6524,7 @@ with one fresh GET from the API. Only the successful download contributes eviden
 timeouts return 408. The loopback tests simulate stalls. Live recovery and the historical
 cause remain unverified, including the HTTP/2 upgrade hypothesis.
 
-## Publisher image delays and shared build stores (artyomsv/code-spire#741)
+## A publisher image that must be downloaded again (artyomsv/code-spire#741)
 
 The existing optional cause on `RunWorkStoreUnavailable` now names `publisher_image_pull`.
 The orchestrator already treats this as a publisher readiness delay. Only an absent or
@@ -6538,7 +6562,7 @@ upload and approval still needs an isolated Docker host and test store.
 
 ## External ticket closure after a manual merge (2026-12-31)
 
-For artyomsv/code-spire#810, direct reconciliation and scans now accept a
+For artyomsv/code-spire#850, direct reconciliation and scans now accept a
 confirmed merge alongside pull requests closed without merging. Each check reads
 distinct deliveries from the full history, including those hidden by later builds.
 On GitHub, GitLab and Bitbucket Cloud, large histories use one request per group
@@ -6649,11 +6673,11 @@ reason, a second repository with the same tools uploaded nothing, and a registry
 published ones came later that day (run 53147551312 of the workflow `tools`), and then Maven and Yarn passed and failed for the right reason with them too, on both. The other eight tools ran once each, on kind, on good code. The proof found that Maven 3.9 and Yarn 4 ignored the proxy of a check, and an agent had the same gap; both
 get it in their own way now (`CheckProxyEnvironment`).
 
-**Upgrading.** No setup has tools after the update, and without tools the order of the services does not matter. It matters from the first tool that somebody saves. So do this in this order:
+**Upgrading.** No setup has tools after the update, and without tools this feature needs no order of the services. It matters from the first tool that somebody saves. So do this in this order:
 
 1. Stop every old orchestrator, then start the new one.
 2. Update every run worker, and wait until the old ones are gone. An old one that drains can need a long time.
-3. On Kubernetes, select a registry under **Settings → Image registries**. Without one the form refuses tools. The run worker must reach `ghcr.io`, where the tools are.
+3. When a run worker on Kubernetes takes builds, select a registry under **Settings → Image registries**. While such an updated worker is at work, the form refuses tools without one. The run worker must reach `ghcr.io` and `pkg-containers.githubusercontent.com`, where the tools are, over HTTPS and without an HTTP proxy.
 4. Only then pick tools in a build setup.
 
 **An old orchestrator beside a new one** does not know the column. It prepares a ticket of such a setup without the images, and then **the checks run in the agent image** and nothing says so. When it changes the order of
@@ -6675,7 +6699,7 @@ check before it makes a container, and the result is `verify_could_not_run`. Ret
     ORDER BY id;
    ```
 
-   An item whose history has the result `check_image_unavailable` cannot be loaded by an older orchestrator at all, also after it is finished.
+   An item whose history has the result `check_image_unavailable` cannot be loaded by an older orchestrator at all, also after it is finished. While that is its newest event, the page of the list that holds it fails too.
    No column keeps that reason. This query lists every item that may have it, and also items with tools that were not verified for another reason:
 
    ```sql
@@ -6727,7 +6751,8 @@ its own consumer so a retry cannot duplicate earlier output. The review worker s
 Check repairs now stream each shared handle once from the start. They keep confirmed failures
 at the size limit and warn beside each affected job. Related jobs use repository verification
 before selection. The default and maximum rose from 4096 to 16384 KiB per job. Existing limits,
-including 256 and 4096 KiB, remain in effect until an administrator changes or clears them.
+including 256 and 4096 KiB, remain in effect until an administrator changes or clears them, and
+now count from the start of a log. A small one can miss an error that it found before: clear it.
 When the body or shared deadline expires, the prompt identifies each affected job and keeps
 confirmed failures. A successful retry replaces the earlier attempt. A timed-out read without
 a location follows the existing retry and hand-off rules.
