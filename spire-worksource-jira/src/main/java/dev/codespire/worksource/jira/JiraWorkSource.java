@@ -124,13 +124,14 @@ public final class JiraWorkSource implements WorkSource {
     @Override public Fetch fetch(WorkIssueLocation issue) {
         try {
             requireIssue(issue);
-            JsonNode response = ticketEvidence(read, issuePath(issue) + "?fields=project,summary,description,status,labels,updated").body();
+            JsonNode response = read.getEvidence(issuePath(issue) + "?fields=project,summary,description,status,labels,updated").body();
             WorkIssueLocation found = location(response);
             if (!found.ref().equals(issue.ref())) return new Fetch.Unavailable("The issue identity changed.");
             return new Fetch.Found(JiraTicket.read(found, response.path("fields")));
-        } catch (RuntimeException unavailable) {
+        } catch (RuntimeException failure) {
             return new Fetch.Unavailable("Jira ticket unavailable; check the selected account and project scope.",
-                    unavailable instanceof WorkSourceException safe && safe.accessLost(), WorkSourceException.retryAtOf(unavailable));
+                    AccessLost.ofTickets(failure), HttpRateLimit.until(failure).orElse(null))
+                    .withTicketStatus(AccessLost.ticketRefusalStatus(failure));
         }
     }
     @Override public WorkPage<LabelEvent> labelEvents(WorkIssueLocation issue, String cursor) {

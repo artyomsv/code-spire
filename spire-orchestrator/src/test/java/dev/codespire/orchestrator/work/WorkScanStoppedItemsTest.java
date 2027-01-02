@@ -65,7 +65,7 @@ class WorkScanStoppedItemsTest extends WorkScanFixture {
     }
 
     @Test
-    void aStoppedItemWhoseTicketIsGoneHoldsNeitherTheTimeNorTheHealth() throws Exception {
+    void aSkippedRecoveryReadAdvancesTheWatermarkAndKeepsTheSourceHealthy() throws Exception {
         lists(labelled(61));
         listsChanged();
         assertTrue(scanner.scan(source));

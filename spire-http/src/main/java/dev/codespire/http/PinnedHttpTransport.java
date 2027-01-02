@@ -156,7 +156,7 @@ final class PinnedHttpTransport {
             }
             if (status / 100 != 2) {
                 throw HttpRateLimit.mark(AccessLost.marked(
-                        failures.create(status, method, path, bodySnippet(response.body())), response), response);
+                        failures.create(status, method, path, bodySnippet(response.body())), response, hop), response);
             }
             String body = response.body();
             if (!requireJsonShape) {

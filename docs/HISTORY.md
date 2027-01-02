@@ -4717,6 +4717,19 @@ on reconnect without polling the tracker.
     sentence, so nothing could tell the two apart: they now say whether access was refused.
   - **A pending batch does not read the list.** With GitHub Issues switched off, the pending ticket answered 410 at each scan and only that title was hidden
     (found in review). A refused ticket now makes the same client ask the list once. A 410 counts for a ticket and for the list only.
+  - **A single unreadable ticket used to cost up to three tries.** A direct 404 or 410 followed by a successful
+    list check on the same client now lets the scan continue immediately. The checkpoint records the seen ID and
+    holds both coverage times for listed and closure-only tickets. Unlisted stopped tickets return on every pass
+    without holding back incremental scans. Only a committed skip logs the source ID and HTTP status at DEBUG.
+    The skip leaves stopped items and pending closure checks intact, even if intake already read the ticket
+    once before the refusal. This behavior remains unverified on a live tracker.
+  - **A source refusal used to count against the pending ticket.** Repeated refusals could move tickets to the
+    back of the page and eventually discard them, including recovery work on the first failure. The scan now
+    stops when that list check or a fresh client opening the source is refused. It reports `scan_unavailable`,
+    hides the source titles and resumes the same batch once access returns. Live verification remains open.
+  - **An unanswered list check also keeps the ticket in place.** The next attempt uses a fresh client. The scan
+    counts each check it sends once, even when it times out, and charges nothing when the client suppresses the check.
+    A rate limit on either request pauses the scan at the same ticket until the retry time.
   - **A list does not refuse, it leaves out.** A GitLab issue made confidential is only missing from a list that still answers, so its title stayed (found in
     the last review). After each scan pass three tickets that the pass did not return are read again, the one checked longest ago first. With many closed
     GitHub tickets a full turn takes hours; `docs/UNVERIFIED.md` has the numbers.

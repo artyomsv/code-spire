@@ -9,6 +9,7 @@ import java.net.URI;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -31,16 +32,19 @@ class GitLabAccessLostTest {
         api.stop();
     }
 
+    @Test
+    void onlyDirectTicketRefusalsIdentifyMissingOrGoneTickets() {
+        new TicketRefusalContract(configured(), issue(),
+                response -> api.stubFor(get(urlPathEqualTo("/api/v4/projects/10001/issues/42")).willReturn(response))).verify();
+    }
+
     /** {@code lost} is for a read of a ticket or of the list, {@code lostElsewhere} for a read of anything else. */
     @ParameterizedTest
     @CsvSource({"401,true,true", "403,true,true", "404,true,true", "410,true,false", "429,false,false", "503,false,false"})
     void everyReadSaysWhetherAccessIsLost(int status, boolean lost, boolean lostElsewhere) {
         api.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(status)));
-        api.stubFor(get(urlEqualTo(PROJECT)).willReturn(okJson("{\"id\":10001,\"path_with_namespace\":\"TEST-group/TEST-repo\",\"web_url\":\""
-                + api.baseUrl() + "/TEST-group/TEST-repo\"}")));
-        GitLabWorkSource source = open();
-        WorkIssueLocation issue = new WorkIssueLocation(new WorkIssueRef(WorkSourceType.GITLAB, api.baseUrl(), "10001", "50001"), "42",
-                URI.create(api.baseUrl() + "/TEST-group/TEST-repo/-/issues/42"));
+        GitLabWorkSource source = configured();
+        WorkIssueLocation issue = issue();
 
         assertEquals(lost, assertInstanceOf(WorkSource.Fetch.Unavailable.class, source.fetch(issue)).accessLost());
         assertEquals(lost, assertThrows(WorkSourceException.class, () -> source.listedIssues(null)).accessLost());
@@ -50,6 +54,17 @@ class GitLabAccessLostTest {
 
         api.stubFor(get(urlEqualTo(PROJECT)).willReturn(aResponse().withStatus(status)));
         assertEquals(lostElsewhere, assertThrows(WorkSourceException.class, this::open).accessLost());
+    }
+
+    private GitLabWorkSource configured() {
+        api.stubFor(get(urlEqualTo(PROJECT)).willReturn(okJson("{\"id\":10001,\"path_with_namespace\":\"TEST-group/TEST-repo\",\"web_url\":\""
+                + api.baseUrl() + "/TEST-group/TEST-repo\"}")));
+        return open();
+    }
+
+    private WorkIssueLocation issue() {
+        return new WorkIssueLocation(new WorkIssueRef(WorkSourceType.GITLAB, api.baseUrl(), "10001", "50001"), "42",
+                URI.create(api.baseUrl() + "/TEST-group/TEST-repo/-/issues/42"));
     }
 
     private GitLabWorkSource open() {

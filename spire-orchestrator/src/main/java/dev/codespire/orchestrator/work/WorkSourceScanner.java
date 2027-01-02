@@ -138,13 +138,13 @@ public class WorkSourceScanner {
 
     private int clientCost(WorkSourceRegistry.Source source) { return clients.holds(source) ? 0 : source.type().requestsToOpen(); }
 
-    private boolean rateLimited(WorkSourceRegistry.Source source, Instant retryAt) {
+    boolean rateLimited(WorkSourceRegistry.Source source, Instant retryAt) {
         waits.rateLimited(source, retryAt);
         LOG.infof("Work source %s waits: the tracker's rate limit refused a read, and it answers again at %s", source.id(), retryAt);
         return false;
     }
 
-    private boolean unavailable(UUID id, String reason) {
+    boolean unavailable(UUID id, String reason) {
         sources.health(id, "scan_unavailable");
         LOG.warnf("Work source %s scan_unavailable: %s", id, reason);
         return false;
@@ -164,18 +164,18 @@ public class WorkSourceScanner {
         return true;
     }
 
-    private record Check(WorkSourceRegistry.Source source, long policyRevision, WorkScanBatch.Candidate candidate) {}
+    record Check(WorkSourceRegistry.Source source, long policyRevision, WorkScanBatch.Candidate candidate) {}
 
     private boolean check(Check check) {
         WorkSourceRegistry.Source source = check.source();
         WorkScanBatch.Candidate candidate = check.candidate();
         if (guarded(source, candidate, () -> store.retiredId(source, candidate.issue()) != null))
-            return guarded(source, candidate, () -> commit(check, null, null));
+            return guarded(source, candidate, () -> checkpoint(check, Checkpoint.finish(null)));
         int cost = clientCost(source);
         WorkTicketClosure.Binding binding = closure.beforeRead(source, check.policyRevision(), candidate.issue().ref());
         // A paused incremental candidate can outlive its request, even across re-admission.
         if (candidate.recheck() != null && (binding == null || !candidate.recheck().equals(binding.recheck())))
-            return guarded(source, candidate, () -> commit(check, null, null));
+            return guarded(source, candidate, () -> checkpoint(check, Checkpoint.finish(null)));
         WorkObservation read = candidate.closureOnly() ? WorkEvidence.closureOnly(() -> client(source), candidate.issue())
                 : WorkEvidence.intake(() -> client(source), candidate.issue(), null);
         if (Thread.currentThread().isInterrupted()) return false;
@@ -186,25 +186,19 @@ public class WorkSourceScanner {
         return guarded(source, candidate, () -> {
             if (read instanceof WorkObservation.Closed closed) {
                 boolean completed = closure.reconcile(binding, closed.fetch(), WorkTicketClosure.Origin.SCAN);
-                return commit(check, null, completed ? null : closed.fetch().ticket());
+                return checkpoint(check, Checkpoint.finish(completed ? null : closed.fetch().ticket()));
             }
             closure.reopened(binding);
-            return commit(check, null, ((WorkObservation.Current) read).fetch().ticket());
+            return checkpoint(check, Checkpoint.finish(((WorkObservation.Current) read).fetch().ticket()));
         });
     }
 
-    private boolean handleEvidence(Check check, WorkTicketClosure.Binding binding, WorkEvidence observation) {
+    boolean handleEvidence(Check check, WorkTicketClosure.Binding binding, WorkEvidence observation) {
         WorkSourceRegistry.Source source = check.source();
         WorkScanBatch.Candidate candidate = check.candidate();
-        if (observation.retryAt() != null) return rateLimited(source, observation.retryAt());
-        if (observation.failure() != null) {
-            batch.setAside(source, candidate);
-            if (candidate.stopped()) return true;
-            clients.drop(source.id());
-            return unavailable(source.id(), "Evidence collection failed: " + observation.failure());
-        }
+        if (observation.failure() != null) return new WorkScanFailure(check, observation).handle(this, clients);
         if (observation.state() == WorkTicket.State.OPEN) closure.reopened(binding);
-        if (!guarded(source, candidate, () -> commit(check, observation, null))) return false;
+        if (!guarded(source, candidate, () -> checkpoint(check, Checkpoint.ordinary(observation)))) return false;
         if (binding == null || binding.preparing() || observation.state() != WorkTicket.State.OPEN) return true;
         WorkScanRecovery.Tried tried = recovery.afterCheckpoint(binding, observation, candidate.deliveryId());
         waits.spent(source.id(), tried.requests());
@@ -250,7 +244,31 @@ public class WorkSourceScanner {
         });
     }
 
-    private boolean commit(Check check, WorkEvidence evidence, WorkTicket ticket) {
+    // Keep a failed skip outside guarded's ordinary retry fallback.
+    boolean skip(Check check, String reason) {
+        if (!checkpoint(check, Checkpoint.skip(check.candidate()))) return false;
+        LOG.debugf("Work source %s skipped a scan candidate: %s", check.source().id(), reason);
+        return true;
+    }
+
+    private enum Coverage { COMPLETE, INCOMPLETE }
+
+    private record Checkpoint(WorkEvidence evidence, WorkTicket ticket, Coverage coverage) {
+        static Checkpoint skip(WorkScanBatch.Candidate candidate) {
+            // Unlisted stopped tickets are added again even on incremental passes.
+            return new Checkpoint(null, null, candidate.stopped() ? Coverage.COMPLETE : Coverage.INCOMPLETE);
+        }
+
+        static Checkpoint ordinary(WorkEvidence evidence) {
+            return new Checkpoint(evidence, null, evidence.reading().auditFailed() ? Coverage.INCOMPLETE : Coverage.COMPLETE);
+        }
+
+        static Checkpoint finish(WorkTicket ticket) { return new Checkpoint(null, ticket, Coverage.COMPLETE); }
+    }
+
+    private boolean checkpoint(Check check, Checkpoint change) {
+        WorkTicket ticket = change.ticket();
+        WorkEvidence evidence = change.evidence();
         WorkSourceRegistry.Source source = check.source();
         long policyRevision = check.policyRevision();
         WorkScanBatch.Candidate candidate = check.candidate();
@@ -264,8 +282,8 @@ public class WorkSourceScanner {
                 }
                 String delivery = candidate.deliveryId();
                 if (evidence != null && store.reconcile(source, policyRevision, evidence, delivery) == null) throw new IllegalStateException("Scan authority changed");
-                // Its labels have no applier until the audit answers, so the next pass must ask again.
-                if (evidence != null && evidence.reading().auditFailed()) WorkScanPass.incomplete(c, source.id());
+                // The next pass must cover unread tickets and unanswered audits, even on the last row.
+                if (change.coverage() == Coverage.INCOMPLETE) WorkScanPass.incomplete(c, source.id());
                 batch.done(c, source, candidate);
                 return true;
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }

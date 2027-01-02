@@ -47,6 +47,15 @@ class WorkEvidenceTest {
         assertEquals(3, source.reads);
     }
 
+    @Test void anUnwatchedRefusalHasNoListConfirmation() {
+        Source source = new Source();
+        source.fetch = n -> new WorkSource.Fetch.Unavailable("TEST-missing", WorkSource.Fetch.Refusal.GONE, null);
+        var reading = WorkEvidence.intake(() -> source, issue, null).reading();
+        assertEquals(WorkSource.Fetch.Refusal.GONE, reading.access().ticket());
+        assertEquals(WorkTitleAccess.Check.NONE, reading.access().check());
+        assertEquals(1, reading.requests());
+    }
+
     @Test void aTimeoutCannotSupplyEvidence() {
         Source source = new Source();
         source.fetch = n -> { throw new java.util.concurrent.CompletionException(new java.net.http.HttpTimeoutException("TEST")); };

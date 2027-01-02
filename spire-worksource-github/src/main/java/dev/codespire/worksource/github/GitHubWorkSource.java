@@ -73,15 +73,22 @@ public final class GitHubWorkSource implements WorkSource {
     @Override public WorkPage<ListedIssue> listedIssues(String cursor) { return listedIssues(cursor, null); }
 
     @Override public WorkPage<ListedIssue> listedIssues(String cursor, Instant since) {
+        return list("/repos/" + scope.name() + "/issues", cursor, since);
+    }
+
+    @Override public WorkPage<ListedIssue> probeIssues() {
+        return list("/repositories/" + scope.projectId() + "/issues", null, null);
+    }
+
+    private WorkPage<ListedIssue> list(String path, String cursor, Instant since) {
         String state = since == null ? "open" : "all";
         String changed = since == null ? "" : "&since=" + since.truncatedTo(ChronoUnit.SECONDS);
-        String path = "/repos/" + scope.name() + "/issues";
         int page = page(cursor);
         try {
             PinnedJsonResponse response = read.getEvidence(path + "?state=" + state + "&sort=created&direction=asc&per_page=100&page=" + page + changed);
             var candidates = GitHubListedIssues.parse(response.body(), this::location);
             String numericPath = "/repositories/" + scope.projectId() + "/issues";
-            return new WorkPage<>(candidates, next(response, Set.of(path, numericPath), page));
+            return new WorkPage<>(candidates, next(response, Set.of("/repos/" + scope.name() + "/issues", numericPath), page));
         } catch (WorkSourceException safe) {
             throw safe; // a fixed reason from this adapter, so the scanner's warning tells pagination from access
         } catch (RuntimeException failure) {
@@ -105,32 +112,35 @@ public final class GitHubWorkSource implements WorkSource {
     @Override public Fetch fetch(WorkIssueLocation issue) {
         try {
             requireIssue(issue);
-            JsonNode response = read.getEvidence(issuePath(issue)).body();
-            if (response.has("pull_request")) return new Fetch.Unavailable("The selected coordinate is a pull request, not a work ticket.");
-            WorkIssueLocation found = location(response);
-            if (!found.ref().equals(issue.ref()) || !found.issueKey().equals(issue.issueKey()))
-                return new Fetch.Unavailable("The issue identity or repository changed; explicit repair is required.");
-            JsonNode labels = response.path("labels");
-            if (!labels.isArray()) return new Fetch.Unavailable("Current issue labels could not be established.");
-            Set<String> current = new HashSet<>();
-            for (JsonNode label : labels) {
-                String name = label.isTextual() ? label.textValue() : label.path("name").textValue();
-                if (name == null || name.isBlank()) return new Fetch.Unavailable("The current label response is malformed.");
-                current.add(name);
-            }
-            String status = response.path("state").asText("");
-            WorkTicket.State state = switch (status) {
-                case "open" -> WorkTicket.State.OPEN;
-                case "closed" -> WorkTicket.State.CLOSED;
-                default -> WorkTicket.State.UNKNOWN;
-            };
-            return new Fetch.Found(new WorkTicket(found, response.path("title").asText(""), response.path("body").asText(""),
-                    status, current, TrackerTime.parse(response.path("updated_at").asText("")), null, state));
+            return parseTicket(issue, read.getEvidence(issuePath(issue)).body());
         } catch (RuntimeException failure) {
-            // A 404 can hide a private issue; a 410 can mean disabled issues. Neither proves deletion.
             return new Fetch.Unavailable("GitHub ticket is unavailable or no longer matches this source; check account access and scope.",
-                    AccessLost.ofTickets(failure), retryAt(failure));
+                    AccessLost.ofTickets(failure), HttpRateLimit.until(failure).orElse(null))
+                    .withTicketStatus(AccessLost.ticketRefusalStatus(failure));
         }
+    }
+
+    private Fetch parseTicket(WorkIssueLocation issue, JsonNode response) {
+        if (response.has("pull_request")) return new Fetch.Unavailable("The selected coordinate is a pull request, not a work ticket.");
+        WorkIssueLocation found = location(response);
+        if (!found.ref().equals(issue.ref()) || !found.issueKey().equals(issue.issueKey()))
+            return new Fetch.Unavailable("The issue identity or repository changed; explicit repair is required.");
+        JsonNode labels = response.path("labels");
+        if (!labels.isArray()) return new Fetch.Unavailable("Current issue labels could not be established.");
+        Set<String> current = new HashSet<>();
+        for (JsonNode label : labels) {
+            String name = label.isTextual() ? label.textValue() : label.path("name").textValue();
+            if (name == null || name.isBlank()) return new Fetch.Unavailable("The current label response is malformed.");
+            current.add(name);
+        }
+        String status = response.path("state").asText("");
+        WorkTicket.State state = switch (status) {
+            case "open" -> WorkTicket.State.OPEN;
+            case "closed" -> WorkTicket.State.CLOSED;
+            default -> WorkTicket.State.UNKNOWN;
+        };
+        return new Fetch.Found(new WorkTicket(found, response.path("title").asText(""), response.path("body").asText(""),
+                status, current, TrackerTime.parse(response.path("updated_at").asText("")), null, state));
     }
 
     @Override public WorkPage<LabelEvent> labelEvents(WorkIssueLocation issue, String cursor) {
