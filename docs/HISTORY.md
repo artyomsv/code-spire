@@ -6736,3 +6736,15 @@ Repeated failures across steps count once per job. Annotations can add positions
 replacing a failing test file or the log's detail at a matching position.
 Above 16 tests the prompt reports how many additional distinct names it omitted for each job.
 Related jobs count verified identities. A cutoff warning can appear alongside the count.
+
+## A second build of the base of check images (2027-01-01)
+
+Build 2 of the base (`debian13-2`) holds Debian's `libatomic1`. A repository can pin pnpm 11 in its `package.json`. The tool pnpm 12 then
+downloads that version, and it stopped with `libatomic.so.1: cannot open shared object file`, because build 1 has no such library. The `smoke` command of the base
+looks for the file, so a base without it is not published.
+
+It was published alone (run 53211912648 of the workflow `tools`), and `check-tools.yaml` names its digest. The images of the 12 tools did not change. A project that pins pnpm 11.23.0 failed on build 1 and passed
+its 119 tests on build 2, on Docker and not through the app (docs/UNVERIFIED.md, "Check tool images").
+
+**Upgrading.** There is nothing to do. No release had build 1, so only an installation from `master` can have used it. There the run worker makes each image of a check once more on the new base, so the first check with the same tools takes longer. A ticket that was prepared with
+build 1 keeps it, and that image stays on GHCR. When such a ticket needs the library, prepare it again (deploy/tools/README.md, "A fresh base").
