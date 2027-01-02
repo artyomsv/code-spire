@@ -8,7 +8,7 @@
 #   - id, name (short, without the full version: "JDK 21"), label (the full version), group, kind (JDK, MAVEN, GRADLE, KOTLIN, NODE, YARN, PNPM)
 #     needs (kinds, optional), image (repository@sha256:...), path (list),
 #     environment (map, optional), fault (one sentence, optional)
-base: "ghcr.io/artyomsv/spire-check-base@sha256:c0ddb58e7ad0d48e43be8ee37f902ba08d260abfadce1b20a109595a11c6e684"
+base: "ghcr.io/artyomsv/spire-check-base@sha256:981bc7ec839bde3242c35bc957928eff271433ceb688b105bfa39c80dad473f1"
 tools:
   - id: "jdk17"
     name: "JDK 17"
