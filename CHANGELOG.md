@@ -21,7 +21,7 @@ not recorded here: their notes are on each GitHub Release.
   - On Kubernetes a check with tools needs a registry, selected under **Settings → Image registries**. On Docker you can do without one.
   - The run worker must reach `ghcr.io` and `pkg-containers.githubusercontent.com` over HTTPS. It uses no HTTP proxy for this.
   - **Approve waiting plans before you save a build setup.** A specification or plan that the factory wrote before the save starts no build
-    after it: readmit that item.
+    after it: readmit that item. When its plan still waits for approval, stop the item first.
   - The plan decision lists the checks, and the Verify step shows what happened to each one.
 - **Save the logins of your image registries and pick one for the images of checks**
   - **Settings → Image registries** is a new page for administrators. Add a registry with its address, path, user name and secret, and press
@@ -47,7 +47,7 @@ not recorded here: their notes are on each GitHub Release.
     the pull request must still be open on the same commit.
   - It gives no extra repairs. A new repair starts only when the checks still need one and the limits of the item allow it.
   - It does not work for such a repair from before the update.
-  - The page now says why **Recheck and resume** was refused, when the app gives a reason. Otherwise it shows the HTTP status.
+  - The page now says why **Recheck and resume** was refused, when it knows the reason. Otherwise it shows the HTTP status.
 - **A posted review is saved when another update arrives at the same moment** (artyomsv/code-spire#855)
   - Two updates of one review at the same moment could undo the saving of its posted result. Now the verdict and the comment links are saved
     too. This was seen only in tests.
@@ -56,11 +56,12 @@ not recorded here: their notes are on each GitHub Release.
     delivers the approved build. Before, the item could stop because its permit ended.
   - The download can take up to 10 minutes. Nothing is built again. When the download fails and the image is still missing, the delivery
     fails and nothing is pushed: check the image name and the registry login on that host.
-- **Repairs of failed checks read each CI log from its start, up to 16 MiB** (artyomsv/code-spire#857)
+- **Repairs of failed GitHub checks read the job logs from the start, up to 16 MiB for each job** (artyomsv/code-spire#857)
   - On GitHub a repair now reads the log of a failed job from the start, up to 16 MiB. Before, it read the last part, 4 MiB when not set.
   - **If you saved a CI log limit, clear it in Settings → General.** It counts from the start now, so a small one can miss the error.
   - The repair agent gets up to 16 failed tests and up to four other errors for each job.
   - A very long or slow log can still be read only in part. The work item warns when a log was longer than the limit.
+    With more than 12 failed checks no log is read, and the item waits for you.
 - **A Codex review that the safety filter refused can restart once** (artyomsv/code-spire#824)
   - When Codex refuses the prompt of a harness review, and the model proxy confirms it, the review can restart by itself, at most once for each commit.
     The automatic restart of failed reviews must be on, and its time and count limits come first. The restart is a new paid run.
@@ -87,7 +88,7 @@ not recorded here: their notes are on each GitHub Release.
 - Add the code that makes a check image from published tool layers and saves it in an image registry.
 - Make the image of each check that has tools in the run worker, and run the check there. It is saved in the selected image registry, or
   loaded into the Docker daemon when there is none. Without its image a check does not run, and the result is not verified
-  (`check_image_unavailable`). A run worker of an older version refuses such a check.
+  (`check_image_unavailable`, or `timed_out` when the time limit ends first). A run worker of an older version refuses such a check.
 - Add the recipes of the check tool images, the rules that each image must meet, and the workflow that publishes them.
   The base and 12 tools are published, for amd64 and arm64, and signed.
 - Add the catalog of check tools and the rules for a list of tools. It names 12 published tools by digest.

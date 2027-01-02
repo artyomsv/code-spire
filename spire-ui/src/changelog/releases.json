@@ -47,7 +47,7 @@
         },
         {
           "type": "fixed",
-          "headline": "Repairs of failed checks read each CI log from its start, up to 16 MiB",
+          "headline": "Repairs of failed GitHub checks read the job logs from the start, up to 16 MiB for each job",
           "refs": [
             "artyomsv/code-spire#857"
           ]
