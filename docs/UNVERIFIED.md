@@ -33,6 +33,31 @@ evidence would settle it**.
 
 ---
 
+## Agent image catalogue during a registry outage (2027-01-01)
+
+Live verification is pending. After a verified read, make the registry temporarily unavailable
+to the worker describing the image. Confirm that repeated failed reads advance the failure time
+while the list, observation time and pin stay fixed. Check a run on a worker with the pin cached
+and a run where the pin cannot be obtained. The latter should still fail with `IMAGE_UNAVAILABLE`.
+Track describe commands across an orchestrator restart. Expect at most three extra requests
+for the failing image alone, each at least one minute after the preceding failure and previous
+extra request. Confirm ten-minute refresh continues after exhaustion and that setting
+`spire.harness-catalogue-interval` to `off` suppresses all three sources of requests.
+Restore access and verify that a changed list and pin appear together and the failure clears.
+In the build options response, check both `models` and `toolchainModels`. Only the affected
+entry should gain a `failedAt` while keeping its original `observedAt`, offers and key pricing.
+On recovery check that `observedAt` advances and `failedAt` clears.
+Also switch a toolchain tag while its registry is unreachable. Check that a build requesting a
+level gets `effort_unverifiable`, a build without one selects the new tag, and a review still
+selects the harness's own pin.
+
+In the review and build pickers, compare the warning's two UTC times with the affected image's
+response. Select a retained model and thinking level and check that no price-list fallback
+appears. With generated preparation, check each image's times separately. After a failed first
+read, check for a failure time alone and the price list when no offers are available. Reload
+the options after recovery and confirm the warning disappears and previously refused runs
+do not restart automatically.
+
 ## Concurrent timeline updates during review posting (2027-01-01)
 
 The sequence collision surfaced intermittently in CI in `EarlierRoundLeftoversIT`. The PostgreSQL

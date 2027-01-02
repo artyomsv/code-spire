@@ -16,6 +16,7 @@ import org.eclipse.microprofile.reactive.messaging.Channel;
 import org.eclipse.microprofile.reactive.messaging.Emitter;
 import org.jboss.logging.Logger;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -54,7 +55,13 @@ public class HarnessCatalogues {
 
     /** What a screen shows for one harness. */
     public record Catalogue(String harness, String image, HarnessImageResult.Status status,
-                            List<HarnessImageResult.Model> models, Instant observedAt, String pinnedImage) {
+                            List<HarnessImageResult.Model> models, Instant observedAt, String pinnedImage,
+                            Instant failedAt) {
+
+        public Catalogue(String harness, String image, HarnessImageResult.Status status,
+                         List<HarnessImageResult.Model> models, Instant observedAt, String pinnedImage) {
+            this(harness, image, status, models, observedAt, pinnedImage, null);
+        }
 
         /** The models to OFFER: the ones the vendor wants shown, in the vendor's own order. */
         public List<HarnessImageResult.Model> offered() {
@@ -72,10 +79,12 @@ public class HarnessCatalogues {
     @org.eclipse.microprofile.config.inject.ConfigProperty(name = "spire.harness-catalogue-interval", defaultValue = "10m")
     String refreshEvery;
 
+    Clock clock = Clock.systemUTC();
+
     void onStart(@Observes StartupEvent event) {
         // "off" means off: a schedule switched off that still asked once per boot would put a broker
         // send into every test class's startup, for an answer nothing in that test reads.
-        if (!"off".equalsIgnoreCase(refreshEvery)) refresh();
+        refresh();
     }
 
     /**
@@ -90,18 +99,40 @@ public class HarnessCatalogues {
     @Scheduled(every = "${spire.harness-catalogue-interval:10m}", delayed = "1m",
             concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     void refresh() {
-        for (Map.Entry<HarnessImage, String> asked : images().entrySet()) {
-            String harness = asked.getKey().harness();
-            try {
-                KafkaSends.sendAndAwait(commands, harness,
-                        new HarnessImageCommand.Describe(UUID.randomUUID().toString(), harness, asked.getValue(), Instant.now()),
-                        "describe the image for " + asked.getKey().key());
-            } catch (RuntimeException undelivered) {
-                // The next interval asks again; one lost question is not worth failing startup over.
-                LOG.warnf("could not ask for the model catalogue of %s (%s)", asked.getKey().key(),
-                        undelivered.getClass().getSimpleName());
-            }
+        if ("off".equalsIgnoreCase(refreshEvery)) return;
+        targets().keySet().forEach(target -> describe(target, clock.instant()));
+    }
+
+    @Scheduled(every = "15s", delayed = "15s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    void retryDue() {
+        if ("off".equalsIgnoreCase(refreshEvery)) return;
+        targets().forEach((target, keys) -> {
+            Instant now = clock.instant();
+            if (store.claimRetry(keys, target.image(), now)) describe(target, now);
+        });
+    }
+
+    // Describe carries no toolchain name. One answer covers every configured alias in record().
+    private record Target(String harness, String image) { }
+
+    private Map<Target, List<String>> targets() {
+        Map<Target, List<String>> targets = new LinkedHashMap<>();
+        images().forEach((name, image) -> targets.computeIfAbsent(
+                new Target(name.harness(), image), ignored -> new ArrayList<>()).add(name.key()));
+        return targets;
+    }
+
+    private void describe(Target target, Instant now) {
+        try {
+            send(new HarnessImageCommand.Describe(UUID.randomUUID().toString(), target.harness(), target.image(), now));
+        } catch (RuntimeException undelivered) {
+            LOG.warnf("could not ask for the model catalogue of %s (%s)", target.harness(),
+                    undelivered.getClass().getSimpleName());
         }
+    }
+
+    void send(HarnessImageCommand.Describe command) {
+        KafkaSends.sendAndAwait(commands, command.harness(), command, "describe the image for " + command.harness());
     }
 
     /** Every image a run may use: each configured harness's own, and the toolchain images listed for one of those. */
@@ -253,13 +284,8 @@ public class HarnessCatalogues {
         // An answer for an image the configuration has since left is not served.
         Optional<Catalogue> stored = store.find(image).filter(known -> known.image().equals(configured));
         if (!HarnessPolicy.offersFromCatalog(harness)) return stored;
-        Pin pin = stored.map(known -> new Pin(known.image(), known.observedAt(), known.pinnedImage()))
-                .orElseGet(() -> new Pin(configured, Instant.EPOCH, null));
-        return Optional.of(new Catalogue(harness, pin.image(), HarnessImageResult.Status.OK,
-                CatalogModelOffer.of(harness, models), pin.observedAt(), pin.pinnedImage()));
-    }
-
-    /** The image, when it was read and its pin: what the run worker last read, else the configured image. */
-    private record Pin(String image, Instant observedAt, String pinnedImage) {
+        return Optional.of(new Catalogue(harness, configured, HarnessImageResult.Status.OK,
+                CatalogModelOffer.of(harness, models), stored.map(Catalogue::observedAt).orElse(null),
+                stored.map(Catalogue::pinnedImage).orElse(null), stored.map(Catalogue::failedAt).orElse(null)));
     }
 }

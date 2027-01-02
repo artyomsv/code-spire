@@ -1,7 +1,9 @@
+import { TriangleAlert } from 'lucide-react';
 import type { LlmModelView } from '../../../api';
 import { TOKEN_TYPE_LABEL, unpricedTypesFor } from '../../../llmPricing';
 import SettingField from '../../SettingField';
 import type { HarnessModels, PayWith } from './buildDefaultsApi';
+import type { ImageModels, ImageReadTimes } from './imageModels';
 
 /** Why a harness has no model list, as a sentence. The empty dropdown alone could mean any of these. */
 const NO_LIST: Record<string, string> = {
@@ -59,9 +61,22 @@ export function modelChoices(harness: string, known: HarnessModels | undefined, 
   });
 }
 
+function ReadTime({ value }: { value: string }) {
+  return <time dateTime={value}>{value.replace('T', ' ').replace(/Z$/, ' UTC')}</time>;
+}
+
+function ImageWarning({ image, label }: { image: ImageReadTimes; label?: string }) {
+  if (!image.failedAt) return null;
+  return <p className="factory-note" role="status">
+    <TriangleAlert size={14} aria-hidden="true" /> {label && <strong>{label}. </strong>}
+    Latest image read failed at <ReadTime value={image.failedAt} />.
+    {image.observedAt && <> Last good model list read at <ReadTime value={image.observedAt} />.</>}
+  </p>;
+}
+
 interface Props {
   harness: string;
-  known: HarnessModels | undefined;
+  known: ImageModels | undefined;
   choices: ModelChoice[];
   model: string;
   effort: string;
@@ -82,6 +97,8 @@ interface Props {
 export default function BuildModelFields({ harness, known, choices, model, effort, setModel, setEffort, scope = 'build setup' }: Props) {
   const runs = known?.status === 'OK' ? known.offered.find(entry => entry.slug === model) : undefined;
   return <>
+    {harness && known && <ImageWarning image={known} label={known.preparationImage && 'Build image'} />}
+    {harness && known?.preparationImage && <ImageWarning image={known.preparationImage} label="Specification and plan image" />}
     {harness && known && known.status !== 'OK' && <p className="factory-note" role="status">{NO_LIST[known.status]}</p>}
     <SettingField label="Model" scope={scope} hint="Required. The model the agent calls. An API-key run also needs a rate for every token type this harness reports, set in Settings → AI providers → Models.">
       <select aria-label="Model" value={model} onChange={event => { setModel(event.target.value); setEffort(''); }}>

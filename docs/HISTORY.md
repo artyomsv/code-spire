@@ -6717,6 +6717,41 @@ check before it makes a container, and the result is `verify_could_not_run`. Ret
 images whose ticket is opened again. The first query does not list it, because it was finished. The events that the old version writes
 have no images, so this also holds after the next upgrade. Prepare such a ticket again.
 
+## A failed refresh of an agent image (2027-01-01)
+
+On 2026-12-31 a failed read at 16:36 UTC erased a verified model list. Three reviews and at least
+twelve replies were refused before the next read succeeded at 16:46. The orchestrator now keeps
+the verified list, thinking levels and pin together while the same configured image is unreachable.
+A new tag starts without that list. A readable image with a missing or invalid catalogue replaces it.
+
+Reviews, replies, builds, drafts and `/fix` use the retained pin with or without a thinking level.
+A build or `/fix` that selects a toolchain uses that toolchain's own catalogue. Switching its tag
+leaves the harness's catalogue intact, and a late answer for the old tag is ignored. The worker
+still reports `IMAGE_UNAVAILABLE` if it cannot obtain the selected image at execution time.
+
+V225 moves the timestamps of existing unavailable images to the failure column. An upgrade cannot
+restore a list already overwritten. Those images need a fresh read. Older orchestrators expect
+every row to have an observation time, so avoid running both versions together. Before rolling
+back, stop the orchestrators and clear the catalogue cache so the old version can repopulate it.
+
+V226 schedules up to three extra reads per failing image. The orchestrator checks every 15 seconds,
+waiting one minute after the latest failure and at least one minute between extra requests.
+A restart or another failed regular read preserves the count. A successful read, a missing or
+unreadable catalogue, or a change of image reference resets it. Startup and regular reads continue
+even after all three attempts. The regular interval defaults to ten minutes. Setting
+`spire.harness-catalogue-interval` to `off` disables startup, regular reads and retries.
+
+GET `/api/repositories/{repository}/factory/build/options` now reports `observedAt` and
+`failedAt` separately for each harness and named toolchain. Clients can show a failed refresh
+while a verified list remains `OK` with its usual offers and API key pricing. A failed first
+read leaves `observedAt` null. The next authoritative read clears `failedAt`.
+
+The shared model picker shows the latest failed image read and, when available, the last
+good model list read in UTC. Retained choices keep their usual pricing and thinking level
+rules. Generated setups report failures for the build and preparation images separately.
+The warning clears when refreshed options show recovery. Previously refused runs do not
+restart automatically.
+
 ## Concurrent timeline updates during review posting (2027-01-01)
 
 A competing writer could take the next timeline position while the orchestrator recorded a posted

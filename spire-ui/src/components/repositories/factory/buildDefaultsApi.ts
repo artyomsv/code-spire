@@ -61,6 +61,9 @@ export interface HarnessModel {
  * has not answered yet), NO_CATALOGUE (the image was built without one), UNREADABLE, IMAGE_UNAVAILABLE.
  */
 export interface HarnessModels {
+  /** Image read times can be absent even for OK offers supplied by the model catalog. */
+  observedAt?: string | null;
+  failedAt?: string | null;
   status: 'OK' | 'UNKNOWN' | 'NO_CATALOGUE' | 'UNREADABLE' | 'IMAGE_UNAVAILABLE';
   /** Run by the harness, and known and enabled in the model catalog or Settings → AI providers → Models. */
   offered: HarnessModel[];

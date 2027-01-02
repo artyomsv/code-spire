@@ -179,6 +179,49 @@ V171 adds `repository_build_defaults.toolchain` (null, or 1 to 40 characters): t
 the harness's own image. A save that leaves the field out keeps the stored name while the harness stays the same; a blank one clears it. `harness_catalogue.harness` holds `harness/name` for the answer of such an image. A preparation has the name in
 its own `toolchain` field, which is part of its binding only when it is set.
 
+V225 separates two receipt times in `harness_catalogue`. An `OK`, `NO_CATALOGUE` or `UNREADABLE`
+answer replaces the status, models, pin and `observed_at` together and clears `failed_at`.
+`IMAGE_UNAVAILABLE` sets `failed_at` and preserves that whole observation only for an `OK` row
+with the same key and exact image reference. Otherwise the row has no models, pin or observation
+time. V225 moves existing unavailable rows' timestamps from `observed_at` to `failed_at`.
+
+GET `/api/repositories/{repository}/factory/build/options` returns two nullable UTC instants
+on each entry in `models[harness]` and `toolchainModels[harness][name]`. `observedAt` is the
+receipt time of the current authoritative image answer, including a missing or unreadable
+catalogue. `failedAt` is the receipt time of the latest outstanding `IMAGE_UNAVAILABLE`
+answer. A retained list stays `OK` with both times. A failed first read has only `failedAt`,
+and an unread image has neither time. An absent catalogue yields `UNKNOWN`. Catalog-backed
+offers can be `OK` without an image observation, so check `failedAt` independently of status.
+The response omits image references and pins.
+
+`asked_at` tracks the newest accepted request, including failures. For the same reference only
+a strictly newer request can supersede a timed row. A timed answer for the configured image
+can replace a legacy untimed row or a different reference. Untimed answers can only insert.
+
+V226 adds `retry_count` and `retry_due_at`. An unavailable image becomes due one minute after
+the latest accepted failure, including failures outstanding at upgrade. Every 15 seconds the
+orchestrator checks configured keys and exact references. It claims all aliases of the same
+harness and reference together before sending. Each claim consumes one of three extra requests
+even if delivery fails. The next is due at least one minute later. Further failures can delay
+that deadline and never replenish the count. After three claims the deadline stays null until
+an authoritative answer or a reference change resets the streak.
+
+Startup and regular refresh continue independently at `spire.harness-catalogue-interval`
+(default ten minutes). Setting it to `off` disables startup, regular refresh and retries.
+
+Reviews, replies, builds, drafts and `/fix` check the model and thinking level against the same
+snapshot that supplies the run image. A retained list pins runs even without a requested level.
+Hidden models remain valid by name. The picker still uses vendor visibility and priority, enabled
+model resolution and API key pricing. An unknown model returns `model_not_run_by_harness` and
+an unsupported level returns `effort_not_offered`.
+
+Changing a harness or toolchain tag immediately hides that key's old list and pin. Until the
+new image supplies a list, an image-based check returns `effort_unverifiable` for a requested
+level. Without a level it can use the configured tag if there is no pin. Harnesses that take
+their offers from the model catalog can still verify levels without an image label. Their
+projected `OK` describes the offer. The pin and both timestamps come only from the matching
+image row, so an unread image has no observation time.
+
 V222 adds `repository_build_defaults.verify_tools` (JSON): the ids of the tools of each check, one list for each of `verify_commands`. `[]` means
 that no check has tools. The table refuses another number of lists. The row has ids only. The digests are in the preparation
 (`checkImages`), so a later release does not change what was approved.
