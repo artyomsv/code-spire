@@ -42,12 +42,12 @@ not recorded here: their notes are on each GitHub Release.
     timed out, in the checks and for the agent. They now get the proxy in the way that they read it.
   - A command that replaces `JAVA_TOOL_OPTIONS`, and does not add to it, loses this for Maven. Yarn now asks a registry on `localhost` through the proxy too.
 - **Recheck can resume automatic review after a check repair made no commit** (artyomsv/code-spire#849)
-  - An administrator can now use **Recheck and resume** after a repair of failed checks that made no commit and told which checks are left.
-    The app must know the cost of that repair and that nothing was pushed. Review must be automatic, and the pull request must still be
-    open on the same commit.
+  - An administrator can now use **Recheck and resume** when a repair of failed checks ended with no commit and told which checks are left.
+    The app must know the cost of that repair, and nothing of the item may have been pushed or started since. Review must be automatic, and
+    the pull request must still be open on the same commit.
   - It gives no extra repairs. A new repair starts only when the checks still need one and the limits of the item allow it.
   - It does not work for such a repair from before the update.
-  - The page now says why **Recheck and resume** was refused.
+  - The page now says why **Recheck and resume** was refused, when the app gives a reason. Otherwise it shows the HTTP status.
 - **A posted review is saved when another update arrives at the same moment** (artyomsv/code-spire#855)
   - Two updates of one review at the same moment could undo the saving of its posted result. Now the verdict and the comment links are saved
     too. This was seen only in tests.
@@ -62,8 +62,8 @@ not recorded here: their notes are on each GitHub Release.
   - The repair agent gets up to 16 failed tests and up to four other errors for each job.
   - A very long or slow log can still be read only in part. The work item warns when a log was longer than the limit.
 - **A Codex review that the safety filter refused can restart once** (artyomsv/code-spire#824)
-  - When Codex refuses the prompt of a harness review, and the model proxy confirms it, the review restarts at most once for each commit.
-    The automatic restart of failed reviews must be on, and its limits apply. The restart is a new paid run.
+  - When Codex refuses the prompt of a harness review, and the model proxy confirms it, the review can restart by itself, at most once for each commit.
+    The automatic restart of failed reviews must be on, and its time and count limits come first. The restart is a new paid run.
   - The review page names the cause and says how to try again: comment `/review` on the pull request, or an administrator selects **Re-run**.
   - A refusal that the proxy cannot confirm is an ordinary failure and does not restart by itself.
 - **Saving an unchanged repository policy keeps open decisions valid** (artyomsv/code-spire#776)
@@ -75,7 +75,7 @@ not recorded here: their notes are on each GitHub Release.
 - **An idle item can complete after its ticket is closed, also after a merge by hand** (artyomsv/code-spire#850)
   - When a ticket is closed outside the factory, its item can become **Completed**. The item must be idle, with no open work, and each of its
     pull requests must be merged or closed. Before, a pull request that was merged by hand kept it open.
-  - Later scans look at the waiting items again, also at those from before the update. An item with a merged pull request cannot be admitted again.
+  - A later scan looks again at an item whose closed ticket was seen but that could not complete yet, also from before the update. An item with a merged pull request cannot be admitted again.
   - The item page shows which pull requests were merged and which were only closed.
 
 ### Internal
